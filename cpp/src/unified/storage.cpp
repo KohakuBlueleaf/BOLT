@@ -57,8 +57,7 @@ namespace bolt {
                         }
                         rotated = true;
                         const Real zeta = (beta - alpha) / (2.0 * gamma);
-                        const Real t = (zeta >= 0.0 ? 1.0 : -1.0) /
-                                       (std::abs(zeta) + std::sqrt(1.0 + zeta * zeta));
+                        const Real t = (zeta >= 0.0 ? 1.0 : -1.0) / (std::abs(zeta) + std::sqrt(1.0 + zeta * zeta));
                         const Real c = 1.0 / std::sqrt(1.0 + t * t), s = c * t;
                         for (std::size_t i = 0; i < R; ++i) {
                             const Real wp = W[i * C + p], wq = W[i * C + q];
@@ -85,9 +84,8 @@ namespace bolt {
             for (std::size_t j = 0; j < C; ++j) {
                 order[j] = j;
             }
-            std::stable_sort(
-                order.begin(), order.end(),
-                [&](std::size_t a, std::size_t b) { return sigma[a] > sigma[b]; });
+            std::stable_sort(order.begin(), order.end(),
+                             [&](std::size_t a, std::size_t b) { return sigma[a] > sigma[b]; });
             Svd out;
             out.U.assign(R * C, 0.0);
             out.V.assign(C * C, 0.0);
@@ -133,10 +131,8 @@ namespace bolt {
             const SparseBlock& t = out.triplets;
             std::vector<std::pair<int, int>> key(t.vals.size());
             for (std::size_t k = 0; k < t.vals.size(); ++k) {
-                if (!(t.cols[k] >= 0 && t.cols[k] < e.in_count() && t.rows[k] >= 0 &&
-                      t.rows[k] < e.out_count())) {
-                    throw std::invalid_argument(
-                        "convert_block: an index of the block is outside the entries");
+                if (!(t.cols[k] >= 0 && t.cols[k] < e.in_count() && t.rows[k] >= 0 && t.rows[k] < e.out_count())) {
+                    throw std::invalid_argument("convert_block: an index of the block is outside the entries");
                 }
                 key[k] = {e.in_ref[static_cast<std::size_t>(t.cols[k])].piece,
                           e.out_ref[static_cast<std::size_t>(t.rows[k])].piece};
@@ -197,18 +193,16 @@ namespace bolt {
         // naming the pairs, the table's values and the values and bytes as dense pairs.
         [[noreturn]] void cannot_hold(const Pairs& pairs, const CellEntries& e, const char* mode) {
             const long values = dense_values(pairs, e);
-            throw std::runtime_error(
-                std::string("convert_block: the block cannot be held in ") + mode + ": " +
-                std::to_string(pairs.keys.size()) + " pairs of groups holding " +
-                std::to_string(pairs.triplets.vals.size()) + " values of the table, " +
-                std::to_string(values) + " values as dense pairs (" +
-                std::to_string(values * static_cast<long>(sizeof(Colour))) + " bytes)");
+            throw std::runtime_error(std::string("convert_block: the block cannot be held in ") + mode + ": " +
+                                     std::to_string(pairs.keys.size()) + " pairs of groups holding " +
+                                     std::to_string(pairs.triplets.vals.size()) + " values of the table, " +
+                                     std::to_string(values) + " values as dense pairs (" +
+                                     std::to_string(values * static_cast<long>(sizeof(Colour))) + " bytes)");
         }
 
         // Runs make(p) for every pair, in parallel over the pairs; the first exception
         // of any pair is thrown after the loop (an allocation that fails: cannot_hold).
-        template <class Make>
-        void for_pairs(const Pairs& pairs, const CellEntries& e, const char* mode, Make make) {
+        template <class Make> void for_pairs(const Pairs& pairs, const CellEntries& e, const char* mode, Make make) {
             std::exception_ptr failure;
             bool out_of_memory = false;
             const long n = static_cast<long>(pairs.keys.size());
@@ -246,8 +240,7 @@ namespace bolt {
         // truncated sum is zero (or of the other sign) while the original's is not
         // cannot be scaled:
         // `*exact` is then false and the caller keeps the pair dense.
-        LowRankGroup factor(const Sub& s, Real tolerance, bool* exact,
-                            ConversionReport* report) {
+        LowRankGroup factor(const Sub& s, Real tolerance, bool* exact, ConversionReport* report) {
             const std::size_t R = s.rows.size(), C = s.cols.size();
             std::vector<Svd> channels(3);
             std::vector<std::size_t> rank(3, 0);
@@ -265,8 +258,7 @@ namespace bolt {
                 // The least r with sum_{k >= r} S_k^2 <= tolerance^2 total.
                 Real tail = 0.0;
                 std::size_t r = S.size();
-                while (r > 0 &&
-                       tail + S[r - 1] * S[r - 1] <= tolerance * tolerance * total) {
+                while (r > 0 && tail + S[r - 1] * S[r - 1] <= tolerance * tolerance * total) {
                     tail += S[r - 1] * S[r - 1];
                     --r;
                 }
@@ -321,11 +313,8 @@ namespace bolt {
                     for (int ch = 0; ch < 3; ++ch) {
                         (ch == 0   ? error_l1.x
                          : ch == 1 ? error_l1.y
-                                   : error_l1.z) +=
-                            std::abs(channel(t, ch) - channel(b, ch));
-                        (ch == 0   ? norm_l1.x
-                         : ch == 1 ? norm_l1.y
-                                   : norm_l1.z) += std::abs(channel(b, ch));
+                                   : error_l1.z) += std::abs(channel(t, ch) - channel(b, ch));
+                        (ch == 0 ? norm_l1.x : ch == 1 ? norm_l1.y : norm_l1.z) += std::abs(channel(b, ch));
                     }
                 }
                 for (int ch = 0; ch < 3; ++ch) {
@@ -334,21 +323,17 @@ namespace bolt {
                     if (o == 0.0 && channel(norm_l1, ch) == 0.0) {
                         // An empty column: nothing to carry, nothing kept.
                         factor_ch = 0.0;
-                    } else if (channel(error_l1, ch) >
-                                   tolerance * channel(norm_l1, ch) ||
-                               !(o / t > 0.0) || !std::isfinite(o / t)) {
+                    } else if (channel(error_l1, ch) > tolerance * channel(norm_l1, ch) || !(o / t > 0.0) ||
+                               !std::isfinite(o / t)) {
                         *exact = false;
                         break;
                     } else {
                         factor_ch = o / t;
                     }
                     if (factor_ch != 0.0) {
-                        largest_change =
-                            std::max(largest_change, Real(std::abs(factor_ch - 1.0)));
+                        largest_change = std::max(largest_change, Real(std::abs(factor_ch - 1.0)));
                     }
-                    (ch == 0   ? scale[j].x
-                     : ch == 1 ? scale[j].y
-                               : scale[j].z) = factor_ch;
+                    (ch == 0 ? scale[j].x : ch == 1 ? scale[j].y : scale[j].z) = factor_ch;
                 }
             }
             if (!*exact) {
@@ -364,8 +349,7 @@ namespace bolt {
             }
             if (report) {
                 report->factor_pairs += 1;
-                report->largest_scale_change =
-                    std::max(report->largest_scale_change, largest_change);
+                report->largest_scale_change = std::max(report->largest_scale_change, largest_change);
             }
             return g;
         }
@@ -384,98 +368,93 @@ namespace bolt {
 
     }  // namespace
 
-    Block convert_block(const Block& block, const CellEntries& entries,
-                        const StorageMode& mode, ConversionReport* report) {
+    Block convert_block(const Block& block, const CellEntries& entries, const StorageMode& mode,
+                        ConversionReport* report) {
         if (!goes_in_to_out(block)) {
-            throw std::invalid_argument(
-                "convert_block: a block is converted from the in-entries to the "
-                "out-entries");
+            throw std::invalid_argument("convert_block: a block is converted from the in-entries to the "
+                                        "out-entries");
         }
         if (block.format() == BlockFormat::APPLY) {
-            throw std::invalid_argument(
-                "convert_block: an APPLY block has no stored values");
+            throw std::invalid_argument("convert_block: an APPLY block has no stored values");
         }
         Block out;
         out.from = block.from;
         out.to = block.to;
         out.arrival = block.arrival;
         switch (mode.format) {
-        case BlockFormat::SPARSE: {
-            const SparseBlock t = triplets_of(block);
-            std::vector<int> group_of_column;
-            for (int c = 0; c < entries.in_count(); ++c) {
-                group_of_column.push_back(
-                    entries.in_ref[static_cast<std::size_t>(c)].piece);
-            }
-            out.payload = make_sparse_block(t.rows, t.cols, t.vals, group_of_column,
-                                            static_cast<int>(entries.pieces.size()));
-            return out;
-        }
-        case BlockFormat::DENSE: {
-            const Pairs pairs = pairs_of(block, entries);
-            DenseBlock d;
-            try {
-                d.groups.resize(pairs.keys.size());
-            } catch (const std::bad_alloc&) {
-                cannot_hold(pairs, entries, "DENSE");
-            }
-            for_pairs(pairs, entries, "DENSE", [&](std::size_t p) {
-                d.groups[p] = dense_of(sub_of(pairs, p, entries));
-            });
-            out.payload = std::move(d);
-            return out;
-        }
-        case BlockFormat::LOW_RANK: {
-            const Pairs pairs = pairs_of(block, entries);
-            // A pair's result: its factor pair, or (`dense`) the pair kept dense; and
-            // what its conversion reports.
-            struct Made {
-                bool dense = false;
-                LowRankGroup group;
-                DenseGroup kept;
-                ConversionReport report;
-            };
-            std::vector<Made> made(pairs.keys.size());
-            for_pairs(pairs, entries, "LOW_RANK", [&](std::size_t p) {
-                const Sub s = sub_of(pairs, p, entries);
-                const std::size_t R = s.rows.size(), C = s.cols.size();
-                Made& m = made[p];
-                bool exact = true;
-                LowRankGroup g = factor(s, mode.tolerance, &exact, &m.report);
-                const std::size_t rank = static_cast<std::size_t>(g.rank);
-                if (exact && rank * (R + C) < R * C) {
-                    m.group = std::move(g);
-                } else {
-                    m.dense = true;
-                    m.kept = dense_of(s);
+            case BlockFormat::SPARSE: {
+                const SparseBlock t = triplets_of(block);
+                std::vector<int> group_of_column;
+                for (int c = 0; c < entries.in_count(); ++c) {
+                    group_of_column.push_back(entries.in_ref[static_cast<std::size_t>(c)].piece);
                 }
-            });
-            LowRankBlock lr;
-            for (Made& m : made) {
-                if (report) {
-                    report->factor_pairs += m.report.factor_pairs;
-                    report->kept_dense_for_sum += m.report.kept_dense_for_sum;
-                    report->largest_scale_change =
-                        std::max(report->largest_scale_change, m.report.largest_scale_change);
-                }
-                if (m.dense) {
-                    lr.dense.push_back(std::move(m.kept));
-                } else {
-                    lr.groups.push_back(std::move(m.group));
-                }
+                out.payload =
+                    make_sparse_block(t.rows, t.cols, t.vals, group_of_column, static_cast<int>(entries.pieces.size()));
+                return out;
             }
-            out.payload = std::move(lr);
-            return out;
+            case BlockFormat::DENSE: {
+                const Pairs pairs = pairs_of(block, entries);
+                DenseBlock d;
+                try {
+                    d.groups.resize(pairs.keys.size());
+                } catch (const std::bad_alloc&) {
+                    cannot_hold(pairs, entries, "DENSE");
+                }
+                for_pairs(pairs, entries, "DENSE",
+                          [&](std::size_t p) { d.groups[p] = dense_of(sub_of(pairs, p, entries)); });
+                out.payload = std::move(d);
+                return out;
+            }
+            case BlockFormat::LOW_RANK: {
+                const Pairs pairs = pairs_of(block, entries);
+                // A pair's result: its factor pair, or (`dense`) the pair kept dense; and
+                // what its conversion reports.
+                struct Made {
+                    bool dense = false;
+                    LowRankGroup group;
+                    DenseGroup kept;
+                    ConversionReport report;
+                };
+                std::vector<Made> made(pairs.keys.size());
+                for_pairs(pairs, entries, "LOW_RANK", [&](std::size_t p) {
+                    const Sub s = sub_of(pairs, p, entries);
+                    const std::size_t R = s.rows.size(), C = s.cols.size();
+                    Made& m = made[p];
+                    bool exact = true;
+                    LowRankGroup g = factor(s, mode.tolerance, &exact, &m.report);
+                    const std::size_t rank = static_cast<std::size_t>(g.rank);
+                    if (exact && rank * (R + C) < R * C) {
+                        m.group = std::move(g);
+                    } else {
+                        m.dense = true;
+                        m.kept = dense_of(s);
+                    }
+                });
+                LowRankBlock lr;
+                for (Made& m : made) {
+                    if (report) {
+                        report->factor_pairs += m.report.factor_pairs;
+                        report->kept_dense_for_sum += m.report.kept_dense_for_sum;
+                        report->largest_scale_change =
+                            std::max(report->largest_scale_change, m.report.largest_scale_change);
+                    }
+                    if (m.dense) {
+                        lr.dense.push_back(std::move(m.kept));
+                    } else {
+                        lr.groups.push_back(std::move(m.group));
+                    }
+                }
+                out.payload = std::move(lr);
+                return out;
+            }
+            case BlockFormat::APPLY:
+                break;
         }
-        case BlockFormat::APPLY:
-            break;
-        }
-        throw std::invalid_argument(
-            "convert_block: the mode is SPARSE, DENSE or LOW_RANK");
+        throw std::invalid_argument("convert_block: the mode is SPARSE, DENSE or LOW_RANK");
     }
 
-    FieldPart convert_field_part(const FieldPart& part, const CellEntries& entries,
-                                 const StorageMode& mode, ConversionReport* report) {
+    FieldPart convert_field_part(const FieldPart& part, const CellEntries& entries, const StorageMode& mode,
+                                 ConversionReport* report) {
         FieldPart out;
         out.sets = part.sets;
         out.first_rays = part.first_rays;
@@ -496,29 +475,28 @@ namespace bolt {
             c.multiply_adds += static_cast<long>(g.rows.size() * g.cols.size());
         };
         switch (block.format()) {
-        case BlockFormat::SPARSE:
-            c.stored = c.multiply_adds =
-                static_cast<long>(std::get<SparseBlock>(block.payload).vals.size());
-            break;
-        case BlockFormat::DENSE:
-            for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
-                dense(g);
+            case BlockFormat::SPARSE:
+                c.stored = c.multiply_adds = static_cast<long>(std::get<SparseBlock>(block.payload).vals.size());
+                break;
+            case BlockFormat::DENSE:
+                for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
+                    dense(g);
+                }
+                break;
+            case BlockFormat::LOW_RANK: {
+                const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
+                for (const LowRankGroup& g : lr.groups) {
+                    const long stored = static_cast<long>(g.left.size() + g.right.size());
+                    c.stored += stored;
+                    c.multiply_adds += stored;
+                }
+                for (const DenseGroup& g : lr.dense) {
+                    dense(g);
+                }
+                break;
             }
-            break;
-        case BlockFormat::LOW_RANK: {
-            const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
-            for (const LowRankGroup& g : lr.groups) {
-                const long stored = static_cast<long>(g.left.size() + g.right.size());
-                c.stored += stored;
-                c.multiply_adds += stored;
-            }
-            for (const DenseGroup& g : lr.dense) {
-                dense(g);
-            }
-            break;
-        }
-        case BlockFormat::APPLY:
-            break;
+            case BlockFormat::APPLY:
+                break;
         }
         return c;
     }

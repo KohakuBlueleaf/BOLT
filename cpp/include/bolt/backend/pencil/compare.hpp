@@ -43,7 +43,6 @@ namespace bolt {
 
     // The comparison of `raster` with `lines` (the same pencil; throws
     // std::invalid_argument for two that differ in shape).
-    MapComparison compare_maps(const PencilMap& raster, const PencilMap& lines,
-                               bool keep_classes);
+    MapComparison compare_maps(const PencilMap& raster, const PencilMap& lines, bool keep_classes);
 
 }  // namespace bolt

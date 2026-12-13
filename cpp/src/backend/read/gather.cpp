@@ -40,8 +40,7 @@ namespace bolt {
         return out;
     }
 
-    GatherField::GatherField(const Carrier& carrier, std::vector<DirectionNode> nodes, int cells,
-                             long max_fragments)
+    GatherField::GatherField(const Carrier& carrier, std::vector<DirectionNode> nodes, int cells, long max_fragments)
         : nodes_(std::move(nodes)), cells_(std::max(cells, 1)), max_fragments_(max_fragments) {
         marked_cells_.assign(static_cast<std::size_t>(carrier.count()), 0);
         // The lent triangles in the world, the scene's bounds; refuse what the raster cannot hold.
@@ -274,7 +273,8 @@ namespace bolt {
 
     // Resolve the finite projected layers before looking for light (docs/coverage.md). An edge
     // within rounding of q matters only if it can precede the first certain layer.
-    int GatherField::first_covered(const Layer& l, int i, int j, Vec2 q, Vec3 x, const GatherSelf& self, Real* depth) const {
+    int GatherField::first_covered(const Layer& l, int i, int j, Vec2 q, Vec3 x, const GatherSelf& self,
+                                   Real* depth) const {
         if (i < 0 || j < 0 || i >= cells_ || j >= cells_) {
             return -2;
         }
@@ -387,7 +387,8 @@ namespace bolt {
                 const Real ua = na - ca, ub = nb - cb;
                 const Real len = std::sqrt(ua * ua + ub * ub);
                 const Real nua = ua / len, nub = ub / len;
-                const Real s = ((ca + na) * static_cast<Real>(0.5) - xa) * nua + ((cb + nb) * static_cast<Real>(0.5) - xb) * nub;
+                const Real s =
+                    ((ca + na) * static_cast<Real>(0.5) - xa) * nua + ((cb + nb) * static_cast<Real>(0.5) - xb) * nub;
                 const Real depth = f >= 0 ? std::fabs(depth_n - ref_depth) : INF;
                 changes.push_back({s, depth, nua, nub, f, f < 0});
             }
@@ -421,9 +422,9 @@ namespace bolt {
             }
         }
         out->far = nearest->far;
-        out->share = nearest->nothing ? Real(1.0)
-                                      : std::clamp<Real>(static_cast<Real>(0.5) + nearest->s / (nearest->depth * width),
-                                                         0.0, 1.0);
+        out->share = nearest->nothing
+                         ? Real(1.0)
+                         : std::clamp<Real>(static_cast<Real>(0.5) + nearest->s / (nearest->depth * width), 0.0, 1.0);
         return true;
     }
 

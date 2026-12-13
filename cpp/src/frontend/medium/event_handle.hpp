@@ -46,8 +46,7 @@ namespace bolt {
                 u = (1.0 - std::abs(v)) * sign_of(ou);
                 v = (1.0 - std::abs(ou)) * sign_of(v);
             }
-            h.word[3] = (static_cast<std::uint64_t>(quantise(u)) << 32) |
-                        static_cast<std::uint64_t>(quantise(v));
+            h.word[3] = (static_cast<std::uint64_t>(quantise(u)) << 32) | static_cast<std::uint64_t>(quantise(v));
             return h;
         }
 

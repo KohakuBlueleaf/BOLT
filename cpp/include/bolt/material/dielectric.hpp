@@ -40,14 +40,14 @@ namespace bolt {
     // transmission in the form that carries radiance (the factor (n_o / n_t)^2 of the
     // refraction in its weight), else flux. f and the density; both 0 where wi is of the
     // wrong side for the microfacet normal it asks.
-    LawResponse rough_dielectric_response(const Material& m, const Frame& side, bool inside,
-                                          Vec3 wo, Vec3 wi, bool radiance);
+    LawResponse rough_dielectric_response(const Material& m, const Frame& side, bool inside, Vec3 wo, Vec3 wi,
+                                          bool radiance);
 
     // Draws wi from wo: a visible normal, then the reflection with the Fresnel term as its
     // probability (u_branch) or the refraction; weight f |cos| / p, 0 where the draw lies on
     // the wrong side.
-    LawSample rough_dielectric_sample(const Material& m, const Frame& side, bool inside,
-                                      Vec3 wo, Real u_branch, Vec2 u, bool radiance);
+    LawSample rough_dielectric_sample(const Material& m, const Frame& side, bool inside, Vec3 wo, Real u_branch, Vec2 u,
+                                      bool radiance);
 
     // The BUDGET of the frosted dielectric's draw (13.3) at cos_o on the side `inside` (the law's integral of
     // f |cos| over both sides, the flux form, base colour 1): the flux `reflected` (the reflection above the

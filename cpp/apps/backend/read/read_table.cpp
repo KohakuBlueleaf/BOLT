@@ -74,7 +74,9 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...", 2, {"ref", "lowpass", "pic"}}, &taken)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv, {"WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...", 2, {"ref", "lowpass", "pic"}},
+            &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional, pictures;
@@ -99,8 +101,8 @@ static int program_main(int argc, char** argv) {
     }
     mean_r /= static_cast<Accum>(ref.size());
     std::printf("error against cost (low-pass sigma %g px; rms over the reference's mean %.5f)\n", sigma, mean_r);
-    std::printf("%-34s %16s %16s %12s %12s %10s\n", "picture", "combined count", "line segments", "low-pass", "rest (noise)",
-                "mean dev");
+    std::printf("%-34s %16s %16s %12s %12s %10s\n", "picture", "combined count", "line segments", "low-pass",
+                "rest (noise)", "mean dev");
     for (const std::string& entry : pictures) {
         const std::size_t colon = entry.find(':');
         const std::string label = entry.substr(0, colon), base = entry.substr(colon + 1);

@@ -26,14 +26,13 @@ namespace bolt {
         // -> OUT + OTHER. Only the last two remain after line substitution.
         constexpr const char* CORRECTION_OUT_PRIVATE = "correction_out_private";
         constexpr const char* CORRECTION_OUT_OTHER = "correction_out_other";
-    }
+    }  // namespace product
 
     // The solution after `order` corrections from `first` (the solve with the source S and the
     // light laid in `laid_in`); `cost` gets the row of the added solves.
     FieldSolution corrected_solution(const std::vector<UnifiedCell>& cells, const Operators& ops,
                                      const AssembledScene& scene, const std::vector<Colour>& S,
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
-                                     const EntryRelation* relation, FieldSolution first, int order,
-                                     StageCost* cost);
+                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost);
 
 }  // namespace bolt

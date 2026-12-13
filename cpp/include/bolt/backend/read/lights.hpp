@@ -84,8 +84,8 @@ namespace bolt {
         // through it first meet).
         // `patch_split`: the per-patch list (ReadInputs::patch_split; 0: none).
         // `direct`: the form of an area lamp's direct term (DirectForm; the default is today's ramp).
-        LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge = true,
-                  int patch_split = 0, DirectOptions direct = DirectOptions{});
+        LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge = true, int patch_split = 0,
+                  DirectOptions direct = DirectOptions{});
 
         // The counts of the direct term's forms so far (all threads).
         DirectCounts direct_counts() const {
@@ -101,8 +101,7 @@ namespace bolt {
         // xw), for a line of weight `weight`: weight x kernel x seen x strength (and the
         // law, and 1 / r^2). `key` keys a choice at an edge. The counts of the look-ups are
         // added to *stats.
-        Colour direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key,
-                      ReadStats* stats) const;
+        Colour direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, ReadStats* stats) const;
 
     private:
         const Carrier& carrier_;
@@ -120,8 +119,8 @@ namespace bolt {
         std::vector<std::vector<std::vector<EdgeField>>> edges_;
         // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
         // whose map answered `t` (1 or 0): t where no change is within the ramp.
-        Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp,
-                  Vec3 xw, Real t, Vec3 normal) const;
+        Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw, Real t,
+                  Vec3 normal) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
         bool edge_ramp_ = true;
@@ -150,9 +149,7 @@ namespace bolt {
             int cell;
             std::uint64_t key;
             std::uint32_t tile;
-            bool operator==(const PatchKey& o) const {
-                return cell == o.cell && key == o.key && tile == o.tile;
-            }
+            bool operator==(const PatchKey& o) const { return cell == o.cell && key == o.key && tile == o.tile; }
         };
         struct PatchKeyHash {
             std::size_t operator()(const PatchKey& k) const {

@@ -76,8 +76,7 @@ namespace bolt {
         Real coverage_at(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point);
         // The share of the surface's own response at a point met from the front or the back:
         // the coverage, 0 where the back of a one-sided surface is met.
-        Real surface_cover(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point,
-                           bool back);
+        Real surface_cover(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point, bool back);
 
         // The surface an event met, decoded from its handle.
         struct MetSurface {
@@ -125,19 +124,16 @@ namespace bolt {
         // above bit 40, for the work budget of a line trapped in glass.
         // `exact_arrival`: the surface lets a line pass straight (a partly covered surface), so the
         // handle keeps the arriving direction exactly and the pass line leaves in it.
-        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along,
-                            bool radiance = false, Real inside_length = 0.0, int chain = 0,
-                            bool exact_arrival = false);
+        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along, bool radiance = false,
+                            Real inside_length = 0.0, int chain = 0, bool exact_arrival = false);
         // The chain of consecutive body events a surface handle holds.
         int chain_of(const Handle& handle);
         // The piece a handle names.
         int piece_of(const Handle& handle);
-        MetSurface met_surface(const Scene& scene, const RegionContent& content,
-                               const Handle& handle);
+        MetSurface met_surface(const Scene& scene, const RegionContent& content, const Handle& handle);
 
         // The i-th line of the event (i < n a ray line, i = n the field-law line).
-        LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i,
-                              Vec2 u);
+        LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i, Vec2 u);
         // The BUDGET of the event's line i (made once) and the law's weight of each draw of `us` before a draw the
         // shading normal drops is zeroed (frontend/common/lobe_budget.hpp): true for a density lobe, with the
         // law's own integral of that part of f cos as its flux (a Lambert surface, the metallic-roughness law's
@@ -156,8 +152,7 @@ namespace bolt {
         Colour surface_lobe_reference(const MetSurface& surface, int i, int n);
         // The field-law part of the response toward a direction or a point, and the
         // segment that leaves the cell.
-        KernelValue surface_kernel(const MetSurface& surface,
-                                   const RegionContent& content, const Toward& to);
+        KernelValue surface_kernel(const MetSurface& surface, const RegionContent& content, const Toward& to);
 
     }  // namespace detail
 

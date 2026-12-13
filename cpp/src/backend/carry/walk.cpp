@@ -34,8 +34,8 @@ namespace bolt {
     namespace {
 
         // What a number of the walk decides (with the event's key).
-        constexpr std::uint64_t PURPOSE_LINE = 100;        // + 2 i, + 2 i + 1
-        constexpr std::uint64_t PURPOSE_CONNECTION = 1000; // + 2 s, + 2 s + 1
+        constexpr std::uint64_t PURPOSE_LINE = 100;           // + 2 i, + 2 i + 1
+        constexpr std::uint64_t PURPOSE_CONNECTION = 1000;    // + 2 s, + 2 s + 1
         constexpr std::uint64_t PURPOSE_LATTICE_PICK = 3100;  // which line of a lobe's lattice goes on
         // What the step and the lines of an event add to a line's key.
         constexpr std::uint64_t KEY_STEP = 0x51ed2701f3a5c2b7ULL;
@@ -75,11 +75,9 @@ namespace bolt {
 
         class Walk {
         public:
-            Walk(const Carrier& carrier, const WalkOptions& options)
-                : carrier_(carrier), options_(options) {
+            Walk(const Carrier& carrier, const WalkOptions& options) : carrier_(carrier), options_(options) {
                 if (options.max_events < 1 || options.max_steps < 1) {
-                    throw std::invalid_argument(
-                        "walk: max_events and max_steps are counts of 1 or more");
+                    throw std::invalid_argument("walk: max_events and max_steps are counts of 1 or more");
                 }
                 for (int c = 0; c < carrier.count(); ++c) {
                     if (carrier.cell(c).source.toward) {
@@ -91,12 +89,9 @@ namespace bolt {
                 }
             }
 
-            Colour sample(const CarryCamera& camera, int i, int j, int s,
-                          Ledger* ledger) const {
-                const std::uint64_t pixel =
-                    static_cast<std::uint64_t>(j) *
-                        static_cast<std::uint64_t>(camera.width) +
-                    static_cast<std::uint64_t>(i);
+            Colour sample(const CarryCamera& camera, int i, int j, int s, Ledger* ledger) const {
+                const std::uint64_t pixel = static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(camera.width) +
+                                            static_cast<std::uint64_t>(i);
                 stream_ = mix64(pixel ^ mix64(options_.stream));
                 sample_ = static_cast<std::uint64_t>(s);
                 Packet p;
@@ -129,8 +124,7 @@ namespace bolt {
 
             // The direct light at the event `a` of cell `e` at the world point xw, for
             // a line of weight p.weight.
-            Colour connect(int e, const Answer& a, Vec3 xw, const Packet& p,
-                           Ledger* ledger) const {
+            Colour connect(int e, const Answer& a, Vec3 xw, const Packet& p, Ledger* ledger) const {
                 const UnifiedCell& E = carrier_.cell(e);
                 Colour sum{};
                 if (!E.rays.kernel) {
@@ -165,14 +159,12 @@ namespace bolt {
                         }
                         jacobian = cosine / (r2 * t.density);
                     }
-                    const KernelValue kv =
-                        E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)});
+                    const KernelValue kv = E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)});
                     if (kv.value.x <= 0.0 && kv.value.y <= 0.0 && kv.value.z <= 0.0) {
                         continue;
                     }
                     ledger->connections += 1;
-                    const Colour T =
-                        segment_transmittance(carrier_, e, kv.leaving, pw, s, p.key);
+                    const Colour T = segment_transmittance(carrier_, e, kv.leaving, pw, s, p.key);
                     if (largest(T) <= 0.0) {
                         ledger->blocked += 1;
                         continue;
@@ -185,8 +177,7 @@ namespace bolt {
             // Whether the emission that `cell` gives a line is counted by the line: not
             // when the last smooth event took it by connection.
             bool counted(const Packet& p, int cell) const {
-                return !(p.connected &&
-                         static_cast<bool>(carrier_.cell(cell).source.toward));
+                return !(p.connected && static_cast<bool>(carrier_.cell(cell).source.toward));
             }
 
             // Carries the line until it ends; the lines an event gives are pushed.
@@ -196,8 +187,7 @@ namespace bolt {
                 for (;;) {
                     if (p.at == Packet::At::EMPTY) {
                         CarrierHit h;
-                        if (!carrier_.first_region(p.point, p.direction, p.cell, p.key,
-                                                   &h)) {
+                        if (!carrier_.first_region(p.point, p.direction, p.cell, p.key, &h)) {
                             // A line that has left every region is the empty space's:
                             // its ray part is asked (start INSIDE); with no empty
                             // space in the arrangement the line ends.
@@ -210,8 +200,7 @@ namespace bolt {
                                 out.key = p.key;
                                 out.rows = false;
                                 out.origin = e.placement.to_local(p.point);
-                                out.direction =
-                                    e.placement.to_local_direction(p.direction);
+                                out.direction = e.placement.to_local_direction(p.direction);
                                 const Answer a = e.rays.answer(out, row);
                                 if (a.kind == Answer::Kind::EMIT) {
                                     if (counted(p, empty_)) {
@@ -238,8 +227,7 @@ namespace bolt {
                         ledger->cut_by_weight += 1;
                         return L;
                     }
-                    if (p.events >= options_.max_events ||
-                        p.steps >= options_.max_steps) {
+                    if (p.events >= options_.max_events || p.steps >= options_.max_steps) {
                         ledger->cut = ledger->cut + p.weight;
                         ledger->cut_by_count += 1;
                         return L;
@@ -281,12 +269,10 @@ namespace bolt {
                     switch (a.kind) {
                         case Answer::Kind::ENDED:
                             // What a cell ended by its work budget is its own entry.
-                            if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 ||
-                                a.unresolved.z > 0.0) {
+                            if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
                                 ledger->unresolved = ledger->unresolved + a.unresolved;
                                 ledger->unresolved_lines += 1;
-                                ledger->absorbed =
-                                    ledger->absorbed + (p.weight - a.unresolved);
+                                ledger->absorbed = ledger->absorbed + (p.weight - a.unresolved);
                                 return L;
                             }
                             ledger->absorbed = ledger->absorbed + p.weight;
@@ -305,8 +291,7 @@ namespace bolt {
                             }
                             p.point = c.placement.to_world(a.point);
                             p.weight = a.weight;
-                            const Across x =
-                                carrier_.across(p.cell, a.face, p.point, p.key);
+                            const Across x = carrier_.across(p.cell, a.face, p.point, p.key);
                             if (x.cell >= 0) {
                                 p.at = Packet::At::ENTER;
                                 p.cell = x.cell;
@@ -332,8 +317,8 @@ namespace bolt {
                     if (c.rays.line) {
                         // The lines that go on, by the rule of the read (goes_on.hpp): every branch, ONE line of a
                         // lobe's lattice (with the lattice's count as its factor), and the field-law line.
-                        std::vector<GoesOn> on = lines_that_go_on(a.lines, a.handle.lattice, true,
-                                                                  uniform(p, PURPOSE_LATTICE_PICK));
+                        std::vector<GoesOn> on =
+                            lines_that_go_on(a.lines, a.handle.lattice, true, uniform(p, PURPOSE_LATTICE_PICK));
                         on.push_back({a.lines, 1.0, false});
                         for (const GoesOn& g : on) {
                             const int i = g.index;
@@ -353,8 +338,8 @@ namespace bolt {
                             // no kernel made none). A line that passes the surface straight (a partly
                             // covered surface's pass line, weight 1 - a) is the line that arrived, still
                             // unturned: it keeps the flag it had (implementation 13.5).
-                            child.connected = (i == a.lines && static_cast<bool>(c.rays.kernel)) ||
-                                              (straight && p.connected);
+                            child.connected =
+                                (i == a.lines && static_cast<bool>(c.rays.kernel)) || (straight && p.connected);
                             child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
                             carried = carried + child.weight;
                             if (sharp_split(a.lines, a.handle.lattice, i)) {
@@ -391,13 +376,13 @@ namespace bolt {
 
     }  // namespace
 
-    Colour carry_sample(const Carrier& carrier, const CarryCamera& camera, int i, int j,
-                        int s, const WalkOptions& options, Ledger* ledger) {
+    Colour carry_sample(const Carrier& carrier, const CarryCamera& camera, int i, int j, int s,
+                        const WalkOptions& options, Ledger* ledger) {
         return Walk(carrier, options).sample(camera, i, j, s, ledger);
     }
 
-    CarryPicture carry_render(const Carrier& carrier, const CarryCamera& camera,
-                              int samples, const WalkOptions& options) {
+    CarryPicture carry_render(const Carrier& carrier, const CarryCamera& camera, int samples,
+                              const WalkOptions& options) {
         CarryPicture out;
         out.width = camera.width;
         out.height = camera.height;
@@ -421,12 +406,9 @@ namespace bolt {
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;
                     const Real var =
-                        samples > 1 ? std::max<Real>(0.0, sq[ch] / samples - m * m) *
-                                          samples / (samples - 1)
-                                    : 0.0;
+                        samples > 1 ? std::max<Real>(0.0, sq[ch] / samples - m * m) * samples / (samples - 1) : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
-                    out.error[static_cast<std::size_t>(3 * p + ch)] =
-                        std::sqrt(var / samples);
+                    out.error[static_cast<std::size_t>(3 * p + ch)] = std::sqrt(var / samples);
                 }
             }
 #pragma omp critical

@@ -19,9 +19,7 @@ namespace bolt {
 
         Vec3 refract(Vec3 d, Vec3 n, Real eta) {
             const Real ci = -dot(d, n);
-            const Real ct = std::sqrt(std::max<Real>(0.0,
-                                                     1.0 - eta * eta
-                                                             * (1.0 - ci * ci)));
+            const Real ct = std::sqrt(std::max<Real>(0.0, 1.0 - eta * eta * (1.0 - ci * ci)));
             return eta * d + (eta * ci - ct) * n;
         }
 
@@ -29,14 +27,10 @@ namespace bolt {
             if (!(F > 0.0)) {
                 return 1;
             }
-            return std::max(1, static_cast<int>(std::ceil(
-                                   std::log(numerics().sharp_chain_cut_weight) /
-                                   std::log(F))));
+            return std::max(1, static_cast<int>(std::ceil(std::log(numerics().sharp_chain_cut_weight) / std::log(F))));
         }
 
-        void chain_exit(Vec3 q, Vec3 d, Vec3 n, Real radius, Real nu, int h,
-                        Vec3* point,
-                        Vec3* direction) {
+        void chain_exit(Vec3 q, Vec3 d, Vec3 n, Real radius, Real nu, int h, Vec3* point, Vec3* direction) {
             Vec3 D = refract(d, n, 1.0 / nu);
             Vec3 p = q;
             for (int k = 1;; ++k) {

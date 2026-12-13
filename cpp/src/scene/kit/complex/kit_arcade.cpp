@@ -44,8 +44,8 @@ namespace bolt {
         Builder::Asset column_a;
         column_a.parts = {{col.stone, stone}, {col.shaft, stone}};
         column_a = exact(column_a, vec(-0.3, 0.0, -0.3), vec(0.3, HC, 0.3));
-        const Builder::Asset arch_a = exact(one(arch_block(P, HA, 0.3, -0.3, 0.3, 128), stone), vec(0.0, 0.0, -0.3),
-                                            vec(P, HA, 0.3));
+        const Builder::Asset arch_a =
+            exact(one(arch_block(P, HA, 0.3, -0.3, 0.3, 128), stone), vec(0.0, 0.0, -0.3), vec(P, HA, 0.3));
         for (int i = 0; i <= N; ++i) {
             b.place(column_a, vec(i * P, 0.0, 0.0), 0, "column_" + std::to_string(i));
             if (i < N) {
@@ -71,7 +71,11 @@ namespace bolt {
         }
         Builder::Asset orb_a;
         orb_a.parts = {{box_shape(vec(-0.2, 0.0, -0.2), vec(0.2, 0.9, 0.2)), stone},
-                       {[] { Shape s; s.add(sphere_shell(vec(0.0, 1.1, 0.0), 0.2, 96, 192)); return s; }(),
+                       {[] {
+                            Shape s;
+                            s.add(sphere_shell(vec(0.0, 1.1, 0.0), 0.2, 96, 192));
+                            return s;
+                        }(),
                         m.glass({1.0, 1.0, 1.0})}};
         orb_a = exact(orb_a, vec(-0.2, 0.0, -0.2), vec(0.2, 1.31, 0.2));
         b.place(orb_a, vec(2.0 * P, 0.0, -0.5 * D), 0, "glass_orb_0");

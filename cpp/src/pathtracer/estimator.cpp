@@ -11,8 +11,7 @@ namespace bolt {
     int choose_by_area(const std::vector<Real>& cdf, Real u) {
         const Real x = u * cdf.back();
         const auto it = std::upper_bound(cdf.begin(), cdf.end(), x);
-        return std::min(static_cast<int>(it - cdf.begin()),
-                        static_cast<int>(cdf.size()) - 1);
+        return std::min(static_cast<int>(it - cdf.begin()), static_cast<int>(cdf.size()) - 1);
     }
 
 }  // namespace bolt

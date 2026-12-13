@@ -56,8 +56,7 @@ namespace bolt {
         // (their power in the shares is still the whole's). With
         // direction_side >= 1 a lattice (positions x positions by direction_side x
         // direction_side lines, `of` the product); with 0 a count of random lines.
-        std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
-                                             int direction_side,
+        std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines, int direction_side,
                                              const std::vector<SourceCarrier>* carriers,
                                              const std::vector<char>* skip = nullptr,
                                              const std::vector<char>* rest = nullptr);
@@ -68,8 +67,8 @@ namespace bolt {
         // The k-th line of a source in the cell's frame: lattice position and
         // direction cells jittered by numbers keyed by (stream, cell, k); with
         // direction_side 0 the number pairs are uniform in [0, 1)^2.
-        Line source_line(const UnifiedCell& cell, const SourcePlan& plan, long k,
-                         int direction_side, std::uint64_t stream);
+        Line source_line(const UnifiedCell& cell, const SourcePlan& plan, long k, int direction_side,
+                         std::uint64_t stream);
 
         // One line of LIGHT in the world.
         struct Packet {
@@ -259,18 +258,16 @@ namespace bolt {
                                       const std::vector<Real>* receiver);
 
         // The sub-cells of every cell with a region (ray_share's beams), in the cells' order.
-        std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier,
-                                                              const AssembledScene& scene);
+        std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier, const AssembledScene& scene);
 
         // The ray share of every record of one stage of a walk (ray_share): the beam is the
         // records of one key (`beam_key`, by record) and one in-face that leave by one out-entry; `receiver`
         // is the spread of what receives each global out-entry's light (null: 0). With
         // `table`, NEEDED's shares are put in it under (key, stage, out-entry, in-face).
-        std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
-                                       const std::vector<int>& beam_key, ShareSetting setting,
-                                       const std::vector<std::unique_ptr<SubCells>>& sub,
-                                       const std::vector<Real>* receiver,
-                                       std::map<std::array<int, 4>, Real>* table, int stage);
+        std::vector<Real> stage_shares(const std::vector<ExitRecord>& records, const std::vector<int>& beam_key,
+                                       ShareSetting setting, const std::vector<std::unique_ptr<SubCells>>& sub,
+                                       const std::vector<Real>* receiver, std::map<std::array<int, 4>, Real>* table,
+                                       int stage);
 
         // The sequences' power by sequence (the source's cell and the cells of the turns)
         // and global in-entry.
@@ -310,9 +307,8 @@ namespace bolt {
             // Without it the lamp side's: every line of an event along a line's heaviest
             // chain, one drawn line an event off it (6.5, the lines of an event).
             Follower(const Carrier& carrier, const AssembledScene& scene,
-                     const std::vector<std::unique_ptr<EntryLocator>>& locators,
-                     const Channels& channels, const LampCounts& counts,
-                     TallyArrays* tally = nullptr);
+                     const std::vector<std::unique_ptr<EntryLocator>>& locators, const Channels& channels,
+                     const LampCounts& counts, TallyArrays* tally = nullptr);
 
             // Follows the line `emitted` (the source's own, in the cell's frame) of the
             // cell `cell`, with its key; the lines of its events too (6.5, 6.6).
@@ -338,8 +334,7 @@ namespace bolt {
             }
             // Follows one line of an in-entry: it enters `cell` through `face` at `st` (the
             // cell's frame), `direction` in the cell's frame, with weight and key.
-            void follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight,
-                              std::uint64_t key);
+            void follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight, std::uint64_t key);
             // Landing row by global unknown (OUT, PRIVATE or IN for a field-only receiver).
             // Also take the ray crossings and the rows' incident light if requested;
             // empty all four parts of the buffer.
@@ -392,13 +387,11 @@ namespace bolt {
             }
             // The fine content of the in-entry a line lands on after leaving `cell` by the face
             // `face` at `st`; 0 where it lands on none or no cell has any.
-            Real landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
-                              std::uint64_t key) const;
+            Real landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction, std::uint64_t key) const;
             // The tally's label (ray_share): the setting, the ray share of each global
             // out-entry for the cells' own lines (the builder's beams; null: none) and the lamp
             // end's (null: none).
-            void set_labels(ShareSetting setting, const ShareTable* cell_share,
-                            const LampShares* lamp_share) {
+            void set_labels(ShareSetting setting, const ShareTable* cell_share, const LampShares* lamp_share) {
                 setting_ = setting;
                 cell_share_ = cell_share;
                 lamp_share_ = lamp_share;
@@ -412,8 +405,8 @@ namespace bolt {
             // or -1 when the line was walked from its origin (or carries no weight): the faces
             // crossed up to that distance are then counted by `cross_first`, or by the walk.
             // `beam` (not null): the footprint the line stands for (a lattice cell's), carried with it.
-            Real follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
-                            int hit_cell, std::uint64_t key, const LatticeBeam* beam = nullptr);
+            Real follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction, int hit_cell, std::uint64_t key,
+                            const LatticeBeam* beam = nullptr);
 
             // A5: a lattice cell's light (`power`: the cell's exact measure times the pencil's
             // radiance) whose centre line (origin, direction, the cell `centre_hit` the map gave)
@@ -427,9 +420,9 @@ namespace bolt {
             // `quad_split_depth` splits) when they do not; below that by the centre line of the
             // part as a point. *limit is where the centre line entered its first cell, or -1
             // (the crossings of its first segment are counted by the caller).
-            bool lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
-                                  Real a0, Real a1, Real b0, Real b1, int centre_hit,
-                                  Vec3 centre_origin, Vec3 centre_direction, Real* limit);
+            bool lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines, Real a0,
+                                  Real a1, Real b0, Real b1, int centre_hit, Vec3 centre_origin, Vec3 centre_direction,
+                                  Real* limit);
 
             // A pencil's line that meets a flat mirror piece with an image pencil is not followed
             // (the image's lines carry what the piece reflects): the part the mirror absorbs,
@@ -448,8 +441,8 @@ namespace bolt {
             // light, other than `hit_cell`, up to `limit` (the distance follow_hit returned),
             // each on the entry the walk's own find gives (the in-entry of the cell the line
             // enters, the out-entry of the cell it leaves), with the weight of the line.
-            void cross_first(const PencilCrossing* from, const PencilCrossing* to, int hit_cell,
-                             Real limit, Vec3 direction, Colour weight);
+            void cross_first(const PencilCrossing* from, const PencilCrossing* to, int hit_cell, Real limit,
+                             Vec3 direction, Colour weight);
 
             // Adds what this follower holds to `out` (its S, laid_in and ledger) and to
             // `sequences` (and the power landed to `landed`) and empties it.
@@ -471,10 +464,10 @@ namespace bolt {
             static void advance_beam(Packet* p, Vec3 from);
             // A5's parts: the landing of a line (nothing booked: the ledger is as it was), a region
             // of a lattice cell laid whole, and a quad of four landings laid (false: not a quad).
-            Landing probe_hit(Colour weight, Vec3 origin, Vec3 direction, int source, int hit_cell,
-                              std::uint64_t key, Real* entry);
-            void lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
-                            Real a0, Real a1, Real b0, Real b1, int depth);
+            Landing probe_hit(Colour weight, Vec3 origin, Vec3 direction, int source, int hit_cell, std::uint64_t key,
+                              Real* entry);
+            void lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines, Real a0, Real a1,
+                            Real b0, Real b1, int depth);
             bool lay_quad(int source, Vec3 origin, Vec3 direction, Colour power, const Landing land[4]);
             // The emission of a pencil source that lies on a face of its own cell is the crossing of
             // that face's out-entry at distance 0, as the cell's own lines count it (start()): `weight`

@@ -157,10 +157,8 @@ namespace bolt {
     // (group_of_column[col], 0 to group_count - 1, a stable order inside a group) with
     // group_begin set. Throws std::invalid_argument on sizes that disagree or a group
     // out of range.
-    SparseBlock make_sparse_block(const std::vector<int>& rows,
-                                  const std::vector<int>& cols,
-                                  const std::vector<Colour>& vals,
-                                  const std::vector<int>& group_of_column,
+    SparseBlock make_sparse_block(const std::vector<int>& rows, const std::vector<int>& cols,
+                                  const std::vector<Colour>& vals, const std::vector<int>& group_of_column,
                                   int group_count);
 
     // The triplets of a block of any stored format (SPARSE as it is; DENSE and LOW_RANK
@@ -187,7 +185,6 @@ namespace bolt {
 
     // y += B x for one block, channels independent, in its own format (APPLY: the
     // cell's callback). An index out of x's or y's range throws std::out_of_range.
-    void apply_block(const Block& block, const std::vector<Colour>& x,
-                     std::vector<Colour>& y);
+    void apply_block(const Block& block, const std::vector<Colour>& x, std::vector<Colour>& y);
 
 }  // namespace bolt

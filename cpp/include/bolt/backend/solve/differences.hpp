@@ -105,8 +105,7 @@ namespace bolt {
     // cell all of whose KEPT blocks are replaced is one light, D_dir 0 exactly, and the
     // in-entries' D_dir (made of the out-entries' lights) follows. A KEPT APPLY block of
     // a chosen cell is not "not readable": it is not applied.
-    void make_differences(const AssembledScene& scene, const Operators& ops,
-                          FieldSolution& solution, DifferenceReport* report = nullptr,
-                          const EntryRelation* relation = nullptr);
+    void make_differences(const AssembledScene& scene, const Operators& ops, FieldSolution& solution,
+                          DifferenceReport* report = nullptr, const EntryRelation* relation = nullptr);
 
 }  // namespace bolt

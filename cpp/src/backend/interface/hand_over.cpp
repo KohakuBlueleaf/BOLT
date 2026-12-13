@@ -6,8 +6,8 @@
 
 namespace bolt {
 
-    std::vector<Real> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
-                                            int m, long* on_boundary) {
+    std::vector<Real> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b, int m,
+                                          long* on_boundary) {
         const int cs = a_to_b ? part.cell_a : part.cell_b;
         const int cr = a_to_b ? part.cell_b : part.cell_a;
         const int Ks = itf.K_of(cs), KKs = Ks * Ks, Kr = itf.K_of(cr), KKr = Kr * Kr;
@@ -17,8 +17,7 @@ namespace bolt {
         for (int k = 0; k < KKs; ++k) {
             for (int b = 0; b < m; ++b) {
                 for (int a = 0; a < m; ++a) {
-                    const Vec2 s{Real((k % Ks + (a + 0.5) / m) / Ks),
-                                 Real((k / Ks + (b + 0.5) / m) / Ks)};
+                    const Vec2 s{Real((k % Ks + (a + 0.5) / m) / Ks), Real((k / Ks + (b + 0.5) / m) / Ks)};
                     const Vec3 w = face_square_direction(from, s, true);
                     const std::vector<std::pair<int, Real>> held = squares_holding(to, w, Kr);
                     if (on_boundary && held.size() > 1) {

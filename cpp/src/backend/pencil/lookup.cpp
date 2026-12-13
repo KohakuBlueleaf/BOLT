@@ -80,8 +80,7 @@ namespace bolt {
                 return Sight::UNSURE;
             }
             const Real slack = numerics().pencil_distance_round * distance;
-            bool own_found = false, own_single = false, own_open = false,
-                 may_stand = false;
+            bool own_found = false, own_single = false, own_open = false, may_stand = false;
             for (int k = 0; k < c.groups; ++k) {
                 const PencilCell::Group& g = c.group[k];
                 if (g.component == own) {
@@ -162,8 +161,7 @@ namespace bolt {
             // the segment crosses it: it blocks when one triangle covers the cell, and
             // may when none does (the line may pass beside the triangle).
             const Vec3 target = pencil_target(v, point);
-            const Real tol =
-                numerics().pencil_distance_round * (length(point) + length(target));
+            const Real tol = numerics().pencil_distance_round * (length(point) + length(target));
             bool may_block = false, may_partial = false;
             // The share of the light that gets through the partly covered surfaces the segment
             // certainly crosses (13.5: the product of 1 - cover).
@@ -174,8 +172,7 @@ namespace bolt {
                 const PencilCell::Plane& pl = c.plane[k];
                 const Real from_target = dot(pl.normal, target) - pl.offset;
                 const Real from_point = dot(pl.normal, point) - pl.offset;
-                const Real scale =
-                    tol + numerics().pencil_distance_round * std::abs(pl.offset);
+                const Real scale = tol + numerics().pencil_distance_round * std::abs(pl.offset);
                 if (std::abs(from_target) <= scale) {
                     r.sight = Sight::UNSURE;
                     r.why = Unsure::ON_PLANE;
@@ -268,8 +265,8 @@ namespace bolt {
         return t_in < t_out && t_out > 0.0 && t_in < len;
     }
 
-    Colour general_transmittance(const Carrier& carrier, int cell, Vec3 point,
-                                 Vec3 target, int target_cell, std::uint64_t key) {
+    Colour general_transmittance(const Carrier& carrier, int cell, Vec3 point, Vec3 target, int target_cell,
+                                 std::uint64_t key) {
         const UnifiedCell& C = carrier.cell(cell);
         const Vec3 span = target - point;
         const Real len = length(span);
@@ -292,8 +289,7 @@ namespace bolt {
         return segment_transmittance(carrier, cell, seg, target, target_cell, key);
     }
 
-    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point,
-                         const PencilTriangleId* own) {
+    LookupResult visible(const PencilMap& map, const Carrier& carrier, Vec3 point, const PencilTriangleId* own) {
         LookupResult r = lookup(map, point, own);
         if (r.sight == Sight::UNSURE) {
             return r;
@@ -313,8 +309,7 @@ namespace bolt {
         std::string out;
         for (int k = 0; k < UNSURE_KINDS; ++k) {
             if (by_reason[k] > 0) {
-                out += (out.empty() ? "" : ", ") +
-                       std::string(unsure_name(static_cast<Unsure>(k))) + " " +
+                out += (out.empty() ? "" : ", ") + std::string(unsure_name(static_cast<Unsure>(k))) + " " +
                        std::to_string(by_reason[k]);
             }
         }
@@ -331,12 +326,10 @@ namespace bolt {
         }
     }
 
-    Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point,
-                          int cell, std::uint64_t key, PencilLookupCounts* counts,
-                          const std::uint64_t* triangle_key) {
+    Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point, int cell, std::uint64_t key,
+                          PencilLookupCounts* counts, const std::uint64_t* triangle_key) {
         const PencilTriangleId id{cell, triangle_key != nullptr ? *triangle_key : 0};
-        const LookupResult r =
-            visible(map, carrier, point, triangle_key != nullptr ? &id : nullptr);
+        const LookupResult r = visible(map, carrier, point, triangle_key != nullptr ? &id : nullptr);
         Visible out;
         out.sight = r.sight;
         out.why = r.why;
@@ -353,19 +346,15 @@ namespace bolt {
             }
         }
         if (r.sight != Sight::UNSURE) {
-            out.transmittance =
-                r.sight == Sight::SEEN ? Colour{r.factor, r.factor, r.factor} : Colour{};
+            out.transmittance = r.sight == Sight::SEEN ? Colour{r.factor, r.factor, r.factor} : Colour{};
             return out;
         }
         const std::size_t w = r.covered ? r.view : 0;
         const PencilView& v = map.pencil.views[w];
         const Vec3 target = pencil_target(v, point);
-        const int target_cell = v.kind == PencilKind::PERSPECTIVE
-                                    ? map.origin_cell[w]
-                                    : carrier.inside(target);
+        const int target_cell = v.kind == PencilKind::PERSPECTIVE ? map.origin_cell[w] : carrier.inside(target);
         out.resolved = true;
-        out.transmittance =
-            general_transmittance(carrier, cell, point, target, target_cell, key);
+        out.transmittance = general_transmittance(carrier, cell, point, target, target_cell, key);
         return out;
     }
 

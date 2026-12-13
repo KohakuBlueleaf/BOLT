@@ -23,8 +23,7 @@ namespace bolt {
     Scene scene_fog(int width, int height) {
         Scene s = room_content("fog");
         s.regions.push_back(box_region("fog", {1.25, 0.0, 1.75}, {2.75, 1.5, 3.25}));
-        s.media.push_back({static_cast<int>(s.regions.size()) - 1, 1.2,
-                           {0.8, 0.8, 0.8}, 0.3, {}});
+        s.media.push_back({static_cast<int>(s.regions.size()) - 1, 1.2, {0.8, 0.8, 0.8}, 0.3, {}});
         s.camera = room_camera(width, height);
         return s;
     }

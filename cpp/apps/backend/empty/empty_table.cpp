@@ -33,10 +33,8 @@ static int program_main(int argc, char** argv) {
     const int n = std::stoi(argv[2]), K = std::stoi(argv[3]);
     const std::string out = argc > 4 && std::string(argv[4]) != "-" ? argv[4] : BOLT_OUT_DIR;
     const int s = argc > 5 ? std::stoi(argv[5]) : 8;
-    const Real c = argc > 6 ? (std::string(argv[6]) == "off"
-                                   ? Real(0.0)
-                                   : static_cast<Real>(std::stod(argv[6])))
-                            : Real(0.5);
+    const Real c =
+        argc > 6 ? (std::string(argv[6]) == "off" ? Real(0.0) : static_cast<Real>(std::stod(argv[6]))) : Real(0.5);
     const std::string base = out + "/" + name + "/n" + std::to_string(n) + "_K" + std::to_string(K);
     const auto t0 = std::chrono::steady_clock::now();
     const Interface itf = read_interface(base + "/interface");
@@ -63,32 +61,31 @@ static int program_main(int argc, char** argv) {
         const Real d = std::fabs(col[e] + t.sink[e] - 1.0);
         worst = std::max<Real>(worst, d);
         // Held in units of the out-entry's leaf (section 4).
-        worst_leaf = std::max(worst_leaf,
-                              d * std::min<Real>(1.0, p.area / itf.cell_area(itf.entry_piece(e))));
+        worst_leaf = std::max(worst_leaf, d * std::min<Real>(1.0, p.area / itf.cell_area(itf.entry_piece(e))));
         lost = std::max<Real>(lost, t.lost[e]);
         sink += t.sink[e];
     }
     std::printf("%s n %d K %d: %d exposed out-entries, %zu values; worst |sum G + sink - 1| "
                 "%.2e, worst lost %.2e, mean sink %.4f; read %.3f s, table %.3f s -> %s\n",
                 name.c_str(), n, K, outs, t.G.vals.size(), worst, lost, sink / outs,
-                std::chrono::duration<Real>(t1 - t0).count(),
-                std::chrono::duration<Real>(t2 - t1).count(), dir.c_str());
+                std::chrono::duration<Real>(t1 - t0).count(), std::chrono::duration<Real>(t2 - t1).count(),
+                dir.c_str());
     const EmptyTable::Counts& k = t.counts;
     std::printf("work: nodes landed %ld (%.2f an out-entry), nodes visited %ld, decision lines %ld, decision "
                 "find_entry calls %ld, faces examined %ld (%.2f a node), fragment splits %ld, receiving pieces "
                 "intersected %ld, sub-directions %ld; values %ld; nodes made by division %ld, at the cap %ld "
                 "(weight %.4f of %d out-entries' squares)\n",
-                k.directions, static_cast<Real>(k.directions) / outs, k.visits, k.decision_lines,
-                k.decision_finds, k.faces_tested,
-                static_cast<Real>(k.faces_tested) / static_cast<Real>(k.directions), k.splits,
-                k.piece_tests, k.sub_directions, k.values, k.strata, k.at_cap,
-                static_cast<Real>(k.cap_weight) / outs, outs);
-    std::printf("hardware: table wall %.3f s = set-up %.3f (serial) + loop %.3f (parallel) + merge %.3f "
-                "(serial); cpu %.3f s, cpu / wall %.2f on %d threads\n",
-                std::chrono::duration<Real>(t2 - t1).count(), k.set_up_seconds, k.loop_seconds,
-                k.merge_seconds, cpu_seconds, std::chrono::duration<Real>(t2 - t1).count() > 0.0
-                    ? cpu_seconds / std::chrono::duration<Real>(t2 - t1).count() : 0.0,
-                omp_get_max_threads());
+                k.directions, static_cast<Real>(k.directions) / outs, k.visits, k.decision_lines, k.decision_finds,
+                k.faces_tested, static_cast<Real>(k.faces_tested) / static_cast<Real>(k.directions), k.splits,
+                k.piece_tests, k.sub_directions, k.values, k.strata, k.at_cap, static_cast<Real>(k.cap_weight) / outs,
+                outs);
+    std::printf(
+        "hardware: table wall %.3f s = set-up %.3f (serial) + loop %.3f (parallel) + merge %.3f "
+        "(serial); cpu %.3f s, cpu / wall %.2f on %d threads\n",
+        std::chrono::duration<Real>(t2 - t1).count(), k.set_up_seconds, k.loop_seconds, k.merge_seconds, cpu_seconds,
+        std::chrono::duration<Real>(t2 - t1).count() > 0.0 ? cpu_seconds / std::chrono::duration<Real>(t2 - t1).count()
+                                                           : 0.0,
+        omp_get_max_threads());
     // The moments' energy: for every exposed out-entry, sum over the in-entries of M plus the sink's and
     // the lost share's moments is 0 (the integral of (y - y_o) over the entry is 0): the worst residual
     // by axis (s, t, x, y), and the worst absolute moment for scale; the stored values.
@@ -96,7 +93,8 @@ static int program_main(int argc, char** argv) {
         std::vector<std::array<Real, 4>> sum(static_cast<std::size_t>(itf.entry_count()), std::array<Real, 4>{});
         for (size_t kk = 0; kk < t.G.vals.size(); ++kk) {
             for (int a = 0; a < 4; ++a) {
-                sum[static_cast<std::size_t>(t.G.cols[kk])][static_cast<std::size_t>(a)] += t.M[kk][static_cast<std::size_t>(a)];
+                sum[static_cast<std::size_t>(t.G.cols[kk])][static_cast<std::size_t>(a)] +=
+                    t.M[kk][static_cast<std::size_t>(a)];
             }
         }
         std::array<Real, 4> residual{}, largest{};

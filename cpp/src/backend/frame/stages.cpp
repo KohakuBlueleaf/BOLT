@@ -27,33 +27,36 @@ namespace bolt {
         stage.name = "lamp end";
         stage.when = When::BEFORE_LOOP;
         stage.needs = {product::CHANNELS};
-        stage.makes = {product::S, product::LAID_IN, product::LAMP_LEDGER, product::LAMP_SEQUENCES,
-                       product::SOURCE_CARRIERS, product::LAMP_SHARES, product::LAMP_CROSSINGS,
+        stage.makes = {product::S,
+                       product::LAID_IN,
+                       product::LAMP_LEDGER,
+                       product::LAMP_SEQUENCES,
+                       product::SOURCE_CARRIERS,
+                       product::LAMP_SHARES,
+                       product::LAMP_CROSSINGS,
                        product::LAMP_INCIDENT};
         const bool maps = counts.pencil_first != PencilFirst::OFF;
         if (maps) {
             stage.makes.push_back(product::LAMP_MAPS);
         }
-        stage.run = [counts, pencils = std::move(pencils), maps, name = stage.name](
-                        StageContext& ctx, StageCost& cost) {
+        stage.run = [counts, pencils = std::move(pencils), maps, name = stage.name](StageContext& ctx,
+                                                                                    StageCost& cost) {
             LampCounts used = counts;
             if (used.lines == 0 && used.lines_a_entry < 1) {
                 used.lines_a_entry = declared_lines_a_entry(ctx.carrier, ctx.scene, ctx.ops.built);
             }
             LampSide side = lamp_side(ctx.carrier, ctx.scene, used, pencils,
-                                      &ctx.products.get<Channels>(product::CHANNELS),
-                                      &ctx.ops.spread, &ctx.ops.fine);
+                                      &ctx.products.get<Channels>(product::CHANNELS), &ctx.ops.spread, &ctx.ops.fine);
             cost.channel = side.ledger.channel;
             cost.lines = side.ledger.lines;
             cost.dispatched = side.ledger.dispatched + side.map_counts.traced_points + side.map_counts.merged_lines;
             cost.dispatch_pilots = side.ledger.pilot_dispatches;
-            cost.segments = side.ledger.steps + side.map_counts.answers +
-                            side.map_counts.empty_stretches;
+            cost.segments = side.ledger.steps + side.map_counts.answers + side.map_counts.empty_stretches;
             cost.events = side.ledger.events;
             cost.draws = side.ledger.line_draws;
             const OpCount unknowns = static_cast<OpCount>(ctx.scene.numbering.unknown_count);
-            cost.stored = {{"S", unknowns}, {"laid_in", unknowns},
-                           {"incident light of the rows (parallel to S)", unknowns}};
+            cost.stored = {
+                {"S", unknowns}, {"laid_in", unknowns}, {"incident light of the rows (parallel to S)", unknowns}};
             cost.note = text("of the segments passes %ld", side.ledger.passes);
             cost.note += text("; event-share pilot: bundles with no record %ld", side.ledger.pilot_unseen_bundles);
             if (side.ledger.asked_lines > 0) {
@@ -69,27 +72,26 @@ namespace bolt {
             }
             if (!side.light_maps.empty()) {
                 const PencilCounts& m = side.map_counts;
-                cost.note += text("; pencil %ld points", side.ledger.pencil_points) +
-                             text(", %ld crossings of the first segments laid", side.ledger.crossings) +
-                             text(", %ld walked from the origin", side.ledger.pencil_fallbacks) +
-                             text("; lattice cells whose lines turn: %ld laid over quads, %ld splits, %ld laid as points",
-                                  side.ledger.quads, side.ledger.quad_splits, side.ledger.quad_points);
+                cost.note +=
+                    text("; pencil %ld points", side.ledger.pencil_points) +
+                    text(", %ld crossings of the first segments laid", side.ledger.crossings) +
+                    text(", %ld walked from the origin", side.ledger.pencil_fallbacks) +
+                    text("; lattice cells whose lines turn: %ld laid over quads, %ld splits, %ld laid as points",
+                         side.ledger.quads, side.ledger.quad_splits, side.ledger.quad_points);
                 if (m.unresolved_lines > 0) {
                     cost.note += text("; map lines ended by a work budget (unresolved): %ld", m.unresolved_lines);
                 }
                 if (used.pencil_first == PencilFirst::RASTER) {
                     // The map by raster: geometric operations, no line.
-                    cost.geometric = {
-                        {"map triangles submitted", static_cast<OpCount>(m.triangles_submitted)},
-                        {"map lattice points tested", static_cast<OpCount>(m.points_tested)},
-                        {"map lattice points covered", static_cast<OpCount>(m.points_covered)},
-                        {"map edges looked up", static_cast<OpCount>(m.edges_looked_up)},
-                        {"map face triangles (crossings)", static_cast<OpCount>(m.face_triangles)},
-                        {"map face lattice points tested", static_cast<OpCount>(m.face_points_tested)},
-                        {"map face lattice points covered",
-                         static_cast<OpCount>(m.face_points_covered)}};
-                    cost.note += text("; map by raster, lines merged %ld (answers %ld)",
-                                      m.merged_lines, m.merged_answers);
+                    cost.geometric = {{"map triangles submitted", static_cast<OpCount>(m.triangles_submitted)},
+                                      {"map lattice points tested", static_cast<OpCount>(m.points_tested)},
+                                      {"map lattice points covered", static_cast<OpCount>(m.points_covered)},
+                                      {"map edges looked up", static_cast<OpCount>(m.edges_looked_up)},
+                                      {"map face triangles (crossings)", static_cast<OpCount>(m.face_triangles)},
+                                      {"map face lattice points tested", static_cast<OpCount>(m.face_points_tested)},
+                                      {"map face lattice points covered", static_cast<OpCount>(m.face_points_covered)}};
+                    cost.note +=
+                        text("; map by raster, lines merged %ld (answers %ld)", m.merged_lines, m.merged_answers);
                 } else {
                     cost.note += text("; map by lines: answers %ld, empty stretches %ld, cells "
                                       "crossed %ld",
@@ -129,9 +131,8 @@ namespace bolt {
             const long from_lamp = static_cast<long>(lamp_maps.size());
             PencilCounts made;
             std::vector<LampSide::LightMap> all = read_light_maps(
-                ctx.carrier, ctx.scene, counts,
-                ctx.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS), std::move(lamp_maps),
-                &made);
+                ctx.carrier, ctx.scene, counts, ctx.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS),
+                std::move(lamp_maps), &made);
             cost.dispatched = made.traced_points + made.merged_lines;
             cost.geometric = {{"map triangles submitted", static_cast<OpCount>(made.triangles_submitted)},
                               {"map lattice points tested", static_cast<OpCount>(made.points_tested)},
@@ -148,16 +149,13 @@ namespace bolt {
         Stage stage;
         stage.name = "kept relation";
         stage.when = When::BEFORE_LOOP;
-        stage.needs = {product::SCENE, product::OPERATORS, product::CARRIER,
-                       product::KEPT_CELLS, product::CHANNELS};
+        stage.needs = {product::SCENE, product::OPERATORS, product::CARRIER, product::KEPT_CELLS, product::CHANNELS};
         stage.makes = {product::KEPT_RELATION};
         stage.run = [name = stage.name, counts](StageContext& ctx, StageCost& cost) {
-            const std::vector<char>& chosen =
-                ctx.products.get<std::vector<char>>(product::KEPT_CELLS);
+            const std::vector<char>& chosen = ctx.products.get<std::vector<char>>(product::KEPT_CELLS);
             KeptLedger ledger;
-            EntryRelation relation =
-                exit_relation(ctx.carrier, ctx.scene, ctx.ops, chosen, counts, &ledger,
-                              &ctx.products.get<Channels>(product::CHANNELS));
+            EntryRelation relation = exit_relation(ctx.carrier, ctx.scene, ctx.ops, chosen, counts, &ledger,
+                                                   &ctx.products.get<Channels>(product::CHANNELS));
             // The ledger per unit flux of every in-entry, summed with the in-entries'
             // measures: what a field of one radiance in every in-entry of the chosen
             // cells does (shares of the emitted flux).
@@ -188,9 +186,7 @@ namespace bolt {
                 laid = laid + m * ledger.laid_in[e];
             }
             const Real total = emitted.x + emitted.y + emitted.z;
-            const auto share = [total](Colour c) {
-                return total > 0.0 ? 100.0 * (c.x + c.y + c.z) / total : Real(0);
-            };
+            const auto share = [total](Colour c) { return total > 0.0 ? 100.0 * (c.x + c.y + c.z) / total : Real(0); };
             char buffer[480];
             std::snprintf(buffer, sizeof buffer,
                           "of the segments passes %ld; of a uniform field's flux: retained by home operator "
@@ -198,24 +194,22 @@ namespace bolt {
                           "%.2f%%, cut %.2f%%, unresolved (incl. unsupported first rays) %.6g%%, lost %.6g%%, "
                           "laid on a cell with no ray part %.2f%%, landed %.2f%% "
                           "(assigned to G, D + R where split, not exit flux: %.2f%%)",
-                          ledger.passes, share(dropped), share(absorbed), share(sink), share(cut),
-                          share(unresolved), share(lost), share(laid), share(landed), share(kept));
+                          ledger.passes, share(dropped), share(absorbed), share(sink), share(cut), share(unresolved),
+                          share(lost), share(laid), share(landed), share(kept));
             cost.note = buffer;
             {
                 // G (the in-entries) and H (the private unknowns) side by side: the share of an entry's
                 // (or unknown's) flux that goes on as lines, summed over each, per unit of each, mean of
                 // the channels.
                 char g_note[160];
-                std::snprintf(g_note, sizeof g_note,
-                              "; kept, summed per unit of each unknown, G (in-entries) %.4g",
+                std::snprintf(g_note, sizeof g_note, "; kept, summed per unit of each unknown, G (in-entries) %.4g",
                               static_cast<double>((g_kept.x + g_kept.y + g_kept.z) / 3.0));
                 cost.note += g_note;
             }
             if (ctx.scene.numbering.unknown_count > ctx.scene.numbering.entry_count) {
                 // H: the share of the private unknowns' exits that goes on as lines (a unit of each).
                 char h_note[160];
-                std::snprintf(h_note, sizeof h_note,
-                              ", H (the private unknowns' exits as lines) %.4g",
+                std::snprintf(h_note, sizeof h_note, ", H (the private unknowns' exits as lines) %.4g",
                               static_cast<double>((h_kept.x + h_kept.y + h_kept.z) / 3.0));
                 cost.note += h_note;
             }
@@ -242,25 +236,23 @@ namespace bolt {
         stage.run = [name = stage.name](StageContext& ctx, StageCost& cost) {
             FieldSolution& solution = ctx.products.get<FieldSolution>(product::SOLUTION);
             DifferenceReport report;
-            const EntryRelation* relation =
-                ctx.products.has(product::KEPT_RELATION)
-                    ? &ctx.products.get<EntryRelation>(product::KEPT_RELATION)
-                    : nullptr;
+            const EntryRelation* relation = ctx.products.has(product::KEPT_RELATION)
+                                                ? &ctx.products.get<EntryRelation>(product::KEPT_RELATION)
+                                                : nullptr;
             make_differences(ctx.scene, ctx.ops, solution, &report, relation);
             cost.entries = ctx.scene.numbering.entry_count;
             cost.matrices = {{"the KEPT blocks' values", 0, 0, static_cast<OpCount>(report.kept_values)},
                              {"the transport (two passes)", 0, 0, static_cast<OpCount>(report.transport_values)},
                              {"the first differences", 0, 0, static_cast<OpCount>(report.first_differences)}};
             cost.stored = {{"d_pos and d_dir", 2 * static_cast<OpCount>(ctx.scene.numbering.entry_count)}};
-            cost.note = text("overfilled %ld, unreadable %ld, laid light unplaced %ld",
-                             report.overfilled, report.unreadable, report.laid_unplaced);
+            cost.note = text("overfilled %ld, unreadable %ld, laid light unplaced %ld", report.overfilled,
+                             report.unreadable, report.laid_unplaced);
             ctx.products.make(product::DIFFERENCES, report, name);
         };
         return stage;
     }
 
-    Stage particle_tally_stage(const TallyCounts& counts,
-                               const std::vector<std::vector<int>>& blocks) {
+    Stage particle_tally_stage(const TallyCounts& counts, const std::vector<std::vector<int>>& blocks) {
         Stage stage;
         stage.name = "particle tally";
         stage.when = When::AFTER_LOOP;
@@ -268,8 +260,7 @@ namespace bolt {
         stage.makes = {product::PARTICLE_TALLY};
         stage.run = [counts, blocks, name = stage.name](StageContext& ctx, StageCost& cost) {
             ParticleTally tally =
-                particle_tally(ctx.carrier, ctx.scene, counts, blocks,
-                               &ctx.products.get<Channels>(product::CHANNELS));
+                particle_tally(ctx.carrier, ctx.scene, counts, blocks, &ctx.products.get<Channels>(product::CHANNELS));
             cost.channel = tally.ledger.channel;
             cost.lines = tally.ledger.lines;
             cost.dispatched = tally.ledger.dispatched;

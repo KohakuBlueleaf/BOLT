@@ -43,8 +43,7 @@ namespace bolt {
     static_assert(sizeof(StoredCrossing) == 40, "the file's record is 40 bytes");
 
     // The flags of a record.
-    constexpr std::uint8_t STORED_INTO = 1, STORED_SCATTERED = 2, STORED_ENVIRONMENT = 4,
-                           STORED_BORN_HERE = 8;
+    constexpr std::uint8_t STORED_INTO = 1, STORED_SCATTERED = 2, STORED_ENVIRONMENT = 4, STORED_BORN_HERE = 8;
 
     // A crossing as the file holds it, and back (the point in the world, the particle's
     // number and the visit's record left at their defaults), and the crossing a store

@@ -38,15 +38,13 @@ namespace bolt {
         // to an out-entry is kernel(in, out) x measure(out); so the kernel is a density
         // per measure that a finer entry does not change, and kernel(in, out) =
         // kernel(reverse of out, reverse of in) is the reciprocity.
-        using Kernel = std::function<Colour(const TableEntry& in,
-                                            const TableEntry& out)>;
+        using Kernel = std::function<Colour(const TableEntry& in, const TableEntry& out)>;
 
         // The cell of the region with n positions and K x K squares, given by triplets
         // on its own entries. Throws std::invalid_argument for an index out of range or
         // a value below 0. `arrival` says how the light arrives at an out-entry (MIXED:
         // one light over the entry; KEPT: each column keeps its radiance on its share).
-        static TableCell from_triplets(const Region& region, int n, int K,
-                                       std::vector<Triplet> triplets,
+        static TableCell from_triplets(const Region& region, int n, int K, std::vector<Triplet> triplets,
                                        Arrival arrival = Arrival::MIXED);
         // The same given by a kernel evaluated on the entries the cell is bound to.
         static TableCell from_kernel(const Region& region, int n, int K, Kernel kernel,
@@ -68,8 +66,7 @@ namespace bolt {
 
     private:
         struct State;
-        static std::shared_ptr<State> make_state(const Region& region, int n, int K,
-                                                 Arrival arrival);
+        static std::shared_ptr<State> make_state(const Region& region, int n, int K, Arrival arrival);
         std::shared_ptr<State> state_;
     };
 

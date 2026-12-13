@@ -6,8 +6,7 @@
 
 namespace bolt {
 
-    std::vector<AssemblyCell> assembly_cells(const Scene& scene, int n, int K,
-                                             const std::vector<CellCounts>& counts) {
+    std::vector<AssemblyCell> assembly_cells(const Scene& scene, int n, int K, const std::vector<CellCounts>& counts) {
         const MeshIndex meshes = mesh_index(scene.triangles);
         const Ownership own = own_scene(scene);
         std::vector<AssemblyCell> cells;
@@ -25,8 +24,7 @@ namespace bolt {
         return cells;
     }
 
-    Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts) {
+    Interface build_interface(const Scene& scene, int n, int K, const std::vector<CellCounts>& counts) {
         Interface itf = build_interface(assembly_cells(scene, n, K, counts));
         itf.n = n;
         itf.K = K;

@@ -72,8 +72,7 @@ namespace bolt {
 
     // The arrangement of that name (the list above); std::invalid_argument for
     // another.
-    Arrangement make_arrangement(const std::string& name, int width, int height,
-                                 const ArrangementCounts& counts);
+    Arrangement make_arrangement(const std::string& name, int width, int height, const ArrangementCounts& counts);
 
     // An arrangement through the back end's first stages: its cells bound to the
     // assembly's entries (`scene.cell_entries`, cut where cells touch), their field

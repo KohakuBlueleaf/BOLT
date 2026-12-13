@@ -49,10 +49,8 @@ namespace bolt {
         // Throws std::invalid_argument for a material that emits or has a texture (an
         // emitter is the emitter kind; a texture needs the point's uv), a face out of
         // range, a sphere not inside the region, an index below 1.
-        static AnalyticCell plane(const Region& region, int n, int K,
-                                  const PlaneSurface& surface);
-        static AnalyticCell sphere(const Region& region, int n, int K,
-                                   const SphereSurface& surface);
+        static AnalyticCell plane(const Region& region, int n, int K, const PlaneSurface& surface);
+        static AnalyticCell sphere(const Region& region, int n, int K, const SphereSurface& surface);
 
         // The unified cell: the region (n positions, K x K squares), the exact ray
         // part, the declaration RAYS_ONLY, no source; identical cells have one content

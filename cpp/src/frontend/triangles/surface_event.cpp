@@ -30,14 +30,12 @@ namespace bolt {
 
             std::uint64_t quantise(Real x) {
                 const Real clamped = std::clamp<Real>(x, -1.0, 1.0);
-                return static_cast<std::uint64_t>(
-                    std::llround((clamped + 1.0) * 0.5 * FIXED_ONE));
+                return static_cast<std::uint64_t>(std::llround((clamped + 1.0) * 0.5 * FIXED_ONE));
             }
             // A barycentric coordinate lies in [0, 1] up to rounding: [-1, 2] on 32 bits.
             std::uint64_t quantise_barycentric(Real b) {
                 const Real clamped = std::clamp<Real>(b, -1.0, 2.0);
-                return static_cast<std::uint64_t>(
-                    std::llround((clamped + 1.0) / 3.0 * FIXED_ONE));
+                return static_cast<std::uint64_t>(std::llround((clamped + 1.0) / 3.0 * FIXED_ONE));
             }
             Real dequantise_barycentric(std::uint64_t q) {
                 return static_cast<Real>(q) / FIXED_ONE * 3.0 - 1.0;
@@ -65,8 +63,7 @@ namespace bolt {
 
             // The material's base colour at the point (the scene's texture where it has
             // one): the one place the kind asks it.
-            Colour base_of(const Scene& scene, const RegionContent& content,
-                           const Piece& pc, Vec3 point) {
+            Colour base_of(const Scene& scene, const RegionContent& content, const Piece& pc, Vec3 point) {
                 const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
                 if (m.base_texture < 0) {
                     return m.rho;
@@ -93,12 +90,10 @@ namespace bolt {
                 if (is_rough_dielectric(m)) {
                     return SurfaceKind::FROSTED;
                 }
-                throw std::invalid_argument(
-                    "a transmitting surface that is neither the smooth nor the frosted "
-                    "dielectric is not built");
+                throw std::invalid_argument("a transmitting surface that is neither the smooth nor the frosted "
+                                            "dielectric is not built");
             }
-            return m.gltf ? SurfaceKind::ROUGH
-                          : (m.mirror ? SurfaceKind::MIRROR : SurfaceKind::LAMBERT);
+            return m.gltf ? SurfaceKind::ROUGH : (m.mirror ? SurfaceKind::MIRROR : SurfaceKind::LAMBERT);
         }
 
         bool transmits(SurfaceKind kind) {
@@ -120,8 +115,7 @@ namespace bolt {
             LineLayout l;
             const SurfaceKind kind = surface_kind(m);
             if (m.coat.present() && kind != SurfaceKind::LAMBERT && kind != SurfaceKind::ROUGH) {
-                throw std::invalid_argument(
-                    "a clear coat over a mirror or a dielectric is not built");
+                throw std::invalid_argument("a clear coat over a mirror or a dielectric is not built");
             }
             l.base = ray_line_count(kind);
             l.coat = m.coat.present();
@@ -152,20 +146,17 @@ namespace bolt {
 
             // The clear coat of a material at a point: its factor and roughness, each times
             // its texture's channel there.
-            Coat coat_of(const Scene& scene, const Material& m, const Piece& pc, Vec3 origin,
-                         Vec3 point) {
+            Coat coat_of(const Scene& scene, const Material& m, const Piece& pc, Vec3 origin, Vec3 point) {
                 Coat c{m.coat.factor, m.coat.roughness};
                 if (m.coat.factor_texture >= 0 || m.coat.roughness_texture >= 0) {
                     const Vec2 uv = uv_at(scene, pc, origin, point);
                     if (m.coat.factor_texture >= 0) {
-                        c.factor *= texture_channel(
-                            scene.textures[static_cast<std::size_t>(m.coat.factor_texture)], uv,
-                            Channel::RED);
+                        c.factor *= texture_channel(scene.textures[static_cast<std::size_t>(m.coat.factor_texture)], uv,
+                                                    Channel::RED);
                     }
                     if (m.coat.roughness_texture >= 0) {
                         c.roughness *= texture_channel(
-                            scene.textures[static_cast<std::size_t>(m.coat.roughness_texture)],
-                            uv, Channel::GREEN);
+                            scene.textures[static_cast<std::size_t>(m.coat.roughness_texture)], uv, Channel::GREEN);
                     }
                 }
                 return c;
@@ -177,8 +168,8 @@ namespace bolt {
             // where the triangle is flat and has no map, or where the result is the front
             // normal itself (a flat map, no frame): the point has no shading normal and its
             // event is the unshaded one, bit for bit.
-            bool shading_normal_at(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point,
-                                   Vec3 front, Vec3* out) {
+            bool shading_normal_at(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point, Vec3 front,
+                                   Vec3* out) {
                 const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
                 const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
                 if (!t.smooth() && !m.normal.present()) {
@@ -192,16 +183,12 @@ namespace bolt {
                 }
                 if (m.normal.present()) {
                     const Vec2 uv = w0 * t.uv[0] + b.x * t.uv[1] + b.y * t.uv[2];
-                    const Vec3 tangent =
-                        w0 * t.tangent[0] + b.x * t.tangent[1] + b.y * t.tangent[2];
-                    const Real sign = w0 * t.tangent_w[0] + b.x * t.tangent_w[1] +
-                                      b.y * t.tangent_w[2];
+                    const Vec3 tangent = w0 * t.tangent[0] + b.x * t.tangent[1] + b.y * t.tangent[2];
+                    const Real sign = w0 * t.tangent_w[0] + b.x * t.tangent_w[1] + b.y * t.tangent_w[2];
                     const Texture& tex = scene.textures[static_cast<std::size_t>(m.normal.texture)];
-                    const Colour texel{texture_channel(tex, uv, Channel::RED),
-                                       texture_channel(tex, uv, Channel::GREEN),
+                    const Colour texel{texture_channel(tex, uv, Channel::RED), texture_channel(tex, uv, Channel::GREEN),
                                        texture_channel(tex, uv, Channel::BLUE)};
-                    n = mapped_normal(tangent_frame(n, tangent, sign, t.p, t.uv), texel,
-                                      m.normal.scale);
+                    n = mapped_normal(tangent_frame(n, tangent, sign, t.p, t.uv), texel, m.normal.scale);
                 }
                 *out = n;
                 return n.x != front.x || n.y != front.y || n.z != front.z;
@@ -209,8 +196,7 @@ namespace bolt {
 
         }  // namespace
 
-        Real surface_cover(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point,
-                           bool back) {
+        Real surface_cover(const Scene& scene, const Piece& pc, Vec3 origin, Vec3 point, bool back) {
             const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
             const bool dead = back && !scene.triangles[static_cast<std::size_t>(pc.triangle)].two_sided &&
                               !transmits(surface_kind(m));
@@ -224,9 +210,8 @@ namespace bolt {
             }
             Real alpha = law.factor;
             if (law.texture >= 0) {
-                alpha = surface_alpha(
-                    law, texture_channel(scene.textures[static_cast<std::size_t>(law.texture)],
-                                         uv_at(scene, pc, origin, point), Channel::ALPHA));
+                alpha = surface_alpha(law, texture_channel(scene.textures[static_cast<std::size_t>(law.texture)],
+                                                           uv_at(scene, pc, origin, point), Channel::ALPHA));
             }
             return coverage(law, alpha);
         }
@@ -247,7 +232,8 @@ namespace bolt {
             constexpr Real BARY_LOW = -0.0625, BARY_SPAN = 1.125;
             std::uint64_t quantise_bary18(Real b) {
                 const Real clamped = std::clamp<Real>(b, BARY_LOW, BARY_LOW + BARY_SPAN);
-                return static_cast<std::uint64_t>(std::llround((clamped - BARY_LOW) / BARY_SPAN * static_cast<Real>(BARY_STEPS)));
+                return static_cast<std::uint64_t>(
+                    std::llround((clamped - BARY_LOW) / BARY_SPAN * static_cast<Real>(BARY_STEPS)));
             }
             Real dequantise_bary18(std::uint64_t q) {
                 return BARY_LOW + static_cast<Real>(q) / static_cast<Real>(BARY_STEPS) * BARY_SPAN;
@@ -261,14 +247,13 @@ namespace bolt {
             return static_cast<int>((handle.word[0] >> CHAIN_SHIFT) & CHAIN_MASK);
         }
 
-        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along,
-                            bool radiance, Real inside_length, int chain, bool exact_arrival) {
+        Handle pack_surface(const Piece& pc, int piece, bool back, Vec3 point, Vec3 along, bool radiance,
+                            Real inside_length, int chain, bool exact_arrival) {
             const Vec2 b = barycentric(pc.p, point);
             Handle h;
             h.word[0] = static_cast<std::uint64_t>(static_cast<std::uint32_t>(piece)) |
                         (back ? (std::uint64_t(1) << 32) : 0) |
-                        ((static_cast<std::uint64_t>(std::max(chain, 0)) & CHAIN_MASK)
-                         << CHAIN_SHIFT);
+                        ((static_cast<std::uint64_t>(std::max(chain, 0)) & CHAIN_MASK) << CHAIN_SHIFT);
             // A surface that lets a line pass straight (a partly covered surface) hands the line on
             // in the direction it was GIVEN: the three components, bit for bit (the pass contract:
             // the walk takes a continuation for a pass only if its three components equal the
@@ -278,16 +263,14 @@ namespace bolt {
             // in its plane) share word 0.
             if (exact_arrival && chain <= 0 && static_cast<std::uint64_t>(piece) <= EXACT_PIECE_MASK) {
                 const std::uint64_t qx = quantise_bary18(b.x), qy = quantise_bary18(b.y);
-                h.word[0] = (static_cast<std::uint64_t>(piece) & EXACT_PIECE_MASK) |
-                            ((qx & 0xffu) << 24) | (back ? (std::uint64_t(1) << 32) : 0) | EXACT_ARRIVAL |
-                            ((qx >> 8) << 35) | (qy << 45);
+                h.word[0] = (static_cast<std::uint64_t>(piece) & EXACT_PIECE_MASK) | ((qx & 0xffu) << 24) |
+                            (back ? (std::uint64_t(1) << 32) : 0) | EXACT_ARRIVAL | ((qx >> 8) << 35) | (qy << 45);
                 std::memcpy(&h.word[1], &along.x, sizeof(Real));
                 std::memcpy(&h.word[2], &along.y, sizeof(Real));
                 std::memcpy(&h.word[3], &along.z, sizeof(Real));
                 return h;
             }
-            const std::uint64_t arrival =
-                (quantise(dot(along, pc.frame.t1)) << 32) | quantise(dot(along, pc.frame.t2));
+            const std::uint64_t arrival = (quantise(dot(along, pc.frame.t1)) << 32) | quantise(dot(along, pc.frame.t2));
             if (!pc.two_sided) {
                 std::memcpy(&h.word[1], &b.x, sizeof(Real));
                 std::memcpy(&h.word[2], &b.y, sizeof(Real));
@@ -308,8 +291,7 @@ namespace bolt {
             return static_cast<int>(static_cast<std::uint32_t>(handle.word[0]));
         }
 
-        MetSurface met_surface(const Scene& scene, const RegionContent& content,
-                               const Handle& handle) {
+        MetSurface met_surface(const Scene& scene, const RegionContent& content, const Handle& handle) {
             MetSurface s;
             s.piece = piece_of(handle);
             s.back = ((handle.word[0] >> 32) & 1u) != 0;
@@ -350,13 +332,13 @@ namespace bolt {
             s.kind = surface_kind(s.material);
             s.layout = line_layout(s.material);
             const Real cover = coverage_at(scene, pc, content.origin(), s.point);
-            const bool dead = s.back && !scene.triangles[static_cast<std::size_t>(pc.triangle)].two_sided &&
-                              !transmits(s.kind);
+            const bool dead =
+                s.back && !scene.triangles[static_cast<std::size_t>(pc.triangle)].two_sided && !transmits(s.kind);
             s.cover = dead ? 0.0 : cover;
             s.pass = s.layout.straight ? 1.0 - cover : 0.0;
             if (s.layout.coat) {
-                s.coat = coat_of(scene, scene.materials[static_cast<std::size_t>(pc.material)], pc,
-                                 content.origin(), s.point);
+                s.coat = coat_of(scene, scene.materials[static_cast<std::size_t>(pc.material)], pc, content.origin(),
+                                 s.point);
             }
             // A shading normal (smooth triangle, normal map) gives the law its frame (13.4): the
             // diffuse normal for a Lambert surface with no coat, the glossy one for every other
@@ -366,108 +348,100 @@ namespace bolt {
             if (shading_normal_at(scene, pc, content.origin(), s.point, pc.frame.m, &shading)) {
                 const ShadingNormals sn = shading_normals(s.side.m, shading, -1.0 * s.along);
                 s.shaded = true;
-                s.law = frame_about_normal(s.kind == SurfaceKind::LAMBERT && !s.layout.coat
-                                               ? sn.diffuse
-                                               : sn.glossy);
+                s.law = frame_about_normal(s.kind == SurfaceKind::LAMBERT && !s.layout.coat ? sn.diffuse : sn.glossy);
             }
             return s;
         }
 
         namespace {
 
-        // The surface's own line i (< the base's ray lines, else its field-law line), in the frame
-        // of the law's normal.
-        LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
-            LineDraw d;
-            d.origin = s.point;
-            const Vec3 n = s.law.m;
-            const auto cosine_draw = [&] {
-                d.direction = s.shaded ? lambert_direction(s.law, false, u)
-                                       : lambert_direction(s.front, s.back, u);
-                d.density = dot(d.direction, n) / PI;
-            };
-            switch (s.kind) {
-                case SurfaceKind::LAMBERT:
-                    cosine_draw();
-                    d.weight = s.material.rho;
-                    return d;
-                case SurfaceKind::MIRROR:
-                    if (i == 0) {
-                        d.direction = s.along - (2.0 * dot(s.along, n)) * n;
+            // The surface's own line i (< the base's ray lines, else its field-law line), in the frame
+            // of the law's normal.
+            LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
+                LineDraw d;
+                d.origin = s.point;
+                const Vec3 n = s.law.m;
+                const auto cosine_draw = [&] {
+                    d.direction = s.shaded ? lambert_direction(s.law, false, u) : lambert_direction(s.front, s.back, u);
+                    d.density = dot(d.direction, n) / PI;
+                };
+                switch (s.kind) {
+                    case SurfaceKind::LAMBERT:
+                        cosine_draw();
                         d.weight = s.material.rho;
-                        d.density = 1.0;
-                    } else {
-                        cosine_draw();
-                    }
-                    return d;
-                case SurfaceKind::GLASS: {
-                    const bool inside = s.back;
-                    const Real ior = s.material.ior;
-                    const DielectricInterface di = dielectric_interface(
-                        s.along, n, inside ? ior : 1.0, inside ? 1.0 : ior);
-                    const Colour volume = inside ? volume_factor(s.material, s.inside_length)
-                                                 : Colour{1.0, 1.0, 1.0};
-                    d.density = 1.0;
-                    if (i == 0) {
-                        d.direction = di.reflected;
-                        d.weight = di.fresnel * volume;
-                    } else if (i == 1) {
-                        d.direction = di.total ? di.reflected : di.refracted;
-                        if (!di.total) {
-                            d.weight = ((1.0 - di.fresnel) *
-                                        refraction_weight(s.material, inside ? ior : 1.0,
-                                                          inside ? 1.0 : ior, s.radiance)) *
-                                       volume;
+                        return d;
+                    case SurfaceKind::MIRROR:
+                        if (i == 0) {
+                            d.direction = s.along - (2.0 * dot(s.along, n)) * n;
+                            d.weight = s.material.rho;
+                            d.density = 1.0;
+                        } else {
+                            cosine_draw();
                         }
-                    } else {
-                        cosine_draw();
-                    }
-                    return d;
-                }
-                case SurfaceKind::FROSTED: {
-                    if (i != 0) {
-                        cosine_draw();
+                        return d;
+                    case SurfaceKind::GLASS: {
+                        const bool inside = s.back;
+                        const Real ior = s.material.ior;
+                        const DielectricInterface di =
+                            dielectric_interface(s.along, n, inside ? ior : 1.0, inside ? 1.0 : ior);
+                        const Colour volume =
+                            inside ? volume_factor(s.material, s.inside_length) : Colour{1.0, 1.0, 1.0};
+                        d.density = 1.0;
+                        if (i == 0) {
+                            d.direction = di.reflected;
+                            d.weight = di.fresnel * volume;
+                        } else if (i == 1) {
+                            d.direction = di.total ? di.reflected : di.refracted;
+                            if (!di.total) {
+                                d.weight = ((1.0 - di.fresnel) * refraction_weight(s.material, inside ? ior : 1.0,
+                                                                                   inside ? 1.0 : ior, s.radiance)) *
+                                           volume;
+                            }
+                        } else {
+                            cosine_draw();
+                        }
                         return d;
                     }
-                    const Real branch =
-                        keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
-                    const LawSample draw = rough_dielectric_sample(
-                        s.material, s.law, s.back, -1.0 * s.along, branch, u, s.radiance);
-                    d.direction = draw.direction;
-                    d.density = draw.pdf;
-                    d.weight = draw.weight * (s.back ? volume_factor(s.material, s.inside_length)
-                                                     : Colour{1.0, 1.0, 1.0});
-                    return d;
-                }
-                case SurfaceKind::ROUGH: {
-                    const Vec3 wo = -1.0 * s.along;
-                    if (i == 0) {
-                        const Real lobe =
-                            keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
+                    case SurfaceKind::FROSTED: {
+                        if (i != 0) {
+                            cosine_draw();
+                            return d;
+                        }
+                        const Real branch = keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
                         const LawSample draw =
-                            rough_sample(s.material, s.law, wo, lobe, u);
+                            rough_dielectric_sample(s.material, s.law, s.back, -1.0 * s.along, branch, u, s.radiance);
                         d.direction = draw.direction;
                         d.density = draw.pdf;
-                        if (draw.pdf > 0.0) {
-                            // The ray line carries the law's reflected part, f - f_d, made as a
-                            // sum of its own terms (each non-negative): never a difference, so
-                            // no rounding clip and no energy added.
-                            const Real cosine = dot(draw.direction, n);
-                            d.weight = (cosine / draw.pdf) *
-                                       rough_response(s.material, s.law, wo, draw.direction)
-                                           .reflected;
+                        d.weight =
+                            draw.weight * (s.back ? volume_factor(s.material, s.inside_length) : Colour{1.0, 1.0, 1.0});
+                        return d;
+                    }
+                    case SurfaceKind::ROUGH: {
+                        const Vec3 wo = -1.0 * s.along;
+                        if (i == 0) {
+                            const Real lobe = keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
+                            const LawSample draw = rough_sample(s.material, s.law, wo, lobe, u);
+                            d.direction = draw.direction;
+                            d.density = draw.pdf;
+                            if (draw.pdf > 0.0) {
+                                // The ray line carries the law's reflected part, f - f_d, made as a
+                                // sum of its own terms (each non-negative): never a difference, so
+                                // no rounding clip and no energy added.
+                                const Real cosine = dot(draw.direction, n);
+                                d.weight = (cosine / draw.pdf) *
+                                           rough_response(s.material, s.law, wo, draw.direction).reflected;
+                            }
+                            return d;
+                        }
+                        cosine_draw();
+                        if (dot(d.direction, n) > 0.0) {
+                            d.weight = PI * diffuse_base(s.material, s.law, wo, d.direction);
                         }
                         return d;
                     }
-                    cosine_draw();
-                    if (dot(d.direction, n) > 0.0) {
-                        d.weight = PI * diffuse_base(s.material, s.law, wo, d.direction);
-                    }
-                    return d;
                 }
+                return d;
             }
-            return d;
-        }
 
         }  // namespace
 
@@ -512,33 +486,38 @@ namespace bolt {
 
         namespace {
 
-        // The fine reference of a lobe for the accounts: made for the first two arrivals each thread meets of
-        // one material and line (it is slow), else left negative.
-        void fill_reference(const MetSurface& s, int i, Colour* reference, int fine) {
-            if (reference == nullptr) {
-                return;
+            // The fine reference of a lobe for the accounts: made for the first two arrivals each thread meets of
+            // one material and line (it is slow), else left negative.
+            void fill_reference(const MetSurface& s, int i, Colour* reference, int fine) {
+                if (reference == nullptr) {
+                    return;
+                }
+                *reference = Colour{-1.0, -1.0, -1.0};
+                if (fine <= 0) {
+                    return;
+                }
+                // (the material's own numbers, never the point's: a coat's factor or roughness may be a texture)
+                using Key = std::tuple<int, Real, Real, Real, int, int, int>;
+                static thread_local std::map<Key, int> made;
+                const Key key{static_cast<int>(s.kind),
+                              s.material.roughness,
+                              s.material.metallic,
+                              s.material.ior,
+                              s.layout.coat ? 1 : 0,
+                              s.back ? 1 : 0,
+                              i};
+                int& count = made[key];
+                if (count >= 2) {
+                    return;
+                }
+                ++count;
+                *reference = surface_lobe_reference(s, i, fine);
             }
-            *reference = Colour{-1.0, -1.0, -1.0};
-            if (fine <= 0) {
-                return;
-            }
-            // (the material's own numbers, never the point's: a coat's factor or roughness may be a texture)
-            using Key = std::tuple<int, Real, Real, Real, int, int, int>;
-            static thread_local std::map<Key, int> made;
-            const Key key{static_cast<int>(s.kind), s.material.roughness, s.material.metallic, s.material.ior,
-                          s.layout.coat ? 1 : 0, s.back ? 1 : 0, i};
-            int& count = made[key];
-            if (count >= 2) {
-                return;
-            }
-            ++count;
-            *reference = surface_lobe_reference(s, i, fine);
-        }
 
         }  // namespace
 
-        bool surface_lobe(const MetSurface& s, const Handle& handle, int i, const std::vector<Vec2>& us,
-                          Colour* budget, std::vector<Colour>* raw, Colour* reference, int fine) {
+        bool surface_lobe(const MetSurface& s, const Handle& handle, int i, const std::vector<Vec2>& us, Colour* budget,
+                          std::vector<Colour>* raw, Colour* reference, int fine) {
             fill_reference(s, i, reference, fine);
             const LineLayout& L = s.layout;
             if (L.straight && i == L.straight_index) {
@@ -553,7 +532,8 @@ namespace bolt {
             // the attenuation stays inside the integral). The frosted dielectric's draw has the tables of its
             // reflections and refractions (`rough_dielectric_budget`).
             if (L.coat && i == L.coat_index) {
-                const Real coat_flux = cos_o > 0.0 ? s.coat.factor * coat_lobe_albedo(s.coat.roughness, cos_o) : Real(0.0);
+                const Real coat_flux =
+                    cos_o > 0.0 ? s.coat.factor * coat_lobe_albedo(s.coat.roughness, cos_o) : Real(0.0);
                 *budget = Colour{s.cover * coat_flux, s.cover * coat_flux, s.cover * coat_flux};
                 raw->resize(us.size());
                 for (std::size_t k = 0; k < us.size(); ++k) {
@@ -568,9 +548,9 @@ namespace bolt {
                 case SurfaceKind::LAMBERT: {
                     // The cosine draw of weight rho: the lobe's flux is the surface's coverage times rho, times what
                     // the coat leaves of it.
-                    const Real kept = L.coat ? lambert_coated_retained(std::max<Real>(cos_o, 0.0), s.coat.factor,
-                                                                       s.coat.roughness)
-                                             : Real(1.0);
+                    const Real kept =
+                        L.coat ? lambert_coated_retained(std::max<Real>(cos_o, 0.0), s.coat.factor, s.coat.roughness)
+                               : Real(1.0);
                     *budget = (s.cover * kept) * s.material.rho;
                     which = L.base;
                     break;
@@ -596,9 +576,11 @@ namespace bolt {
                     Colour b{};
                     if (cos_o > 0.0) {
                         const FrostedBudget fb = rough_dielectric_budget(s.material, s.back, cos_o);
-                        const Real eta_o = s.back ? s.material.ior : Real(1.0), eta_t = s.back ? Real(1.0) : s.material.ior;
+                        const Real eta_o = s.back ? s.material.ior : Real(1.0),
+                                   eta_t = s.back ? Real(1.0) : s.material.ior;
                         const Real form = s.radiance ? (eta_o / eta_t) * (eta_o / eta_t) : Real(1.0);
-                        const Colour volume = s.back ? volume_factor(s.material, s.inside_length) : Colour{1.0, 1.0, 1.0};
+                        const Colour volume =
+                            s.back ? volume_factor(s.material, s.inside_length) : Colour{1.0, 1.0, 1.0};
                         const Colour through{form * std::sqrt(s.material.rho.x), form * std::sqrt(s.material.rho.y),
                                              form * std::sqrt(s.material.rho.z)};
                         b = Colour{volume.x * (fb.reflected + fb.transmitted * through.x),
@@ -610,8 +592,8 @@ namespace bolt {
                     break;
                 }
                 default:
-                    // A mirror's and a glass's field-law line has weight 0 (their response is their branches): a line of weight 0
-                    // has a known budget, 0, so the arrival is known whole; a branch is no lobe.
+                    // A mirror's and a glass's field-law line has weight 0 (their response is their branches): a line
+                    // of weight 0 has a known budget, 0, so the arrival is known whole; a branch is no lobe.
                     if (field_line) {
                         *budget = Colour{};
                         raw->assign(us.size(), Colour{});
@@ -631,8 +613,7 @@ namespace bolt {
             return true;
         }
 
-        KernelValue surface_kernel(const MetSurface& s, const RegionContent& content,
-                                   const Toward& to) {
+        KernelValue surface_kernel(const MetSurface& s, const RegionContent& content, const Toward& to) {
             KernelValue k;
             const Vec3 p = s.point;
             const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
@@ -669,8 +650,7 @@ namespace bolt {
             // It leaves the cell by the face it reaches, unless the target lies strictly
             // inside the region.
             RayExit exit;
-            if (ray_exit(content.geometry(), p, w, exit) &&
-                !(k.leaving.length < exit.distance)) {
+            if (ray_exit(content.geometry(), p, w, exit) && !(k.leaving.length < exit.distance)) {
                 k.leaving.face = exit.face;
                 k.leaving.st = exit.st;
             }

@@ -17,14 +17,11 @@ namespace bolt {
         constexpr Real W = 4.0, H = 3.0, D = 5.0, T = 0.2;
 
         // The faces of a box: 2 a + 1 looks along +e_a, 2 a along -e_a.
-        constexpr int MINUS_X = 0, PLUS_X = 1, MINUS_Y = 2, PLUS_Y = 3, MINUS_Z = 4,
-                      PLUS_Z = 5;
+        constexpr int MINUS_X = 0, PLUS_X = 1, MINUS_Y = 2, PLUS_Y = 3, MINUS_Z = 4, PLUS_Z = 5;
 
-        const Colour FLOOR{0.60, 0.55, 0.50}, CEILING{0.70, 0.70, 0.70},
-            WALL_X0{0.65, 0.30, 0.25}, WALL_X1{0.30, 0.60, 0.35},
-            WALL_Z0{0.60, 0.60, 0.60}, WALL_Z1{0.55, 0.55, 0.62},
-            PANEL{0.5, 0.5, 0.5}, PANEL_LE{12.0, 11.0, 9.5},
-            MIRROR{0.82, 0.84, 0.86};
+        const Colour FLOOR{0.60, 0.55, 0.50}, CEILING{0.70, 0.70, 0.70}, WALL_X0{0.65, 0.30, 0.25},
+            WALL_X1{0.30, 0.60, 0.35}, WALL_Z0{0.60, 0.60, 0.60}, WALL_Z1{0.55, 0.55, 0.62}, PANEL{0.5, 0.5, 0.5},
+            PANEL_LE{12.0, 11.0, 9.5}, MIRROR{0.82, 0.84, 0.86};
 
         struct Builder {
             const ArrangementCounts& counts;
@@ -40,57 +37,45 @@ namespace bolt {
             }
             void slab_as(Vec3 lo, Vec3 hi, int face, Colour rho, SlabParts as) const {
                 const Vec3 half = 0.5 * (hi - lo);
-                HandmadeCell h = diffuse_slab(half, counts.n, counts.K, face, rho, as,
-                                              counts.passage);
+                HandmadeCell h = diffuse_slab(half, counts.n, counts.K, face, rho, as, counts.passage);
                 if (as == SlabParts::FIELD_ONLY) {
                     h.cell.rays = rays_from_field(h.cell, h.entries);
                 }
                 place(std::move(h), lo, hi);
             }
-            void slab(Vec3 lo, Vec3 hi, int face, Colour rho) const {
-                slab_as(lo, hi, face, rho, parts);
-            }
+            void slab(Vec3 lo, Vec3 hi, int face, Colour rho) const { slab_as(lo, hi, face, rho, parts); }
             // The wall that is the diffuse slab with a private unknown and its
             // callbacks (the product of the solved in-light).
             void product_wall(Vec3 lo, Vec3 hi, int face, Colour rho) const {
-                place(diffuse_slab_with_product(0.5 * (hi - lo), counts.n, counts.K,
-                                                face, rho, counts.passage),
-                      lo, hi);
+                place(diffuse_slab_with_product(0.5 * (hi - lo), counts.n, counts.K, face, rho, counts.passage), lo,
+                      hi);
             }
             // The wall that gives the field part only, declared zero: it reflects
             // nothing (a black wall; its premise is false).
             void zero_wall(Vec3 lo, Vec3 hi, int face, Colour rho) const {
-                place(zero_field_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho),
-                      lo, hi);
+                place(zero_field_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho), lo, hi);
             }
             // Two walls of ONE cell description: the second is the first turned half a
             // turn about the vertical axis, standing at the other side of the room.
-            void twice_walls(Vec3 lo, Vec3 hi, int face, Colour rho, Vec3 lo2,
-                             Vec3 hi2) const {
+            void twice_walls(Vec3 lo, Vec3 hi, int face, Colour rho, Vec3 lo2, Vec3 hi2) const {
                 const HandmadeCell first =
-                    diffuse_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho,
-                                 SlabParts::RAYS_ONLY, counts.passage);
+                    diffuse_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho, SlabParts::RAYS_ONLY, counts.passage);
                 HandmadeCell second = first;
-                second.cell.placement.axis = {Vec3{-1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0},
-                                              Vec3{0.0, 0.0, -1.0}};
+                second.cell.placement.axis = {Vec3{-1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, Vec3{0.0, 0.0, -1.0}};
                 place(first, lo, hi);
                 place(std::move(second), lo2, hi2);
             }
             void mirror(Vec3 lo, Vec3 hi, int face, Colour k) const {
-                place(mirror_slab(0.5 * (hi - lo), counts.n, counts.K, face, k), lo,
-                      hi);
+                place(mirror_slab(0.5 * (hi - lo), counts.n, counts.K, face, k), lo, hi);
             }
             // The panel: a diffuse slab (albedo 0.5) that also emits PANEL_LE over its
             // whole face: the source of the lamp cell of the same box, and the emission
             // at its events (the radiance it gives a line that meets it).
             void panel(Vec3 lo, Vec3 hi, int face) const {
                 const Vec3 half = 0.5 * (hi - lo);
-                const SlabParts panel_parts =
-                    parts == SlabParts::FIELD_ONLY ? SlabParts::BOTH : parts;
-                HandmadeCell h = diffuse_slab(half, counts.n, counts.K, face, PANEL,
-                                              panel_parts, counts.passage);
-                const HandmadeCell lamp_cell = lamp(half, counts.n, counts.K, face,
-                                                    {0.0, 0.0}, {1.0, 1.0}, PANEL_LE);
+                const SlabParts panel_parts = parts == SlabParts::FIELD_ONLY ? SlabParts::BOTH : parts;
+                HandmadeCell h = diffuse_slab(half, counts.n, counts.K, face, PANEL, panel_parts, counts.passage);
+                const HandmadeCell lamp_cell = lamp(half, counts.n, counts.K, face, {0.0, 0.0}, {1.0, 1.0}, PANEL_LE);
                 h.cell.source = lamp_cell.cell.source;
                 h.cell.abilities.set(Ability::ANALYTIC_SOURCE);
                 h.cell.abilities.emitters = lamp_cell.cell.abilities.emitters;
@@ -108,22 +93,18 @@ namespace bolt {
 
             // The floor with a glossy surface (a Lambert part and a narrow lobe).
             void glossy_floor(Vec3 lo, Vec3 hi) const {
-                place(glossy_slab(0.5 * (hi - lo), counts.n, counts.K, PLUS_Y,
-                                  {0.45, 0.41, 0.37}, {0.15, 0.14, 0.13}, 50.0,
-                                  counts.passage),
+                place(glossy_slab(0.5 * (hi - lo), counts.n, counts.K, PLUS_Y, {0.45, 0.41, 0.37}, {0.15, 0.14, 0.13},
+                                  50.0, counts.passage),
                       lo, hi);
             }
             // A glass ball of radius r (index 1.5) inscribed in the box [lo, hi].
             void glass(Vec3 lo, Vec3 hi, Real radius) const {
-                place(glass_ball(0.5 * (hi - lo), counts.n, counts.K, radius, 1.5), lo,
-                      hi);
+                place(glass_ball(0.5 * (hi - lo), counts.n, counts.K, radius, 1.5), lo, hi);
             }
             // The isotropic fog (extinction 1.2, albedo 0.8) in the box [lo, hi].
             void fog(Vec3 lo, Vec3 hi) const {
                 const Vec3 half = 0.5 * (hi - lo);
-                place(scattering_box(half, counts.n, counts.K, 1.2,
-                                     Colour{0.8, 0.8, 0.8}),
-                      lo, hi);
+                place(scattering_box(half, counts.n, counts.K, 1.2, Colour{0.8, 0.8, 0.8}), lo, hi);
             }
 
             // What differs in the rooms built on the shell.
@@ -134,8 +115,7 @@ namespace bolt {
                 // slab; the two side walls are one description placed twice.
                 bool product_left = false, zero_right = false, twice_sides = false;
                 // The parts the walls give where they are not the arrangement's.
-                SlabParts left = SlabParts::BOTH, right = SlabParts::BOTH,
-                          front = SlabParts::BOTH;
+                SlabParts left = SlabParts::BOTH, right = SlabParts::BOTH, front = SlabParts::BOTH;
                 bool own_parts = false;
             };
             using Top = Shell::Top;
@@ -168,22 +148,17 @@ namespace bolt {
                     if (o.product_left) {
                         product_wall(x0_lo, x0_hi, PLUS_X, WALL_X0);
                     } else {
-                        slab_as(x0_lo, x0_hi, PLUS_X, WALL_X0,
-                                o.own_parts ? o.left : parts);
+                        slab_as(x0_lo, x0_hi, PLUS_X, WALL_X0, o.own_parts ? o.left : parts);
                     }
                     if (o.zero_right) {
                         zero_wall(x1_lo, x1_hi, MINUS_X, WALL_X1);
                     } else {
-                        slab_as(x1_lo, x1_hi, MINUS_X, WALL_X1,
-                                o.own_parts ? o.right : parts);
+                        slab_as(x1_lo, x1_hi, MINUS_X, WALL_X1, o.own_parts ? o.right : parts);
                     }
                 }
-                slab_as({0.0, 0.0, D}, {W, H, D + t}, MINUS_Z, WALL_Z1,
-                        o.own_parts ? o.front : parts);
+                slab_as({0.0, 0.0, D}, {W, H, D + t}, MINUS_Z, WALL_Z1, o.own_parts ? o.front : parts);
             }
-            void back_wall(SlabParts as) const {
-                slab_as({0.0, 0.0, -t}, {W, H, 0.0}, PLUS_Z, WALL_Z0, as);
-            }
+            void back_wall(SlabParts as) const { slab_as({0.0, 0.0, -t}, {W, H, 0.0}, PLUS_Z, WALL_Z0, as); }
             // The back wall with the mirror [1, 3] x [0.6, 2.25] in its face.
             void mirror_wall() const {
                 slab({0.0, 0.0, -t}, {W, 0.6, 0.0}, PLUS_Z, WALL_Z0);
@@ -204,8 +179,7 @@ namespace bolt {
         return p;
     }
 
-    Arrangement make_arrangement(const std::string& name, int width, int height,
-                                 const ArrangementCounts& counts) {
+    Arrangement make_arrangement(const std::string& name, int width, int height, const ArrangementCounts& counts) {
         Arrangement a;
         a.name = name;
         // The parts the slabs give, and what else the room has.
@@ -281,11 +255,9 @@ namespace bolt {
             b.slab({-3.0, -0.2, -3.0}, {3.0, 0.0, 3.0}, PLUS_Y, FLOOR);
             if (name == "slab_point") {
                 const PointLight light{{0.5, 1.5, 0.3}, {4.0, 3.0, 2.0}};
-                a.cells.push_back(
-                    empty_space({0.0, 0.0, 0.0}, 20.0, light, std::nullopt));
+                a.cells.push_back(empty_space({0.0, 0.0, 0.0}, 20.0, light, std::nullopt));
             } else {
-                a.cells.push_back(empty_space({0.0, 0.0, 0.0}, 20.0, std::nullopt,
-                                              Colour{0.8, 0.8, 0.8}));
+                a.cells.push_back(empty_space({0.0, 0.0, 0.0}, 20.0, std::nullopt, Colour{0.8, 0.8, 0.8}));
             }
             a.camera.position = {0.0, 2.5, 3.5};
             a.camera.forward = {0.0, -2.5, -3.5};
@@ -319,12 +291,10 @@ namespace bolt {
             if (sky == Sky::POINT) {
                 // The lamp's place a little under the ceiling, its intensity the
                 // panel's power (pi Le) over 4 pi.
-                a.cells.push_back(empty_space(
-                    {2.0, 1.5, 2.5}, 10.0,
-                    PointLight{{2.0, 2.9, 2.5}, 0.25 * PANEL_LE}, std::nullopt));
+                a.cells.push_back(
+                    empty_space({2.0, 1.5, 2.5}, 10.0, PointLight{{2.0, 2.9, 2.5}, 0.25 * PANEL_LE}, std::nullopt));
             } else if (sky == Sky::ENVIRONMENT) {
-                a.cells.push_back(empty_space({2.0, 1.5, 2.5}, 10.0, std::nullopt,
-                                              Colour{1.0, 1.0, 1.0}));
+                a.cells.push_back(empty_space({2.0, 1.5, 2.5}, 10.0, std::nullopt, Colour{1.0, 1.0, 1.0}));
             }
         }
         a.camera.width = width;
@@ -342,8 +312,7 @@ namespace bolt {
 
     BoundArrangement bind(Arrangement arrangement, const ArrangementCounts& counts) {
         if (counts.handover_m < 1 || counts.table_s < 1) {
-            throw std::invalid_argument(
-                "bind: handover_m and table_s are counts of 1 or more");
+            throw std::invalid_argument("bind: handover_m and table_s are counts of 1 or more");
         }
         BoundArrangement b;
         b.name = arrangement.name;
@@ -357,8 +326,7 @@ namespace bolt {
             UnifiedCell& cell = b.cells[c];
             // A cell that gives the field part only has the table's ray part on the
             // entries of the assembly (whatever the arrangement put there).
-            if (cell.geometry.has_region() &&
-                (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY)) {
+            if (cell.geometry.has_region() && (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY)) {
                 cell.rays = rays_from_field(cell, b.scene.cell_entries[c]);
             }
         }

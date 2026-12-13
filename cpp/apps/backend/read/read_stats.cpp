@@ -67,8 +67,8 @@ namespace {
         if (x >= 1.0) {
             return 1.0;
         }
-        const Accum ln_front = std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) + a * std::log(x) +
-                                b * std::log1p(-x);
+        const Accum ln_front =
+            std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) + a * std::log(x) + b * std::log1p(-x);
         const auto fraction = [&](Accum aa, Accum bb, Accum xx) {
             const Accum tiny = LENTZ_TINY;
             Accum c = 1.0, d = 1.0 - (aa + bb) * xx / (aa + 1.0);
@@ -279,7 +279,12 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]", 3, {"band", "cols", "count", "edge_px", "finer", "finer_count", "first", "lowpass", "other", "other_count", "prefix", "ref", "tag"}}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]",
+                                      3,
+                                      {"band", "cols", "count", "edge_px", "finer", "finer_count", "first", "lowpass",
+                                       "other", "other_count", "prefix", "ref", "tag"}},
+                                     &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -345,111 +350,112 @@ static int program_main(int argc, char** argv) {
     const Accum dof = std::max(1, R - 1);
     // One analysis: the centre is the runs' `_centre` (f < 0) or f x (m - m_finer).
     const auto analyse = [&](const std::string& suffix, const std::string& label, Accum f) {
-    std::vector<Accum> z(pixels), z0(pixels), diff(pixels), var(pixels), width_run(pixels), bias_mean(pixels);
-    Shares all_z, all_z0, no_z, no_z0, est_z, est_z0;
-    Accum mean_sq_diff = 0.0, mean_var = 0.0, mean_bias_sq = 0.0, mean_sq_diff_est = 0.0, mean_var_est = 0.0,
-           mean_bias_sq_est = 0.0, mean_bias = 0.0, mean_diff = 0.0;
-    long estimated = 0;
-    for (std::size_t p = 0; p < pixels; ++p) {
-        const Accum mean = m[p] / R;
-        const Accum v = std::max(0.0, (m2[p] - R * mean * mean) / std::max(1, R - 1));
-        const Accum r = pixel_mean(ref, p);
-        const Accum sr2 = (ref_error[3 * p] * ref_error[3 * p] + ref_error[3 * p + 1] * ref_error[3 * p + 1] +
-                            ref_error[3 * p + 2] * ref_error[3 * p + 2]) / 9.0;
-        const Accum d = mean - r;
-        Accum b = bias[p] / R, var_diff = v / R + sr2;
-        const Accum s0 = std::sqrt(v / R + sr2);
-        if (f >= 0.0) {
-            // d - b = (1 - f) m + f m_finer - r: its variance.
-            const Accum mean_f = mf[p] / R2;
-            const Accum vf = std::max(0.0, (mf2[p] - R2 * mean_f * mean_f) / std::max(1, R2 - 1));
-            b = f * (mean - mean_f);
-            var_diff = (1.0 - f) * (1.0 - f) * v / R + f * f * vf / R2 + sr2;
+        std::vector<Accum> z(pixels), z0(pixels), diff(pixels), var(pixels), width_run(pixels), bias_mean(pixels);
+        Shares all_z, all_z0, no_z, no_z0, est_z, est_z0;
+        Accum mean_sq_diff = 0.0, mean_var = 0.0, mean_bias_sq = 0.0, mean_sq_diff_est = 0.0, mean_var_est = 0.0,
+              mean_bias_sq_est = 0.0, mean_bias = 0.0, mean_diff = 0.0;
+        long estimated = 0;
+        for (std::size_t p = 0; p < pixels; ++p) {
+            const Accum mean = m[p] / R;
+            const Accum v = std::max(0.0, (m2[p] - R * mean * mean) / std::max(1, R - 1));
+            const Accum r = pixel_mean(ref, p);
+            const Accum sr2 = (ref_error[3 * p] * ref_error[3 * p] + ref_error[3 * p + 1] * ref_error[3 * p + 1] +
+                               ref_error[3 * p + 2] * ref_error[3 * p + 2]) /
+                              9.0;
+            const Accum d = mean - r;
+            Accum b = bias[p] / R, var_diff = v / R + sr2;
+            const Accum s0 = std::sqrt(v / R + sr2);
+            if (f >= 0.0) {
+                // d - b = (1 - f) m + f m_finer - r: its variance.
+                const Accum mean_f = mf[p] / R2;
+                const Accum vf = std::max(0.0, (mf2[p] - R2 * mean_f * mean_f) / std::max(1, R2 - 1));
+                b = f * (mean - mean_f);
+                var_diff = (1.0 - f) * (1.0 - f) * v / R + f * f * vf / R2 + sr2;
+            }
+            const Accum s = std::sqrt(var_diff);
+            z[p] = s > 0.0 ? (d - b) / s : 0.0;
+            z0[p] = s0 > 0.0 ? d / s0 : 0.0;
+            diff[p] = d;
+            var[p] = v;
+            bias_mean[p] = b;
+            all_z.add(z[p]);
+            all_z0.add(z0[p]);
+            (noest[p] ? no_z : est_z).add(z[p]);
+            (noest[p] ? no_z0 : est_z0).add(z0[p]);
+            mean_sq_diff += d * d;
+            mean_var += var_diff;
+            mean_bias_sq += b * b;
+            mean_bias += b;
+            mean_diff += d;
+            if (!noest[p]) {
+                estimated += 1;
+                mean_sq_diff_est += d * d;
+                mean_var_est += var_diff;
+                mean_bias_sq_est += b * b;
+            }
         }
-        const Accum s = std::sqrt(var_diff);
-        z[p] = s > 0.0 ? (d - b) / s : 0.0;
-        z0[p] = s0 > 0.0 ? d / s0 : 0.0;
-        diff[p] = d;
-        var[p] = v;
-        bias_mean[p] = b;
-        all_z.add(z[p]);
-        all_z0.add(z0[p]);
-        (noest[p] ? no_z : est_z).add(z[p]);
-        (noest[p] ? no_z0 : est_z0).add(z0[p]);
-        mean_sq_diff += d * d;
-        mean_var += var_diff;
-        mean_bias_sq += b * b;
-        mean_bias += b;
-        mean_diff += d;
-        if (!noest[p]) {
-            estimated += 1;
-            mean_sq_diff_est += d * d;
-            mean_var_est += var_diff;
-            mean_bias_sq_est += b * b;
+        const Accum n = static_cast<Accum>(pixels);
+        const std::vector<char> every(pixels, 1);
+        std::vector<char> only_est(pixels);
+        for (std::size_t p = 0; p < pixels; ++p) {
+            only_est[p] = !noest[p];
         }
-    }
-    const Accum n = static_cast<Accum>(pixels);
-    const std::vector<char> every(pixels, 1);
-    std::vector<char> only_est(pixels);
-    for (std::size_t p = 0; p < pixels; ++p) {
-        only_est[p] = !noest[p];
-    }
-    const Fit f_all = fit(bias_mean, diff, every), f_est = fit(bias_mean, diff, only_est);
-    const Accum measured = mean_sq_diff / n - mean_var / n, predicted = mean_bias_sq / n;
-    const Accum measured_est = estimated > 0 ? mean_sq_diff_est / estimated - mean_var_est / estimated : 0.0,
-                 predicted_est = estimated > 0 ? mean_bias_sq_est / estimated : 0.0;
+        const Fit f_all = fit(bias_mean, diff, every), f_est = fit(bias_mean, diff, only_est);
+        const Accum measured = mean_sq_diff / n - mean_var / n, predicted = mean_bias_sq / n;
+        const Accum measured_est = estimated > 0 ? mean_sq_diff_est / estimated - mean_var_est / estimated : 0.0,
+                    predicted_est = estimated > 0 ? mean_bias_sq_est / estimated : 0.0;
 
-    const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
-    const auto save = [&](const char* name, const std::vector<Accum>& v) {
-        std::vector<Real> r(v.begin(), v.end());
-        write_npy(out + "_" + name + ".npy", r, shape);
-    };
-    save(("z" + suffix).c_str(), z);
-    save(("z0" + suffix).c_str(), z0);
-    save(("bias" + suffix).c_str(), bias_mean);
-    save(("diff" + suffix).c_str(), diff);
-    save(("var" + suffix).c_str(), var);
+        const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width)};
+        const auto save = [&](const char* name, const std::vector<Accum>& v) {
+            std::vector<Real> r(v.begin(), v.end());
+            write_npy(out + "_" + name + ".npy", r, shape);
+        };
+        save(("z" + suffix).c_str(), z);
+        save(("z0" + suffix).c_str(), z0);
+        save(("bias" + suffix).c_str(), bias_mean);
+        save(("diff" + suffix).c_str(), diff);
+        save(("var" + suffix).c_str(), var);
 
-    std::ostringstream t;
-    char line[400];
-    t << "configuration " << label << ": R = " << R << " runs, " << width << " x " << height << " pixels, "
-      << static_cast<long>(dof) << " degrees of freedom; the reference's standard error is in every z\n";
-    std::snprintf(line, sizeof line, "%-34s %10s %10s %10s | %10s %10s %10s\n", "share of pixels with |z| below",
-                  "1", "2", "3", "t(1)", "t(2)", "t(3)");
-    t << line;
-    const auto row = [&](const char* label, const Shares& s) {
-        std::snprintf(line, sizeof line, "%-34s %10.4f %10.4f %10.4f | %10.4f %10.4f %10.4f  (%ld pixels)\n", label,
-                      s.share(1), s.share(2), s.share(3), student_inside(dof, 1.0), student_inside(dof, 2.0),
-                      student_inside(dof, 3.0), s.n);
+        std::ostringstream t;
+        char line[400];
+        t << "configuration " << label << ": R = " << R << " runs, " << width << " x " << height << " pixels, "
+          << static_cast<long>(dof) << " degrees of freedom; the reference's standard error is in every z\n";
+        std::snprintf(line, sizeof line, "%-34s %10s %10s %10s | %10s %10s %10s\n", "share of pixels with |z| below",
+                      "1", "2", "3", "t(1)", "t(2)", "t(3)");
         t << line;
-    };
-    row("z, all pixels", all_z);
-    row("z without the bias, all pixels", all_z0);
-    row("z, pixels with no estimate", no_z);
-    row("z without the bias, no estimate", no_z0);
-    row("z, the others", est_z);
-    row("z without the bias, the others", est_z0);
-    std::snprintf(line, sizeof line,
-                  "slope of (m - r) on the predicted bias: all pixels %.3f (correlation %.3f), pixels with an "
-                  "estimate %.3f (%.3f)\n",
-                  f_all.slope, f_all.correlation, f_est.slope, f_est.correlation);
-    t << line;
-    std::snprintf(line, sizeof line,
-                  "mean squared bias: measured %.4e (mean of (m - r)^2 %.4e less the mean variance of m - r %.4e), "
-                  "predicted %.4e (mean of bias^2); pixels with an estimate: measured %.4e, predicted %.4e\n",
-                  measured, mean_sq_diff / n, mean_var / n, predicted, measured_est, predicted_est);
-    t << line;
-    std::snprintf(line, sizeof line, "mean of m - r %+.4e, mean of the predicted bias %+.4e\n", mean_diff / n,
-                  mean_bias / n);
-    t << line;
-    std::printf("%s", t.str().c_str());
-    std::ofstream(out + suffix + "_stats.txt") << t.str();
-    std::printf("STATS %s R=%d dof=%d inside1=%.4f(t %.4f) inside2=%.4f(t %.4f) inside3=%.4f(t %.4f) "
-                "z0_inside1=%.4f z0_inside2=%.4f z0_inside3=%.4f slope=%.3f corr=%.3f msb_measured=%.4e "
-                "msb_predicted=%.4e noest_pixels=%ld\n",
-                label.c_str(), R, static_cast<int>(dof), all_z.share(1), student_inside(dof, 1.0), all_z.share(2),
-                student_inside(dof, 2.0), all_z.share(3), student_inside(dof, 3.0), all_z0.share(1),
-                all_z0.share(2), all_z0.share(3), f_all.slope, f_all.correlation, measured, predicted, no_z.n);
+        const auto row = [&](const char* label, const Shares& s) {
+            std::snprintf(line, sizeof line, "%-34s %10.4f %10.4f %10.4f | %10.4f %10.4f %10.4f  (%ld pixels)\n", label,
+                          s.share(1), s.share(2), s.share(3), student_inside(dof, 1.0), student_inside(dof, 2.0),
+                          student_inside(dof, 3.0), s.n);
+            t << line;
+        };
+        row("z, all pixels", all_z);
+        row("z without the bias, all pixels", all_z0);
+        row("z, pixels with no estimate", no_z);
+        row("z without the bias, no estimate", no_z0);
+        row("z, the others", est_z);
+        row("z without the bias, the others", est_z0);
+        std::snprintf(line, sizeof line,
+                      "slope of (m - r) on the predicted bias: all pixels %.3f (correlation %.3f), pixels with an "
+                      "estimate %.3f (%.3f)\n",
+                      f_all.slope, f_all.correlation, f_est.slope, f_est.correlation);
+        t << line;
+        std::snprintf(line, sizeof line,
+                      "mean squared bias: measured %.4e (mean of (m - r)^2 %.4e less the mean variance of m - r %.4e), "
+                      "predicted %.4e (mean of bias^2); pixels with an estimate: measured %.4e, predicted %.4e\n",
+                      measured, mean_sq_diff / n, mean_var / n, predicted, measured_est, predicted_est);
+        t << line;
+        std::snprintf(line, sizeof line, "mean of m - r %+.4e, mean of the predicted bias %+.4e\n", mean_diff / n,
+                      mean_bias / n);
+        t << line;
+        std::printf("%s", t.str().c_str());
+        std::ofstream(out + suffix + "_stats.txt") << t.str();
+        std::printf("STATS %s R=%d dof=%d inside1=%.4f(t %.4f) inside2=%.4f(t %.4f) inside3=%.4f(t %.4f) "
+                    "z0_inside1=%.4f z0_inside2=%.4f z0_inside3=%.4f slope=%.3f corr=%.3f msb_measured=%.4e "
+                    "msb_predicted=%.4e noest_pixels=%ld\n",
+                    label.c_str(), R, static_cast<int>(dof), all_z.share(1), student_inside(dof, 1.0), all_z.share(2),
+                    student_inside(dof, 2.0), all_z.share(3), student_inside(dof, 3.0), all_z0.share(1),
+                    all_z0.share(2), all_z0.share(3), f_all.slope, f_all.correlation, measured, predicted, no_z.n);
     };
     if (refine) {
         analyse("_f2", tag + " refinement f=2", 2.0);
@@ -547,11 +553,12 @@ static int program_main(int argc, char** argv) {
             std::printf("ORDER %s lowpass_sigma=%g all: n %.4e 2n %.4e ratio %.2f", tag.c_str(), sigma, part(low, 0),
                         part(low2, 0), part(low2, 0) > 0.0 ? part(low, 0) / part(low2, 0) : 0.0);
             if (classes) {
-                std::printf(" | within %d px of a part's edge (%ld px): n %.4e 2n %.4e ratio %.2f | the rest: n %.4e 2n %.4e "
-                            "ratio %.2f",
-                            reach, static_cast<long>(std::count(near.begin(), near.end(), 1)), part(low, 1),
-                            part(low2, 1), part(low2, 1) > 0.0 ? part(low, 1) / part(low2, 1) : 0.0, part(low, 2),
-                            part(low2, 2), part(low2, 2) > 0.0 ? part(low, 2) / part(low2, 2) : 0.0);
+                std::printf(
+                    " | within %d px of a part's edge (%ld px): n %.4e 2n %.4e ratio %.2f | the rest: n %.4e 2n %.4e "
+                    "ratio %.2f",
+                    reach, static_cast<long>(std::count(near.begin(), near.end(), 1)), part(low, 1), part(low2, 1),
+                    part(low2, 1) > 0.0 ? part(low, 1) / part(low2, 1) : 0.0, part(low, 2), part(low2, 2),
+                    part(low2, 2) > 0.0 ? part(low, 2) / part(low2, 2) : 0.0);
             }
             std::printf("\n");
         }
@@ -571,7 +578,7 @@ static int program_main(int argc, char** argv) {
                 }
             }
             const std::vector<Accum> pa = wall_profile(mean_of, width, x0, x1, y0, y1),
-                                      pb = wall_profile(mo, width, x0, x1, y0, y1);
+                                     pb = wall_profile(mo, width, x0, x1, y0, y1);
             const Periodic ta = strongest(pa), tb = strongest(pb);
             Accum level = 0.0;
             for (int y = y0; y < y1; ++y) {
@@ -579,12 +586,13 @@ static int program_main(int argc, char** argv) {
                     level += mean_of[static_cast<std::size_t>(y * width + x)] / ((y1 - y0) * (x1 - x0));
                 }
             }
-            std::printf("PERIODIC %s wall rows %d..%d columns %d..%d (mean %.5f): this picture: strongest period %.1f px "
-                        "amplitude %.3e of the mean (%.3e at the other's period); the other (n + 1 or the next count): "
-                        "period %.1f px amplitude %.3e (%.3e at this one's period)\n",
-                        tag.c_str(), y0, y1, x0, x1, level, ta.period, ta.amplitude / level,
-                        amplitude_at(pa, tb.period) / level, tb.period, tb.amplitude / level,
-                        amplitude_at(pb, ta.period) / level);
+            std::printf(
+                "PERIODIC %s wall rows %d..%d columns %d..%d (mean %.5f): this picture: strongest period %.1f px "
+                "amplitude %.3e of the mean (%.3e at the other's period); the other (n + 1 or the next count): "
+                "period %.1f px amplitude %.3e (%.3e at this one's period)\n",
+                tag.c_str(), y0, y1, x0, x1, level, ta.period, ta.amplitude / level,
+                amplitude_at(pa, tb.period) / level, tb.period, tb.amplitude / level,
+                amplitude_at(pb, ta.period) / level);
             std::vector<Real> prof;
             for (std::size_t k = 0; k < pa.size(); ++k) {
                 prof.push_back(pa[k]);
@@ -594,10 +602,11 @@ static int program_main(int argc, char** argv) {
             }
             write_npy(out + "_profiles.npy", prof, {2, pa.size()});
         }
-        std::printf("SCALES %s lowpass_sigma=%g err_lowpass_rms=%.4e err_rest_rms=%.4e err_total_rms=%.4e (over the mean "
-                    "of the reference %.5f) moves_lowpass_rms=%s%.4e\n",
-                    tag.c_str(), sigma, rms(low) / mean_r, rms(rest) / mean_r, rms(err) / mean_r, mean_r,
-                    moves_rms < 0.0 ? "none " : "", moves_rms < 0.0 ? 0.0 : moves_rms);
+        std::printf(
+            "SCALES %s lowpass_sigma=%g err_lowpass_rms=%.4e err_rest_rms=%.4e err_total_rms=%.4e (over the mean "
+            "of the reference %.5f) moves_lowpass_rms=%s%.4e\n",
+            tag.c_str(), sigma, rms(low) / mean_r, rms(rest) / mean_r, rms(err) / mean_r, mean_r,
+            moves_rms < 0.0 ? "none " : "", moves_rms < 0.0 ? 0.0 : moves_rms);
     }
     return 0;
 }

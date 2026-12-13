@@ -35,8 +35,7 @@ namespace bolt {
         }
 
         Real extent(const std::array<Vec3, 3>& p) {
-            return std::max(
-                {length(p[1] - p[0]), length(p[2] - p[1]), length(p[0] - p[2])});
+            return std::max({length(p[1] - p[0]), length(p[2] - p[1]), length(p[0] - p[2])});
         }
 
         // The tolerance of a distance to region r's planes near triangle p.
@@ -64,8 +63,7 @@ namespace bolt {
 
         // The polygon clipped to the inside of face f's plane: points within tol of the
         // plane are inside and are never cut. Sets *cut when a corner lay outside.
-        std::vector<Vec3> clip(const std::vector<Vec3>& poly, const Region& r, int f,
-                               Real tol, bool* cut) {
+        std::vector<Vec3> clip(const std::vector<Vec3>& poly, const Region& r, int f, Real tol, bool* cut) {
             std::vector<Vec3> out;
             const std::size_t n = poly.size();
             std::vector<Real> d(n);
@@ -81,8 +79,7 @@ namespace bolt {
                     out.push_back(poly[k]);
                 }
                 if ((d[k] < -tol && d[j] > tol) || (d[k] > tol && d[j] < -tol)) {
-                    out.push_back(poly[k] +
-                                  (d[k] / (d[k] - d[j])) * (poly[j] - poly[k]));
+                    out.push_back(poly[k] + (d[k] / (d[k] - d[j])) * (poly[j] - poly[k]));
                 }
             }
             return out;
@@ -111,8 +108,7 @@ namespace bolt {
         // rule over them is the one over all pairs (the same groups).
         const Real cell = numerics().plane_group_grid;
         auto key = [&](Vec3 v) {
-            return std::array<long, 3>{std::lround(std::floor(v.x / cell)),
-                                       std::lround(std::floor(v.y / cell)),
+            return std::array<long, 3>{std::lround(std::floor(v.x / cell)), std::lround(std::floor(v.y / cell)),
                                        std::lround(std::floor(v.z / cell))};
         };
         std::map<std::array<long, 3>, std::vector<int>> by_normal;
@@ -133,24 +129,19 @@ namespace bolt {
                 for (long a = -1; a <= 1; ++a) {
                     for (long b = -1; b <= 1; ++b) {
                         for (long c = -1; c <= 1; ++c) {
-                            const auto it =
-                                by_normal.find({k[0] + a, k[1] + b, k[2] + c});
+                            const auto it = by_normal.find({k[0] + a, k[1] + b, k[2] + c});
                             if (it != by_normal.end()) {
-                                candidates.insert(candidates.end(), it->second.begin(),
-                                                  it->second.end());
+                                candidates.insert(candidates.end(), it->second.begin(), it->second.end());
                             }
                         }
                     }
                 }
             }
             std::sort(candidates.begin(), candidates.end());
-            candidates.erase(std::unique(candidates.begin(), candidates.end()),
-                             candidates.end());
+            candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
             for (const int cj : candidates) {
                 const std::size_t j = static_cast<std::size_t>(cj);
-                if (j <= i || group[j] >= 0 ||
-                    std::abs(dot(frames[j].m, m)) <
-                        1.0 - numerics().plane_group_normal) {
+                if (j <= i || group[j] >= 0 || std::abs(dot(frames[j].m, m)) < 1.0 - numerics().plane_group_normal) {
                     continue;
                 }
                 bool in = true;
@@ -172,9 +163,8 @@ namespace bolt {
             const Colour r = s.materials[m].rho;
             for (const Real v : {r.x, r.y, r.z}) {
                 if (!(v >= 0.0 && v < 1.0)) {
-                    throw std::invalid_argument(
-                        "scene " + s.name + ": material " + std::to_string(m) +
-                        " has an albedo outside [0, 1) (" + std::to_string(v) + ")");
+                    throw std::invalid_argument("scene " + s.name + ": material " + std::to_string(m) +
+                                                " has an albedo outside [0, 1) (" + std::to_string(v) + ")");
                 }
             }
         }
@@ -196,21 +186,17 @@ namespace bolt {
                 };
                 const Polygon pa = flat(ta);
                 for (std::size_t b = a + 1; b < members.size(); ++b) {
-                    const auto& tb =
-                        s.triangles[static_cast<std::size_t>(members[b])].p;
+                    const auto& tb = s.triangles[static_cast<std::size_t>(members[b])].p;
                     if (dot(triangle_frame(tb).m, fa.m) <= 0.0) {
                         continue;  // facing the other way: each just behind its plane
                     }
                     const Polygon pb = flat(tb);
                     const Real overlap = area(intersect_convex(pa, pb));
-                    if (overlap > numerics().surface_twice_overlap *
-                                      std::min(area(pa), area(pb))) {
-                        throw std::invalid_argument(
-                            "scene " + s.name + ": triangles " +
-                            std::to_string(members[a]) + " and " +
-                            std::to_string(members[b]) +
-                            " lie in one plane, face the same way and overlap: one "
-                            "surface given twice");
+                    if (overlap > numerics().surface_twice_overlap * std::min(area(pa), area(pb))) {
+                        throw std::invalid_argument("scene " + s.name + ": triangles " + std::to_string(members[a]) +
+                                                    " and " + std::to_string(members[b]) +
+                                                    " lie in one plane, face the same way and overlap: one "
+                                                    "surface given twice");
                     }
                 }
             }
@@ -238,10 +224,8 @@ namespace bolt {
                 pl.n.push_back(plane.normal);
                 pl.d.push_back(dot(plane.normal, plane.point));
                 for (const Vec3& v : r.polygon(f)) {
-                    pl.lo = first ? v : Vec3{std::min(pl.lo.x, v.x), std::min(pl.lo.y, v.y),
-                                             std::min(pl.lo.z, v.z)};
-                    pl.hi = first ? v : Vec3{std::max(pl.hi.x, v.x), std::max(pl.hi.y, v.y),
-                                             std::max(pl.hi.z, v.z)};
+                    pl.lo = first ? v : Vec3{std::min(pl.lo.x, v.x), std::min(pl.lo.y, v.y), std::min(pl.lo.z, v.z)};
+                    pl.hi = first ? v : Vec3{std::max(pl.hi.x, v.x), std::max(pl.hi.y, v.y), std::max(pl.hi.z, v.z)};
                     first = false;
                 }
             }
@@ -253,8 +237,8 @@ namespace bolt {
                 const Real scale = std::max(A.scale, B.scale);
                 const Real on = numerics().region_corner_distance * scale;
                 // Boxes of the corners that do not overlap by more than rounding: no volume.
-                if (!(A.lo.x < B.hi.x - on && B.lo.x < A.hi.x - on && A.lo.y < B.hi.y - on &&
-                      B.lo.y < A.hi.y - on && A.lo.z < B.hi.z - on && B.lo.z < A.hi.z - on)) {
+                if (!(A.lo.x < B.hi.x - on && B.lo.x < A.hi.x - on && A.lo.y < B.hi.y - on && B.lo.y < A.hi.y - on &&
+                      A.lo.z < B.hi.z - on && B.lo.z < A.hi.z - on)) {
                     continue;
                 }
                 // The intersection of two convex regions is the convex polyhedron of all the
@@ -273,9 +257,8 @@ namespace bolt {
                             if (!(std::abs(det) > numerics().region_corner_determinant)) {
                                 continue;
                             }
-                            const Vec3 x = (1.0 / det) * (d[i] * cross(n[j], n[k]) +
-                                                          d[j] * cross(n[k], n[i]) +
-                                                          d[k] * nij);
+                            const Vec3 x =
+                                (1.0 / det) * (d[i] * cross(n[j], n[k]) + d[j] * cross(n[k], n[i]) + d[k] * nij);
                             bool holds = true;
                             for (std::size_t p = 0; p < n.size() && holds; ++p) {
                                 holds = dot(n[p], x) - d[p] <= on;
@@ -310,19 +293,17 @@ namespace bolt {
                 }
                 Real volume = 0.0;
                 for (const Vec3& c : corners) {
-                    volume = std::max<Real>(volume,
-                                            std::abs(dot(c - p0, cross(p1 - p0, p2 - p0))) / 6.0);
+                    volume = std::max<Real>(volume, std::abs(dot(c - p0, cross(p1 - p0, p2 - p0))) / 6.0);
                 }
                 const Real small = std::min(A.scale, B.scale);
                 if (volume > numerics().region_overlap_volume * small * small * small) {
                     const auto named = [&](std::size_t i) {
                         return "region " + std::to_string(i) + " (" + s.regions[i].name + ")";
                     };
-                    throw std::invalid_argument(
-                        "scene " + s.name + ": " + named(a) + " and " + named(b) +
-                        " overlap in a positive volume: two intersecting volumes are not a "
-                        "legal framing (every surface point has one owner); regions may "
-                        "touch in a face");
+                    throw std::invalid_argument("scene " + s.name + ": " + named(a) + " and " + named(b) +
+                                                " overlap in a positive volume: two intersecting volumes are not a "
+                                                "legal framing (every surface point has one owner); regions may "
+                                                "touch in a face");
                 }
             }
         }
@@ -360,8 +341,7 @@ namespace bolt {
                 }
                 // The side r owns: the triangle as it is, or turned over (corners 1 and 2
                 // swapped: its normal is then the face's outward one).
-                const std::array<Vec3, 3> side =
-                    flipped ? std::array<Vec3, 3>{tri.p[0], tri.p[2], tri.p[1]} : tri.p;
+                const std::array<Vec3, 3> side = flipped ? std::array<Vec3, 3>{tri.p[0], tri.p[2], tri.p[1]} : tri.p;
                 const Frame frame = flipped ? triangle_frame(side) : front;
                 // The test against the region is made after the clipping to it: a surface in
                 // the extended plane of a face that lies outside the region owns nothing here.
@@ -430,15 +410,15 @@ namespace bolt {
                 const Region& r = s.regions[ri];
                 const int face = face_holding(r, tri.p, plane_tol(r, tri.p));
                 if (face >= 0) {
-                    where += std::string(where.empty() ? "" : ", ") + "region " + std::to_string(ri) + " (" +
-                             r.name + ") face " + std::to_string(face) +
+                    where += std::string(where.empty() ? "" : ", ") + "region " + std::to_string(ri) + " (" + r.name +
+                             ") face " + std::to_string(face) +
                              (dot(frame.m, r.face(face).normal) < 0.0 ? " (it looks into the region)"
                                                                       : " (it looks out of the region)");
                 }
             }
             throw std::invalid_argument(
-                "scene " + s.name + ": triangle " + std::to_string(i) + " has " +
-                std::to_string(gap) + " of its area " + std::to_string(own.area[i]) +
+                "scene " + s.name + ": triangle " + std::to_string(i) + " has " + std::to_string(gap) +
+                " of its area " + std::to_string(own.area[i]) +
                 " owned by no cell: a surface in the empty space, or lying in a region's face and "
                 "looking into the region with no region across, belongs to the empty space, which "
                 "owns none (A3); regions whose planes hold it: " +

@@ -30,10 +30,8 @@ namespace bolt {
                 f.ev = (2.0 * h[c]) * e[c];
                 f.hand = s == 1 ? 1 : -1;
                 f.polygon = {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}};
-                f.grid.nu =
-                    std::max(1, static_cast<int>(std::lround(2.0 * h[b] / side)));
-                f.grid.nv =
-                    std::max(1, static_cast<int>(std::lround(2.0 * h[c] / side)));
+                f.grid.nu = std::max(1, static_cast<int>(std::lround(2.0 * h[b] / side)));
+                f.grid.nv = std::max(1, static_cast<int>(std::lround(2.0 * h[c] / side)));
                 g.faces.push_back(f);
             }
         }
@@ -53,10 +51,8 @@ namespace bolt {
                     p.face = static_cast<int>(f);
                     p.iu = iu;
                     p.iv = iv;
-                    const Real u0 = static_cast<Real>(iu) / nu,
-                               u1 = static_cast<Real>(iu + 1) / nu;
-                    const Real v0 = static_cast<Real>(iv) / nv,
-                               v1 = static_cast<Real>(iv + 1) / nv;
+                    const Real u0 = static_cast<Real>(iu) / nu, u1 = static_cast<Real>(iu + 1) / nu;
+                    const Real v0 = static_cast<Real>(iv) / nv, v1 = static_cast<Real>(iv + 1) / nv;
                     p.polygons = {{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}};
                     p.area = area(p.polygons) * g.scale();
                     const int piece = static_cast<int>(e.pieces.size());
@@ -85,9 +81,7 @@ namespace bolt {
                         nb.push_back({base + iu + nu * (iv + 1), along_v});
                     }
                     std::sort(nb.begin(), nb.end(),
-                              [](const EntryNeighbour& a, const EntryNeighbour& b) {
-                                  return a.piece < b.piece;
-                              });
+                              [](const EntryNeighbour& a, const EntryNeighbour& b) { return a.piece < b.piece; });
                     e.neighbours.push_back(std::move(nb));
                 }
             }
@@ -96,8 +90,7 @@ namespace bolt {
         return e;
     }
 
-    CellEntries split_pieces(const CellGeometry& geometry, const CellEntries& entries,
-                             int face) {
+    CellEntries split_pieces(const CellGeometry& geometry, const CellEntries& entries, int face) {
         CellEntries out;
         const int KK = geometry.K * geometry.K;
         // Where each old piece's new pieces start.
@@ -143,10 +136,8 @@ namespace bolt {
             }
             const FaceGeometry& g = geometry.faces[static_cast<std::size_t>(face)];
             const Real cut = length(g.ev) / g.grid.nv;
-            out.neighbours[static_cast<std::size_t>(first[p])].push_back(
-                {first[p] + 1, cut});
-            out.neighbours[static_cast<std::size_t>(first[p]) + 1].push_back(
-                {first[p], cut});
+            out.neighbours[static_cast<std::size_t>(first[p])].push_back({first[p] + 1, cut});
+            out.neighbours[static_cast<std::size_t>(first[p]) + 1].push_back({first[p], cut});
         }
         return out;
     }

@@ -32,8 +32,7 @@ namespace bolt {
     // 0), `count` their number, and in `cut` for each triangle the bits of its edges
     // that are a boundary or a silhouette: no neighbour, or a neighbour that faces the
     // other way (or edge-on), or it is itself edge-on.
-    std::vector<int> components(const Adjacency& adjacency,
-                                const std::vector<signed char>& facing,
+    std::vector<int> components(const Adjacency& adjacency, const std::vector<signed char>& facing,
                                 std::vector<std::uint8_t>* cut, long* count);
 
 }  // namespace bolt

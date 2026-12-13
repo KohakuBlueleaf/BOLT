@@ -15,8 +15,7 @@ namespace bolt {
 
     Vec3 raised_normal(Vec3 n_g, Vec3 n, Vec3 wo) {
         const Real iz = dot(wo, n_g);
-        const Real t = std::min<Real>(numerics().shading_raise_fraction * iz,
-                                      numerics().shading_raise_height);
+        const Real t = std::min<Real>(numerics().shading_raise_fraction * iz, numerics().shading_raise_height);
         const Vec3 r = (2.0 * dot(n, wo)) * n - wo;
         if (dot(r, n_g) >= t) {
             return n;
@@ -29,8 +28,7 @@ namespace bolt {
         }
         const Vec3 x = (1.0 / len) * across;
         const Real ix = dot(wo, x);
-        const Real a = ix * ix + iz * iz, b = 2.0 * (a + iz * t),
-                   c = (iz + t) * (iz + t);
+        const Real a = ix * ix + iz * iz, b = 2.0 * (a + iz * t), c = (iz + t) * (iz + t);
         const Real root = std::sqrt(std::max<Real>(0.0, b * b - 4.0 * a * c));
         const Real nz2 = ix >= 0.0 ? (b - root) / (4.0 * a) : (b + root) / (4.0 * a);
         const Real nz = std::sqrt(std::max<Real>(0.0, nz2));

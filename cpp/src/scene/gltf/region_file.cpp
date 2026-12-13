@@ -13,8 +13,7 @@ namespace bolt {
     namespace {
 
         [[noreturn]] void fail(int line, const std::string& what) {
-            throw std::invalid_argument("regions file, line " + std::to_string(line) +
-                                        ": " + what);
+            throw std::invalid_argument("regions file, line " + std::to_string(line) + ": " + what);
         }
 
         Vec3 vec3(std::istringstream& in, int line, const char* what) {
@@ -85,9 +84,9 @@ namespace bolt {
                 if (!(hi.x > lo.x && hi.y > lo.y && hi.z > lo.z)) {
                     fail(line, "box " + name + " has no volume");
                 }
-                out.regions.push_back({name, 0.5 * (lo + hi),
-                                       {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0},
-                                        Vec3{0.0, 0.0, 1.0}},
+                out.regions.push_back({name,
+                                       0.5 * (lo + hi),
+                                       {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, Vec3{0.0, 0.0, 1.0}},
                                        0.5 * (hi - lo)});
             } else if (word == "obox") {
                 const Vec3 c = vec3(ls, line, "the centre");
@@ -99,8 +98,7 @@ namespace bolt {
                 const Real unit = numerics().region_unit_length;
                 const Real orth = numerics().region_axes_orthogonal;
                 for (int a = 0; a < 3; ++a) {
-                    if (std::fabs(length(axis[a]) - 1.0) > unit ||
-                        std::fabs(dot(axis[a], axis[(a + 1) % 3])) > orth) {
+                    if (std::fabs(length(axis[a]) - 1.0) > unit || std::fabs(dot(axis[a], axis[(a + 1) % 3])) > orth) {
                         fail(line, "the axes of " + name + " are not orthonormal");
                     }
                 }
@@ -117,8 +115,7 @@ namespace bolt {
             } else if (word == "camera") {
                 out.eye = vec3(ls, line, "the eye");
                 out.target = vec3(ls, line, "the target");
-                if (!(ls >> out.fov_y_degrees) || !(out.fov_y_degrees > 0.0) ||
-                    !(out.fov_y_degrees < 180.0)) {
+                if (!(ls >> out.fov_y_degrees) || !(out.fov_y_degrees > 0.0) || !(out.fov_y_degrees < 180.0)) {
                     fail(line, "the camera's field of view must lie in (0, 180)");
                 }
                 out.has_camera = true;
@@ -151,14 +148,11 @@ namespace bolt {
                 while (ls >> v) {
                     o.values.push_back(v);
                 }
-                const std::size_t want = (o.key == "base_colour" || o.key == "emissive")
-                                             ? 3
-                                             : (o.key == "metallic" || o.key == "roughness")
-                                                   ? 1
-                                                   : 0;
+                const std::size_t want = (o.key == "base_colour" || o.key == "emissive") ? 3
+                                         : (o.key == "metallic" || o.key == "roughness") ? 1
+                                                                                         : 0;
                 if (want == 0 || o.values.size() != want) {
-                    fail(line, "material key " + o.key +
-                                   " is unknown or has the wrong number of values");
+                    fail(line, "material key " + o.key + " is unknown or has the wrong number of values");
                 }
                 out.overrides.push_back(o);
             } else {

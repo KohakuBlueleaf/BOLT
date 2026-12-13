@@ -42,8 +42,7 @@ namespace bolt {
             std::vector<char> seen;
             std::vector<int> touched;
             explicit Column(int out_count)
-                : value(static_cast<std::size_t>(out_count)),
-                  seen(static_cast<std::size_t>(out_count), 0) {}
+                : value(static_cast<std::size_t>(out_count)), seen(static_cast<std::size_t>(out_count), 0) {}
             void add(int out, Colour w) {
                 const std::size_t o = static_cast<std::size_t>(out);
                 if (!seen[o]) {
@@ -108,8 +107,7 @@ namespace bolt {
         // (the lamp side's follower takes the same rule: docs/implementation.md 6.5). Every
         // exit is handed on (fate.exits): how it is shared between the field and the rays is
         // decided after all the cell's lines are walked (ray_share).
-        void walk(const RayPart& rays, const EntryLocator& locator, const Line& start,
-                  int max_events, Fate& fate) {
+        void walk(const RayPart& rays, const EntryLocator& locator, const Line& start, int max_events, Fate& fate) {
             Discard row;
             const Real floor = numerics().builder_cut_weight * largest(start.weight);
             std::vector<Pending> stack;
@@ -125,115 +123,111 @@ namespace bolt {
                 fate.fine_passes += a.fine.passes;
                 fate.fine_blocks += a.fine.blocked ? 1 : 0;
                 switch (a.kind) {
-                case Answer::Kind::PASS: {
-                    const int out = locator.find(a.face, a.st, a.direction);
-                    if (out < 0) {
-                        fate.lost = fate.lost + a.weight;
-                    } else {
-                        BuiltExit x;
-                        x.out = out;
-                        x.face = a.face;
-                        x.st = a.st;
-                        x.direction = a.direction;
-                        x.weight = a.weight;
-                        x.start = largest(start.weight);
-                        x.key = cur.line.key;
-                        x.field_law = cur.mixed;
-                        fate.exits.push_back(x);
-                        fate.reach.push_back(length(a.point - start.origin));
-                        fate.landed = fate.landed + a.weight;
-                    }
-                    fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
-                    break;
-                }
-                case Answer::Kind::ENDED:
-                    if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
-                        // Ended by the cell's work budget (a line trapped in glass): the weight it still
-                        // carried is `unresolved`, what the cell took before it is absorbed.
-                        fate.unresolved = fate.unresolved + a.unresolved;
-                        fate.absorbed = fate.absorbed + (cur.line.weight - a.unresolved);
+                    case Answer::Kind::PASS: {
+                        const int out = locator.find(a.face, a.st, a.direction);
+                        if (out < 0) {
+                            fate.lost = fate.lost + a.weight;
+                        } else {
+                            BuiltExit x;
+                            x.out = out;
+                            x.face = a.face;
+                            x.st = a.st;
+                            x.direction = a.direction;
+                            x.weight = a.weight;
+                            x.start = largest(start.weight);
+                            x.key = cur.line.key;
+                            x.field_law = cur.mixed;
+                            fate.exits.push_back(x);
+                            fate.reach.push_back(length(a.point - start.origin));
+                            fate.landed = fate.landed + a.weight;
+                        }
+                        fate.absorbed = fate.absorbed + (cur.line.weight - a.weight);
                         break;
                     }
-                    fate.absorbed = fate.absorbed + cur.line.weight;
-                    break;
-                case Answer::Kind::EMIT:
-                    fate.absorbed = fate.absorbed + cur.line.weight;
-                    break;
-                case Answer::Kind::EVENT: {
-                    ++fate.events;
-                    children.clear();
-                    const std::uint64_t e = static_cast<std::uint64_t>(cur.events);
-                    for (int i = 0; i <= a.lines; ++i) {
-                        const std::uint64_t key = mix64(cur.line.key ^ (e << 20) ^ i);
-                        ++fate.draws;
-                        const LineDraw d =
-                            rays.line(a.handle, i,
-                                      {keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
-                                       keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)});
-                        const Colour w = cur.line.weight * d.weight;
-                        if (!(largest(w) > 0.0)) {
-                            continue;
+                    case Answer::Kind::ENDED:
+                        if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
+                            // Ended by the cell's work budget (a line trapped in glass): the weight it still
+                            // carried is `unresolved`, what the cell took before it is absorbed.
+                            fate.unresolved = fate.unresolved + a.unresolved;
+                            fate.absorbed = fate.absorbed + (cur.line.weight - a.unresolved);
+                            break;
                         }
-                        Pending next;
-                        next.line.start = Line::Start::LEAVE;
-                        next.line.carries = cur.line.carries;
-                        next.line.handle = a.handle;
-                        next.line.origin = d.origin;
-                        next.line.direction = d.direction;
-                        next.line.weight = w;
-                        next.line.channel = cur.line.channel;
-                        next.line.key = key;
-                        next.events = cur.events + 1;
-                        next.mixed = cur.mixed || i == a.lines;
-                        children.push_back(std::move(next));
-                    }
-                    if (children.size() > 1) {
-                        if (cur.one_line) {
-                            Real sum = 0.0;
-                            for (const Pending& c : children) {
-                                sum += largest(c.line.weight);
+                        fate.absorbed = fate.absorbed + cur.line.weight;
+                        break;
+                    case Answer::Kind::EMIT:
+                        fate.absorbed = fate.absorbed + cur.line.weight;
+                        break;
+                    case Answer::Kind::EVENT: {
+                        ++fate.events;
+                        children.clear();
+                        const std::uint64_t e = static_cast<std::uint64_t>(cur.events);
+                        for (int i = 0; i <= a.lines; ++i) {
+                            const std::uint64_t key = mix64(cur.line.key ^ (e << 20) ^ i);
+                            ++fate.draws;
+                            const LineDraw d = rays.line(a.handle, i,
+                                                         {keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
+                                                          keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)});
+                            const Colour w = cur.line.weight * d.weight;
+                            if (!(largest(w) > 0.0)) {
+                                continue;
                             }
-                            Real u = sum * keyed_uniform(mix64(cur.line.key ^ (e << 20)), 0, 0,
-                                                         PURPOSE_ONE_LINE);
-                            std::size_t k = 0;
-                            for (; k + 1 < children.size(); ++k) {
-                                if (u < largest(children[k].line.weight)) {
-                                    break;
+                            Pending next;
+                            next.line.start = Line::Start::LEAVE;
+                            next.line.carries = cur.line.carries;
+                            next.line.handle = a.handle;
+                            next.line.origin = d.origin;
+                            next.line.direction = d.direction;
+                            next.line.weight = w;
+                            next.line.channel = cur.line.channel;
+                            next.line.key = key;
+                            next.events = cur.events + 1;
+                            next.mixed = cur.mixed || i == a.lines;
+                            children.push_back(std::move(next));
+                        }
+                        if (children.size() > 1) {
+                            if (cur.one_line) {
+                                Real sum = 0.0;
+                                for (const Pending& c : children) {
+                                    sum += largest(c.line.weight);
                                 }
-                                u -= largest(children[k].line.weight);
-                            }
-                            Pending one = std::move(children[k]);
-                            one.line.weight =
-                                (sum / largest(one.line.weight)) * one.line.weight;
-                            // It stays a line that takes one: the chain stays one line long.
-                            one.one_line = true;
-                            children.clear();
-                            children.push_back(std::move(one));
-                        } else {
-                            std::size_t heaviest = 0;
-                            for (std::size_t k = 1; k < children.size(); ++k) {
-                                if (largest(children[k].line.weight) >
-                                    largest(children[heaviest].line.weight)) {
-                                    heaviest = k;
+                                Real u = sum * keyed_uniform(mix64(cur.line.key ^ (e << 20)), 0, 0, PURPOSE_ONE_LINE);
+                                std::size_t k = 0;
+                                for (; k + 1 < children.size(); ++k) {
+                                    if (u < largest(children[k].line.weight)) {
+                                        break;
+                                    }
+                                    u -= largest(children[k].line.weight);
+                                }
+                                Pending one = std::move(children[k]);
+                                one.line.weight = (sum / largest(one.line.weight)) * one.line.weight;
+                                // It stays a line that takes one: the chain stays one line long.
+                                one.one_line = true;
+                                children.clear();
+                                children.push_back(std::move(one));
+                            } else {
+                                std::size_t heaviest = 0;
+                                for (std::size_t k = 1; k < children.size(); ++k) {
+                                    if (largest(children[k].line.weight) > largest(children[heaviest].line.weight)) {
+                                        heaviest = k;
+                                    }
+                                }
+                                for (std::size_t k = 0; k < children.size(); ++k) {
+                                    children[k].one_line = k != heaviest;
                                 }
                             }
-                            for (std::size_t k = 0; k < children.size(); ++k) {
-                                children[k].one_line = k != heaviest;
+                        }
+                        Colour carried{};
+                        for (Pending& c : children) {
+                            carried = carried + c.line.weight;
+                            if (largest(c.line.weight) <= floor || c.events >= max_events) {
+                                fate.cut = fate.cut + c.line.weight;
+                                continue;
                             }
+                            stack.push_back(std::move(c));
                         }
+                        fate.absorbed = fate.absorbed + (cur.line.weight - carried);
+                        break;
                     }
-                    Colour carried{};
-                    for (Pending& c : children) {
-                        carried = carried + c.line.weight;
-                        if (largest(c.line.weight) <= floor || c.events >= max_events) {
-                            fate.cut = fate.cut + c.line.weight;
-                            continue;
-                        }
-                        stack.push_back(std::move(c));
-                    }
-                    fate.absorbed = fate.absorbed + (cur.line.weight - carried);
-                    break;
-                }
                 }
             }
         }
@@ -278,8 +272,8 @@ namespace bolt {
         // into N equal intervals (a stratum may lie across several triangles; `fan` is
         // filled for stratum_point). A line takes its position by jittering inside its
         // stratum with numbers of its own: no two lines share a position.
-        std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc,
-                                          int l_p, std::vector<FanTriangle>& fan) {
+        std::vector<Stratum> piece_strata(const FaceGeometry& g, const EntryPiece& pc, int l_p,
+                                          std::vector<FanTriangle>& fan) {
             const Real cell = grid_cell_area(g);
             fan.clear();
             Real total = 0.0;
@@ -295,12 +289,9 @@ namespace bolt {
                 }
             }
             std::vector<Stratum> out;
-            if (fan.size() == 2 &&
-                std::abs(fan[0].area - fan[1].area) <=
-                    numerics().piece_polygon_sliver * total) {
+            if (fan.size() == 2 && std::abs(fan[0].area - fan[1].area) <= numerics().piece_polygon_sliver * total) {
                 for (const FanTriangle& f : fan) {
-                    const int k = std::max(1, static_cast<int>(std::lround(
-                                                  l_p * std::sqrt(f.area / cell))));
+                    const int k = std::max(1, static_cast<int>(std::lround(l_p * std::sqrt(f.area / cell))));
                     const Real w = f.area / (static_cast<Real>(k) * k);
                     for (int y = 0; y < k; ++y) {
                         for (int x = 0; x < k; ++x) {
@@ -313,8 +304,7 @@ namespace bolt {
             if (fan.empty()) {
                 return out;
             }
-            const int k = std::max(1, static_cast<int>(std::lround(
-                                          l_p * std::sqrt(total / (2.0 * cell)))));
+            const int k = std::max(1, static_cast<int>(std::lround(l_p * std::sqrt(total / (2.0 * cell)))));
             const int n = 2 * k * k;
             for (int s = 0; s < n; ++s) {
                 out.push_back({{}, {}, {}, 0, 0, 0, total / n, s, n});
@@ -323,8 +313,8 @@ namespace bolt {
         }
 
         // The point of a stratum jittered by the line's own numbers.
-        Vec2 stratum_point(const Stratum& t, const std::vector<FanTriangle>& fan,
-                           std::uint64_t stream, std::uint64_t ray) {
+        Vec2 stratum_point(const Stratum& t, const std::vector<FanTriangle>& fan, std::uint64_t stream,
+                           std::uint64_t ray) {
             const Real ju = keyed_uniform(stream, ray, 0, PURPOSE_POSITION_U);
             const Real jv = keyed_uniform(stream, ray, 0, PURPOSE_POSITION_V);
             if (t.k > 0) {
@@ -347,8 +337,7 @@ namespace bolt {
 
         // The key of a piece's rays: the run's stream, its face, grid cell and rank
         // among the pieces of its grid cell.
-        std::uint64_t piece_stream(const CellEntries& entries, std::size_t p,
-                                   std::uint64_t run, int rank) {
+        std::uint64_t piece_stream(const CellEntries& entries, std::size_t p, std::uint64_t run, int rank) {
             const EntryPiece& pc = entries.pieces[p];
             std::uint64_t h = mix64(FIELD_STREAM ^ run);
             h = mix64(h ^ static_cast<std::uint64_t>(pc.face));
@@ -369,14 +358,13 @@ namespace bolt {
 
     }  // namespace
 
-    BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries,
-                                    const FieldBuildCounts& counts, bool with_part) {
+    BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts,
+                                    bool with_part) {
         if (!cell.rays.present()) {
             throw std::invalid_argument("build_field_part: the cell has no ray part");
         }
         if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1) {
-            throw std::invalid_argument(
-                "build_field_part: the counts must be at least 1");
+            throw std::invalid_argument("build_field_part: the counts must be at least 1");
         }
         const EntryLocator locator(cell.geometry, entries);
         const int n_in = entries.in_count(), n_out = entries.out_count();
@@ -411,21 +399,18 @@ namespace bolt {
 #pragma omp for schedule(dynamic, 1)
             for (int p = 0; p < n_pieces; ++p) {
                 const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
-                const FaceGeometry& face =
-                    cell.geometry.faces[static_cast<std::size_t>(pc.face)];
+                const FaceGeometry& face = cell.geometry.faces[static_cast<std::size_t>(pc.face)];
                 const Frame frame = face.frame();
-                const std::uint64_t base =
-                    piece_stream(entries, static_cast<std::size_t>(p), counts.stream,
-                                 rank[static_cast<std::size_t>(p)]);
+                const std::uint64_t base = piece_stream(entries, static_cast<std::size_t>(p), counts.stream,
+                                                        rank[static_cast<std::size_t>(p)]);
                 std::vector<FanTriangle> fan;
                 const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
                 const EntryGroup group = entries.in_group[static_cast<std::size_t>(p)];
                 // The piece's lines by the cell they start in (a grid as fine as the pooled lines
                 // carry: CHI_SQUARE_MIN_EXPECTED lines a cell, each cell cut by the entry's four
                 // direction quarters) and their outcome class.
-                const int grid_cells = grid_side(static_cast<Real>(K) * K * static_cast<Real>(strata.size()) *
-                                                     counts.l_d * counts.l_d,
-                                                 4);
+                const int grid_cells =
+                    grid_side(static_cast<Real>(K) * K * static_cast<Real>(strata.size()) * counts.l_d * counts.l_d, 4);
                 const PieceGrid& start_grid = sub.grid(p, grid_cells);
                 const int table_rows = 4 * grid_cells * grid_cells;
                 std::vector<Real> table(static_cast<std::size_t>(table_rows) * classes, 0.0);
@@ -433,8 +418,7 @@ namespace bolt {
                 long pool_lines = 0, pool_fine = 0, pool_crossed = 0, pool_met = 0;
                 for (int k = 0; k < K * K; ++k) {
                     const int e = group.first + k;
-                    const std::uint64_t stream =
-                        mix64(base ^ static_cast<std::uint64_t>(k));
+                    const std::uint64_t stream = mix64(base ^ static_cast<std::uint64_t>(k));
                     // Every line has its own position and direction (jittered inside
                     // its stratum and sub-square by its own numbers): lines and columns
                     // sample independently, so the error of a sum over them is the sum
@@ -461,14 +445,8 @@ namespace bolt {
                         for (int b = 0; b < counts.l_d; ++b) {
                             for (int a = 0; a < counts.l_d; ++a, ++ray) {
                                 const Vec2 s{
-                                    (k % K + (a + keyed_uniform(stream, ray, 0,
-                                                                PURPOSE_SQUARE_U)) /
-                                                 counts.l_d) /
-                                        K,
-                                    (k / K + (b + keyed_uniform(stream, ray, 0,
-                                                                PURPOSE_SQUARE_V)) /
-                                                 counts.l_d) /
-                                        K};
+                                    (k % K + (a + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_U)) / counts.l_d) / K,
+                                    (k / K + (b + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_V)) / counts.l_d) / K};
                                 Line line;
                                 line.start = Line::Start::ENTER;
                                 line.face = pc.face;
@@ -489,14 +467,11 @@ namespace bolt {
                                         const Real w = largest(fate.exits[x].weight);
                                         if (outcome == 0 || w > heaviest) {
                                             heaviest = w;
-                                            outcome = fate.exits[x].field_law
-                                                          ? 2 + fate.exits[x].face
-                                                          : 1;
+                                            outcome = fate.exits[x].field_law ? 2 + fate.exits[x].face : 1;
                                         }
                                     }
-                                    table[static_cast<std::size_t>(
-                                              4 * start_grid.cell(line.st) +
-                                              sub.direction_quarter(false, e, line.direction)) *
+                                    table[static_cast<std::size_t>(4 * start_grid.cell(line.st) +
+                                                                   sub.direction_quarter(false, e, line.direction)) *
                                               classes +
                                           outcome] += 1.0;
                                     // What the exits hand on of a pattern: weight x the hand-on
@@ -504,17 +479,19 @@ namespace bolt {
                                     fate.sub_cell.resize(fate.exits.size(), 0);
                                     for (std::size_t x = first_exit; x < fate.exits.size(); ++x) {
                                         const BuiltExit& ex = fate.exits[x];
-                                        const Real area = entries.pieces[static_cast<std::size_t>(
-                                                              entries.out_ref[static_cast<std::size_t>(ex.out)].piece)]
-                                                              .area;
+                                        const Real area =
+                                            entries
+                                                .pieces[static_cast<std::size_t>(
+                                                    entries.out_ref[static_cast<std::size_t>(ex.out)].piece)]
+                                                .area;
                                         const Real t2 = fate.reach[x] * fate.reach[x] / area;
                                         const Real carried = (ex.weight.x + ex.weight.y + ex.weight.z) / 3.0 *
                                                              hand_on_factor(counts.hand_on, t2);
                                         if (!ex.field_law) {
                                             continue;
                                         }
-                                        fate.sub_cell[x] = static_cast<unsigned char>(
-                                            sub.of(true, ex.out, ex.st, ex.direction));
+                                        fate.sub_cell[x] =
+                                            static_cast<unsigned char>(sub.of(true, ex.out, ex.st, ex.direction));
                                         hand[ex.out] += carried;
                                     }
                                     // Fine content the line met (alpha-tested surfaces).
@@ -554,9 +531,7 @@ namespace bolt {
                         for (int ch = 0; ch < 3; ++ch) {
                             const Real y = sx[ch];
                             const Real v = sxx[ch] - 2.0 * y * sxs[ch] + y * y * sss;
-                            (ch == 0   ? se.x
-                             : ch == 1 ? se.y
-                                       : se.z) = std::sqrt(std::max<Real>(0.0, v));
+                            (ch == 0 ? se.x : ch == 1 ? se.y : se.z) = std::sqrt(std::max<Real>(0.0, v));
                         }
                         built.column_se[ce] = se;
                     }
@@ -613,8 +588,8 @@ namespace bolt {
                 for (const BuiltExit& x : exits_of[ce]) {
                     if (x.field_law) {
                         const std::size_t key =
-                            static_cast<std::size_t>(entries.out_ref[static_cast<std::size_t>(x.out)].piece) *
-                                slots + f;
+                            static_cast<std::size_t>(entries.out_ref[static_cast<std::size_t>(x.out)].piece) * slots +
+                            f;
                         const Real w = (x.weight.x + x.weight.y + x.weight.z) / 3.0;
                         psum[key] += w;
                         psq[key] += w * w;
@@ -703,8 +678,8 @@ namespace bolt {
         return share;
     }
 
-    FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,
-                              const std::vector<Real>& share, const std::vector<Real>& exit_fine) {
+    FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries, const std::vector<Real>& share,
+                              const std::vector<Real>& exit_fine) {
         const int n_in = entries.in_count(), n_out = entries.out_count();
         const int n_pieces = static_cast<int>(entries.pieces.size());
         std::vector<std::vector<int>> kept_rows(static_cast<std::size_t>(n_in)),
@@ -720,8 +695,7 @@ namespace bolt {
                 const int face = entries.pieces[static_cast<std::size_t>(entries.in_ref[ce].piece)].face;
                 for (int k = built.exit_start[ce]; k < built.exit_start[ce + 1]; ++k) {
                     const BuiltExit& x = built.exits[static_cast<std::size_t>(k)];
-                    Real r = x.field_law ? share[static_cast<std::size_t>(x.out) * built.slots + face]
-                                         : 1.0;
+                    Real r = x.field_law ? share[static_cast<std::size_t>(x.out) * built.slots + face] : 1.0;
                     if (x.field_law && !exit_fine.empty()) {
                         const Real f = exit_fine[static_cast<std::size_t>(k)];
                         r = f + (1.0 - f) * r;
@@ -739,13 +713,11 @@ namespace bolt {
         }
         std::vector<int> group_of_column(static_cast<std::size_t>(n_in));
         for (int e = 0; e < n_in; ++e) {
-            group_of_column[static_cast<std::size_t>(e)] =
-                entries.in_ref[static_cast<std::size_t>(e)].piece;
+            group_of_column[static_cast<std::size_t>(e)] = entries.in_ref[static_cast<std::size_t>(e)].piece;
         }
         // Two blocks: the ray parts (KEPT, first) and the field parts (MIXED); their sum is
         // the table of the whole operator.
-        const auto block_of = [&](const std::vector<std::vector<int>>& r,
-                                  const std::vector<std::vector<Colour>>& v,
+        const auto block_of = [&](const std::vector<std::vector<int>>& r, const std::vector<std::vector<Colour>>& v,
                                   Arrival arrival) {
             std::vector<int> rows, cols;
             std::vector<Colour> vals;
@@ -761,8 +733,7 @@ namespace bolt {
             block.from = {SetKind::IN, 0};
             block.to = {SetKind::OUT, 0};
             block.arrival = arrival;
-            block.payload =
-                make_sparse_block(rows, cols, vals, group_of_column, n_pieces);
+            block.payload = make_sparse_block(rows, cols, vals, group_of_column, n_pieces);
             return block;
         };
         FieldPart part;
@@ -822,13 +793,10 @@ namespace bolt {
 
     }  // namespace
 
-    FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries,
-                       const FieldBuildCounts& counts) {
+    FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts) {
         Parts w;
-        w.exact(
-            cell.declaration.content != 0
-                ? cell.declaration.content
-                : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&cell)));
+        w.exact(cell.declaration.content != 0 ? cell.declaration.content
+                                              : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&cell)));
         w.exact(counts.l_p);
         w.exact(counts.l_d);
         w.exact(counts.max_events);
@@ -849,8 +817,8 @@ namespace bolt {
         for (const FaceGeometry& f : cell.geometry.faces) {
             Vec2 lo, hi;
             bounds(f.polygon, lo, hi);
-            extent.push_back(std::max({std::abs(lo.x), std::abs(lo.y), std::abs(hi.x),
-                                       std::abs(hi.y), numerics().region_scale_floor}));
+            extent.push_back(std::max(
+                {std::abs(lo.x), std::abs(lo.y), std::abs(hi.x), std::abs(hi.y), numerics().region_scale_floor}));
         }
         for (std::size_t fi = 0; fi < cell.geometry.faces.size(); ++fi) {
             const FaceGeometry& f = cell.geometry.faces[fi];
@@ -878,9 +846,8 @@ namespace bolt {
         return std::move(w.key);
     }
 
-    std::shared_ptr<const BuiltFieldPart>
-    FieldCache::get(const UnifiedCell& cell, const CellEntries& entries,
-                    const FieldBuildCounts& counts) {
+    std::shared_ptr<const BuiltFieldPart> FieldCache::get(const UnifiedCell& cell, const CellEntries& entries,
+                                                          const FieldBuildCounts& counts) {
         const std::lock_guard<std::mutex> lock(mutex_);
         FieldKey key = field_key(cell, entries, counts);
         auto& bucket = built_[key.words];

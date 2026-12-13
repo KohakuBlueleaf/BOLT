@@ -40,15 +40,15 @@ namespace bolt {
             char text[640];
             std::snprintf(text, sizeof text,
                           "ledger (channel mean): put in %.6g = correction %.4g + absorbed %.4g + cut %.4g + "
-                          "lost in cells %.4g + unresolved %.4g + taken %.4g + sink %.4g + lost in transport %.4g + to lines %.4g + "
+                          "lost in cells %.4g + unresolved %.4g + taken %.4g + sink %.4g + lost in transport %.4g + to "
+                          "lines %.4g + "
                           "lost by lines %.4g + residual %.3e; vacuum deposit %.8g sink moment %.8g lost moment %.8g "
                           "vacuum gap %.4g residual with boundary %.8g",
                           mean(l.S) + mean(l.laid_in), mean(l.correction), mean(l.absorbed), mean(l.cut),
                           mean(l.lost_in_cell), mean(l.unresolved), mean(l.taken), mean(l.sink),
-                          mean(l.lost_in_transport),
-                          mean(l.to_lines), mean(l.lost_by_lines), mean(l.residual), mean(l.vacuum_deposit),
-                          mean(l.sink_moment), mean(l.lost_moment), mean(l.vacuum_deposit + l.sink_moment + l.lost_moment),
-                          mean(l.residual_with_boundary()));
+                          mean(l.lost_in_transport), mean(l.to_lines), mean(l.lost_by_lines), mean(l.residual),
+                          mean(l.vacuum_deposit), mean(l.sink_moment), mean(l.lost_moment),
+                          mean(l.vacuum_deposit + l.sink_moment + l.lost_moment), mean(l.residual_with_boundary()));
             return text;
         }
 
@@ -63,9 +63,8 @@ namespace bolt {
         }
 
         // The products the frame itself makes, before the stages and the loop.
-        const char* const FRAME_MADE[] = {product::CELLS, product::SCENE, product::OPERATORS,
-                                          product::CARRIER, product::CHANNELS,
-                                          product::SOLUTION, product::KEPT_CELLS};
+        const char* const FRAME_MADE[] = {product::CELLS,    product::SCENE,    product::OPERATORS, product::CARRIER,
+                                          product::CHANNELS, product::SOLUTION, product::KEPT_CELLS};
 
         bool made_by_frame(const std::string& name) {
             for (const char* made : FRAME_MADE) {
@@ -78,8 +77,7 @@ namespace bolt {
 
         // Orders the stages of one `when` by their needs, from `available` (extended by
         // what each stage makes); the list's order where the needs allow it.
-        std::vector<std::size_t> order_of(const std::vector<Stage>& stages, When when,
-                                          std::set<std::string>& available,
+        std::vector<std::size_t> order_of(const std::vector<Stage>& stages, When when, std::set<std::string>& available,
                                           const std::map<std::string, std::size_t>& maker) {
             std::vector<std::size_t> pending, ordered;
             for (std::size_t i = 0; i < stages.size(); ++i) {
@@ -107,20 +105,20 @@ namespace bolt {
                         }
                         const auto made = maker.find(need);
                         if (need == product::SOLUTION && when == When::BEFORE_LOOP) {
-                            refuse("stage '" + s.name + "' needs 'solution', which the loop makes "
+                            refuse("stage '" + s.name +
+                                   "' needs 'solution', which the loop makes "
                                    "after this stage");
                         }
                         if (made == maker.end()) {
-                            refuse("stage '" + s.name + "' needs '" + need +
-                                   "', which nobody makes");
+                            refuse("stage '" + s.name + "' needs '" + need + "', which nobody makes");
                         }
                         const Stage& m = stages[made->second];
                         if (m.when == When::AFTER_LOOP && when == When::BEFORE_LOOP) {
-                            refuse("stage '" + s.name + "' (before the loop) needs '" + need +
-                                   "', which stage '" + m.name + "' makes after the loop");
+                            refuse("stage '" + s.name + "' (before the loop) needs '" + need + "', which stage '" +
+                                   m.name + "' makes after the loop");
                         }
-                        refuse("stages '" + s.name + "' and '" + m.name +
-                               "' need each other's products ('" + need + "')");
+                        refuse("stages '" + s.name + "' and '" + m.name + "' need each other's products ('" + need +
+                               "')");
                     }
                 }
                 const Stage& s = stages[pending[pick]];
@@ -178,12 +176,10 @@ namespace bolt {
                           {"table", static_cast<OpCount>(scene.table.G.vals.size())},
                           {"table's sink by entry", static_cast<OpCount>(scene.table.sink.size())}};
             row.seconds = seconds;
-            row.note = "pieces " + std::to_string(itf.pieces.size()) + ", shared parts " +
-                       std::to_string(f.shared) + "; of the table's nodes made by division " +
-                       std::to_string(t.strata) + ", weight at the cap " +
-                       std::to_string(t.cap_weight) + " squares, receivers idle " +
-                       std::to_string(t.receivers_idle) + ", splits idle " +
-                       std::to_string(t.splits_idle);
+            row.note = "pieces " + std::to_string(itf.pieces.size()) + ", shared parts " + std::to_string(f.shared) +
+                       "; of the table's nodes made by division " + std::to_string(t.strata) + ", weight at the cap " +
+                       std::to_string(t.cap_weight) + " squares, receivers idle " + std::to_string(t.receivers_idle) +
+                       ", splits idle " + std::to_string(t.splits_idle);
             settle_cost(row);
             return row;
         }
@@ -208,11 +204,11 @@ namespace bolt {
                 row.stored.push_back({name, static_cast<OpCount>(count)});
             }
             row.seconds = seconds;
-            row.note = std::string(ops.mode.format == BlockFormat::SPARSE ? "sparse"
-                                   : ops.mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
+            row.note = std::string(ops.mode.format == BlockFormat::SPARSE  ? "sparse"
+                                   : ops.mode.format == BlockFormat::DENSE ? "dense"
+                                                                           : "low rank") +
                        ", built " + std::to_string(ops.builds) + " cells, cache hits " +
-                       std::to_string(ops.cache_hits) + ", expressed " +
-                       std::to_string(ops.expressed);
+                       std::to_string(ops.cache_hits) + ", expressed " + std::to_string(ops.expressed);
             settle_cost(row);
             return row;
         }
@@ -231,8 +227,8 @@ namespace bolt {
             settle_cost(cost);
             for (const std::string& made : stage.makes) {
                 if (!ctx.products.has(made)) {
-                    throw std::runtime_error("frame: stage '" + stage.name +
-                                             "' did not make its product '" + made + "'");
+                    throw std::runtime_error("frame: stage '" + stage.name + "' did not make its product '" + made +
+                                             "'");
                 }
             }
             costs.push_back(cost);
@@ -250,8 +246,8 @@ namespace bolt {
                               {"blocker tests", static_cast<OpCount>(b.blocker_tests)}};
             made.stored = {{"listed faces", static_cast<OpCount>(channels.listed_faces())}};
             made.note = "bundles " + std::to_string(channels.bundles()) + ", of them with a list " +
-                        std::to_string(b.listed) + "; pieces " + std::to_string(b.pieces) +
-                        ", candidates " + std::to_string(b.candidates);
+                        std::to_string(b.listed) + "; pieces " + std::to_string(b.pieces) + ", candidates " +
+                        std::to_string(b.candidates);
             settle_cost(made);
             return made;
         }
@@ -265,20 +261,19 @@ namespace bolt {
             for (const UnifiedCell& c : cells) {
                 pointers.push_back(&c);
             }
-            const Carrier& carrier =
-                r.products.make<Carrier>(product::CARRIER, Carrier(pointers), "frame");
+            const Carrier& carrier = r.products.make<Carrier>(product::CARRIER, Carrier(pointers), "frame");
             if (counts.on_begin) {
                 counts.on_begin("channels");
             }
             const auto t_channels = Clock::now();
-            const Channels& channels = r.products.make<Channels>(
-                product::CHANNELS, Channels(carrier, r.scene()), "frame");
+            const Channels& channels =
+                r.products.make<Channels>(product::CHANNELS, Channels(carrier, r.scene()), "frame");
             return channels_row_of(channels, seconds_since(t_channels));
         }
 
         // From the bound cells, scene and operators in the registry to the result.
-        void run_from_bound(FrameResult& r, const FrameCounts& counts,
-                            const std::vector<Stage>& stages, const StageOrder& order) {
+        void run_from_bound(FrameResult& r, const FrameCounts& counts, const std::vector<Stage>& stages,
+                            const StageOrder& order) {
             const std::vector<UnifiedCell>& cells = r.cells();
             // The carrier and the channels are made before the builder by run_frame (the landing
             // rule uses them); a caller that binds the cells itself has none yet.
@@ -290,7 +285,10 @@ namespace bolt {
             std::vector<char> chosen(cells.size(), 0);
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 // A cell with no ray part has no lines to carry: its blocks stay in bins.
-                chosen[c] = cells[c].geometry.has_region() && cells[c].declaration.gives != Gives::FIELD_ONLY && cells[c].rays.present() ? 1 : 0;
+                chosen[c] = cells[c].geometry.has_region() && cells[c].declaration.gives != Gives::FIELD_ONLY &&
+                                    cells[c].rays.present()
+                                ? 1
+                                : 0;
             }
             r.products.make<std::vector<char>>(product::KEPT_CELLS, chosen, "frame");
             StageContext ctx{cells, r.scene(), r.operators(), carrier, r.products};
@@ -302,10 +300,9 @@ namespace bolt {
                 counts.on_begin("loop");
             }
             const auto t0 = Clock::now();
-            const EntryRelation* relation =
-                r.products.has(product::KEPT_RELATION)
-                    ? &r.products.get<EntryRelation>(product::KEPT_RELATION)
-                    : nullptr;
+            const EntryRelation* relation = r.products.has(product::KEPT_RELATION)
+                                                ? &r.products.get<EntryRelation>(product::KEPT_RELATION)
+                                                : nullptr;
             // The lamp's incident light of the rows reaches the callbacks beside the right-hand side
             // (the solve copies it; it never holds the correction's source: the corrected solve is
             // given the same).
@@ -314,10 +311,8 @@ namespace bolt {
                 solve_options.incident = &r.products.get<std::vector<Colour>>(product::LAMP_INCIDENT);
             }
             FieldSolution solution =
-                solve(cells, r.operators(), r.scene(),
-                      r.products.get<std::vector<Colour>>(product::S),
-                      r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options,
-                      relation);
+                solve(cells, r.operators(), r.scene(), r.products.get<std::vector<Colour>>(product::S),
+                      r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options, relation);
             // The fourth block: the lamp end's lines that went on unmixed (their crossings) join the
             // relation's (added to every solution the frame keeps: the corrected one too).
             Real lamp_crossings = 0.0;
@@ -347,17 +342,18 @@ namespace bolt {
                 const OpCount transport = solution.t_count - with_relation - unknowns;
                 const OpCount applications = solution.t_applications;
                 const OpCount nc = static_cast<OpCount>(solution.coarse_unknowns);
-                loop.matrices = {{"the cells' blocks", blocks, applications, 2 * blocks},
-                                 {"G", g, applications, g},
-                                 {"G on the private unknowns (the landed flux, once after the loop)", 0, 0,
-                                  solution.relation_landed_count},
-                                 {"the dark pass (the non-zeros read for the structurally dark unknowns, once before the loop)", 0, 0,
-                                  solution.dark_edges},
-                                 {"the transport (hand-over and table)", transport, applications, transport},
-                                 {"the unknowns", unknowns, applications, 0},
-                                 {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0},
-                                 {"the coarse rows R T", 0, 0, solution.coarse_build_count},
-                                 {"the factorisation of A_c (n_c^3 / 3, integer division)", 0, 0, nc * nc * nc / 3}};
+                loop.matrices = {
+                    {"the cells' blocks", blocks, applications, 2 * blocks},
+                    {"G", g, applications, g},
+                    {"G on the private unknowns (the landed flux, once after the loop)", 0, 0,
+                     solution.relation_landed_count},
+                    {"the dark pass (the non-zeros read for the structurally dark unknowns, once before the loop)", 0,
+                     0, solution.dark_edges},
+                    {"the transport (hand-over and table)", transport, applications, transport},
+                    {"the unknowns", unknowns, applications, 0},
+                    {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0},
+                    {"the coarse rows R T", 0, 0, solution.coarse_build_count},
+                    {"the factorisation of A_c (n_c^3 / 3, integer division)", 0, 0, nc * nc * nc / 3}};
                 loop.stored = {{"coarse rows R T", solution.coarse_row_values},
                                {"factors of A_c", nc * nc},
                                {"u, xu and the in-field", 3 * unknowns}};
@@ -370,10 +366,12 @@ namespace bolt {
                 }
             }
             loop.note = std::string("storage ") +
-                        (r.operators().mode.format == BlockFormat::SPARSE ? "sparse"
-                         : r.operators().mode.format == BlockFormat::DENSE ? "dense" : "low rank") +
-                        " for the cells' blocks and the transport, corrections " + std::to_string(solution.corrections) +
-                        ", coarse unknowns " + std::to_string(solution.coarse_unknowns);
+                        (r.operators().mode.format == BlockFormat::SPARSE  ? "sparse"
+                         : r.operators().mode.format == BlockFormat::DENSE ? "dense"
+                                                                           : "low rank") +
+                        " for the cells' blocks and the transport, corrections " +
+                        std::to_string(solution.corrections) + ", coarse unknowns " +
+                        std::to_string(solution.coarse_unknowns);
             {
                 // The four blocks of the definition, the flux through each at the solution and its share of
                 // the four's sum: a block that is zero is seen at once.
@@ -381,13 +379,12 @@ namespace bolt {
                 loop.note += ", " + ledger_text(solution.ledger);
             }
             loop.note += std::string(", structurally dark ") + std::to_string(solution.dark_entries) + " entries and " +
-                        std::to_string(solution.dark_private) + " private unknowns";
+                         std::to_string(solution.dark_private) + " private unknowns";
             if (relation) {
                 loop.note += ", " +
                              std::to_string(relation->by_lines.size() -
-                                            static_cast<std::size_t>(std::count(
-                                                relation->by_lines.begin(),
-                                                relation->by_lines.end(), char(0)))) +
+                                            static_cast<std::size_t>(std::count(relation->by_lines.begin(),
+                                                                                relation->by_lines.end(), char(0)))) +
                              " cells by lines";
             }
             settle_cost(loop);
@@ -399,11 +396,10 @@ namespace bolt {
                 // A rejected trial can return the original solve. Add the lamp's
                 // crossings once, regardless of which solution is retained.
                 solution.block_rr = relation_crossings;
-                solution = corrected_solution(cells, r.operators(), r.scene(),
-                                              r.products.get<std::vector<Colour>>(product::S),
-                                              r.products.get<std::vector<Colour>>(product::LAID_IN),
-                                              solve_options, relation, std::move(solution), counts.order,
-                                              &correction);
+                solution =
+                    corrected_solution(cells, r.operators(), r.scene(), r.products.get<std::vector<Colour>>(product::S),
+                                       r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options, relation,
+                                       std::move(solution), counts.order, &correction);
                 solution.block_rr += lamp_crossings;
                 {
                     // The four blocks at the solution the frame keeps (the corrected one).
@@ -442,19 +438,18 @@ namespace bolt {
                 }
                 const auto [it, fresh] = maker.emplace(made, i);
                 if (!fresh) {
-                    refuse("product '" + made + "' is made by stages '" + stages[it->second].name +
-                           "' and '" + s.name + "'");
+                    refuse("product '" + made + "' is made by stages '" + stages[it->second].name + "' and '" + s.name +
+                           "'");
                 }
             }
         }
-        std::set<std::string> available = {product::CELLS, product::SCENE, product::OPERATORS,
+        std::set<std::string> available = {product::CELLS,   product::SCENE,    product::OPERATORS,
                                            product::CARRIER, product::CHANNELS, product::KEPT_CELLS};
         StageOrder order;
         order.before = order_of(stages, When::BEFORE_LOOP, available, maker);
         for (const char* need : {product::S, product::LAID_IN}) {
             if (!available.count(need)) {
-                refuse(std::string("the loop needs '") + need +
-                       "', which no stage before it makes");
+                refuse(std::string("the loop needs '") + need + "', which no stage before it makes");
             }
         }
         available.insert(product::SOLUTION);
@@ -465,8 +460,7 @@ namespace bolt {
     namespace {
 
         // The stages as given, with the relation's stage added when no stage makes it.
-        std::vector<Stage> with_relation_stage(const std::vector<Stage>& stages,
-                                               const FrameCounts& counts) {
+        std::vector<Stage> with_relation_stage(const std::vector<Stage>& stages, const FrameCounts& counts) {
             std::vector<Stage> all = stages;
             for (const Stage& s : stages) {
                 for (const std::string& made : s.makes) {
@@ -488,8 +482,7 @@ namespace bolt {
 
     }  // namespace
 
-    FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts,
-                          const std::vector<Stage>& given) {
+    FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts, const std::vector<Stage>& given) {
         check_counts(counts);
         const std::vector<Stage> stages = with_relation_stage(given, counts);
         const StageOrder order = order_stages(stages);
@@ -513,15 +506,14 @@ namespace bolt {
             counts.on_begin("builder");
         }
         t0 = Clock::now();
-        Operators ops = prepare_operators(bound, scene, counts.builder, counts.storage,
-                                          &r.products.get<Carrier>(product::CARRIER),
-                                          &r.products.get<Channels>(product::CHANNELS));
+        Operators ops =
+            prepare_operators(bound, scene, counts.builder, counts.storage, &r.products.get<Carrier>(product::CARRIER),
+                              &r.products.get<Channels>(product::CHANNELS));
         for (std::size_t c = 0; c < bound.size(); ++c) {
             UnifiedCell& cell = bound[c];
             // A cell with a field part and no ray part, or that gives the field part
             // only, has the framework's table ray part on the assembly's entries.
-            if (cell.geometry.has_region() &&
-                (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY)) {
+            if (cell.geometry.has_region() && (!cell.rays.present() || cell.declaration.gives == Gives::FIELD_ONLY)) {
                 cell.rays = rays_from_field(cell, scene.cell_entries[c]);
             }
         }
@@ -534,9 +526,8 @@ namespace bolt {
         return r;
     }
 
-    FrameResult run_frame_bound(std::vector<UnifiedCell> cells, AssembledScene scene,
-                                Operators operators, const FrameCounts& counts,
-                                const std::vector<Stage>& given) {
+    FrameResult run_frame_bound(std::vector<UnifiedCell> cells, AssembledScene scene, Operators operators,
+                                const FrameCounts& counts, const std::vector<Stage>& given) {
         const std::vector<Stage> stages = with_relation_stage(given, counts);
         const StageOrder order = order_stages(stages);
         const auto t_all = Clock::now();
@@ -557,8 +548,7 @@ namespace bolt {
         if (given_carrier && given_channels && given_carrier->stands_on(bound) &&
             given_channels->stands_on_entries(r.scene())) {
             Carrier& carrier = r.products.make<Carrier>(product::CARRIER, std::move(*given_carrier), "frame");
-            Channels& channels =
-                r.products.make<Channels>(product::CHANNELS, std::move(*given_channels), "frame");
+            Channels& channels = r.products.make<Channels>(product::CHANNELS, std::move(*given_channels), "frame");
             channels.rebind(carrier, r.scene());
             r.costs.push_back(channels_row_of(channels, 0.0));
         }

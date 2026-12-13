@@ -17,8 +17,7 @@ namespace bolt {
     public:
         // cut: the chain's cut N (sharp_chain_cut of the scene's largest albedo); a
         // passage is cut at its (N + 1)-th sharp event.
-        TriangleCell(const Region& region, std::vector<Piece> pieces,
-                     std::vector<Material> materials, int cut);
+        TriangleCell(const Region& region, std::vector<Piece> pieces, std::vector<Material> materials, int cut);
 
         CellEvent enter(int face, Vec2 st, Vec3 q, Vec3 d) const override;
         CellEvent leave(const SurfaceEvent& from, Vec3 d) const override;
@@ -45,8 +44,7 @@ namespace bolt {
         int cut_ = 1;
         // The first event of the ray from the local point lo (world o) along d, meeting
         // the pieces not in a face for t > 0 strictly, skipping the plane `skip_plane`.
-        CellEvent march(Vec3 o, Vec3 d, const std::array<Real, 3>& lo,
-                        int skip_plane) const;
+        CellEvent march(Vec3 o, Vec3 d, const std::array<Real, 3>& lo, int skip_plane) const;
         // The event of meeting piece i at point p, from the front or from behind.
         CellEvent surface(int i, Vec3 p, bool back, Vec2 st) const;
 

@@ -20,7 +20,8 @@ namespace bolt {
 
         Scene toy_corner_layers(int w, int h) {
             Kit k("toy_corner_layers");
-            k.slab("floor", {-20.0, -0.1, -2.0}, {20.0, 0.0, 2.0}, k.diffuse({CORNER_FLOOR, CORNER_FLOOR, CORNER_FLOOR}));
+            k.slab("floor", {-20.0, -0.1, -2.0}, {20.0, 0.0, 2.0},
+                   k.diffuse({CORNER_FLOOR, CORNER_FLOOR, CORNER_FLOOR}));
             k.slab("wall", {-20.0, 0.0, -2.1}, {20.0, CORNER_H, -2.0},
                    k.diffuse({CORNER_B[0], CORNER_B[1], CORNER_B[2]}));
             k.slab("layer", {-20.0, 0.0, -2.3}, {20.0, CORNER_H, -2.2}, lambert(k, {0.1, 0.1, 0.8}, {0.0, 0.0, 0.4}));

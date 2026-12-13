@@ -25,7 +25,6 @@ namespace bolt {
     // same grid cell, so a grid cell has two pieces; groups and measures renumbered;
     // the only neighbours given are the two halves of a grid cell). A stand-in for an
     // assembly that cut pieces where cells touch.
-    CellEntries split_pieces(const CellGeometry& geometry, const CellEntries& entries,
-                             int face);
+    CellEntries split_pieces(const CellGeometry& geometry, const CellEntries& entries, int face);
 
 }  // namespace bolt

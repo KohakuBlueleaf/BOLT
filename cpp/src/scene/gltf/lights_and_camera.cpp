@@ -30,13 +30,11 @@ namespace bolt {
         // (point, spot: per steradian) or irradiance (directional) as given: the file's
         // candela and lux are not converted by the luminous efficacy.
         void Loader::add_light(int index, const Mat& world, int node) {
-            const std::string where = "light " + std::to_string(index) + " (node " +
-                                      std::to_string(node) + ")";
+            const std::string where = "light " + std::to_string(index) + " (node " + std::to_string(node) + ")";
             const Json* ext = doc_.root().find("extensions");
             const Json* lamps = ext == nullptr ? nullptr : ext->find("KHR_lights_punctual");
             const Json* list = lamps == nullptr ? nullptr : lamps->find("lights");
-            if (list == nullptr || index < 0 ||
-                static_cast<std::size_t>(index) >= list->items.size()) {
+            if (list == nullptr || index < 0 || static_cast<std::size_t>(index) >= list->items.size()) {
                 refuse(where + " does not exist");
                 return;
             }
@@ -63,15 +61,15 @@ namespace bolt {
                 refuse(where + ": type " + type + " is not read");
                 return;
             }
-            note(where + ": " + type + " light read; intensity as given, not converted from "
+            note(where + ": " + type +
+                 " light read; intensity as given, not converted from "
                  "candela or lux");
         }
 
         void Loader::add_camera(const Json& cam, const Mat& world, int node) {
             const std::string type = cam.string_or("type", "");
             if (type != "perspective") {
-                note("camera of node " + std::to_string(node) + " is " + type +
-                     ", not read");
+                note("camera of node " + std::to_string(node) + " is " + type + ", not read");
                 return;
             }
             if (have_camera_) {

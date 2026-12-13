@@ -35,8 +35,7 @@ namespace bolt {
                     const Real a = area(poly);
                     Vec2 c{};
                     for (const Vec2& v : poly) {
-                        c = c + (1.0 / static_cast<Real>(poly.size())) *
-                                    Vec2{Real(v.x * scale.x), Real(v.y * scale.y)};
+                        c = c + (1.0 / static_cast<Real>(poly.size())) * Vec2{Real(v.x * scale.x), Real(v.y * scale.y)};
                         lo = {std::min(lo.x, Real(v.x * scale.x)), std::min(lo.y, Real(v.y * scale.y))};
                         hi = {std::max(hi.x, Real(v.x * scale.x)), std::max(hi.y, Real(v.y * scale.y))};
                     }
@@ -107,8 +106,8 @@ namespace bolt {
             // along the axis (the distance from its place to the farther side); ONE scale for
             // the three channels (the smallest), so the limiter never changes a colour. A jump of
             // the light has no slope (it is the lines' work); non-negativity follows.
-            void limit(const Colour& own, const Colour& lowest, const Colour& highest, const Real* reach_of,
-                       int axes, Colour* g) {
+            void limit(const Colour& own, const Colour& lowest, const Colour& highest, const Real* reach_of, int axes,
+                       Colour* g) {
                 Real scale = 1.0;
                 for (int c = 0; c < 3; ++c) {
                     const auto at = [&](const Colour& v) -> Real { return c == 0 ? v.x : c == 1 ? v.y : v.z; };
@@ -268,8 +267,7 @@ namespace bolt {
                         q.d_lo = h.x;
                         q.d_hi = h.y;
                     }
-                    l_width_[static_cast<std::size_t>(l)] = {width[0], width[1], width[2],
-                                                             P.uniform ? Real(0.0) : inv,
+                    l_width_[static_cast<std::size_t>(l)] = {width[0], width[1], width[2], P.uniform ? Real(0.0) : inv,
                                                              P.uniform ? Real(0.0) : inv};
                     l_reach_[static_cast<std::size_t>(l)] = {reach[0], reach[1], reach[2],
                                                              P.uniform ? Real(0.0) : Real(0.5 * inv),
@@ -339,8 +337,7 @@ namespace bolt {
                       static_cast<long>(PatchSet::AXES) * static_cast<long>(sz_.size() + ez_.size());
         }
 
-        void Correction::run(const std::vector<Colour>& in_flux, const std::vector<Colour>& z,
-                             Result* out) const {
+        void Correction::run(const std::vector<Colour>& in_flux, const std::vector<Colour>& z, Result* out) const {
             // The slopes, limited, of the in-entries and of the patch states.
             std::vector<std::array<Colour, 4>> g_in(static_cast<std::size_t>(nin_));
             std::vector<std::array<Colour, PatchSet::AXES>> g_l(static_cast<std::size_t>(nl_));

@@ -89,8 +89,7 @@ namespace bolt {
     }
 
     bool crosses_interior(const CellGeometry& geometry, const LineSegment& segment) {
-        return inside_length(geometry, segment) >
-               numerics().region_corner_distance * region_scale(geometry);
+        return inside_length(geometry, segment) > numerics().region_corner_distance * region_scale(geometry);
     }
 
     bool inside_closed(const CellGeometry& geometry, Vec3 p) {
@@ -102,8 +101,7 @@ namespace bolt {
         return true;
     }
 
-    LineSegment leaving_segment(const CellGeometry& geometry, Vec3 origin,
-                                const Toward& toward) {
+    LineSegment leaving_segment(const CellGeometry& geometry, Vec3 origin, const Toward& toward) {
         LineSegment s;
         s.origin = origin;
         s.direction = toward.is_point ? normalize(toward.where - origin) : toward.where;
@@ -118,8 +116,7 @@ namespace bolt {
         return s;
     }
 
-    Answer pass_to_exit(const CellGeometry& geometry, Vec3 o, Vec3 d, Colour w,
-                        Real distance) {
+    Answer pass_to_exit(const CellGeometry& geometry, Vec3 o, Vec3 d, Colour w, Real distance) {
         Answer a;
         RayExit x;
         if (!ray_exit(geometry, o, d, x)) {
@@ -145,8 +142,7 @@ namespace bolt {
         std::vector<Real> cumulative(m - 1, 0.0);
         Real total = 0.0;
         for (std::size_t i = 1; i + 1 < m; ++i) {
-            total += 0.5 * std::abs(cross(polygon[i] - polygon[0],
-                                          polygon[i + 1] - polygon[0]));
+            total += 0.5 * std::abs(cross(polygon[i] - polygon[0], polygon[i + 1] - polygon[0]));
             cumulative[i - 1] = total;
         }
         const Real target = u.x * total;
@@ -156,9 +152,7 @@ namespace bolt {
         }
         const Real before = k == 1 ? Real(0.0) : cumulative[k - 2];
         const Real width = cumulative[k - 1] - before;
-        const Real r1 = width > 0.0
-                ? std::clamp<Real>((target - before) / width, 0.0, 1.0)
-                                    : Real(0.0);
+        const Real r1 = width > 0.0 ? std::clamp<Real>((target - before) / width, 0.0, 1.0) : Real(0.0);
         const Real su = std::sqrt(r1);
         const Vec2 a = polygon[0], b = polygon[k], c = polygon[k + 1];
         return (1.0 - su) * a + (su * (1.0 - u.y)) * b + (su * u.y) * c;
@@ -172,8 +166,7 @@ namespace bolt {
     }
 
     Frame frame_about(Vec3 m) {
-        const Vec3 helper = std::abs(m.x) < 0.5 ? Vec3{1.0, 0.0, 0.0}
-                : Vec3{0.0, 1.0, 0.0};
+        const Vec3 helper = std::abs(m.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
         const Vec3 t1 = normalize(cross(helper, m));
         return {t1, cross(m, t1), m};
     }

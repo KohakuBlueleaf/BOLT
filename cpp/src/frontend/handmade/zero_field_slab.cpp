@@ -34,8 +34,7 @@ namespace bolt {
             const SparseBlock& s = std::get<SparseBlock>(b.part.blocks[0].payload);
             std::vector<Colour> sum(static_cast<std::size_t>(box->entries.in_count()));
             for (std::size_t k = 0; k < s.vals.size(); ++k) {
-                sum[static_cast<std::size_t>(s.cols[k])] =
-                    sum[static_cast<std::size_t>(s.cols[k])] + s.vals[k];
+                sum[static_cast<std::size_t>(s.cols[k])] = sum[static_cast<std::size_t>(s.cols[k])] + s.vals[k];
             }
             Real size = 0.0;
             for (const Colour& c : sum) {
@@ -50,9 +49,8 @@ namespace bolt {
             Block block;
             block.from = {SetKind::IN, 0};
             block.to = {SetKind::OUT, 0};
-            block.payload = make_sparse_block(
-                {}, {}, {}, std::vector<int>(static_cast<std::size_t>(e.in_count()), 0),
-                1);
+            block.payload =
+                make_sparse_block({}, {}, {}, std::vector<int>(static_cast<std::size_t>(e.in_count()), 0), 1);
             part.blocks.push_back(std::move(block));
             return part;
         };

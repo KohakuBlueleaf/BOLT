@@ -10,12 +10,14 @@ namespace bolt {
         // The texel index for a position i on the axis of n texels.
         long wrapped(long i, long n, Wrap mode) {
             switch (mode) {
-                case Wrap::CLAMP: return i < 0 ? 0 : i >= n ? n - 1 : i;
+                case Wrap::CLAMP:
+                    return i < 0 ? 0 : i >= n ? n - 1 : i;
                 case Wrap::MIRROR: {
                     const long m = ((i % (2 * n)) + 2 * n) % (2 * n);
                     return m < n ? m : 2 * n - 1 - m;
                 }
-                default: return ((i % n) + n) % n;
+                default:
+                    return ((i % n) + n) % n;
             }
         }
 
@@ -26,9 +28,7 @@ namespace bolt {
             const int y = static_cast<int>(wrapped(j, im.height, t.wrap_v));
             const bool grey = im.channels < 3;
             const Real r = srgb_to_linear(im.at(x, y, 0));
-            return grey ? Colour{r, r, r}
-                        : Colour{r, srgb_to_linear(im.at(x, y, 1)),
-                                 srgb_to_linear(im.at(x, y, 2))};
+            return grey ? Colour{r, r, r} : Colour{r, srgb_to_linear(im.at(x, y, 1)), srgb_to_linear(im.at(x, y, 2))};
         }
 
     }  // namespace
@@ -38,8 +38,7 @@ namespace bolt {
             std::array<Real, 256> t{};
             for (int k = 0; k < 256; ++k) {
                 const Real c = static_cast<Real>(k) / 255.0;
-                t[static_cast<std::size_t>(k)] =
-                    c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+                t[static_cast<std::size_t>(k)] = c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
             }
             return t;
         }();
@@ -47,18 +46,15 @@ namespace bolt {
     }
 
     Colour texture_colour(const Texture& t, Vec2 uv) {
-        const Real x = uv.x * static_cast<Real>(t.image.width),
-                   y = uv.y * static_cast<Real>(t.image.height);
+        const Real x = uv.x * static_cast<Real>(t.image.width), y = uv.y * static_cast<Real>(t.image.height);
         if (t.nearest) {
             return texel(t, static_cast<long>(std::floor(x)), static_cast<long>(std::floor(y)));
         }
         const Real fx = x - 0.5, fy = y - 0.5;
         const long i = static_cast<long>(std::floor(fx)), j = static_cast<long>(std::floor(fy));
         const Real ax = fx - static_cast<Real>(i), ay = fy - static_cast<Real>(j);
-        const Colour a = texel(t, i, j), b = texel(t, i + 1, j), c = texel(t, i, j + 1),
-                     d = texel(t, i + 1, j + 1);
-        return ((1.0 - ay) * (1.0 - ax)) * a + ((1.0 - ay) * ax) * b +
-               (ay * (1.0 - ax)) * c + (ay * ax) * d;
+        const Colour a = texel(t, i, j), b = texel(t, i + 1, j), c = texel(t, i, j + 1), d = texel(t, i + 1, j + 1);
+        return ((1.0 - ay) * (1.0 - ax)) * a + ((1.0 - ay) * ax) * b + (ay * (1.0 - ax)) * c + (ay * ax) * d;
     }
 
 }  // namespace bolt

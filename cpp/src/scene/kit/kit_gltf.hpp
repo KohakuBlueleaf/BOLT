@@ -16,9 +16,8 @@ namespace bolt {
         // A mesh of triangles (corner positions, optional TEXCOORD_0 per vertex, indices) with
         // the material `material`; its index.
         // `normal` and `tangent` (xyz, w = 1) are written when given, one for each vertex.
-        int mesh(const std::vector<Vec3>& position, const std::vector<Vec2>& uv,
-                 const std::vector<unsigned>& index, int material,
-                 const std::vector<Vec3>& normal = {}, const std::vector<Vec3>& tangent = {});
+        int mesh(const std::vector<Vec3>& position, const std::vector<Vec2>& uv, const std::vector<unsigned>& index,
+                 int material, const std::vector<Vec3>& normal = {}, const std::vector<Vec3>& tangent = {});
         // A node of the mesh at `translation`.
         void node(int mesh, Vec3 translation);
         // A material by the JSON text of its members (without the braces); its index.
@@ -36,8 +35,8 @@ namespace bolt {
     private:
         std::string bin_, meshes_, nodes_, materials_, textures_, images_, samplers_, regions_;
         std::string views_, accessors_;
-        int mesh_count_ = 0, node_count_ = 0, material_count_ = 0, texture_count_ = 0,
-            view_count_ = 0, accessor_count_ = 0;
+        int mesh_count_ = 0, node_count_ = 0, material_count_ = 0, texture_count_ = 0, view_count_ = 0,
+            accessor_count_ = 0;
         std::string add_view(const std::string& data);
         int accessor(const std::string& data, int component_type, int count, const char* type,
                      const std::string& extra);

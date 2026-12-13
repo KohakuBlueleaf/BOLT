@@ -6,8 +6,7 @@
 
 namespace bolt {
 
-    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d,
-                                  bool sources_as_rays) {
+    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d, bool sources_as_rays) {
         validate_lamps(scene);
         EmptySpace space(centre, radius);
         space.sky_pencils(sky_d);
@@ -23,8 +22,7 @@ namespace bolt {
         }
         if (!scene.sky.empty()) {
             space.add(EnvironmentMap(scene.sky.width, scene.sky.height, scene.sky.rgb));
-        } else if (scene.environment.x > 0.0 || scene.environment.y > 0.0 ||
-                   scene.environment.z > 0.0) {
+        } else if (scene.environment.x > 0.0 || scene.environment.y > 0.0 || scene.environment.z > 0.0) {
             space.add(ConstantEnvironment{scene.environment});
         }
         return space.unified();

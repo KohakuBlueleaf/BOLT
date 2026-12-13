@@ -35,9 +35,8 @@ namespace bolt {
     // every exit and xu of every entry after one. The environment's particles (source
     // ENVIRONMENT) start outside every region.
     enum class Particles { LAMPS, ENVIRONMENT };
-    ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
-                                   int batches, int first_batch = 0,
-                                   Particles source = Particles::LAMPS);
+    ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch, int batches,
+                                   int first_batch = 0, Particles source = Particles::LAMPS);
 
     // The counts built from a reference store (read/reference_store.hpp) by the same tally:
     // the batches of the source, read through once, each crossing binned by find_entry. A

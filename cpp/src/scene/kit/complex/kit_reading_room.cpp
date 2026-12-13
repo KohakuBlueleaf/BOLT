@@ -14,9 +14,8 @@ namespace bolt {
     namespace {
 
         Tex stripes_texture(Kit& k, int size, int count, Rgb a, Rgb b, bool vertical) {
-            return make_texture(k, size, [=](Real u, Real v) {
-                return static_cast<int>((vertical ? u : v) * count) % 2 == 0 ? a : b;
-            });
+            return make_texture(
+                k, size, [=](Real u, Real v) { return static_cast<int>((vertical ? u : v) * count) % 2 == 0 ? a : b; });
         }
 
         int planks_normal(Kit& k, int size, int planks, Real strength) {
@@ -41,8 +40,7 @@ namespace bolt {
         const int wall_m = m.textured(noise_texture(k, 256, 8.0, {0.72, 0.69, 0.63}, {0.8, 0.77, 0.71}, 21));
         const int blue_m = m.diffuse({0.33, 0.42, 0.55});
         const int ceiling_m = m.diffuse({0.82, 0.82, 0.8});
-        const int dark_wood = m.plastic(0.4,
-                                        wood_texture(k, 256, {0.35, 0.2, 0.1}, {0.15, 0.08, 0.04}, 3, 4));
+        const int dark_wood = m.plastic(0.4, wood_texture(k, 256, {0.35, 0.2, 0.1}, {0.15, 0.08, 0.04}, 3, 4));
 
         // The shell: floor, ceiling, walls; a window in the west wall, a doorway in the partition.
         k.slab("floor", vec(-3.0 - T, -T, -5.0 - T), vec(3.0 + T, 0.0, 2.5 + T), floor_m, 0.6);
@@ -50,7 +48,8 @@ namespace bolt {
         k.wall("south", vec(-3.0 - T, 0.0, 2.5), vec(3.0 + T, H, 2.5 + T), 0, {}, wall_m, 1.0);
         k.wall("east", vec(3.0, 0.0, -2.5), vec(3.0 + T, H, 2.5), 2, {}, wall_m, 1.0);
         k.wall("west", vec(-3.0 - T, 0.0, -2.5), vec(-3.0, H, 2.5), 2, {{-1.2, 0.8, 0.85, 2.3}}, wall_m, 1.0);
-        k.wall("partition", vec(-3.0 - T, 0.0, -2.5 - T), vec(3.0 + T, H, -2.5), 0, {{-2.3, -1.3, 0.0, 2.15}}, wall_m, 1.0);
+        k.wall("partition", vec(-3.0 - T, 0.0, -2.5 - T), vec(3.0 + T, H, -2.5), 0, {{-2.3, -1.3, 0.0, 2.15}}, wall_m,
+               1.0);
         k.wall("west2", vec(-3.0 - T, 0.0, -5.0), vec(-3.0, H, -2.5 - T), 2, {}, blue_m);
         k.wall("north2", vec(-3.0 - T, 0.0, -5.0 - T), vec(0.0 + T, H, -5.0), 0, {}, blue_m);
         k.wall("east2", vec(0.0, 0.0, -5.0), vec(0.0 + T, H, -2.5 - T), 2, {}, blue_m);
@@ -116,9 +115,10 @@ namespace bolt {
         for (int size = 0; size < 3; ++size) {
             for (int c = 0; c < 3; ++c) {
                 const int idx = 3 * size + c;
-                book[idx] = exact(one(box_shape(vec(0.0, 0.0, -0.5 * bd[size]), vec(bt[size], bh[size], 0.5 * bd[size]), 4.0),
-                                      m.plastic(bc[c], 0.55)),
-                                  vec(0.0, 0.0, -0.5 * bd[size]), vec(bt[size], bh[size], 0.5 * bd[size]));
+                book[idx] =
+                    exact(one(box_shape(vec(0.0, 0.0, -0.5 * bd[size]), vec(bt[size], bh[size], 0.5 * bd[size]), 4.0),
+                              m.plastic(bc[c], 0.55)),
+                          vec(0.0, 0.0, -0.5 * bd[size]), vec(bt[size], bh[size], 0.5 * bd[size]));
                 thick[idx] = bt[size];
             }
         }
@@ -158,10 +158,12 @@ namespace bolt {
         const TableParts side = kit_detail::table(0.5, 0.5, 0.55, 0.03, 0.02);
         Builder::Asset side_t;
         side_t.parts = {{side.top, dark_wood}, {side.legs, dark_wood}};
-        b.place(exact(side_t, vec(-0.25, 0.0, -0.25), vec(0.25, 0.55, 0.25)), vec(-2.6, 0.0, side_z), 0, "side_table", {{2, true, side_edge}});
+        b.place(exact(side_t, vec(-0.25, 0.0, -0.25), vec(0.25, 0.55, 0.25)), vec(-2.6, 0.0, side_z), 0, "side_table",
+                {{2, true, side_edge}});
         const LampParts lamp = kit_detail::table_lamp();
         Builder::Asset lamp_a;
-        lamp_a.parts = {{lamp.body, m.metal({0.7, 0.6, 0.4}, 0.3)}, {lamp.shade, m.diffuse({0.85, 0.8, 0.65})},
+        lamp_a.parts = {{lamp.body, m.metal({0.7, 0.6, 0.4}, 0.3)},
+                        {lamp.shade, m.diffuse({0.85, 0.8, 0.65})},
                         {lamp.bulb, m.emissive({1.0, 0.8, 0.55}, 60.0)}};
         b.place(margin(lamp_a, 0.005), vec(-2.6, 0.55, side_z), 0, "table_lamp");
 

@@ -25,7 +25,8 @@ using namespace bolt;
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]", 1000000, {}}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]", 1000000, {}},
+                                     &taken)) {
         return 2;
     }
     const std::vector<std::string>& names = taken.positional;
@@ -65,8 +66,8 @@ static int program_main(int argc, char** argv) {
         error[k] = std::sqrt(var / n);
     }
     if (sum.size() != 3 * width * height) {
-        std::fprintf(stderr, "the batches hold %zu values, a %zu x %zu x 3 picture %zu\n", sum.size(), width,
-                     height, 3 * width * height);
+        std::fprintf(stderr, "the batches hold %zu values, a %zu x %zu x 3 picture %zu\n", sum.size(), width, height,
+                     3 * width * height);
         return 2;
     }
     const std::vector<std::size_t> shape{height, width, 3};
@@ -77,8 +78,8 @@ static int program_main(int argc, char** argv) {
     for (const Real e : error) {
         mean_error += e;
     }
-    std::printf("combined %zu batches, %ld samples a pixel: mean standard error %.3e -> %s.npy\n",
-                names.size() - 3, total, mean_error / error.size(), out.c_str());
+    std::printf("combined %zu batches, %ld samples a pixel: mean standard error %.3e -> %s.npy\n", names.size() - 3,
+                total, mean_error / error.size(), out.c_str());
     return 0;
 }
 

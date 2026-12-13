@@ -28,8 +28,7 @@ namespace bolt {
         // vertex that way: as close as leaves the ball inside.
         std::vector<std::pair<Vec3, Vec3>> cuts;
         for (int k = 0; k < 8; ++k) {
-            const Vec3 n = normalize(((k & 1) ? 1.0 : -1.0) * box.axis[0] +
-                                     ((k & 2) ? 1.0 : -1.0) * box.axis[1] +
+            const Vec3 n = normalize(((k & 1) ? 1.0 : -1.0) * box.axis[0] + ((k & 2) ? 1.0 : -1.0) * box.axis[1] +
                                      ((k & 4) ? 1.0 : -1.0) * box.axis[2]);
             Vec3 far = s.triangles.back().p[0];
             for (const Triangle& t : s.triangles) {
@@ -76,8 +75,7 @@ namespace bolt {
         const Real x0 = 0.6, x1 = 2.2, h = 0.9, z0 = 1.2, z1 = 2.6;
         // A wedge: the right triangle (x0, 0), (x1, 0), (x0, h) across z, from z0 to
         // z1.
-        const Region wedge = prism_region(
-            "wedge", {{x0, 0.0, z0}, {x1, 0.0, z0}, {x0, h, z0}}, Z, z1 - z0);
+        const Region wedge = prism_region("wedge", {{x0, 0.0, z0}, {x1, 0.0, z0}, {x0, h, z0}}, Z, z1 - z0);
         // Faces: 0 the end at z0, 1 the end at z1, 2 the bottom (sealed on the floor),
         // 3 the slanted face, 4 the back.
         add_faces(s, wedge, {3}, slope, -1);

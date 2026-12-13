@@ -60,7 +60,8 @@ namespace bolt {
                 m.double_sided = j.has("doubleSided") && j.at("doubleSided").boolean;
                 m.alpha_mode = j.string_or("alphaMode", "OPAQUE");
                 m.alpha_cutoff = j.number_or("alphaCutoff", 0.5);
-                if (j.has("emissiveTexture")) m.textures.push_back("emissiveTexture");
+                if (j.has("emissiveTexture"))
+                    m.textures.push_back("emissiveTexture");
                 if (const Json* nt = j.find("normalTexture")) {
                     // texCoord 0, no transform; the scale multiplies x and y.
                     m.normal_texture = static_cast<int>(nt->integer_or("index", -1));
@@ -76,7 +77,8 @@ namespace bolt {
                         }
                     }
                 }
-                if (j.has("occlusionTexture")) m.textures.push_back("occlusionTexture");
+                if (j.has("occlusionTexture"))
+                    m.textures.push_back("occlusionTexture");
                 if (const Json* ex = j.find("extensions")) {
                     for (const auto& [name, e] : ex->members) {
                         if (name == "KHR_materials_emissive_strength") {
@@ -90,8 +92,7 @@ namespace bolt {
                         } else if (name == "KHR_materials_volume") {
                             m.thickness = e.number_or("thicknessFactor", 0.0);
                             m.attenuation_distance = e.number_or("attenuationDistance", 0.0);
-                            triple(e, "attenuationColor", {1.0, 1.0, 1.0},
-                                   m.attenuation_colour);
+                            triple(e, "attenuationColor", {1.0, 1.0, 1.0}, m.attenuation_colour);
                             if (e.has("thicknessTexture"))
                                 m.textures.push_back("thicknessTexture");
                         } else if (name == "KHR_materials_clearcoat") {
@@ -145,26 +146,21 @@ namespace bolt {
                     }
                 }
                 if (at >= out_.materials.size()) {
-                    refuse("regions file: override names material " + o.material +
-                           ", which the file does not have");
+                    refuse("regions file: override names material " + o.material + ", which the file does not have");
                     continue;
                 }
                 GltfMaterial& m = out_.materials[at];
                 std::ostringstream line;
-                line << "override applied: material " << at << " (" << m.name << ") "
-                     << o.key;
+                line << "override applied: material " << at << " (" << m.name << ") " << o.key;
                 for (const Real v : o.values) {
                     line << ' ' << v;
                 }
                 if (o.key == "base_colour") {
-                    line << " (was " << m.base_colour[0] << ' ' << m.base_colour[1] << ' '
-                         << m.base_colour[2] << ')';
-                    m.base_colour = {o.values[0], o.values[1], o.values[2],
-                                     m.base_colour[3]};
+                    line << " (was " << m.base_colour[0] << ' ' << m.base_colour[1] << ' ' << m.base_colour[2] << ')';
+                    m.base_colour = {o.values[0], o.values[1], o.values[2], m.base_colour[3]};
                 } else if (o.key == "emissive") {
-                    line << " (was " << m.emissive_strength * m.emissive.x << ' '
-                         << m.emissive_strength * m.emissive.y << ' '
-                         << m.emissive_strength * m.emissive.z << ')';
+                    line << " (was " << m.emissive_strength * m.emissive.x << ' ' << m.emissive_strength * m.emissive.y
+                         << ' ' << m.emissive_strength * m.emissive.z << ')';
                     m.emissive = {o.values[0], o.values[1], o.values[2]};
                     m.emissive_strength = 1.0;
                 } else if (o.key == "metallic") {
@@ -198,8 +194,7 @@ namespace bolt {
                 made.coat.factor = m.coat_factor;
                 made.coat.roughness = m.coat_roughness;
                 if (m.transmission > 0.0) {
-                    why.push_back("KHR_materials_transmission " +
-                                  std::to_string(m.transmission));
+                    why.push_back("KHR_materials_transmission " + std::to_string(m.transmission));
                 }
                 for (const std::string& t : m.textures) {
                     if (t != "occlusionTexture") {
@@ -215,8 +210,7 @@ namespace bolt {
                     made.mirror = true;
                 } else {
                     why.push_back("metallic " + std::to_string(m.metallic) + " roughness " +
-                                  std::to_string(m.roughness) +
-                                  " (a surface that is no Lambert and no mirror)");
+                                  std::to_string(m.roughness) + " (a surface that is no Lambert and no mirror)");
                 }
                 // The largest base colour a channel takes: the factor times the largest texel
                 // of a textured surface.
@@ -224,14 +218,12 @@ namespace bolt {
                 if (m.base_texture >= 0 && triangles_of_[k] > 0) {
                     made.base_texture = scene_texture(m.base_texture, why);
                     if (made.base_texture >= 0) {
-                        const Image& im =
-                            out_.scene.textures[static_cast<std::size_t>(made.base_texture)].image;
+                        const Image& im = out_.scene.textures[static_cast<std::size_t>(made.base_texture)].image;
                         for (std::size_t c = 0; c < 3; ++c) {
                             int top = 0;
                             for (int y = 0; y < im.height; ++y) {
                                 for (int x = 0; x < im.width; ++x) {
-                                    top = std::max<int>(
-                                        top, im.at(x, y, static_cast<int>(im.channels < 3 ? 0 : c)));
+                                    top = std::max<int>(top, im.at(x, y, static_cast<int>(im.channels < 3 ? 0 : c)));
                                 }
                             }
                             largest[c] *= srgb_to_linear(top);
@@ -258,19 +250,17 @@ namespace bolt {
                 for (int c = 0; c < 3; ++c) {
                     const Real v = largest[static_cast<std::size_t>(c)];
                     if (!(v >= 0.0 && v < 1.0)) {
-                        why.push_back("base colour channel " + std::to_string(c) +
-                                      " reaches " + std::to_string(v) + ", not in [0, 1)");
+                        why.push_back("base colour channel " + std::to_string(c) + " reaches " + std::to_string(v) +
+                                      ", not in [0, 1)");
                     }
                 }
                 made.emitted = m.emissive_strength * m.emissive;
-                if (!(made.emitted.x >= 0.0 && made.emitted.y >= 0.0 &&
-                      made.emitted.z >= 0.0)) {
+                if (!(made.emitted.x >= 0.0 && made.emitted.y >= 0.0 && made.emitted.z >= 0.0)) {
                     why.push_back("a negative emission");
                 }
                 out_.scene.materials.push_back(made);
                 if (triangles_of_[k] == 0) {
-                    note("material " + std::to_string(k) + " (" + m.name +
-                         ") is used by no triangle");
+                    note("material " + std::to_string(k) + " (" + m.name + ") is used by no triangle");
                     continue;
                 }
                 for (const std::string& w : why) {
@@ -281,10 +271,8 @@ namespace bolt {
                          "): ior and volume factors read, no effect on a Lambert or mirror "
                          "surface");
                 }
-                if (std::find(m.textures.begin(), m.textures.end(), "occlusionTexture") !=
-                    m.textures.end()) {
-                    note("material " + std::to_string(k) + " (" + m.name +
-                         "): occlusionTexture read, not used");
+                if (std::find(m.textures.begin(), m.textures.end(), "occlusionTexture") != m.textures.end()) {
+                    note("material " + std::to_string(k) + " (" + m.name + "): occlusionTexture read, not used");
                 }
             }
         }
@@ -297,8 +285,7 @@ namespace bolt {
                 return cached->second;
             }
             const Json* textures = doc_.root().find("textures");
-            if (textures == nullptr || index < 0 ||
-                static_cast<std::size_t>(index) >= textures->items.size()) {
+            if (textures == nullptr || index < 0 || static_cast<std::size_t>(index) >= textures->items.size()) {
                 why.push_back("texture " + std::to_string(index) + " does not exist");
                 return -1;
             }
@@ -325,13 +312,11 @@ namespace bolt {
                 out.image = decode_image(bytes);
             } catch (const std::invalid_argument& e) {
                 why.push_back("texture " + std::to_string(index) + " image " +
-                              std::to_string(static_cast<int>(source->number)) + ": " +
-                              e.what());
+                              std::to_string(static_cast<int>(source->number)) + ": " + e.what());
                 return -1;
             }
             if (const Json* sampler = t.find("sampler")) {
-                const Json& sj =
-                    doc_.root().at("samplers").items.at(static_cast<std::size_t>(sampler->number));
+                const Json& sj = doc_.root().at("samplers").items.at(static_cast<std::size_t>(sampler->number));
                 auto wrap = [](long mode) {
                     return mode == 33071 ? Wrap::CLAMP : mode == 33648 ? Wrap::MIRROR : Wrap::REPEAT;
                 };
@@ -342,9 +327,8 @@ namespace bolt {
             out_.scene.textures.push_back(std::move(out));
             const int made = static_cast<int>(out_.scene.textures.size()) - 1;
             texture_of_[index] = made;
-            note("texture " + std::to_string(index) + ": " +
-                 std::to_string(out_.scene.textures.back().image.width) + " x " +
-                 std::to_string(out_.scene.textures.back().image.height) + ", " +
+            note("texture " + std::to_string(index) + ": " + std::to_string(out_.scene.textures.back().image.width) +
+                 " x " + std::to_string(out_.scene.textures.back().image.height) + ", " +
                  std::to_string(out_.scene.textures.back().image.channels) +
                  " channels; bilinear at the image's own resolution, no mip levels");
             return made;

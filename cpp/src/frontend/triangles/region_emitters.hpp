@@ -4,10 +4,9 @@
 //   emit(k, of, u, v)  a line carrying light: an emitter chosen by its power, a point on
 //                      it uniform in area, a direction with density cos / pi about the
 //                      normal of the side it emits from (a two-sided emitter is two, one
-//                      a side, each with the radiance and the power of its own); weight power / (of p), p the emitter's share of the
-//                      power. A piece that lies in a face starts on it (Line::face), any
-//                      other leaves its own surface (start LEAVE, the handle of the
-//                      emitter's event: no ray is moved off it).
+//                      a side, each with the radiance and the power of its own); weight power / (of p), p the emitter's
+//                      share of the power. A piece that lies in a face starts on it (Line::face), any other leaves its
+//                      own surface (start LEAVE, the handle of the emitter's event: no ray is moved off it).
 //   toward(x, u)       the emitter chosen by its power, a point on it uniform in the
 //                      solid angle it subtends at x (Arvo's map), density in solid angle:
 //                      bounded however close the emitter is. An emitter that x is not in

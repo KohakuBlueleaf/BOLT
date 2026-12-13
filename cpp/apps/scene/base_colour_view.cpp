@@ -66,8 +66,7 @@ static int program_main(int argc, char** argv) {
             if (hit >= 0) {
                 const Colour c = base_colour(scene, hit, w);
                 const std::size_t at =
-                    (static_cast<std::size_t>(j) * static_cast<std::size_t>(width) +
-                     static_cast<std::size_t>(i)) * 3;
+                    (static_cast<std::size_t>(j) * static_cast<std::size_t>(width) + static_cast<std::size_t>(i)) * 3;
                 rgb[at] = c.x;
                 rgb[at + 1] = c.y;
                 rgb[at + 2] = c.z;
@@ -76,8 +75,7 @@ static int program_main(int argc, char** argv) {
     }
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_base_colour";
     write_picture(base, width, height, rgb);
-    std::printf("base_colour_view %s %dx%d -> %s.ppm\n", scene.name.c_str(), width, height,
-                base.c_str());
+    std::printf("base_colour_view %s %dx%d -> %s.ppm\n", scene.name.c_str(), width, height, base.c_str());
     return 0;
 }
 

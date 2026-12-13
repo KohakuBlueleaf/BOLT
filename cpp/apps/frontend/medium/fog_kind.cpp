@@ -58,8 +58,7 @@ namespace {
     };
 
     // The rays-only walk of the cells the carrier holds.
-    Pic carry(const Carrier& carrier, const CarryCamera& camera, int samples,
-              std::uint64_t stream) {
+    Pic carry(const Carrier& carrier, const CarryCamera& camera, int samples, std::uint64_t stream) {
         WalkOptions walk;
         walk.max_events = 128;
         walk.max_steps = 512;
@@ -68,25 +67,22 @@ namespace {
         std::printf("  the walk: %ld paths, %.2f events and %.2f answers a path, connections %ld "
                     "(blocked %ld), cut by weight %ld, by count %ld, unresolved %ld lines (%.3e weight per path)\n",
                     r.ledger.paths, static_cast<Real>(r.ledger.events) / r.ledger.paths,
-                    static_cast<Real>(r.ledger.steps) / r.ledger.paths, r.ledger.connections,
-                    r.ledger.blocked, r.ledger.cut_by_weight, r.ledger.cut_by_count,
-                    r.ledger.unresolved_lines,
+                    static_cast<Real>(r.ledger.steps) / r.ledger.paths, r.ledger.connections, r.ledger.blocked,
+                    r.ledger.cut_by_weight, r.ledger.cut_by_count, r.ledger.unresolved_lines,
                     (r.ledger.unresolved.x + r.ledger.unresolved.y + r.ledger.unresolved.z) /
                         (3.0 * static_cast<Real>(r.ledger.paths)));
         return {r.mean, r.error};
     }
 
     // Two pictures side by side: the reference and the picture, one exposure.
-    void side_by_side(const std::string& base, int w, int h, const Pic& left,
-                      const Pic& right) {
+    void side_by_side(const std::string& base, int w, int h, const Pic& left, const Pic& right) {
         std::vector<Real> both(static_cast<std::size_t>(3 * 2 * w * h));
         for (int j = 0; j < h; ++j) {
             for (int i = 0; i < w; ++i) {
                 for (int c = 0; c < 3; ++c) {
                     const std::size_t src = static_cast<std::size_t>(3 * (j * w + i) + c);
                     both[static_cast<std::size_t>(3 * (j * 2 * w + i) + c)] = left.mean[src];
-                    both[static_cast<std::size_t>(3 * (j * 2 * w + w + i) + c)] =
-                        right.mean[src];
+                    both[static_cast<std::size_t>(3 * (j * 2 * w + w + i) + c)] = right.mean[src];
                 }
             }
         }
@@ -96,8 +92,7 @@ namespace {
     // a against b: the mean's deviation in standard errors, the blocks beyond 3, and the
     // root mean square of a block's relative deviation against what noise alone gives.
     void compare(const char* what, int w, int h, const Pic& a, const Pic& b) {
-        const PictureComparison c =
-            compare_pictures({w, h, a.mean, a.error}, {w, h, b.mean, b.error}, 8);
+        const PictureComparison c = compare_pictures({w, h, a.mean, a.error}, {w, h, b.mean, b.error}, 8);
         const int block = 8;
         Real sum_sq = 0.0, noise_sq = 0.0, mean_b = 0.0;
         long blocks = 0;
@@ -133,8 +128,8 @@ namespace {
         std::printf("  %-44s mean %+.3e (%+.2f se, %+.3f %% of %.5f); blocks 8x8 beyond 3 se: "
                     "%d of %d, worst %.2f; rms block deviation %.3f %% (noise alone %.3f %%, "
                     "excess %.3f %%)\n",
-                    what, c.deviation, c.z, 100.0 * c.relative, c.truth_mean, c.beyond3,
-                    c.blocks, c.worst, 100.0 * rms, 100.0 * noise, 100.0 * excess);
+                    what, c.deviation, c.z, 100.0 * c.relative, c.truth_mean, c.beyond3, c.blocks, c.worst, 100.0 * rms,
+                    100.0 * noise, 100.0 * excess);
     }
 
 }  // namespace
@@ -143,7 +138,12 @@ static int run(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT SAMPLES [key=value ...]", 3, {"K", "albedo", "emax", "events", "g", "lines", "n", "nofog", "sigma", "tag", "truth"}}, &taken)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv,
+            {"WIDTH HEIGHT SAMPLES [key=value ...]",
+             3,
+             {"K", "albedo", "emax", "events", "g", "lines", "n", "nofog", "sigma", "tag", "truth"}},
+            &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -184,9 +184,7 @@ static int run(int argc, char** argv) {
     std::printf("%sfog sigma %s albedo %s g %s (lobe %s at K %d), room bins n %d K %d, %dx%d, "
                 "%d spp, truth %d spp (lines %ld)\n",
                 with_fog ? "" : "NO ", tidy(fog.sigma).c_str(), tidy(albedo).c_str(), tidy(fog.g).c_str(),
-                MediumCell(fog_room::region(), fog_room::medium(fog)).lobe_is_sharp(counts.K)
-                    ? "sharp"
-                    : "smooth",
+                MediumCell(fog_room::region(), fog_room::medium(fog)).lobe_is_sharp(counts.K) ? "sharp" : "smooth",
                 counts.K, counts.n, counts.K, w, h, samples, truth_samples, lines);
 
     // The back end's frame on the cells of the room with the medium cell: assemble, bind
@@ -266,9 +264,8 @@ static int run(int argc, char** argv) {
         const std::string name = "e" + (std::isinf(e) ? std::string("inf") : tidy(e));
         std::printf("read at e = %s: %.1f s; camera events %ld, lines %ld, reads %ld "
                     "(refused %ld), connections %ld\n",
-                    std::isinf(e) ? "inf" : tidy(e).c_str(), seconds_since(t0),
-                    p.stats.camera_events, p.stats.lattice_lines, p.stats.reads,
-                    p.stats.refused, p.stats.connections);
+                    std::isinf(e) ? "inf" : tidy(e).c_str(), seconds_since(t0), p.stats.camera_events,
+                    p.stats.lattice_lines, p.stats.reads, p.stats.refused, p.stats.connections);
         if (e == 0.02) {
             default_read.stats = p.stats;
             default_read.primary_lines = static_cast<long>(w) * h * samples;
@@ -277,10 +274,9 @@ static int run(int argc, char** argv) {
         write_picture(base + "_" + name, w, h, p.mean);
         const Pic pic{p.mean, p.error};
         side_by_side(base + "_sidebyside_carry_" + name, w, h, rays, pic);
-        compare(("read at e = " + (std::isinf(e) ? std::string("inf") : tidy(e)) +
-                 " against the rays-only walk")
-                    .c_str(),
-                w, h, pic, rays);
+        compare(
+            ("read at e = " + (std::isinf(e) ? std::string("inf") : tidy(e)) + " against the rays-only walk").c_str(),
+            w, h, pic, rays);
     }
     std::printf("\nthe cost of the run by stage (the read at the default e = 0.02):\n");
     print_cost_table(stdout, frame, &default_read);

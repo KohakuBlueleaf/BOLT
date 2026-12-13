@@ -95,9 +95,9 @@ namespace bolt {
             std::vector<int> row_neighbours;
             // A BOX of the medium (a pseudo patch with no fragments): its volume, the volume of
             // the medium's FREE SPACE in it (the lattice cell less the closed solids of the
-            // content, opaque or transmitting: the region's medium is nowhere inside them), and its `area` is the measure
-            // of collisions in it, 4 pi sigma_t |b| (9.5). `uniform` is the isotropic phase
-            // function (one state), else 2 K x K squares over the sphere.
+            // content, opaque or transmitting: the region's medium is nowhere inside them), and its `area` is the
+            // measure of collisions in it, 4 pi sigma_t |b| (9.5). `uniform` is the isotropic phase function (one
+            // state), else 2 K x K squares over the sphere.
             bool box = false;
             Real volume = 0.0;
             // A box: the points of the region's regular sample that fall in it (the lattice its
@@ -155,8 +155,8 @@ namespace bolt {
             // space into the lattice's boxes, which follow the surface patches in the numbering.
             // The geometry's part is shared by the sets of cells whose geometry is the same.
             PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
-                     const CellGeometry& geometry, const CellEntries& entries,
-                     const Medium* medium = nullptr, bool by_weights = false);
+                     const CellGeometry& geometry, const CellEntries& entries, const Medium* medium = nullptr,
+                     bool by_weights = false);
             // Only the caller that actually builds a shared shape pays for its probes.
             long shape_probes() const { return shape_probes_; }
 
@@ -180,8 +180,7 @@ namespace bolt {
             // Whether a surface of this material on this triangle is a uniform side (its whole
             // response, and so its leaving light, uniform in direction: a plain Lambert surface or
             // emitter), as a patch of it is.
-            static bool uniform_surface(const Scene& scene, const Material& material,
-                                        const Triangle& triangle);
+            static bool uniform_surface(const Scene& scene, const Material& material, const Triangle& triangle);
 
             // The exact measure of the state of leaving unknown `l` IN THE TABLES' BASIS: pi times the
             // patch's AREA for a uniform side (also under deposit=weights: the lines land on the

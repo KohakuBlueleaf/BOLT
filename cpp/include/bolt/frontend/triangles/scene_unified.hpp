@@ -53,8 +53,7 @@ namespace bolt {
     // channel of an albedo outside [0, 1), one surface given twice) and std::runtime_error
     // for a two-sided surface lying in a face's plane.
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
-                               const std::vector<CellCounts>& counts = {},
-                               const KindChoice& kind = {});
+                               const std::vector<CellCounts>& counts = {}, const KindChoice& kind = {});
 
     // The scene's pinhole as the back end's camera.
     CarryCamera carry_camera(const Camera& camera);

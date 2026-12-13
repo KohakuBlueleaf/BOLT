@@ -4,8 +4,8 @@
 // emission term of a pushed event by the lamp end's maps or connections) or by lines (the earlier read),
 // with beside the picture the size each class of its error is predicted to have, per pixel.
 // Usage: read_scene [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]
-// Keys: the table in apps/common/read_keys.hpp (key_table) is the one list: the parser, the refusal of an unknown key, the usage
-// text and the keys printed on the `counts:` and the SUMMARY lines all read it, each key with its default as
+// Keys: the table in apps/common/read_keys.hpp (key_table) is the one list: the parser, the refusal of an unknown key,
+// the usage text and the keys printed on the `counts:` and the SUMMARY lines all read it, each key with its default as
 // parsed. An unknown key, an integer key that is not an integer and a key with no effect in the chosen read are
 // refused. `read_scene` with no argument prints the usage.
 #include <algorithm>
@@ -55,7 +55,8 @@ using namespace bolt::setup;
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [key=value ...]", 3, bolt::setup::key_names()}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [key=value ...]", 3, bolt::setup::key_names()},
+                                     &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -100,9 +101,13 @@ static int program_main(int argc, char** argv) {
     std::filesystem::create_directories(out_dir);
     const std::string tag = keys.count("tag") ? "_" + keys["tag"] : "";
     const std::string stem = std::filesystem::path(name).stem().string() + (key("arrangement") ? "_arr" : "");
-    const std::string base =
-        out_dir + "/" + stem + "_" + read + (lookup ? "_" + arrival + (recon_value == 1 ? "" : recon_value == 0 ? "_norecon" : "_held") : "") + tag +
-        (keys.count("batch") ? "_b" + std::to_string(batch) : "");
+    const std::string base = out_dir + "/" + stem + "_" + read +
+                             (lookup ? "_" + arrival +
+                                           (recon_value == 1   ? ""
+                                            : recon_value == 0 ? "_norecon"
+                                                               : "_held")
+                                     : "") +
+                             tag + (keys.count("batch") ? "_b" + std::to_string(batch) : "");
 
     // The frame (docs/implementation.md 7): built once from the keys, in place.
     say_begin("read_scene: the frame");
@@ -203,19 +208,18 @@ static int program_main(int argc, char** argv) {
         std::printf("camera's map by %s on a %d x %d lattice (%d lines a pixel): points %ld; by raster: "
                     "triangles %ld (set aside %ld), points tested %ld covered %ld, face triangles %ld, "
                     "merged lines %ld; by lines: answers %ld, empty stretches %ld, cells crossed %ld\n",
-                    cammap.c_str(), width * lat, height * lat, lat * lat, m.lattice_points,
-                    m.triangles_submitted, m.triangles_set_aside, m.points_tested, m.points_covered,
-                    m.face_triangles, m.merged_lines, m.answers, m.empty_stretches, m.cells_crossed);
+                    cammap.c_str(), width * lat, height * lat, lat * lat, m.lattice_points, m.triangles_submitted,
+                    m.triangles_set_aside, m.points_tested, m.points_covered, m.face_triangles, m.merged_lines,
+                    m.answers, m.empty_stretches, m.cells_crossed);
         if (key("compare") != 0) {
             CarryCamera fine = camera;
             fine.width = width * lat;
             fine.height = height * lat;
             PencilCounts counts;
             const PencilMap other = make_map(carrier, camera_pencil(fine),
-                                             cammap == "lines" ? PencilMode::RASTER : PencilMode::LINES,
-                                             &counts, true);
-            const MapComparison c = cammap == "lines" ? compare_maps(other, pic.map, false)
-                                                      : compare_maps(pic.map, other, false);
+                                             cammap == "lines" ? PencilMode::RASTER : PencilMode::LINES, &counts, true);
+            const MapComparison c =
+                cammap == "lines" ? compare_maps(other, pic.map, false) : compare_maps(pic.map, other, false);
             std::printf("camera's map, raster against lines, entry by entry: %ld points, agree %ld, tied "
                         "%ld, band %ld, unexplained %ld, sides wrong %ld\n",
                         c.points, c.agree, c.tied, c.band, c.unexplained, c.side_wrong);
@@ -261,35 +265,36 @@ static int program_main(int argc, char** argv) {
                 stats.connections, stats.blocked);
     std::printf("  not read, counted: rows of segments read %ld, row items with no product %ld, faces no out-entry "
                 "holds %ld, fragments with no event at their surface %ld; lines ended on a cell with no ray part %ld; "
-                "medium boxes: made %ld (SPACE), stored values read %ld (PIXEL), node lines of boxes on a marked fragment %ld\n",
-                stats.segment_rows, stats.row_item_missing, stats.face_unheld,
-                reader.gather_stats().gather_missed, stats.field_only_ends, reader.gather_stats().box_made,
-                stats.box_reads, reader.gather_stats().box_marked);
+                "medium boxes: made %ld (SPACE), stored values read %ld (PIXEL), node lines of boxes on a marked "
+                "fragment %ld\n",
+                stats.segment_rows, stats.row_item_missing, stats.face_unheld, reader.gather_stats().gather_missed,
+                stats.field_only_ends, reader.gather_stats().box_made, stats.box_reads,
+                reader.gather_stats().box_marked);
     {
         // The area lamps' direct term, by the form asked (dform): a pixel's bins summed, cut by the form's own
         // geometry, undecided (taken by lines) and the lines sent.
         const DirectCounts d = reader.direct_counts();
         std::printf("  direct term of the area lamps (dform=%s): a pixel: bins summed %.2f, cut %.2f, undecided %.2f, "
                     "lines sent %.2f\n",
-                    word("dform").c_str(), static_cast<Real>(d.summed) / pixels,
-                    static_cast<Real>(d.cut) / pixels, static_cast<Real>(d.undecided) / pixels,
-                    static_cast<Real>(d.lines) / pixels);
+                    word("dform").c_str(), static_cast<Real>(d.summed) / pixels, static_cast<Real>(d.cut) / pixels,
+                    static_cast<Real>(d.undecided) / pixels, static_cast<Real>(d.lines) / pixels);
     }
     if (stats.unresolved_lines > 0) {
         const Real n_pixels = static_cast<Real>(width) * static_cast<Real>(height);
-        std::printf("  lines ended by a cell's work budget (trapped in glass): %ld, carrying a pixel weight of "
-                    "(%.4g, %.4g, %.4g) a pixel (their flux: the picture's missing light is this weight times the light "
-                    "they would have found)\n",
-                    stats.unresolved_lines, stats.unresolved_weight.x / n_pixels,
-                    stats.unresolved_weight.y / n_pixels,
-                    stats.unresolved_weight.z / n_pixels);
+        std::printf(
+            "  lines ended by a cell's work budget (trapped in glass): %ld, carrying a pixel weight of "
+            "(%.4g, %.4g, %.4g) a pixel (their flux: the picture's missing light is this weight times the light "
+            "they would have found)\n",
+            stats.unresolved_lines, stats.unresolved_weight.x / n_pixels, stats.unresolved_weight.y / n_pixels,
+            stats.unresolved_weight.z / n_pixels);
     }
     if (reader.gather_stats().box_made > 0) {
-        std::printf("  medium boxes as gather nodes: made %ld (SPACE), numbers stored %ld (3 an isotropic box, 3 x the "
-                    "lattice's nodes a box of squares), node lines of boxes on a marked fragment %ld; PIXEL: stored values "
-                    "read %ld, in-scatter evaluations on gather lines %ld\n",
-                    reader.gather_stats().box_made, reader.gather_stats().box_values, reader.gather_stats().box_marked,
-                    stats.box_reads, stats.scatter_evals);
+        std::printf(
+            "  medium boxes as gather nodes: made %ld (SPACE), numbers stored %ld (3 an isotropic box, 3 x the "
+            "lattice's nodes a box of squares), node lines of boxes on a marked fragment %ld; PIXEL: stored values "
+            "read %ld, in-scatter evaluations on gather lines %ld\n",
+            reader.gather_stats().box_made, reader.gather_stats().box_values, reader.gather_stats().box_marked,
+            stats.box_reads, stats.scatter_evals);
     }
     if (stats.patch_lit + stats.patch_shadow + stats.patch_mixed > 0) {
         std::printf("  per-patch list: (event, pencil) pairs answered by it: wholly lit %ld, wholly in shadow %ld; "
@@ -297,18 +302,18 @@ static int program_main(int argc, char** argv) {
                     stats.patch_lit, stats.patch_shadow, stats.patch_mixed, stats.patch_probes);
         std::printf("  map-only uncertain centre probes (no line): %ld\n", stats.patch_unsure);
     }
-    std::printf("  what ended the lines (counts of the run): cut by weight %ld, cut by count (events %ld or steps %ld budget) %ld, "
-                "ended by a cell's work budget %ld, ended on a cell with no ray part %ld; answers asked %ld (reader's own light's lines %ld), "
+    std::printf("  what ended the lines (counts of the run): cut by weight %ld, cut by count (events %ld or steps %ld "
+                "budget) %ld, "
+                "ended by a cell's work budget %ld, ended on a cell with no ray part %ld; answers asked %ld (reader's "
+                "own light's lines %ld), "
                 "stretches through the empty space %ld, connections %ld (blocked %ld)\n",
-                stats.cut_by_weight, static_cast<long>(options.max_events), static_cast<long>(options.max_steps), stats.cut_by_count,
-                stats.unresolved_lines, stats.field_only_ends, stats.steps, stats.bare_steps, stats.empty_stretches,
-                stats.connections, stats.blocked);
+                stats.cut_by_weight, static_cast<long>(options.max_events), static_cast<long>(options.max_steps),
+                stats.cut_by_count, stats.unresolved_lines, stats.field_only_ends, stats.steps, stats.bare_steps,
+                stats.empty_stretches, stats.connections, stats.blocked);
     std::printf("  lines walked a pixel by path: camera lines walked from the camera %.3f, chain lines "
                 "%.3f, connections %.3f, reader lattice lines %.3f; row entries a pixel %.1f\n",
-                static_cast<Real>(stats.walked_from_camera) / pixels,
-                static_cast<Real>(stats.chain_lines) / pixels,
-                static_cast<Real>(stats.connections) / pixels,
-                static_cast<Real>(stats.lattice_lines) / pixels,
+                static_cast<Real>(stats.walked_from_camera) / pixels, static_cast<Real>(stats.chain_lines) / pixels,
+                static_cast<Real>(stats.connections) / pixels, static_cast<Real>(stats.lattice_lines) / pixels,
                 static_cast<Real>(stats.row_entries) / pixels);
     if (lookup) {
         std::printf("  the cells by path (lookup events / events read by lines / camera lines ended on "
@@ -356,7 +361,8 @@ static int program_main(int argc, char** argv) {
     {
         const Real v = average(part_value), c = average(part_carried), m = average(mean);
         std::printf("parts of the picture (means): emission %.6f, line-carried arrival %.6f, field-carried (the rest) "
-                    "%.6f, total %.6f\n", v, c, m - v - c, m);
+                    "%.6f, total %.6f\n",
+                    v, c, m - v - c, m);
     }
     // The cost of the picture, by class, as counts (docs/implementation.md 6): the frame's rows and the read's. The
     // line SEGMENTS are every segment the read makes, each once (read_segments): the cells' answers, the stretches
@@ -399,33 +405,28 @@ static int program_main(int argc, char** argv) {
         std::ofstream cost_file(base + "_cost.txt");
         cost_file << "segments_frame " << seg_frame << "\nsegments_read " << seg_read << "\nsegments_read_space "
                   << read_seg.space << "\nsegments_read_pixel " << read_seg.pixel << "\ngeometric " << geo
-                  << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined
-                  << "\ndraws " << draws + read_row_cost.draws << "\nraster_points " << raster_points
-                  << "\ngather_raster_cells " << reader.gather_stats().gather_raster_cells
-                  << "\ngather_fragments " << reader.gather_stats().gather_fragments
-                  << "\ngather_answers " << reader.gather_stats().gather_answers
-                  << "\ngather_marked " << reader.gather_stats().gather_marked
+                  << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined << "\ndraws "
+                  << draws + read_row_cost.draws << "\nraster_points " << raster_points << "\ngather_raster_cells "
+                  << reader.gather_stats().gather_raster_cells << "\ngather_fragments "
+                  << reader.gather_stats().gather_fragments << "\ngather_answers "
+                  << reader.gather_stats().gather_answers << "\ngather_marked " << reader.gather_stats().gather_marked
                   << "\ngather_events " << stats.gather_events << "\ngather_lookups " << stats.gather_lookups
-                  << "\ngather_fallback_lines " << stats.gather_fallback_lines
-                  << "\nunresolved_lines " << stats.unresolved_lines << "\nunresolved_weight_x "
-                  << stats.unresolved_weight.x << "\nunresolved_weight_y " << stats.unresolved_weight.y
-                  << "\nunresolved_weight_z " << stats.unresolved_weight.z
-                  << "\nbox_made " << reader.gather_stats().box_made << "\nbox_reads " << stats.box_reads
-                  << "\nbox_marked " << reader.gather_stats().box_marked
-                  << "\ngather_cut " << stats.gather_cut << "\ngather_undecided " << stats.gather_undecided
-                  << "\ngather_sub_lines " << stats.gather_sub_lines
-                  << "\ngather_fine_lookups " << stats.gather_fine_lookups
-                  << "\ndirect_summed " << reader.direct_counts().summed << "\ndirect_cut " << reader.direct_counts().cut
-                  << "\ndirect_undecided " << reader.direct_counts().undecided
-                  << "\ndirect_lines " << reader.direct_counts().lines
-                  << "\ngather_unknown " << stats.gather_unknown
-                  << "\ngather_nodes_made " << stats.gather_nodes_made
-                  << "\ngather_node_lookups " << stats.gather_node_lookups
-                  << "\ngather_node_events " << stats.gather_node_events
-                  << "\ngather_node_misses " << stats.gather_node_misses
-                  << "\nbox_made " << reader.gather_stats().box_made << "\nbox_values " << reader.gather_stats().box_values
-                  << "\nbox_reads " << stats.box_reads << "\nscatter_evals " << stats.scatter_evals
-                  << "\nmap_lookups " << stats.map_asked << "\npixels " << pixels << "\nframe_seconds " << frame_seconds
+                  << "\ngather_fallback_lines " << stats.gather_fallback_lines << "\nunresolved_lines "
+                  << stats.unresolved_lines << "\nunresolved_weight_x " << stats.unresolved_weight.x
+                  << "\nunresolved_weight_y " << stats.unresolved_weight.y << "\nunresolved_weight_z "
+                  << stats.unresolved_weight.z << "\nbox_made " << reader.gather_stats().box_made << "\nbox_reads "
+                  << stats.box_reads << "\nbox_marked " << reader.gather_stats().box_marked << "\ngather_cut "
+                  << stats.gather_cut << "\ngather_undecided " << stats.gather_undecided << "\ngather_sub_lines "
+                  << stats.gather_sub_lines << "\ngather_fine_lookups " << stats.gather_fine_lookups
+                  << "\ndirect_summed " << reader.direct_counts().summed << "\ndirect_cut "
+                  << reader.direct_counts().cut << "\ndirect_undecided " << reader.direct_counts().undecided
+                  << "\ndirect_lines " << reader.direct_counts().lines << "\ngather_unknown " << stats.gather_unknown
+                  << "\ngather_nodes_made " << stats.gather_nodes_made << "\ngather_node_lookups "
+                  << stats.gather_node_lookups << "\ngather_node_events " << stats.gather_node_events
+                  << "\ngather_node_misses " << stats.gather_node_misses << "\nbox_made "
+                  << reader.gather_stats().box_made << "\nbox_values " << reader.gather_stats().box_values
+                  << "\nbox_reads " << stats.box_reads << "\nscatter_evals " << stats.scatter_evals << "\nmap_lookups "
+                  << stats.map_asked << "\npixels " << pixels << "\nframe_seconds " << frame_seconds
                   << "\nread_seconds " << read_seconds << "\n";
     }
     // The gather's cost by class, SPACE against PIXEL (docs/implementation.md 7.1): the rasters made once for the
@@ -434,24 +435,21 @@ static int program_main(int argc, char** argv) {
     // terminal or on nothing); the segments of the wide part are zero by construction.
     if (reader.gather_active()) {
         const ReadStats& gs = reader.gather_stats();
-        std::printf("gather: SPACE: lattice of %zu directions, rasters %lld cells (%d a side), %lld fragments, "
-                    "%lld fragment answers (%lld marked, not terminals); PIXEL: %.1f events gathered, %.1f look-ups, "
-                    "%.2f fall-back lines a pixel; %lld events whose cell could not say its density; NODES: SPACE %lld "
-                    "made (%lld look-ups) on %zu patches, PIXEL %.2f interpolations a pixel, %lld events with no nodes; "
-                    "FORM: %.2f nodes cut, %.2f undecided, %.2f sub-lines, %.2f finer look-ups a pixel\n",
-                    reader.gather_nodes(), static_cast<long long>(gs.gather_raster_cells), reader.gather_cells(),
-                    static_cast<long long>(gs.gather_fragments), static_cast<long long>(gs.gather_answers),
-                    static_cast<long long>(gs.gather_marked), static_cast<Real>(stats.gather_events) / pixels,
-                    static_cast<Real>(stats.gather_lookups) / pixels,
-                    static_cast<Real>(stats.gather_fallback_lines) / pixels,
-                    static_cast<long long>(stats.gather_unknown),
-                    static_cast<long long>(stats.gather_nodes_made),
-                    static_cast<long long>(stats.gather_node_lookups), reader.patch_count(),
-                    static_cast<Real>(stats.gather_node_events) / pixels,
-                    static_cast<long long>(stats.gather_node_misses),
-                    static_cast<Real>(stats.gather_cut) / pixels, static_cast<Real>(stats.gather_undecided) / pixels,
-                    static_cast<Real>(stats.gather_sub_lines) / pixels,
-                    static_cast<Real>(stats.gather_fine_lookups) / pixels);
+        std::printf(
+            "gather: SPACE: lattice of %zu directions, rasters %lld cells (%d a side), %lld fragments, "
+            "%lld fragment answers (%lld marked, not terminals); PIXEL: %.1f events gathered, %.1f look-ups, "
+            "%.2f fall-back lines a pixel; %lld events whose cell could not say its density; NODES: SPACE %lld "
+            "made (%lld look-ups) on %zu patches, PIXEL %.2f interpolations a pixel, %lld events with no nodes; "
+            "FORM: %.2f nodes cut, %.2f undecided, %.2f sub-lines, %.2f finer look-ups a pixel\n",
+            reader.gather_nodes(), static_cast<long long>(gs.gather_raster_cells), reader.gather_cells(),
+            static_cast<long long>(gs.gather_fragments), static_cast<long long>(gs.gather_answers),
+            static_cast<long long>(gs.gather_marked), static_cast<Real>(stats.gather_events) / pixels,
+            static_cast<Real>(stats.gather_lookups) / pixels, static_cast<Real>(stats.gather_fallback_lines) / pixels,
+            static_cast<long long>(stats.gather_unknown), static_cast<long long>(stats.gather_nodes_made),
+            static_cast<long long>(stats.gather_node_lookups), reader.patch_count(),
+            static_cast<Real>(stats.gather_node_events) / pixels, static_cast<long long>(stats.gather_node_misses),
+            static_cast<Real>(stats.gather_cut) / pixels, static_cast<Real>(stats.gather_undecided) / pixels,
+            static_cast<Real>(stats.gather_sub_lines) / pixels, static_cast<Real>(stats.gather_fine_lookups) / pixels);
     }
     const Real mean_all = average(mean), mean_a = average(span), mean_b = average(error);
     if (rf.scene) {
@@ -469,8 +467,8 @@ static int program_main(int argc, char** argv) {
         const std::vector<Real> ref = read_npy_f8(keys["ref"] + ".npy");
         const std::vector<Real> ref_error = read_npy_f8(keys["ref"] + "_error.npy");
         if (ref.size() != mean.size() || ref_error.size() != mean.size()) {
-            std::fprintf(stderr, "the reference %s has %zu values, the picture %zu\n",
-                         keys["ref"].c_str(), ref.size(), mean.size());
+            std::fprintf(stderr, "the reference %s has %zu values, the picture %zu\n", keys["ref"].c_str(), ref.size(),
+                         mean.size());
             return 2;
         }
         std::vector<Real> diff(mean.size());
@@ -483,21 +481,20 @@ static int program_main(int argc, char** argv) {
         mean_abs = abs_sum / static_cast<Real>(mean.size());
         mean_diff = sum / static_cast<Real>(mean.size());
         write_npy(base + "_diff.npy", diff, shape);
-        const PictureComparison c = compare_pictures({width, height, mean, error},
-                                                     {width, height, ref, ref_error}, 8);
+        const PictureComparison c = compare_pictures({width, height, mean, error}, {width, height, ref, ref_error}, 8);
         std::printf("against the reference %s: mean deviation %+.3e (%+.2f se; %+.3f %% of the mean %.5f), "
                     "mean |difference| %.3e; blocks of 8 x 8 beyond 3 se: "
                     "%d of %d\n",
-                    keys["ref"].c_str(), c.deviation, c.z, 100.0 * c.relative, c.truth_mean, mean_abs,
-                    c.beyond3, c.blocks);
+                    keys["ref"].c_str(), c.deviation, c.z, 100.0 * c.relative, c.truth_mean, mean_abs, c.beyond3,
+                    c.blocks);
     }
     // The one line of the run.
     std::printf("SUMMARY scene=%s read=%s arrival=%s recon=%d size=%dx%d lat=%d reps=%d n=%d K=%d lp=%d ld=%d "
                 "lamp=%ld lampd=%d share=%s batch=%ld frame_s=%.1f read_s=%.1f lines=%ld row_entries=%ld "
                 "mean=%.5f span=%.3e width=%.3e segments=%lld combined=%lld keys: %s",
-                name.c_str(), read.c_str(), lookup ? arrival.c_str() : "-", recon ? 1 : 0, width, height, lat,
-                reps, n, K, lp, ld, lamp_lines, lamp_d, share_name.c_str(), batch, frame_seconds, read_seconds,
-                lines, stats.row_entries, mean_all, mean_a, mean_b, seg_frame + seg_read, combined, effective.c_str());
+                name.c_str(), read.c_str(), lookup ? arrival.c_str() : "-", recon ? 1 : 0, width, height, lat, reps, n,
+                K, lp, ld, lamp_lines, lamp_d, share_name.c_str(), batch, frame_seconds, read_seconds, lines,
+                stats.row_entries, mean_all, mean_a, mean_b, seg_frame + seg_read, combined, effective.c_str());
     if (mean_abs >= 0.0) {
         std::printf(" ref=%s mean_abs_diff=%.3e mean_diff=%+.3e", keys["ref"].c_str(), mean_abs, mean_diff);
     }
@@ -509,8 +506,8 @@ static int program_main(int argc, char** argv) {
         // Pure ray limit: no field frame, but every camera and secondary
         // launch still counts. Cross-cell stretches are reported separately.
         const long long issued = stats.read_launches() + read_cost.built.read_launches();
-        std::printf("RAY LIMIT: primary %lld outgoing %lld connect %ld TOTAL %lld PIXELS %ld\n",
-                    stats.primary_walks, stats.outgoing_walks, stats.connections, issued, read_cost.pixels);
+        std::printf("RAY LIMIT: primary %lld outgoing %lld connect %ld TOTAL %lld PIXELS %ld\n", stats.primary_walks,
+                    stats.outgoing_walks, stats.connections, issued, read_cost.pixels);
     }
     if (solved && key("cost") != 0) {
         print_cost_table(stdout, *frame);

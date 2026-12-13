@@ -55,9 +55,7 @@ namespace bolt {
         }
         // The faces tested a step, all kinds.
         Real faces_a_step() const {
-            return steps > 0 ? static_cast<Real>(faces_tested + live_faces_tested) /
-                                   static_cast<Real>(steps)
-                             : 0.0;
+            return steps > 0 ? static_cast<Real>(faces_tested + live_faces_tested) / static_cast<Real>(steps) : 0.0;
         }
     };
 
@@ -103,8 +101,7 @@ namespace bolt {
         // examined, the faces that stayed candidates of a piece (before its squares), the
         // (square, face) cone tests made, the blocker tests made, and the entries listed.
         struct BuildCounts {
-            long pieces = 0, pairs = 0, candidates = 0, cone_tests = 0, blocker_tests = 0,
-                 listed = 0;
+            long pieces = 0, pairs = 0, candidates = 0, cone_tests = 0, blocker_tests = 0, listed = 0;
         };
         const BuildCounts& built() const { return built_; }
 
@@ -119,9 +116,7 @@ namespace bolt {
             carrier_ = &carrier;
             scene_ = &scene;
         }
-        bool stands_on_entries(const AssembledScene& scene) const {
-            return entries_data_ == scene.cell_entries.data();
-        }
+        bool stands_on_entries(const AssembledScene& scene) const { return entries_data_ == scene.cell_entries.data(); }
 
         // What is stored: the bundles (out-entries) and the listed faces in all.
         long bundles() const { return bundles_; }
@@ -145,8 +140,7 @@ namespace bolt {
         // `next` (for the lines described above) and the experiment call it.
         NextCell live(const Leaving& line, ChannelCounts* counts) const;
         const Plane& plane(int cell, int face) const {
-            return planes_[static_cast<std::size_t>(plane_first_[static_cast<std::size_t>(cell)] +
-                                                    face)];
+            return planes_[static_cast<std::size_t>(plane_first_[static_cast<std::size_t>(cell)] + face)];
         }
 
         // The carrier and the scene the channels were made from, by address (rebind moves them).

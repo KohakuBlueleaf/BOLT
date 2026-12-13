@@ -14,11 +14,9 @@ namespace bolt {
         return out;
     }
 
-    std::vector<std::vector<BodySection>> body_sections(const Scene& scene,
-                                                        const MeshIndex& meshes,
+    std::vector<std::vector<BodySection>> body_sections(const Scene& scene, const MeshIndex& meshes,
                                                         const Region& region) {
-        std::vector<std::vector<BodySection>> out(
-            static_cast<std::size_t>(region.face_count()));
+        std::vector<std::vector<BodySection>> out(static_cast<std::size_t>(region.face_count()));
         for (std::size_t k = 0; k < meshes.meshes.size(); ++k) {
             int material = -1;
             for (const Triangle& t : meshes.triangles[k]) {
@@ -46,9 +44,8 @@ namespace bolt {
                 if (above || below) {
                     continue;
                 }
-                ConvexSet section = intersect(
-                    blocked_set(meshes.triangles[k], PlaneCoords{rf.origin, rf.eu, rf.ev}),
-                    ConvexSet{face_polygon_st(region, f)});
+                ConvexSet section = intersect(blocked_set(meshes.triangles[k], PlaneCoords{rf.origin, rf.eu, rf.ev}),
+                                              ConvexSet{face_polygon_st(region, f)});
                 if (!section.empty()) {
                     out[static_cast<std::size_t>(f)].push_back({std::move(section), material});
                 }

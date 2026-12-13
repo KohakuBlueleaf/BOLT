@@ -24,8 +24,8 @@ namespace bolt {
             return std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
         }
         bool boxes_meet(Vec3 alo, Vec3 ahi, Vec3 blo, Vec3 bhi) {
-            return alo.x <= bhi.x && blo.x <= ahi.x && alo.y <= bhi.y &&
-                   blo.y <= ahi.y && alo.z <= bhi.z && blo.z <= ahi.z;
+            return alo.x <= bhi.x && blo.x <= ahi.x && alo.y <= bhi.y && blo.y <= ahi.y && alo.z <= bhi.z &&
+                   blo.z <= ahi.z;
         }
 
         // Whether the line from o along d meets the box within [0, limit].
@@ -109,10 +109,8 @@ namespace bolt {
                     const auto& bfaces = wb_cell.faces;
                     for (std::size_t fb = 0; fb < bfaces.size(); ++fb) {
                         const WorldFace& wb = bfaces[fb];
-                        if (1.0 + dot(wa.normal, wb.normal) >
-                                numerics().face_across_normal ||
-                            std::fabs(dot(wa.normal, wb.point - wa.point)) >
-                                numerics().face_across_distance * scale ||
+                        if (1.0 + dot(wa.normal, wb.normal) > numerics().face_across_normal ||
+                            std::fabs(dot(wa.normal, wb.point - wa.point)) > numerics().face_across_distance * scale ||
                             !boxes_meet(wa.lo, wa.hi, wb.lo, wb.hi)) {
                             continue;
                         }
@@ -160,11 +158,10 @@ namespace bolt {
             return w.lo[axis] + w.hi[axis];
         };
         const int mid = (begin + end) / 2;
-        std::nth_element(order_.begin() + begin, order_.begin() + mid,
-                         order_.begin() + end, [&](int a, int b) {
-                             const Real ca = centre(a), cb = centre(b);
-                             return ca != cb ? ca < cb : a < b;
-                         });
+        std::nth_element(order_.begin() + begin, order_.begin() + mid, order_.begin() + end, [&](int a, int b) {
+            const Real ca = centre(a), cb = centre(b);
+            return ca != cb ? ca < cb : a < b;
+        });
         const int l = build(begin, mid);
         const int r = build(mid, end);
         nodes_[static_cast<std::size_t>(id)].left = l;
@@ -228,8 +225,7 @@ namespace bolt {
         return true;
     }
 
-    bool Carrier::first_region(Vec3 o, Vec3 d, int skip, std::uint64_t key,
-                               CarrierHit* hit, long* faces_tested) const {
+    bool Carrier::first_region(Vec3 o, Vec3 d, int skip, std::uint64_t key, CarrierHit* hit, long* faces_tested) const {
         if (nodes_.empty()) {
             return false;
         }
@@ -282,15 +278,12 @@ namespace bolt {
         hit->face = best_face;
         hit->distance = best;
         hit->point = o + best * d;
-        hit->st = cell.geometry.faces[static_cast<std::size_t>(best_face)].coords(
-            cell.placement.to_local(hit->point));
+        hit->st = cell.geometry.faces[static_cast<std::size_t>(best_face)].coords(cell.placement.to_local(hit->point));
         return true;
     }
 
-    Across Carrier::across(int c, int face, Vec3 p, std::uint64_t key,
-                           long* faces_tested) const {
-        const WorldFace& wf =
-            world_[static_cast<std::size_t>(c)].faces[static_cast<std::size_t>(face)];
+    Across Carrier::across(int c, int face, Vec3 p, std::uint64_t key, long* faces_tested) const {
+        const WorldFace& wf = world_[static_cast<std::size_t>(c)].faces[static_cast<std::size_t>(face)];
         thread_local std::vector<Across> holders;
         holders.clear();
         if (faces_tested) {
@@ -311,8 +304,7 @@ namespace bolt {
         // which the keyed rank picks one.
         std::size_t pick = 0;
         for (std::size_t i = 1; i < holders.size(); ++i) {
-            if (keyed_rank(key, holders[i].cell) <
-                keyed_rank(key, holders[pick].cell)) {
+            if (keyed_rank(key, holders[i].cell) < keyed_rank(key, holders[pick].cell)) {
                 pick = i;
             }
         }
@@ -327,8 +319,7 @@ namespace bolt {
             const WorldCell& w = world_[static_cast<std::size_t>(c)];
             bool in = true;
             for (const WorldFace& wf : w.faces) {
-                if (!(dot(p - wf.point, wf.normal) <
-                      -numerics().camera_inside * w.scale)) {
+                if (!(dot(p - wf.point, wf.normal) < -numerics().camera_inside * w.scale)) {
                     in = false;
                     break;
                 }

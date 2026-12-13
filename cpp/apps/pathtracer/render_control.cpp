@@ -9,10 +9,10 @@
 // the last interval and over the whole run, and the expected end (the whole run's rate
 // held), so that a long run's end can be told. SCENE is any name (the scenes', the kit's, the toys') or
 // a glTF path; `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera as read_scene's key does.
-// --events=N cuts the walk after N surface vertices (1: the emission seen and the direct light at the first one; 2: one bounce more; 0, the default: the scene's own cut).
-// A BATCH of a reference: --batch=BASE (the picture's files BASE.npy (the mean), BASE_sumsq.npy (a
-// channel's sum of squares of the samples) and BASE_samples.txt, the batch format read_combine adds up)
-// and --first-sample=N (the number of the first sample: batches with other first samples are
+// --events=N cuts the walk after N surface vertices (1: the emission seen and the direct light at the first one; 2: one
+// bounce more; 0, the default: the scene's own cut). A BATCH of a reference: --batch=BASE (the picture's files BASE.npy
+// (the mean), BASE_sumsq.npy (a channel's sum of squares of the samples) and BASE_samples.txt, the batch format
+// read_combine adds up) and --first-sample=N (the number of the first sample: batches with other first samples are
 // independent); the progress line also gives the pixel-samples a second.
 #include <atomic>
 #include <chrono>
@@ -41,15 +41,13 @@ namespace {
 
     // Prints a progress line every `every` seconds until `finished` is set: `done`
     // counts the pixels whose samples are all taken, each of `samples` samples.
-    void report_progress(const std::atomic<long>& done,
-                         const std::atomic<bool>& finished, long pixels, int samples,
+    void report_progress(const std::atomic<long>& done, const std::atomic<bool>& finished, long pixels, int samples,
                          Real every) {
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
         auto last = start;
         long last_done = 0;
-        auto next = start + std::chrono::duration_cast<Clock::duration>(
-                                std::chrono::duration<Real>(every));
+        auto next = start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<Real>(every));
         const Real total = static_cast<Real>(pixels) * samples;
         while (!finished.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -57,14 +55,12 @@ namespace {
             if (finished.load() || now < next) {
                 continue;
             }
-            next = now + std::chrono::duration_cast<Clock::duration>(
-                             std::chrono::duration<Real>(every));
+            next = now + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<Real>(every));
             const long d = done.load();
             const Real elapsed = std::chrono::duration<Real>(now - start).count();
             const Real recent = std::chrono::duration<Real>(now - last).count();
             const Real now_samples = static_cast<Real>(d) * samples;
-            const Real rate_recent =
-                static_cast<Real>(d - last_done) * samples / recent;
+            const Real rate_recent = static_cast<Real>(d - last_done) * samples / recent;
             const Real rate_all = now_samples / elapsed;
             const Real left = rate_all > 0.0 ? (total - now_samples) / rate_all : 0.0;
             const std::time_t end = std::time(nullptr) + static_cast<std::time_t>(left);
@@ -75,8 +71,8 @@ namespace {
             std::printf("progress: %.0f of %.0f samples (%.1f %%), %.4g samples/s over "
                         "the last %.0f s, %.4g over the run, %.0f s elapsed, expected "
                         "end in %.0f s at %s\n",
-                        now_samples, total, 100.0 * now_samples / total, rate_recent,
-                        recent, rate_all, elapsed, left, when);
+                        now_samples, total, 100.0 * now_samples / total, rate_recent, recent, rate_all, elapsed, left,
+                        when);
             std::fflush(stdout);
             last = now;
             last_done = d;
@@ -87,7 +83,13 @@ namespace {
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (!bolt::setup::take_arguments(argc, argv, {"[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1] [cam=...]", 6, {"cam"}, {"progress", "batch", "events", "first-sample"}}, nullptr)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] SCENE WIDTH "
+                                      "HEIGHT SAMPLES [ROW0 ROW1] [cam=...]",
+                                      6,
+                                      {"cam"},
+                                      {"progress", "batch", "events", "first-sample"}},
+                                     nullptr)) {
         return 2;
     }
     // --progress=SECONDS is taken out of the arguments (30 s if not given).
@@ -144,17 +146,15 @@ static int run(int argc, char** argv) {
     std::atomic<long> done{0};
     std::atomic<bool> finished{false};
     const long pixels = static_cast<long>(scene.camera.width) * scene.camera.height;
-    std::printf("render: %ld pixels x %d samples = %.0f samples, a line every %.0f s\n",
-                pixels, samples, static_cast<Real>(pixels) * samples, every);
+    std::printf("render: %ld pixels x %d samples = %.0f samples, a line every %.0f s\n", pixels, samples,
+                static_cast<Real>(pixels) * samples, every);
     std::fflush(stdout);
-    std::thread reporter(report_progress, std::cref(done), std::cref(finished), pixels,
-                         samples, every);
-    const Rendering r = render(tracer, scene.camera, samples, Direct::NEXT_EVENT, cut_events,
-                               Count::ALL, &done, first_sample);
+    std::thread reporter(report_progress, std::cref(done), std::cref(finished), pixels, samples, every);
+    const Rendering r =
+        render(tracer, scene.camera, samples, Direct::NEXT_EVENT, cut_events, Count::ALL, &done, first_sample);
     finished.store(true);
     reporter.join();
-    const Real secs =
-        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     Real mean = 0.0;
     for (Real v : r.mean) {
         mean += v;
@@ -177,22 +177,21 @@ static int run(int argc, char** argv) {
             m += r.mean[k];
             e += r.error[k];
         }
-        std::printf("batch %s: %d samples from sample %d; %.1f s, %.4g pixel-samples a second; mean %.6g, mean standard error "
-                    "by pixel %.4g of it (a sample: %.4g)\n",
-                    batch_base.c_str(), samples, first_sample, secs, static_cast<Real>(pixels) * samples / secs,
-                    m / static_cast<Real>(r.mean.size()), m > 0.0 ? e / m : 0.0,
-                    m > 0.0 ? e / m * std::sqrt(static_cast<Real>(samples)) : 0.0);
+        std::printf(
+            "batch %s: %d samples from sample %d; %.1f s, %.4g pixel-samples a second; mean %.6g, mean standard error "
+            "by pixel %.4g of it (a sample: %.4g)\n",
+            batch_base.c_str(), samples, first_sample, secs, static_cast<Real>(pixels) * samples / secs,
+            m / static_cast<Real>(r.mean.size()), m > 0.0 ? e / m : 0.0,
+            m > 0.0 ? e / m * std::sqrt(static_cast<Real>(samples)) : 0.0);
         return 0;
     }
-    const std::string base =
-        std::string(BOLT_OUT_DIR) + "/" + scene.name + "_control" + rows;
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_control" + rows;
     write_picture(base, r.width, r.height, r.mean);
     write_npy(base + "_error.npy", r.error, shape);
-    std::printf(
-        "control %s %dx%d %d spp: mean pixel %.6f  cut weight per path %.3e  "
-        "%.1f s  -> %s.ppm\n",
-        scene.name.c_str(), r.width, r.height, samples, mean,
-        r.stats.cut / static_cast<Real>(r.stats.paths), secs, base.c_str());
+    std::printf("control %s %dx%d %d spp: mean pixel %.6f  cut weight per path %.3e  "
+                "%.1f s  -> %s.ppm\n",
+                scene.name.c_str(), r.width, r.height, samples, mean, r.stats.cut / static_cast<Real>(r.stats.paths),
+                secs, base.c_str());
     return 0;
 }
 

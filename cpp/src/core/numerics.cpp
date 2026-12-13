@@ -213,8 +213,7 @@ namespace bolt {
             const std::string where = path + " line " + std::to_string(number);
             const std::size_t eq = t.find('=');
             if (eq == std::string::npos) {
-                throw std::invalid_argument("numerics: " + where +
-                                            " is not of the form `name = value`");
+                throw std::invalid_argument("numerics: " + where + " is not of the form `name = value`");
             }
             const std::string name = trimmed(t.substr(0, eq));
             const std::string text = trimmed(t.substr(eq + 1));
@@ -236,8 +235,7 @@ namespace bolt {
                 used = 0;
             }
             if (used == 0 || used != text.size()) {
-                throw std::invalid_argument("numerics: " + where + " gives `" + name +
-                                            "` the value `" + text +
+                throw std::invalid_argument("numerics: " + where + " gives `" + name + "` the value `" + text +
                                             "`, which is not a number");
             }
             n.*found->member = value;

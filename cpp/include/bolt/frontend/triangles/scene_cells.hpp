@@ -22,7 +22,6 @@ namespace bolt {
 
     // The scene's interface: assembly_cells put together; the interface's defaults n and K are
     // the run's.
-    Interface build_interface(const Scene& scene, int n, int K,
-                              const std::vector<CellCounts>& counts = {});
+    Interface build_interface(const Scene& scene, int n, int K, const std::vector<CellCounts>& counts = {});
 
 }  // namespace bolt

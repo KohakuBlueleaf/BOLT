@@ -33,10 +33,8 @@ namespace bolt {
 
     namespace gltf_detail {
 
-        void Loader::add_primitive(const Json& prim, const Mat& world, int mesh,
-                                   int node) {
-            const std::string where = "mesh " + std::to_string(mesh) + " (node " +
-                                      std::to_string(node) + ")";
+        void Loader::add_primitive(const Json& prim, const Mat& world, int mesh, int node) {
+            const std::string where = "mesh " + std::to_string(mesh) + " (node " + std::to_string(node) + ")";
             const int mode = static_cast<int>(prim.integer_or("mode", 4));
             if (mode < 4 || mode > 6) {
                 ++mode_seen_["mode " + std::to_string(mode) + " (not a surface, not drawn)"];
@@ -49,8 +47,7 @@ namespace bolt {
             const Json& attrs = prim.at("attributes");
             for (const auto& [name, v] : attrs.members) {
                 (void)v;
-                if (name == "POSITION" || name == "NORMAL" || name == "TEXCOORD_0" ||
-                    name == "TANGENT") {
+                if (name == "POSITION" || name == "NORMAL" || name == "TEXCOORD_0" || name == "TANGENT") {
                     continue;
                 }
                 if (name == "COLOR_0") {
@@ -111,11 +108,8 @@ namespace bolt {
                 }
             } else if (mode == 5) {
                 for (std::size_t k = 0; k + 2 < index.size(); ++k) {
-                    tris.push_back(k % 2 == 0
-                                       ? std::array<std::uint32_t, 3>{index[k], index[k + 1],
-                                                                      index[k + 2]}
-                                       : std::array<std::uint32_t, 3>{index[k], index[k + 2],
-                                                                      index[k + 1]});
+                    tris.push_back(k % 2 == 0 ? std::array<std::uint32_t, 3>{index[k], index[k + 1], index[k + 2]}
+                                              : std::array<std::uint32_t, 3>{index[k], index[k + 2], index[k + 1]});
                 }
             } else {
                 for (std::size_t k = 1; k + 1 < index.size(); ++k) {
@@ -123,15 +117,13 @@ namespace bolt {
                 }
             }
 
-            const int material = prim.has("material")
-                                     ? static_cast<int>(prim.at("material").number)
-                                     : default_material();
+            const int material =
+                prim.has("material") ? static_cast<int>(prim.at("material").number) : default_material();
             if (material < 0 || static_cast<std::size_t>(material) >= out_.materials.size()) {
                 refuse(where + ": material " + std::to_string(material) + " does not exist");
                 return;
             }
-            if (out_.materials[static_cast<std::size_t>(material)].base_texture >= 0 &&
-                !has_uv) {
+            if (out_.materials[static_cast<std::size_t>(material)].base_texture >= 0 && !has_uv) {
                 refuse(where + ": a textured material on a primitive without TEXCOORD_0");
                 return;
             }
@@ -153,9 +145,8 @@ namespace bolt {
                 for (int k = 0; k < 3; ++k) {
                     const std::size_t v = c[static_cast<std::size_t>(k)];
                     src[static_cast<std::size_t>(k)] = {pos.values[3 * v], pos.values[3 * v + 1],
-                                                       pos.values[3 * v + 2]};
-                    p[static_cast<std::size_t>(k)] =
-                        transform_point(world, src[static_cast<std::size_t>(k)]);
+                                                        pos.values[3 * v + 2]};
+                    p[static_cast<std::size_t>(k)] = transform_point(world, src[static_cast<std::size_t>(k)]);
                     if (!finite(p[static_cast<std::size_t>(k)])) {
                         refuse(where + ": a position is not finite");
                         return;
@@ -180,10 +171,9 @@ namespace bolt {
                         u[static_cast<std::size_t>(k)] = {uv.values[2 * v], uv.values[2 * v + 1]};
                     }
                     n[static_cast<std::size_t>(k)] =
-                        has_nor ? transform_normal(world, {nor.values[3 * v],
-                                                           nor.values[3 * v + 1],
-                                                           nor.values[3 * v + 2]})
-                                : flat;
+                        has_nor
+                            ? transform_normal(world, {nor.values[3 * v], nor.values[3 * v + 1], nor.values[3 * v + 2]})
+                            : flat;
                 }
                 tri.uv = u;
                 if (has_nor) {
@@ -197,16 +187,15 @@ namespace bolt {
                         const Vec3 d = {tan.values[4 * v], tan.values[4 * v + 1], tan.values[4 * v + 2]};
                         const Real w = tan.values[4 * v + 3];
                         if (!(std::fabs(length(d) - 1.0) <= numerics().region_unit_length) ||
-                            !(w == 1.0 || w == -1.0) ||
-                            (has_nor && length(cross(d, n[kk])) == 0.0)) {
+                            !(w == 1.0 || w == -1.0) || (has_nor && length(cross(d, n[kk])) == 0.0)) {
                             refuse(where + ": a TANGENT that is not a unit vector, a w that is not "
                                            "+1 or -1, or a tangent parallel to its normal");
                             return;
                         }
                         // The tangent's xyz by the node's matrix as a direction, its w times
                         // the sign of the matrix's determinant.
-                        tri.tangent[kk] = normalize(d.x * column(world, 0) + d.y * column(world, 1) +
-                                                    d.z * column(world, 2));
+                        tri.tangent[kk] =
+                            normalize(d.x * column(world, 0) + d.y * column(world, 1) + d.z * column(world, 2));
                         tri.tangent_w[kk] = hand * w;
                     }
                 }
@@ -220,22 +209,19 @@ namespace bolt {
             if (!two_sided && !made.empty()) {
                 std::map<std::array<Real, 3>, int> weld;
                 auto id = [&](std::uint32_t v) {
-                    const std::array<Real, 3> key{pos.values[3 * v], pos.values[3 * v + 1],
-                                                  pos.values[3 * v + 2]};
+                    const std::array<Real, 3> key{pos.values[3 * v], pos.values[3 * v + 1], pos.values[3 * v + 2]};
                     return weld.emplace(key, static_cast<int>(weld.size())).first->second;
                 };
                 std::map<std::pair<int, int>, int> edges;
                 for (const auto& c : kept) {
                     for (int k = 0; k < 3; ++k) {
-                        ++edges[{id(c[static_cast<std::size_t>(k)]),
-                                 id(c[static_cast<std::size_t>((k + 1) % 3)])}];
+                        ++edges[{id(c[static_cast<std::size_t>(k)]), id(c[static_cast<std::size_t>((k + 1) % 3)])}];
                     }
                 }
                 bool closed = true;
                 for (const auto& [e, n] : edges) {
                     const auto back = edges.find({e.second, e.first});
-                    closed = closed && n == 1 && back != edges.end() && back->second == 1 &&
-                             e.first != e.second;
+                    closed = closed && n == 1 && back != edges.end() && back->second == 1 && e.first != e.second;
                 }
                 Real volume = 0.0;
                 for (const Triangle& t : made) {
@@ -252,8 +238,7 @@ namespace bolt {
                                  "one-sided surfaces");
                 }
             }
-            triangles_of_[static_cast<std::size_t>(material)] +=
-                static_cast<int>(made.size());
+            triangles_of_[static_cast<std::size_t>(material)] += static_cast<int>(made.size());
             for (std::size_t k = 0; k < made.size(); ++k) {
                 out_.scene.triangles.push_back(made[k]);
                 out_.normals.push_back(made_nor[k]);
@@ -264,8 +249,8 @@ namespace bolt {
         void Loader::add_mesh(int mesh, const Mat& world, int node) {
             const Json& ms = doc_.root().at("meshes");
             if (mesh < 0 || static_cast<std::size_t>(mesh) >= ms.items.size()) {
-                refuse("node " + std::to_string(node) + " names mesh " +
-                       std::to_string(mesh) + ", which does not exist");
+                refuse("node " + std::to_string(node) + " names mesh " + std::to_string(mesh) +
+                       ", which does not exist");
                 return;
             }
             for (const Json& prim : ms.items[static_cast<std::size_t>(mesh)].at("primitives").items) {

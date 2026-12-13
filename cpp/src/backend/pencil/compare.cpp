@@ -11,8 +11,7 @@ namespace bolt {
     namespace {
 
         bool same_piece(const PencilHit& a, const PencilHit& b) {
-            return a.kind == b.kind && a.cell == b.cell &&
-                   (!a.key_known || !b.key_known || a.key == b.key);
+            return a.kind == b.kind && a.cell == b.cell && (!a.key_known || !b.key_known || a.key == b.key);
         }
 
     }  // namespace
@@ -23,8 +22,7 @@ namespace bolt {
         for (int dj = -1; dj <= 1; ++dj) {
             for (int di = -1; di <= 1; ++di) {
                 const int x = i + di, y = j + dj;
-                if ((di == 0 && dj == 0) || x < 0 || y < 0 || x >= v.width ||
-                    y >= v.height) {
+                if ((di == 0 && dj == 0) || x < 0 || y < 0 || x >= v.width || y >= v.height) {
                     continue;
                 }
                 if (!same_piece(centre, map.at(w, x, y))) {
@@ -35,8 +33,7 @@ namespace bolt {
         return false;
     }
 
-    MapComparison compare_maps(const PencilMap& raster, const PencilMap& lines,
-                               bool keep_classes) {
+    MapComparison compare_maps(const PencilMap& raster, const PencilMap& lines, bool keep_classes) {
         if (raster.pencil.views.size() != lines.pencil.views.size()) {
             throw std::invalid_argument("compare_maps: the pencils differ in views");
         }
@@ -49,25 +46,20 @@ namespace bolt {
             }
             std::vector<PencilAgreement> classes;
             if (keep_classes) {
-                classes.resize(static_cast<std::size_t>(v.width) *
-                               static_cast<std::size_t>(v.height));
+                classes.resize(static_cast<std::size_t>(v.width) * static_cast<std::size_t>(v.height));
             }
             for (int j = 0; j < v.height; ++j) {
                 for (int i = 0; i < v.width; ++i) {
                     const PencilHit& r = raster.at(w, i, j);
                     const PencilHit& l = lines.at(w, i, j);
                     PencilAgreement cls;
-                    const bool none = r.kind == PencilHit::Kind::NONE &&
-                                      l.kind == PencilHit::Kind::NONE;
-                    const bool both = r.kind != PencilHit::Kind::NONE &&
-                                      l.kind != PencilHit::Kind::NONE;
+                    const bool none = r.kind == PencilHit::Kind::NONE && l.kind == PencilHit::Kind::NONE;
+                    const bool both = r.kind != PencilHit::Kind::NONE && l.kind != PencilHit::Kind::NONE;
                     Real relative = 0.0;
                     if (both) {
-                        relative = std::abs(r.distance - l.distance) /
-                                   std::max(r.distance, l.distance);
+                        relative = std::abs(r.distance - l.distance) / std::max(r.distance, l.distance);
                     }
-                    const bool near_distance =
-                        both && relative <= numerics().pencil_distance_round;
+                    const bool near_distance = both && relative <= numerics().pencil_distance_round;
                     if (none || (near_distance && same_piece(r, l))) {
                         cls = PencilAgreement::AGREE;
                         if (both) {
@@ -78,8 +70,7 @@ namespace bolt {
                         }
                     } else if (near_distance) {
                         cls = PencilAgreement::TIED;
-                    } else if (lattice_edge_near(raster, w, i, j) ||
-                               lattice_edge_near(lines, w, i, j)) {
+                    } else if (lattice_edge_near(raster, w, i, j) || lattice_edge_near(lines, w, i, j)) {
                         cls = PencilAgreement::BAND;
                     } else {
                         cls = PencilAgreement::UNEXPLAINED;
@@ -100,8 +91,7 @@ namespace bolt {
                             break;
                     }
                     if (keep_classes) {
-                        classes[static_cast<std::size_t>(j) *
-                                    static_cast<std::size_t>(v.width) +
+                        classes[static_cast<std::size_t>(j) * static_cast<std::size_t>(v.width) +
                                 static_cast<std::size_t>(i)] = cls;
                     }
                 }

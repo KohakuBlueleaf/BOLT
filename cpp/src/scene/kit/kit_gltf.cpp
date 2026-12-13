@@ -35,8 +35,7 @@ namespace bolt {
         }
 
         std::string base64(const std::string& s) {
-            static const char* digits =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            static const char* digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
             std::string out;
             for (std::size_t k = 0; k < s.size(); k += 3) {
                 const std::size_t n = std::min<std::size_t>(3, s.size() - k);
@@ -76,15 +75,14 @@ namespace bolt {
                           const std::string& extra) {
         const std::string view = add_view(data);
         accessors_ += std::string(accessor_count_ > 0 ? "," : "") + "{\"bufferView\":" + view +
-                      ",\"componentType\":" + std::to_string(component_type) +
-                      ",\"count\":" + std::to_string(count) + ",\"type\":\"" + type + "\"" + extra +
-                      "}";
+                      ",\"componentType\":" + std::to_string(component_type) + ",\"count\":" + std::to_string(count) +
+                      ",\"type\":\"" + type + "\"" + extra + "}";
         return accessor_count_++;
     }
 
     int KitGltf::mesh(const std::vector<Vec3>& position, const std::vector<Vec2>& uv,
-                      const std::vector<unsigned>& index, int material,
-                      const std::vector<Vec3>& normal, const std::vector<Vec3>& tangent) {
+                      const std::vector<unsigned>& index, int material, const std::vector<Vec3>& normal,
+                      const std::vector<Vec3>& tangent) {
         std::string pos, tex, idx;
         Vec3 lo = position[0], hi = position[0];
         for (const Vec3& p : position) {
@@ -105,8 +103,7 @@ namespace bolt {
         const int a_idx = accessor(idx, 5125, static_cast<int>(index.size()), "SCALAR", "");
         std::string attrs = "\"POSITION\":" + std::to_string(a_pos);
         if (!uv.empty()) {
-            attrs += ",\"TEXCOORD_0\":" +
-                     std::to_string(accessor(tex, 5126, static_cast<int>(uv.size()), "VEC2", ""));
+            attrs += ",\"TEXCOORD_0\":" + std::to_string(accessor(tex, 5126, static_cast<int>(uv.size()), "VEC2", ""));
         }
         if (!normal.empty()) {
             std::string data;
@@ -115,8 +112,7 @@ namespace bolt {
                     put(data, binary32(v), 4);
                 }
             }
-            attrs += ",\"NORMAL\":" +
-                     std::to_string(accessor(data, 5126, static_cast<int>(normal.size()), "VEC3", ""));
+            attrs += ",\"NORMAL\":" + std::to_string(accessor(data, 5126, static_cast<int>(normal.size()), "VEC3", ""));
         }
         if (!tangent.empty()) {
             std::string data;
@@ -125,18 +121,17 @@ namespace bolt {
                     put(data, binary32(v), 4);
                 }
             }
-            attrs += ",\"TANGENT\":" +
-                     std::to_string(accessor(data, 5126, static_cast<int>(tangent.size()), "VEC4", ""));
+            attrs +=
+                ",\"TANGENT\":" + std::to_string(accessor(data, 5126, static_cast<int>(tangent.size()), "VEC4", ""));
         }
-        meshes_ += std::string(mesh_count_ > 0 ? "," : "") + "{\"primitives\":[{\"attributes\":{" +
-                   attrs + "},\"indices\":" + std::to_string(a_idx) +
-                   ",\"material\":" + std::to_string(material) + "}]}";
+        meshes_ += std::string(mesh_count_ > 0 ? "," : "") + "{\"primitives\":[{\"attributes\":{" + attrs +
+                   "},\"indices\":" + std::to_string(a_idx) + ",\"material\":" + std::to_string(material) + "}]}";
         return mesh_count_++;
     }
 
     void KitGltf::node(int mesh, Vec3 t) {
-        nodes_ += std::string(node_count_ > 0 ? "," : "") + "{\"mesh\":" + std::to_string(mesh) +
-                  ",\"translation\":[" + number(t.x) + "," + number(t.y) + "," + number(t.z) + "]}";
+        nodes_ += std::string(node_count_ > 0 ? "," : "") + "{\"mesh\":" + std::to_string(mesh) + ",\"translation\":[" +
+                  number(t.x) + "," + number(t.y) + "," + number(t.z) + "]}";
         ++node_count_;
     }
 
@@ -147,13 +142,13 @@ namespace bolt {
 
     int KitGltf::texture(const Image& image, bool clamp) {
         const int source = texture_count_;
-        images_ += std::string(texture_count_ > 0 ? "," : "") +
-                   "{\"uri\":\"data:image/png;base64," + base64(encode_png(image)) + "\"}";
+        images_ += std::string(texture_count_ > 0 ? "," : "") + "{\"uri\":\"data:image/png;base64," +
+                   base64(encode_png(image)) + "\"}";
         const std::string wrap = clamp ? "33071" : "10497";
-        textures_ += std::string(texture_count_ > 0 ? "," : "") + "{\"sampler\":" +
-                     std::to_string(source) + ",\"source\":" + std::to_string(source) + "}";
-        samplers_ += std::string(texture_count_ > 0 ? "," : "") + "{\"wrapS\":" + wrap +
-                     ",\"wrapT\":" + wrap + ",\"magFilter\":9729}";
+        textures_ += std::string(texture_count_ > 0 ? "," : "") + "{\"sampler\":" + std::to_string(source) +
+                     ",\"source\":" + std::to_string(source) + "}";
+        samplers_ += std::string(texture_count_ > 0 ? "," : "") + "{\"wrapS\":" + wrap + ",\"wrapT\":" + wrap +
+                     ",\"magFilter\":9729}";
         return texture_count_++;
     }
 
@@ -166,19 +161,17 @@ namespace bolt {
         for (int k = 0; k < node_count_; ++k) {
             roots << (k > 0 ? "," : "") << k;
         }
-        std::string json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[" +
-                           roots.str() + "]}],\"nodes\":[" + nodes_ + "],\"meshes\":[" + meshes_ +
-                           "],\"materials\":[" + materials_ + "]";
+        std::string json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[" + roots.str() +
+                           "]}],\"nodes\":[" + nodes_ + "],\"meshes\":[" + meshes_ + "],\"materials\":[" + materials_ +
+                           "]";
         if (texture_count_ > 0) {
-            json += ",\"textures\":[" + textures_ + "],\"images\":[" + images_ +
-                    "],\"samplers\":[" + samplers_ + "]";
+            json += ",\"textures\":[" + textures_ + "],\"images\":[" + images_ + "],\"samplers\":[" + samplers_ + "]";
         }
         json += ",\"bufferViews\":[" + views_ + "],\"accessors\":[" + accessors_ +
                 "],\"buffers\":[{\"byteLength\":" + std::to_string(bin_.size()) +
                 ",\"uri\":\"data:application/octet-stream;base64," + base64(bin_) + "\"}]}";
         const std::filesystem::path dir =
-            std::filesystem::temp_directory_path() /
-            ("bolt_kit_gltf_" + std::to_string(::getpid()) + "_" + name);
+            std::filesystem::temp_directory_path() / ("bolt_kit_gltf_" + std::to_string(::getpid()) + "_" + name);
         std::filesystem::create_directories(dir);
         const std::string path = (dir / (name + ".gltf")).string();
         std::ofstream(path) << json;

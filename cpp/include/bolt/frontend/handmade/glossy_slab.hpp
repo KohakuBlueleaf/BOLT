@@ -23,8 +23,7 @@ namespace bolt {
     // framework; every column sums to rho_d + rho_s at most. Its kernel holds the
     // Lambert part only (the part with no ray line): the lobe's light is counted by its
     // ray line, which counts the emission it meets.
-    HandmadeCell glossy_slab(Vec3 half, int n, int K, int face, Colour rho_d,
-                             Colour rho_s, Real exponent,
+    HandmadeCell glossy_slab(Vec3 half, int n, int K, int face, Colour rho_d, Colour rho_s, Real exponent,
                              const FieldBuildCounts& passage);
 
 }  // namespace bolt

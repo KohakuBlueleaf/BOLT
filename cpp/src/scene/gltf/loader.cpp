@@ -28,8 +28,7 @@ namespace bolt {
             out = otherwise;
             if (const Json* v = j.find(key)) {
                 if (!v->is_array() || v->items.size() != 3) {
-                    throw std::invalid_argument(std::string("glTF: '") + key +
-                                                "' is not three numbers");
+                    throw std::invalid_argument(std::string("glTF: '") + key + "' is not three numbers");
                 }
                 out = {v->items[0].number, v->items[1].number, v->items[2].number};
             }

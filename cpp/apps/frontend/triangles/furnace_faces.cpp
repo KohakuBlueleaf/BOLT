@@ -66,7 +66,12 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"batches", "clear", "events", "fog", "g", "hm", "K", "n", "particles", "s", "steps", "top"}}, &taken)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv,
+            {"SCENE [key=value ...]",
+             1,
+             {"batches", "clear", "events", "fog", "g", "hm", "K", "n", "particles", "s", "steps", "top"}},
+            &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -79,9 +84,8 @@ static int program_main(int argc, char** argv) {
         const auto it = keys.find(k);
         return it == keys.end() ? fallback : std::atoi(it->second.c_str());
     };
-    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8),
-              s = key("s", 8), batches = key("batches", 16), particles = key("particles", 262144),
-              events = key("events", 20000), steps = key("steps", 80000),
+    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8), s = key("s", 8), batches = key("batches", 16),
+              particles = key("particles", 262144), events = key("events", 20000), steps = key("steps", 80000),
               clear = key("clear", 1), top = key("top", 8), fog = key("fog", 0);
 
     const std::vector<std::string> own = triangle_scenes::names();
@@ -163,8 +167,8 @@ static int program_main(int argc, char** argv) {
     std::printf("radiance %.4g (the flux of a face is radiance x measure)\n", radiance);
     std::printf("scene %s: %zu cells, %d entries; counts n %d K %d, tally %d batches x %d "
                 "particles, cuts %d events %d steps, clear %d\n",
-                scene.name.c_str(), u.cells.size(), assembled.numbering.entry_count, n, K,
-                batches, particles, events, steps, clear);
+                scene.name.c_str(), u.cells.size(), assembled.numbering.entry_count, n, K, batches, particles, events,
+                steps, clear);
 
     // The cells that hold a transmitting body (the scenes' closed mesh of a body is the region
     // of the same number): the faces held are theirs, which lie wholly inside the furnace.
@@ -236,11 +240,9 @@ static int program_main(int argc, char** argv) {
     const ParticleTally tally = particle_tally(carrier, assembled, counts, blocks);
     std::printf("tally: %.1f s; ledger: emitted %.6g = sink %.4g + absorbed %.6g + cut %.3g + "
                 "lost %.3g + unresolved %.3g (%ld lines)\n",
-                std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count(),
-                mean3(tally.ledger.emitted), mean3(tally.ledger.sink),
-                mean3(tally.ledger.absorbed), mean3(tally.ledger.cut),
-                mean3(tally.ledger.lost), mean3(tally.ledger.unresolved),
-                tally.ledger.unresolved_lines);
+                std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count(), mean3(tally.ledger.emitted),
+                mean3(tally.ledger.sink), mean3(tally.ledger.absorbed), mean3(tally.ledger.cut),
+                mean3(tally.ledger.lost), mean3(tally.ledger.unresolved), tally.ledger.unresolved_lines);
 
     if (faces.empty()) {
         std::printf("faces held 0: no transmitting or medium region; face statistics unavailable\n");
@@ -274,24 +276,23 @@ static int program_main(int argc, char** argv) {
             sum_flux += flux;
         }
     }
-    std::sort(rows.begin(), rows.end(),
-              [](const Row& a, const Row& b) { return std::abs(a.z) > std::abs(b.z); });
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return std::abs(a.z) > std::abs(b.z); });
     Real rms_z = 0.0;
     for (const Row& r : rows) {
         rms_z += r.z * r.z;
     }
     std::printf("faces held %d (in and out sides): measure-weighted rms deviation %.3e, rms z "
                 "%.2f, beyond 3 errors %d; total flux over total measure %.6f\n",
-                held, std::sqrt(sum_dev2 / sum_measure), std::sqrt(rms_z / std::max(1, held)),
-                beyond, sum_flux / sum_measure);
+                held, std::sqrt(sum_dev2 / sum_measure), std::sqrt(rms_z / std::max(1, held)), beyond,
+                sum_flux / sum_measure);
     // A clear-coated surface (13.6) is lossy by the law's own albedo A(mu): a point of it leaves
-    // (in the mean of the three channels, as the tally's flux) the radiance e + A(mu) L toward a viewer at cosine mu (e + r L = L: the surfaces' e is
-    // (1 - r) L), so R / L = e_m / L + A(mu) (e_m the material's own emission, 0 for a metallic-roughness one). The truth with no cell: the ball is a sphere (the
-    // region's inscribed one); the lines that leave its region's face f, taken by the invariant
-    // measure (a point of the face uniform, a direction by cosine), are followed BACKWARD against
-    // the sphere: one that meets it carries R / L (the law's albedo from its own sampler's mean
-    // weight at the cosine of the meeting), any other 1. The flux over the measure of the out
-    // side of the face is the mean of that, held against the tally's.
+    // (in the mean of the three channels, as the tally's flux) the radiance e + A(mu) L toward a viewer at cosine mu (e
+    // + r L = L: the surfaces' e is (1 - r) L), so R / L = e_m / L + A(mu) (e_m the material's own emission, 0 for a
+    // metallic-roughness one). The truth with no cell: the ball is a sphere (the region's inscribed one); the lines
+    // that leave its region's face f, taken by the invariant measure (a point of the face uniform, a direction by
+    // cosine), are followed BACKWARD against the sphere: one that meets it carries R / L (the law's albedo from its own
+    // sampler's mean weight at the cosine of the meeting), any other 1. The flux over the measure of the out side of
+    // the face is the mean of that, held against the tally's.
     for (const Material& m : scene.materials) {
         if (!m.coat.present() || m.transmission > 0.0) {
             continue;
@@ -305,8 +306,7 @@ static int program_main(int argc, char** argv) {
             const Vec3 wo{Real(std::sqrt(1.0 - mu * mu)), 0.0, mu};
             Real sum = 0.0;
             for (long d = 0; d < DRAWS; ++d) {
-                sum += mean3(coated_sample(m, coat, up, wo, keyed_uniform(31, d, k, 1),
-                                           keyed_uniform(31, d, k, 2),
+                sum += mean3(coated_sample(m, coat, up, wo, keyed_uniform(31, d, k, 1), keyed_uniform(31, d, k, 2),
                                            {keyed_uniform(31, d, k, 3), keyed_uniform(31, d, k, 4)})
                                  .weight);
             }
@@ -326,8 +326,8 @@ static int program_main(int argc, char** argv) {
             const Real x = std::clamp<Real>(mu * COSINES - 0.5, 0.0, COSINES - 1.0);
             const int i = std::min(COSINES - 2, static_cast<int>(x));
             const Real t = x - i;
-            const Real a = (1.0 - t) * albedo[static_cast<std::size_t>(i)] +
-                           t * albedo[static_cast<std::size_t>(i) + 1];
+            const Real a =
+                (1.0 - t) * albedo[static_cast<std::size_t>(i)] + t * albedo[static_cast<std::size_t>(i) + 1];
             return mean3(m.emitted) / radiance + lambda * a;
         };
         for (std::size_t r = 0; r < scene.regions.size() && r < holds_glass.size(); ++r) {
@@ -369,8 +369,7 @@ static int program_main(int argc, char** argv) {
                         const Real err = std::hypot(row.error / faces[row.face].measure, se);
                         std::printf("  coated ball's region, face %d out: flux / measure %.4f (error %.4f), "
                                     "the cell-free sphere's %.4f (error %.4f): %+.1f errors\n",
-                                    f, tally, row.error / faces[row.face].measure, mean, se,
-                                    (tally - mean) / err);
+                                    f, tally, row.error / faces[row.face].measure, mean, se, (tally - mean) / err);
                     }
                 }
             }
@@ -379,9 +378,8 @@ static int program_main(int argc, char** argv) {
     std::printf("largest by z (cell, face, side: flux / measure - 1, error, z):\n");
     for (int k = 0; k < std::min<int>(top, static_cast<int>(rows.size())); ++k) {
         const Row& r = rows[static_cast<std::size_t>(k)];
-        std::printf("  (%d, %d) %s: %+.4f, error %.4f, z %+.1f\n", faces[r.face].cell,
-                    faces[r.face].face, r.in ? "in " : "out", r.deviation,
-                    r.error / faces[r.face].measure, r.z);
+        std::printf("  (%d, %d) %s: %+.4f, error %.4f, z %+.1f\n", faces[r.face].cell, faces[r.face].face,
+                    r.in ? "in " : "out", r.deviation, r.error / faces[r.face].measure, r.z);
     }
     return 0;
 }

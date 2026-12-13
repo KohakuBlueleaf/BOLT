@@ -50,8 +50,7 @@ namespace bolt {
             std::vector<std::vector<Fan>> fans;
             std::vector<std::vector<Real>> polygon_cumulative;
 
-            Table(const CellGeometry& g, const CellEntries& e)
-                : geometry(g), entries(e), locator(geometry, entries) {}
+            Table(const CellGeometry& g, const CellEntries& e) : geometry(g), entries(e), locator(geometry, entries) {}
         };
 
         Real mean_of(Colour c) {
@@ -62,22 +61,18 @@ namespace bolt {
         void read_columns(const FieldPart& part, Table* t) {
             const int in_count = t->entries.in_count();
             const int out_count = t->entries.out_count();
-            std::vector<std::vector<std::pair<int, Colour>>> cols(
-                static_cast<std::size_t>(in_count));
+            std::vector<std::vector<std::pair<int, Colour>>> cols(static_cast<std::size_t>(in_count));
             const auto add = [&](int row, int col, Colour v) {
                 if (row < 0 || row >= out_count || col < 0 || col >= in_count) {
-                    throw std::invalid_argument(
-                        "rays_from_field: an index of the field part is outside the "
-                        "entries");
+                    throw std::invalid_argument("rays_from_field: an index of the field part is outside the "
+                                                "entries");
                 }
                 cols[static_cast<std::size_t>(col)].push_back({row, v});
             };
             for (const Block& b : part.blocks) {
-                if (!(b.from == SetId{SetKind::IN, 0}) ||
-                    !(b.to == SetId{SetKind::OUT, 0})) {
-                    throw std::invalid_argument(
-                        "rays_from_field: a block that is not from the in-entries to "
-                        "the out-entries");
+                if (!(b.from == SetId{SetKind::IN, 0}) || !(b.to == SetId{SetKind::OUT, 0})) {
+                    throw std::invalid_argument("rays_from_field: a block that is not from the in-entries to "
+                                                "the out-entries");
                 }
                 switch (b.format()) {
                     case BlockFormat::SPARSE:
@@ -114,9 +109,7 @@ namespace bolt {
             for (std::size_t j = 0; j < cols.size(); ++j) {
                 Column& c = t->columns[j];
                 std::sort(cols[j].begin(), cols[j].end(),
-                          [](const auto& a, const auto& b) {
-                              return a.first < b.first;
-                          });
+                          [](const auto& a, const auto& b) { return a.first < b.first; });
                 Real sum = 0.0;
                 for (const auto& [o, v] : cols[j]) {
                     c.out.push_back(o);
@@ -200,8 +193,7 @@ namespace bolt {
             const std::vector<Real>& pc = t.polygon_cumulative[pc_index];
             const std::size_t pi = pick(pc, u(DRAW_POLYGON) * pc.back());
             const Fan& fan = t.fans[pc_index][pi];
-            const std::size_t ti =
-                pick(fan.cumulative, u(DRAW_TRIANGLE) * fan.cumulative.back());
+            const std::size_t ti = pick(fan.cumulative, u(DRAW_TRIANGLE) * fan.cumulative.back());
             const auto& tri = fan.triangles[ti];
             Real a = u(DRAW_POINT_A), b = u(DRAW_POINT_B);
             if (a + b > 1.0) {
@@ -211,8 +203,7 @@ namespace bolt {
             const Vec2 st = tri[0] + (a * (tri[1] - tri[0]) + b * (tri[2] - tri[0]));
             // A direction uniform in the square of the out-entry.
             const int K = t.geometry.K;
-            const Vec2 s{(ref.square % K + u(DRAW_SQUARE_A)) / K,
-                         (ref.square / K + u(DRAW_SQUARE_B)) / K};
+            const Vec2 s{(ref.square % K + u(DRAW_SQUARE_A)) / K, (ref.square / K + u(DRAW_SQUARE_B)) / K};
             const std::size_t face_index = static_cast<std::size_t>(piece.face);
             const FaceGeometry& face = t.geometry.faces[face_index];
             Answer ans;

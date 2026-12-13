@@ -32,8 +32,7 @@ namespace bolt {
 
     // `rhs`: the solve's right-hand side b = S + F laid_in; `laid_in`: the flux laid on the
     // in-entries (both by unknown). `relation`: null or the relation of the chosen cells.
-    DarkSet dark_unknowns(const Operators& ops, const AssembledScene& scene,
-                          const std::vector<Colour>& rhs, const std::vector<Colour>& laid_in,
-                          const EntryRelation* relation);
+    DarkSet dark_unknowns(const Operators& ops, const AssembledScene& scene, const std::vector<Colour>& rhs,
+                          const std::vector<Colour>& laid_in, const EntryRelation* relation);
 
 }  // namespace bolt

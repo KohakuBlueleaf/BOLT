@@ -15,7 +15,7 @@ namespace bolt {
 
     namespace toy_detail {
 
-    using namespace kit_detail;
+        using namespace kit_detail;
 
         // A Lambert surface of albedo rho that emits `emitted` (a channel each).
         int lambert(Kit& k, Colour rho, Colour emitted) {
@@ -48,7 +48,9 @@ namespace bolt {
             return 2.0 * L * (a / sa * std::atan(b / sa) + b / sb * std::atan(a / sb));
         }
 
-        Real sheet_coefficient() { return (1.0 - SHEET_COVER_A) * (1.0 - SHEET_COVER_B); }
+        Real sheet_coefficient() {
+            return (1.0 - SHEET_COVER_A) * (1.0 - SHEET_COVER_B);
+        }
 
         Real mirror_irradiance() {
             const Real r2 = 4.0 * 4.0 + 1.0, c = 4.0 / std::sqrt(r2);

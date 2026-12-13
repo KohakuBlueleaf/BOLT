@@ -30,7 +30,8 @@ using namespace bolt;
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT SAMPLES PARTICLES [cam=...]", 5, {"cam"}}, nullptr)) {
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT SAMPLES PARTICLES [cam=...]", 5, {"cam"}},
+                                     nullptr)) {
         return 2;
     }
     const std::string camera_key = take_camera_key(argc, argv);
@@ -52,8 +53,7 @@ static int run(int argc, char** argv) {
     const World world(scene, make_cells(scene, own_scene(scene)));
     const ControlTracer control(scene);
     guard::reset();
-    const Rendering r = render(world, scene.camera, samples, Direct::NEXT_EVENT, 0,
-                               Count::WITHOUT_FAMILY_DIRECT);
+    const Rendering r = render(world, scene.camera, samples, Direct::NEXT_EVENT, 0, Count::WITHOUT_FAMILY_DIRECT);
     const auto t1 = std::chrono::steady_clock::now();
     const CausticPicture c = trace_caustic(scene, control, world, particles);
     const auto t2 = std::chrono::steady_clock::now();
@@ -68,25 +68,19 @@ static int run(int argc, char** argv) {
         family_var += c.error[k] * c.error[k];
     }
     const Real N = static_cast<Real>(r.mean.size());
-    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name +
-                             "_caustic_" + std::to_string(samples) + "_" +
-                             std::to_string(particles);
-    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height),
-                                         static_cast<std::size_t>(r.width), 3};
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_caustic_" + std::to_string(samples) +
+                             "_" + std::to_string(particles);
+    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3};
     write_picture(base, r.width, r.height, mean);
     write_npy(base + "_error.npy", error, shape);
     write_npy(base + "_family.npy", c.mean, shape);
     write_npy(base + "_family_error.npy", c.error, shape);
-    const auto secs = [](auto a, auto b) {
-        return std::chrono::duration<Real>(b - a).count();
-    };
-    std::printf(
-        "caustic %s %dx%d %d spp + %ld particles: mean pixel %.6f +- %.6f, of it "
-        "the light-traced family %.6f +- %.6f; family particles %ld, connected "
-        "%ld; %.1f s + %.1f s -> %s.npy\n",
-        scene.name.c_str(), r.width, r.height, samples, particles, total / N,
-        std::sqrt(var) / N, family / N, std::sqrt(family_var) / N, c.family,
-        c.connected, secs(t0, t1), secs(t1, t2), base.c_str());
+    const auto secs = [](auto a, auto b) { return std::chrono::duration<Real>(b - a).count(); };
+    std::printf("caustic %s %dx%d %d spp + %ld particles: mean pixel %.6f +- %.6f, of it "
+                "the light-traced family %.6f +- %.6f; family particles %ld, connected "
+                "%ld; %.1f s + %.1f s -> %s.npy\n",
+                scene.name.c_str(), r.width, r.height, samples, particles, total / N, std::sqrt(var) / N, family / N,
+                std::sqrt(family_var) / N, c.family, c.connected, secs(t0, t1), secs(t1, t2), base.c_str());
     return guard::outside() == 0 ? 0 : 1;
 }
 

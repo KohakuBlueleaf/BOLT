@@ -63,8 +63,7 @@ namespace bolt {
             if (eq == std::string::npos) {
                 continue;
             }
-            out += (first ? "\n    \"" : ",\n    \"") + line.substr(0, eq) +
-                   "\": " + line.substr(eq + 3);
+            out += (first ? "\n    \"" : ",\n    \"") + line.substr(0, eq) + "\": " + line.substr(eq + 3);
             first = false;
         }
         return out + "\n  },\n";
@@ -76,8 +75,7 @@ namespace bolt {
         write_npy(dir + "/" + prefix + "_vals.npy", t.vals);
     }
 
-    void write_interface(const Interface& itf, const std::string& scene_name, int m,
-                         const std::string& dir) {
+    void write_interface(const Interface& itf, const std::string& scene_name, int m, const std::string& dir) {
         std::filesystem::create_directories(dir);
         const std::string d = dir + "/";
         // Regions.
@@ -130,8 +128,7 @@ namespace bolt {
                 }
             }
             const std::size_t NF = static_cast<std::size_t>(itf.face_total());
-            write_npy(d + "region_face_start.npy",
-                      I4(itf.face_start.begin(), itf.face_start.end()));
+            write_npy(d + "region_face_start.npy", I4(itf.face_start.begin(), itf.face_start.end()));
             write_npy(d + "region_is_box.npy", box);
             write_npy(d + "face_plane.npy", planes, {NF, 3, 3});
             write_npy(d + "face_rectangle.npy", rects, {NF, 4, 3});
@@ -147,8 +144,7 @@ namespace bolt {
         write_npy(d + "face_nv.npy", I4(itf.face_nv.begin(), itf.face_nv.end()));
         write_npy(d + "cell_n.npy", I4(itf.cell_n.begin(), itf.cell_n.end()));
         write_npy(d + "cell_K.npy", I4(itf.cell_K.begin(), itf.cell_K.end()));
-        write_npy(d + "piece_entry_start.npy",
-                  I4(itf.piece_entry_start.begin(), itf.piece_entry_start.end()));
+        write_npy(d + "piece_entry_start.npy", I4(itf.piece_entry_start.begin(), itf.piece_entry_start.end()));
         // Parts.
         I4 shared, ca, fa, cb, fb;
         F8 parea, popen;
@@ -244,8 +240,7 @@ namespace bolt {
           << "  \"dropped\": " << itf.dropped.size() << ",\n"
           << "  \"entries\": " << itf.entry_count() << ",\n"
           << "  \"empty_space\": " << EMPTY_SPACE << ",\n"
-          << numerics_json()
-          << "  \"index\": {\n"
+          << numerics_json() << "  \"index\": {\n"
           << "    \"face\": \"cell * 6 + face; face 2a+1 has normal +axis[a], 2a normal -axis[a]; "
              "its (s, t) run along axis[(a+1)%3], axis[(a+2)%3]\",\n"
           << "    \"grid\": \"face_nu x face_nv cells; cell (iu, iv) is [iu/nu, (iu+1)/nu) x "
@@ -313,11 +308,10 @@ namespace bolt {
                     const std::size_t p = 9 * static_cast<std::size_t>(f);
                     const std::size_t w = 4 * static_cast<std::size_t>(f);
                     const bool own = !own_v.empty() && own_v[w] != 0.0;
-                    g.planes.push_back({v3(planes, p), v3(planes, p + 3), v3(planes, p + 6), own,
-                                        own ? v3(own_v, w + 1) : Vec3{}});
+                    g.planes.push_back(
+                        {v3(planes, p), v3(planes, p + 3), v3(planes, p + 6), own, own ? v3(own_v, w + 1) : Vec3{}});
                     const std::size_t q = 12 * static_cast<std::size_t>(f);
-                    g.rectangles.push_back(
-                        {v3(rects, q), v3(rects, q + 3), v3(rects, q + 6), v3(rects, q + 9)});
+                    g.rectangles.push_back({v3(rects, q), v3(rects, q + 3), v3(rects, q + 6), v3(rects, q + 9)});
                     std::vector<Vec3> poly;
                     for (int k = cstart[f]; k < cstart[f + 1]; ++k) {
                         poly.push_back(v3(corners, 3 * static_cast<std::size_t>(k)));
@@ -357,8 +351,7 @@ namespace bolt {
             part.open = std::move(opens[p]);
             itf.face_parts[itf.face_index(part.cell_a, part.face_a)].push_back(static_cast<int>(p));
             if (part.shared) {
-                itf.face_parts[itf.face_index(part.cell_b, part.face_b)].push_back(
-                    static_cast<int>(p));
+                itf.face_parts[itf.face_index(part.cell_b, part.face_b)].push_back(static_cast<int>(p));
             }
             itf.parts.push_back(std::move(part));
         }
@@ -372,8 +365,7 @@ namespace bolt {
             itf.grid[f].assign(itf.face_nu[f] * itf.face_nv[f], {});
         }
         for (size_t p = 0; p < pc.size(); ++p) {
-            PositionPiece piece{pc[p],          pf[p], pp[p], pu[p], pv[p],
-                                std::move(polys[p]), pa[p]};
+            PositionPiece piece{pc[p], pf[p], pp[p], pu[p], pv[p], std::move(polys[p]), pa[p]};
             const int fi = itf.face_index(piece.cell, piece.face);
             itf.grid[fi][piece.iu + itf.face_nu[fi] * piece.iv].push_back(static_cast<int>(p));
             itf.pieces.push_back(std::move(piece));

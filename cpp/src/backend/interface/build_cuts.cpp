@@ -33,10 +33,9 @@ namespace bolt::interface_build {
                             continue;
                         }
                         const int other = p.cell_a == c ? p.cell_b : p.cell_a;
-                        const ConvexSet contact =
-                            (p.cell_a == c && p.face_a == f)
-                                ? p.region
-                                : carry(p.region, itf.plane(p.cell_a, p.face_a), pc);
+                        const ConvexSet contact = (p.cell_a == c && p.face_a == f)
+                                                      ? p.region
+                                                      : carry(p.region, itf.plane(p.cell_a, p.face_a), pc);
                         for (int g = 0; g < itf.face_count(other); ++g) {
                             const RegionFace rg = itf.regions[other].face(g);
                             // n_g . (origin + s eu + t ev - o_g) = 0 in face coordinates.
@@ -69,8 +68,7 @@ namespace bolt::interface_build {
                                     l.lo = std::min(l.lo, lo);
                                     l.hi = std::max(l.hi, hi);
                                     merged = true;
-                                } else if (std::fabs(l.n.x + n.x) + std::fabs(l.n.y + n.y) <
-                                               numerics().cut_same_line &&
+                                } else if (std::fabs(l.n.x + n.x) + std::fabs(l.n.y + n.y) < numerics().cut_same_line &&
                                            std::fabs(l.c + cc) < numerics().cut_same_line) {
                                     // the same line, the other orientation
                                     l.lo = std::min(l.lo, -hi);
@@ -84,9 +82,7 @@ namespace bolt::interface_build {
                         }
                     }
                     for (const Line& l : lines) {
-                        cuts[fi].push_back({{l.n, l.base},
-                                            l.base + l.lo * l.dir,
-                                            l.base + l.hi * l.dir});
+                        cuts[fi].push_back({{l.n, l.base}, l.base + l.lo * l.dir, l.base + l.hi * l.dir});
                     }
                 }
             }

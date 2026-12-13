@@ -40,8 +40,7 @@ namespace bolt {
         }
         shade_smooth(s, "metal_");
         shade_smooth(s, "plastic_");
-        s.camera =
-            look_at_vertical({0.0, 1.7, 2.4}, {0.0, 0.15, -0.2}, 40.0, width, height);
+        s.camera = look_at_vertical({0.0, 1.7, 2.4}, {0.0, 0.15, -0.2}, 40.0, width, height);
         return s;
     }
 
@@ -55,16 +54,13 @@ namespace bolt {
         c.back = c.front = c.floor = c.ceiling = base;
         add_room(s, -1.7, 1.7, 2.2, -1.3, 2.6, c, {lamp_at(0.0, 0.3, 0.3, 0.3, 15.0 / PI)});
         s.materials.push_back({{0.85, 0.85, 0.85}, {}, true});
-        add_ball_of(s, "mirror", {-0.75, 0.0, -0.55}, 0.45,
-                    static_cast<int>(s.materials.size()) - 1);
-        add_ball_of(s, "gold", {0.95, 0.0, -0.6}, 0.35,
-                    add_rough(s, {0.9, 0.65, 0.3}, 1.0, 0.2));
+        add_ball_of(s, "mirror", {-0.75, 0.0, -0.55}, 0.45, static_cast<int>(s.materials.size()) - 1);
+        add_ball_of(s, "gold", {0.95, 0.0, -0.6}, 0.35, add_rough(s, {0.9, 0.65, 0.3}, 1.0, 0.2));
         add_ball(s, "blue", {-1.05, 0.0, 0.45}, 0.22, {0.08, 0.15, 0.75});
         shade_smooth(s, "mirror");
         shade_smooth(s, "gold");
         shade_smooth(s, "blue");
-        s.camera =
-            look_at_vertical({0.0, 1.15, 2.5}, {0.0, 0.45, -0.4}, 42.0, width, height);
+        s.camera = look_at_vertical({0.0, 1.15, 2.5}, {0.0, 0.45, -0.4}, 42.0, width, height);
         return s;
     }
 
@@ -75,8 +71,7 @@ namespace bolt {
         Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
         s.name = "rough_furnace";
         // 32 x 64 facets: the control tests every triangle of a ball a ray may meet.
-        add_ball_of(s, "ball", {2.0, 0.0, 2.2}, 0.8,
-                    add_rough(s, {0.75, 0.3, 0.15}, 0.35, 0.4), 32, 64);
+        add_ball_of(s, "ball", {2.0, 0.0, 2.2}, 0.8, add_rough(s, {0.75, 0.3, 0.15}, 0.35, 0.4), 32, 64);
         s.camera = room_camera(width, height);
         return s;
     }

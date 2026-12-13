@@ -29,8 +29,7 @@ namespace bolt {
     // face (a mesh wholly on one side of its plane is left out). A line that enters by the face
     // inside such a section is inside that body (its Beer-Lambert volume goes with it across
     // the cell).
-    std::vector<std::vector<BodySection>> body_sections(const Scene& scene,
-                                                        const MeshIndex& meshes,
+    std::vector<std::vector<BodySection>> body_sections(const Scene& scene, const MeshIndex& meshes,
                                                         const Region& region);
 
 }  // namespace bolt

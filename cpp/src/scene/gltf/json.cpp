@@ -26,13 +26,11 @@ namespace bolt {
             std::size_t at_ = 0;
 
             [[noreturn]] void fail(const std::string& what) const {
-                throw std::invalid_argument("JSON: " + what + " at byte " +
-                                            std::to_string(at_));
+                throw std::invalid_argument("JSON: " + what + " at byte " + std::to_string(at_));
             }
 
             void space() {
-                while (at_ < s_.size() && (s_[at_] == ' ' || s_[at_] == '\t' ||
-                                           s_[at_] == '\n' || s_[at_] == '\r')) {
+                while (at_ < s_.size() && (s_[at_] == ' ' || s_[at_] == '\t' || s_[at_] == '\n' || s_[at_] == '\r')) {
                     ++at_;
                 }
             }
@@ -216,18 +214,34 @@ namespace bolt {
                     }
                     const char e = s_[at_++];
                     switch (e) {
-                        case '"': out += '"'; break;
-                        case '\\': out += '\\'; break;
-                        case '/': out += '/'; break;
-                        case 'b': out += '\b'; break;
-                        case 'f': out += '\f'; break;
-                        case 'n': out += '\n'; break;
-                        case 'r': out += '\r'; break;
-                        case 't': out += '\t'; break;
+                        case '"':
+                            out += '"';
+                            break;
+                        case '\\':
+                            out += '\\';
+                            break;
+                        case '/':
+                            out += '/';
+                            break;
+                        case 'b':
+                            out += '\b';
+                            break;
+                        case 'f':
+                            out += '\f';
+                            break;
+                        case 'n':
+                            out += '\n';
+                            break;
+                        case 'r':
+                            out += '\r';
+                            break;
+                        case 't':
+                            out += '\t';
+                            break;
                         case 'u': {
                             unsigned cp = hex4();
-                            if (cp >= 0xD800 && cp < 0xDC00 && at_ + 1 < s_.size() &&
-                                s_[at_] == '\\' && s_[at_ + 1] == 'u') {
+                            if (cp >= 0xD800 && cp < 0xDC00 && at_ + 1 < s_.size() && s_[at_] == '\\' &&
+                                s_[at_ + 1] == 'u') {
                                 at_ += 2;
                                 const unsigned lo = hex4();
                                 cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
@@ -235,7 +249,8 @@ namespace bolt {
                             utf8(out, cp);
                             break;
                         }
-                        default: fail("bad escape");
+                        default:
+                            fail("bad escape");
                     }
                 }
             }
@@ -280,14 +295,12 @@ namespace bolt {
             return otherwise;
         }
         if (!v->is_number() || std::floor(v->number) != v->number) {
-            throw std::invalid_argument("JSON: member '" + key +
-                                        "' is not an integer");
+            throw std::invalid_argument("JSON: member '" + key + "' is not an integer");
         }
         return static_cast<long>(v->number);
     }
 
-    std::string Json::string_or(const std::string& key,
-                                const std::string& otherwise) const {
+    std::string Json::string_or(const std::string& key, const std::string& otherwise) const {
         const Json* v = find(key);
         if (v == nullptr) {
             return otherwise;

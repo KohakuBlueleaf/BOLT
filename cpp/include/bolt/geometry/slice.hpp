@@ -13,8 +13,8 @@ namespace bolt {
     // The oriented section (interior on the left in (s, t)) of one closed mesh by the plane
     // moved by +0 (side > 0) or -0 (side < 0): a vertex within 1e-12 of the plane's extent is
     // on the plane and counts as below the +0 plane and above the -0 plane.
-    std::vector<Segment> slice_mesh(const std::vector<Triangle>& triangles, int mesh,
-                                    const PlaneCoords& plane, int side);
+    std::vector<Segment> slice_mesh(const std::vector<Triangle>& triangles, int mesh, const PlaneCoords& plane,
+                                    int side);
 
     // The blocked set of the plane: the points where the inside of a closed mesh lies on both
     // sides (the section at +0 intersected with the section at -0), as convex pieces in

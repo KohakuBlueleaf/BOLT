@@ -10,8 +10,7 @@
 
 namespace bolt::interface_build {
 
-    Polygon face_polygon(const Interface& itf, const std::vector<AssemblyCell>& cells,
-                         int cell, int face) {
+    Polygon face_polygon(const Interface& itf, const std::vector<AssemblyCell>& cells, int cell, int face) {
         return cells[cell].face_polygons.empty() ? face_polygon_st(itf.regions[cell], face)
                                                  : cells[cell].face_polygons[face];
     }
@@ -36,19 +35,15 @@ namespace bolt::interface_build {
                     const RegionFace rf = itf.regions[c].face(f);
                     const int sign = dot(rf.normal, generic) >= 0.0 ? 1 : -1;
                     planes.push_back({sign * dot(rf.origin, rf.normal), sign, c, f});
-                    scale = std::max({scale, length(rf.eu), length(rf.ev),
-                                      std::fabs(rf.origin.x), std::fabs(rf.origin.y),
-                                      std::fabs(rf.origin.z)});
+                    scale = std::max({scale, length(rf.eu), length(rf.ev), std::fabs(rf.origin.x),
+                                      std::fabs(rf.origin.y), std::fabs(rf.origin.z)});
                 }
             }
-            std::sort(planes.begin(), planes.end(), [](const Plane& x, const Plane& y) {
-                return x.offset < y.offset;
-            });
+            std::sort(planes.begin(), planes.end(), [](const Plane& x, const Plane& y) { return x.offset < y.offset; });
             const Real window = numerics().shared_plane_window * scale;
             std::vector<std::array<int, 4>> pairs;
             for (std::size_t i = 0; i < planes.size(); ++i) {
-                for (std::size_t j = i + 1;
-                     j < planes.size() && planes[j].offset - planes[i].offset <= window; ++j) {
+                for (std::size_t j = i + 1; j < planes.size() && planes[j].offset - planes[i].offset <= window; ++j) {
                     const Plane& x = planes[i];
                     const Plane& y = planes[j];
                     if (x.sign == y.sign || x.c == y.c) {
@@ -81,8 +76,7 @@ namespace bolt::interface_build {
                 for (const Vec2 st : face_polygon(itf, cells, c2, g)) {
                     b.push_back(pa.coords(fb.point(st)));
                 }
-                Polygon shared =
-                    intersect_convex(face_polygon(itf, cells, c, f), counter_clockwise(b));
+                Polygon shared = intersect_convex(face_polygon(itf, cells, c, f), counter_clockwise(b));
                 if (area(shared) <= numerics().shared_part_area) {
                     continue;
                 }
@@ -94,8 +88,7 @@ namespace bolt::interface_build {
                 p.face_b = g;
                 p.region = {shared};
                 itf.face_parts[itf.face_index(c, f)].push_back(static_cast<int>(itf.parts.size()));
-                itf.face_parts[itf.face_index(c2, g)].push_back(
-                    static_cast<int>(itf.parts.size()));
+                itf.face_parts[itf.face_index(c2, g)].push_back(static_cast<int>(itf.parts.size()));
                 itf.parts.push_back(std::move(p));
             }
         }
@@ -153,8 +146,7 @@ namespace bolt::interface_build {
             if (p.shared) {
                 const std::vector<ConvexSet>& other = cells[p.cell_b].footprint;
                 if (!other.empty()) {
-                    fb = intersect(carry(other[p.face_b], itf.plane(p.cell_b, p.face_b), pc),
-                                   p.region);
+                    fb = intersect(carry(other[p.face_b], itf.plane(p.cell_b, p.face_b), pc), p.region);
                 }
             }
             if (fa.empty() && fb.empty()) {
@@ -185,8 +177,7 @@ namespace bolt::interface_build {
                 set_bounds(c, lo, hi);
                 itf.dropped.push_back({p.cell_a, p.face_a, static_cast<int>(pid),
                                        interval_of(0.5 * (lo.x + hi.x), itf.face_nu[fi]),
-                                       interval_of(0.5 * (lo.y + hi.y), itf.face_nv[fi]),
-                                       area(c) * face_scale(pc)});
+                                       interval_of(0.5 * (lo.y + hi.y), itf.face_nv[fi]), area(c) * face_scale(pc)});
             }
             p.classes = std::move(kept);
         }

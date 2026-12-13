@@ -5,8 +5,7 @@
 
 namespace bolt {
 
-    bool surface_changes(const PencilView& v, const PencilHit& a, int ax, int ay, const PencilHit& b,
-                         int bx, int by) {
+    bool surface_changes(const PencilView& v, const PencilHit& a, int ax, int ay, const PencilHit& b, int bx, int by) {
         const bool ha = a.kind != PencilHit::Kind::NONE, hb = b.kind != PencilHit::Kind::NONE;
         if (ha != hb) {
             return true;

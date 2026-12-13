@@ -41,8 +41,7 @@ namespace bolt {
 
     }  // namespace
 
-    PieceTree::PieceTree(const std::vector<Piece>& pieces, std::vector<int> members)
-        : members_(std::move(members)) {
+    PieceTree::PieceTree(const std::vector<Piece>& pieces, std::vector<int> members) : members_(std::move(members)) {
         if (!members_.empty()) {
             nodes_.reserve(2 * members_.size());
             build(pieces, 0, static_cast<int>(members_.size()));
@@ -53,8 +52,7 @@ namespace bolt {
         const int index = static_cast<int>(nodes_.size());
         nodes_.push_back({});
         Vec3 lo = pieces[static_cast<std::size_t>(members_[begin])].p[0], hi = lo;
-        Vec3 clo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max(),
-                 std::numeric_limits<Real>::max()},
+        Vec3 clo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()},
             chi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max(),
                 -std::numeric_limits<Real>::max()};
         for (int k = begin; k < end; ++k) {
@@ -81,18 +79,16 @@ namespace bolt {
         }
         // Split at the median centroid along the widest axis of the centroids.
         const Vec3 span = chi - clo;
-        const int axis =
-            span.x >= span.y && span.x >= span.z ? 0 : (span.y >= span.z ? 1 : 2);
+        const int axis = span.x >= span.y && span.x >= span.z ? 0 : (span.y >= span.z ? 1 : 2);
         auto centre = [&](int i) {
             const Piece& pc = pieces[static_cast<std::size_t>(i)];
             return pc.p[0][axis] + pc.p[1][axis] + pc.p[2][axis];
         };
         const int mid = (begin + end) / 2;
-        std::nth_element(members_.begin() + begin, members_.begin() + mid,
-                         members_.begin() + end, [&](int a, int b) {
-                             const Real ca = centre(a), cb = centre(b);
-                             return ca < cb || (ca == cb && a < b);
-                         });
+        std::nth_element(members_.begin() + begin, members_.begin() + mid, members_.begin() + end, [&](int a, int b) {
+            const Real ca = centre(a), cb = centre(b);
+            return ca < cb || (ca == cb && a < b);
+        });
         const int left = build(pieces, begin, mid);
         const int right = build(pieces, mid, end);
         node.first = left;
@@ -102,13 +98,12 @@ namespace bolt {
         return index;
     }
 
-    int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d,
-                           int skip_plane, Real* t) const {
+    int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_plane, Real* t) const {
         return nearest(pieces, o, d, skip_plane, -1, t);
     }
 
-    int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a,
-                           int skip_b, Real* t, Real t_lo) const {
+    int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t,
+                           Real t_lo) const {
         if (nodes_.empty()) {
             return -1;
         }
@@ -134,8 +129,7 @@ namespace bolt {
                     continue;
                 }
                 Real ti;
-                if (ray_triangle(o, d, pc.p, ti) && ti > t_lo &&
-                    (ti < *t || (ti == *t && i < hit))) {
+                if (ray_triangle(o, d, pc.p, ti) && ti > t_lo && (ti < *t || (ti == *t && i < hit))) {
                     *t = ti;
                     hit = i;
                 }

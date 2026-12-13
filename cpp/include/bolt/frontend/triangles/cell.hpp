@@ -143,8 +143,7 @@ namespace bolt {
 
     // Throws std::invalid_argument(message) if a cell holds a sharp surface: what a
     // stage built for smoothing surfaces only says before it starts.
-    template <class Cells>
-    void require_smooth_cells(const Cells& cells, const char* message) {
+    template <class Cells> void require_smooth_cells(const Cells& cells, const char* message) {
         for (const auto& c : cells) {
             if (c->has_sharp_surface()) {
                 throw std::invalid_argument(message);

@@ -22,8 +22,7 @@ namespace bolt {
     namespace {
 
         // The research rooms give a lamp's emission as its exitance.
-        void lamp(Kit& k, Real cx, Real cz, Real y, Real hx, Real hz, Real emission,
-                  const std::string& name = "lamp") {
+        void lamp(Kit& k, Real cx, Real cz, Real y, Real hx, Real hz, Real emission, const std::string& name = "lamp") {
             ceiling_lamp(k, name, cx, cz, y, hx, hz, emission / PI);
         }
 
@@ -35,8 +34,7 @@ namespace bolt {
 
         constexpr Rgb ROSE{0.72, 0.3, 0.36}, SKY{0.35, 0.55, 0.78};
 
-        constexpr Rgb T_RED{0.8, 0.08, 0.05}, T_GREEN{0.08, 0.6, 0.08},
-            T_BLUE{0.08, 0.15, 0.75};
+        constexpr Rgb T_RED{0.8, 0.08, 0.05}, T_GREEN{0.08, 0.6, 0.08}, T_BLUE{0.08, 0.15, 0.75};
 
         // The 2 m room of the phenomena strip (x and z in [-1, 1], height 2, red left and
         // green right wall, the front left out, a 0.5 m lamp of exitance 15) and its camera
@@ -60,7 +58,8 @@ namespace bolt {
             for (int i = 0; i < 5; ++i) {
                 const std::size_t first = k.mark();
                 k.ball(vec(-0.72 + 0.36 * i, 0.16, 0.0), 0.16, k.rough({1.0, 0.766, 0.336}, 1.0, rough[i]));
-                k.object("gold" + std::to_string(i), first, true, MARGIN, {{0, false, edge(i)}, {0, true, edge(i + 1)}});
+                k.object("gold" + std::to_string(i), first, true, MARGIN,
+                         {{0, false, edge(i)}, {0, true, edge(i + 1)}});
             }
             k.camera({0.0, 1.0, 2.9}, {0.0, 1.0, 0.0}, 40.0, w, h);
             return k.scene;
@@ -84,8 +83,8 @@ namespace bolt {
             }
             k.ball(vec(tx - 0.15, top + 0.12, tz + 0.05), 0.12, k.rough({0.7, 0.05, 0.04}, 0.0, 0.3));
             const Real a = 20.0 * PI / 180.0, c = std::cos(a), s = std::sin(a);
-            k.solid(vec(tx + 0.22, top + 0.05, tz + 0.1), {Vec3{c, 0.0, -s}, Y, Vec3{s, 0.0, c}},
-                    {0.05, 0.05, 0.05}, k.emissive({1.0, 0.6, 0.3}, 10.0));
+            k.solid(vec(tx + 0.22, top + 0.05, tz + 0.1), {Vec3{c, 0.0, -s}, Y, Vec3{s, 0.0, c}}, {0.05, 0.05, 0.05},
+                    k.emissive({1.0, 0.6, 0.3}, 10.0));
             k.object("table", first, true);
             // The plate 0.6 x 0.8 x 0.02 tilted about x so that its top leans toward the
             // back wall at z = -1.
@@ -144,9 +143,8 @@ namespace bolt {
             const Vec3 c[5] = {vec(-0.55, 0.30, -0.45), vec(0.50, 0.25, -0.55), vec(0.00, 0.35, 0.05),
                                vec(-0.50, 0.25, 0.55), vec(0.55, 0.22, 0.50)};
             const Real r[5] = {0.30, 0.25, 0.35, 0.25, 0.22};
-            const int m[5] = {k.diffuse({0.10, 0.20, 0.60}), k.diffuse({0.70, 0.60, 0.10}),
-                              k.mirror({0.5, 0.5, 0.5}), k.glass({1.0, 1.0, 1.0}),
-                              k.rough({0.5, 0.5, 0.5}, 1.0, 0.2)};
+            const int m[5] = {k.diffuse({0.10, 0.20, 0.60}), k.diffuse({0.70, 0.60, 0.10}), k.mirror({0.5, 0.5, 0.5}),
+                              k.glass({1.0, 1.0, 1.0}), k.rough({0.5, 0.5, 0.5}, 1.0, 0.2)};
             const std::size_t first = k.mark();
             for (int i = 0; i < 5; ++i) {
                 k.ball(c[i], r[i], m[i]);
@@ -163,8 +161,13 @@ namespace bolt {
         // height mesh).
         Scene blog_contract_room(int w, int h) {
             Kit k("blog_contract_room");
-            room(k, 0.0, 1.5, 1.0, 0.0, 1.5, {{0.75, 0.15, 0.12}, {0.15, 0.70, 0.20}, {0.75, 0.75, 0.75},
-                                              {0.75, 0.75, 0.75}, {0.75, 0.75, 0.75}, {0.75, 0.75, 0.75}});
+            room(k, 0.0, 1.5, 1.0, 0.0, 1.5,
+                 {{0.75, 0.15, 0.12},
+                  {0.15, 0.70, 0.20},
+                  {0.75, 0.75, 0.75},
+                  {0.75, 0.75, 0.75},
+                  {0.75, 0.75, 0.75},
+                  {0.75, 0.75, 0.75}});
             ceiling_lamp(k, "lamp", 0.75, 0.75, 1.0, 0.15, 0.15, 12.0);
             const int grey = k.diffuse({0.6, 0.6, 0.6});
             const Vec3 lo = vec(0.1, 0.05, 0.1), hi = vec(0.4, 0.3, 0.4);
@@ -194,15 +197,15 @@ namespace bolt {
             // a diffuse board (the same plane, faces turned away) is a contact the path tracer does
             // not cross (a ray leaving the board at distance 0 is not counted into the glass).
             const Real gap = 0.001;
-            const Vec3 wlo = vec(bx0 + t + gap, by0 + t + gap, bz0 + t + gap), whi = vec(bx1 - t - gap, 0.12, bz1 - t - gap);
+            const Vec3 wlo = vec(bx0 + t + gap, by0 + t + gap, bz0 + t + gap),
+                       whi = vec(bx1 - t - gap, 0.12, bz1 - t - gap);
             const Real level = 0.12, amp1 = 0.005, amp2 = 0.003, lx = whi.x - wlo.x, lz = whi.z - wlo.z;
             k.height_body(wlo, whi, 64, k.glass({1.0, 1.0, 1.0}, 1.33), [=](Real x, Real z) {
                 const Real u = (x - wlo.x) / lx, v = (z - wlo.z) / lz;
                 const Real p1 = 2.0 * PI * (3.0 * u + v) + 0.7, p2 = 2.0 * PI * (u - 2.0 * v) + 2.1;
-                return std::array<Real, 3>{
-                    Real(level + amp1 * std::sin(p1) + amp2 * std::sin(p2)),
-                    Real(2.0 * PI * (3.0 * amp1 * std::cos(p1) + amp2 * std::cos(p2)) / lx),
-                    Real(2.0 * PI * (amp1 * std::cos(p1) - 2.0 * amp2 * std::cos(p2)) / lz)};
+                return std::array<Real, 3>{Real(level + amp1 * std::sin(p1) + amp2 * std::sin(p2)),
+                                           Real(2.0 * PI * (3.0 * amp1 * std::cos(p1) + amp2 * std::cos(p2)) / lx),
+                                           Real(2.0 * PI * (amp1 * std::cos(p1) - 2.0 * amp2 * std::cos(p2)) / lz)};
             });
             k.region("water", wlo, vec(whi.x, level + amp1 + amp2, whi.z));
             k.fog("camera_fog", vec(0.5, 0.5, 1.0), vec(1.0, 1.0, 1.5), 1.0, {0.9, 0.9, 0.9}, 0.0);
@@ -236,8 +239,8 @@ namespace bolt {
             lamp(k, -2.4, -0.5, 2.2, 0.25, 0.25, 25.0);
             // The wall across the room at x = -0.9 with a doorway z in (-0.35, 0.55),
             // y < 1.75.
-            k.wall("door_wall", {-0.95, 0.0, -1.3}, {-0.85, 2.2, 1.3}, 2,
-                   {{-0.35, 0.55, 0.0, 1.75}}, k.diffuse({0.75, 0.62, 0.45}));
+            k.wall("door_wall", {-0.95, 0.0, -1.3}, {-0.85, 2.2, 1.3}, 2, {{-0.35, 0.55, 0.0, 1.75}},
+                   k.diffuse({0.75, 0.62, 0.45}));
             block(k, "crate", {0.7, 0.0, -1.25}, {1.2, 0.45, -0.75}, {0.7, 0.7, 0.7});
             ball(k, "ball", {0.25, 0.3, 0.35}, 0.3, k.diffuse({0.75, 0.75, 0.75}));
             ball(k, "ball_far", {-2.0, 0.35, 0.4}, 0.35, k.diffuse(T_BLUE));
@@ -250,8 +253,12 @@ namespace bolt {
         Scene blog_swap_room(int w, int h) {
             Kit k("blog_swap_room");
             room(k, 0.0, 2.0, 1.5, 0.0, 1.5,
-                 {{0.75, 0.15, 0.12}, {0.15, 0.70, 0.20}, {0.75, 0.75, 0.75},
-                  {0.75, 0.75, 0.75}, {0.75, 0.75, 0.75}, {0.75, 0.75, 0.75}});
+                 {{0.75, 0.15, 0.12},
+                  {0.15, 0.70, 0.20},
+                  {0.75, 0.75, 0.75},
+                  {0.75, 0.75, 0.75},
+                  {0.75, 0.75, 0.75},
+                  {0.75, 0.75, 0.75}});
             ceiling_lamp(k, "lamp", 0.75, 0.75, 1.5, 0.2, 0.2, 10.0);
             const Vec3 lo{0.60, 0.55, 0.60}, hi{0.90, 0.85, 0.90};
             const Real t = 0.01;

@@ -17,8 +17,7 @@ namespace bolt {
         HandmadeCell h = shell(half, n, K, face, &box);
         h.cell.declaration.content = content_id(2, *box, k, 0.0);
         h.cell.declaration.gives = Gives::RAYS_ONLY;
-        h.cell.declaration.premise =
-            "the response has no smooth part: the mirror is all sharp";
+        h.cell.declaration.premise = "the response has no smooth part: the mirror is all sharp";
 
         h.cell.rays.answer = [box, k](const Line& line, Receiver&) {
             const Box& b = *box;
@@ -33,13 +32,10 @@ namespace bolt {
                 return ended(t.distance);
             }
             Trace out = t;
-            out.direction =
-                line.direction - (2.0 * dot(line.direction, b.normal)) * b.normal;
+            out.direction = line.direction - (2.0 * dot(line.direction, b.normal)) * b.normal;
             return passed(out, line.weight * k);
         };
-        h.cell.rays.transmit = [box](const LineSegment& s) {
-            return visibility_of(crosses_surface(*box, s));
-        };
+        h.cell.rays.transmit = [box](const LineSegment& s) { return visibility_of(crosses_surface(*box, s)); };
         return h;
     }
 

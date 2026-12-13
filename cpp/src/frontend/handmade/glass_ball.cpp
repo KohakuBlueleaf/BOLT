@@ -34,8 +34,7 @@ namespace bolt {
             // The cosine of a unit vector with a unit normal lies in [0, 1]: rounding
             // (not the mathematics) can put it a few ulp outside.
             const Real ci = std::clamp<Real>(-dot(d, n), 0.0, 1.0);
-            const Real ct =
-                std::sqrt(std::max<Real>(0.0, 1.0 - eta * eta * (1.0 - ci * ci)));
+            const Real ct = std::sqrt(std::max<Real>(0.0, 1.0 - eta * eta * (1.0 - ci * ci)));
             return eta * d + (eta * ci - ct) * n;
         }
 
@@ -44,9 +43,7 @@ namespace bolt {
             if (!(F > 0.0)) {
                 return 1;
             }
-            return std::max(
-                1, static_cast<int>(std::ceil(
-                       std::log(numerics().sharp_chain_cut_weight) / std::log(F))));
+            return std::max(1, static_cast<int>(std::ceil(std::log(numerics().sharp_chain_cut_weight) / std::log(F))));
         }
 
         // What an event on the sphere keeps: the entry point's normal and the incoming
@@ -56,8 +53,7 @@ namespace bolt {
             const Frame f = frame_about(n);
             const Vec3 t = d + c * n;
             Handle h;
-            const Real vals[4] = {n.z, std::atan2(n.y, n.x), c,
-                                  std::atan2(dot(t, f.t2), dot(t, f.t1))};
+            const Real vals[4] = {n.z, std::atan2(n.y, n.x), c, std::atan2(dot(t, f.t2), dot(t, f.t1))};
             for (int i = 0; i < 4; ++i) {
                 Real v = vals[i];
                 std::memcpy(&h.word[static_cast<std::size_t>(i)], &v, sizeof(Real));
@@ -81,8 +77,7 @@ namespace bolt {
             e.c = v[2];
             const Frame f = frame_about(e.n);
             const Real s = std::sqrt(std::max<Real>(0.0, 1.0 - e.c * e.c));
-            e.d = (-e.c) * e.n + (s * std::cos(v[3])) * f.t1 +
-                  (s * std::sin(v[3])) * f.t2;
+            e.d = (-e.c) * e.n + (s * std::cos(v[3])) * f.t1 + (s * std::sin(v[3])) * f.t2;
             return e;
         }
 
@@ -99,8 +94,7 @@ namespace bolt {
         // The clamp of the cosine in refract() and the unit lengths of the rotated
         // vectors are rounding hygiene on quantities that are exactly of unit length by
         // the mathematics, not a scale that makes a sum come out.
-        void chain_exit(Vec3 d, Vec3 n, Real radius, Real nu, int h, Vec3* origin,
-                        Vec3* direction) {
+        void chain_exit(Vec3 d, Vec3 n, Real radius, Real nu, int h, Vec3* origin, Vec3* direction) {
             const Vec3 D0 = refract(d, n, 1.0 / nu);
             // D0 = -cos(theta_t) n + sin(theta_t) s, s the unit tangent of its travel.
             const Vec3 tangent = D0 - dot(D0, n) * n;
@@ -151,15 +145,13 @@ namespace bolt {
         HandmadeCell h = shell(half, n, K, -1, &box);
         h.cell.declaration.content = content_id(6, *box, {radius, index});
         h.cell.declaration.gives = Gives::RAYS_ONLY;
-        h.cell.declaration.premise =
-            "the framework builds the field part from the lines";
+        h.cell.declaration.premise = "the framework builds the field part from the lines";
         RayPart& r = h.cell.rays;
         r.answer = [box, radius](const Line& line, Receiver&) {
             const Box& b = *box;
             const Vec3 o = line_origin(b, line);
             Real t = 0.0;
-            if (line.start != Line::Start::LEAVE &&
-                hit_sphere(o, line.direction, radius, &t)) {
+            if (line.start != Line::Start::LEAVE && hit_sphere(o, line.direction, radius, &t)) {
                 const Vec3 q = o + t * line.direction;
                 const Vec3 nrm = (1.0 / radius) * q;
                 Answer a;
@@ -199,8 +191,7 @@ namespace bolt {
             int exit_h = 1;
             if (F > 0.0) {
                 const Real arg = 1.0 - u.x * (1.0 - std::pow(F, Real(H)));
-                exit_h = std::clamp(
-                    static_cast<int>(std::ceil(std::log(arg) / std::log(F))), 1, H);
+                exit_h = std::clamp(static_cast<int>(std::ceil(std::log(arg) / std::log(F))), 1, H);
             }
             chain_exit(e.d, e.n, radius, index, exit_h, &d.origin, &d.direction);
             d.weight = {total, total, total};
@@ -216,15 +207,13 @@ namespace bolt {
         // length inside the open ball (a segment that only touches the sphere at an end
         // point, as one that ends at an event on it, is not blocked).
         r.transmit = [radius](const LineSegment& s) {
-            const Real b = dot(s.origin, s.direction),
-                       c = dot(s.origin, s.origin) - radius * radius;
+            const Real b = dot(s.origin, s.direction), c = dot(s.origin, s.origin) - radius * radius;
             const Real disc = b * b - c;
             if (!(disc > 0.0)) {
                 return Colour{1.0, 1.0, 1.0};
             }
             const Real root = std::sqrt(disc);
-            const Real from = std::max<Real>(-b - root, 0.0),
-                       to = std::min(-b + root, s.length);
+            const Real from = std::max<Real>(-b - root, 0.0), to = std::min(-b + root, s.length);
             return from < to ? Colour{} : Colour{1.0, 1.0, 1.0};
         };
         return h;

@@ -38,8 +38,7 @@ namespace bolt {
 
     // region_across (geometry/region.hpp) with the index: the same answer and the same
     // count of faces that hold q, testing only the regions whose box holds q.
-    int region_across(const std::vector<Region>& regions, const FacesAcross& across,
-                      const RegionIndex& index, int r, int f, Vec3 q, int* face,
-                      Vec2* st, int* held);
+    int region_across(const std::vector<Region>& regions, const FacesAcross& across, const RegionIndex& index, int r,
+                      int f, Vec3 q, int* face, Vec2* st, int* held);
 
 }  // namespace bolt

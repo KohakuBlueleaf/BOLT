@@ -21,8 +21,7 @@ namespace bolt {
         std::vector<std::tuple<int, int, int, Real>> lights;
         for (std::size_t c = 0; c < cells_.size(); ++c) {
             for (int i = 0; i < cells_[c]->emitter_count(); ++i) {
-                lights.emplace_back(cells_[c]->emitter_key(i), static_cast<int>(c), i,
-                                    cells_[c]->emitter_area(i));
+                lights.emplace_back(cells_[c]->emitter_key(i), static_cast<int>(c), i, cells_[c]->emitter_area(i));
             }
         }
         Real rho = 0.0;
@@ -45,8 +44,8 @@ namespace bolt {
             return {};
         }
         const Region& r = scene_.regions[static_cast<std::size_t>(hit)];
-        return carry(hit, cells_[static_cast<std::size_t>(hit)]->enter(
-                              entry.face, entry.st, region_world(r, entry.point), d));
+        return carry(
+            hit, cells_[static_cast<std::size_t>(hit)]->enter(entry.face, entry.st, region_world(r, entry.point), d));
     }
 
     PathEvent World::carry(int cell, CellEvent e) const {
@@ -79,15 +78,14 @@ namespace bolt {
             const Vec3 q = e.exit.point, d = e.exit.direction;
             int next_face = -1, held = 0;
             Vec2 next_st;
-            const int next = region_across(scene_.regions, across_, index_, cell,
-                                           e.exit.face, q, &next_face, &next_st, &held);
+            const int next =
+                region_across(scene_.regions, across_, index_, cell, e.exit.face, q, &next_face, &next_st, &held);
             if (held > 1) {
                 ++ties_;
             }
             if (next >= 0) {
                 cell = next;
-                e = cells_[static_cast<std::size_t>(next)]->enter(next_face, next_st, q,
-                                                                  d);
+                e = cells_[static_cast<std::size_t>(next)]->enter(next_face, next_st, q, d);
                 continue;
             }
             // Into the empty space: to the first region entered, or the sink.
@@ -99,8 +97,7 @@ namespace bolt {
             }
             cell = hit;
             const Region& r = scene_.regions[static_cast<std::size_t>(hit)];
-            e = cells_[static_cast<std::size_t>(hit)]->enter(
-                entry.face, entry.st, region_world(r, entry.point), d);
+            e = cells_[static_cast<std::size_t>(hit)]->enter(entry.face, entry.st, region_world(r, entry.point), d);
         }
     }
 
@@ -110,8 +107,7 @@ namespace bolt {
         for (int ri : near) {
             const std::size_t r = static_cast<std::size_t>(ri);
             const Region& reg = scene_.regions[r];
-            if (region_contains_strictly(
-                    reg, o, numerics().camera_inside * region_scale(reg))) {
+            if (region_contains_strictly(reg, o, numerics().camera_inside * region_scale(reg))) {
                 return carry(ri, cells_[r]->start(o, d));
             }
         }
@@ -134,13 +130,11 @@ namespace bolt {
     LightPoint World::light(Real u, Vec2 uv, Vec3 x) const {
         const int k = choose_by_area(cdf_, u);
         const auto [c, i] = lights_[static_cast<std::size_t>(k)];
-        const EmitterPoint p =
-            cells_[static_cast<std::size_t>(c)]->emitter_seen(i, x, uv);
+        const EmitterPoint p = cells_[static_cast<std::size_t>(c)]->emitter_seen(i, x, uv);
         LightPoint lp{c, p.piece, p.point, p.normal, p.emitted, 0.0, p.direction};
         if (p.solid_angle > 0.0) {
             const Real chosen =
-                (cdf_[static_cast<std::size_t>(k)] -
-                 (k > 0 ? cdf_[static_cast<std::size_t>(k - 1)] : 0.0)) /
+                (cdf_[static_cast<std::size_t>(k)] - (k > 0 ? cdf_[static_cast<std::size_t>(k - 1)] : 0.0)) /
                 cdf_.back();
             lp.weight = p.solid_angle / chosen;
         }
@@ -149,10 +143,8 @@ namespace bolt {
 
     bool World::is(const PathEvent& e, const LightPoint& l) const {
         // A shadow ray sees its emitter only straight: no sharp surface passed.
-        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 &&
-               e.cell == l.cell &&
-               cells_[static_cast<std::size_t>(l.cell)]->reaches_plane_of(e.surface,
-                                                                          l.piece);
+        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 && e.cell == l.cell &&
+               cells_[static_cast<std::size_t>(l.cell)]->reaches_plane_of(e.surface, l.piece);
     }
 
 }  // namespace bolt

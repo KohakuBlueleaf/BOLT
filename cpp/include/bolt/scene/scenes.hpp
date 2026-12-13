@@ -151,9 +151,9 @@ namespace bolt {
 
     // glass_slab's room with a frosted slab (roughness 0.25, tinted a little).
     Scene scene_frosted_slab(int width, int height);
-    // frosted_slab as variants that say what they hold: with no attenuation, with the smooth dielectric of the same body and
-    // attenuation, and with the slab 3 cm inside its region (no face of the region a face of the slab). The kind's regression scenes
-    // for a transmitting body that fills its cell and has a volume.
+    // frosted_slab as variants that say what they hold: with no attenuation, with the smooth dielectric of the same
+    // body and attenuation, and with the slab 3 cm inside its region (no face of the region a face of the slab). The
+    // kind's regression scenes for a transmitting body that fills its cell and has a volume.
     Scene scene_frosted_slab_clear(int width, int height);
     Scene scene_frosted_slab_smooth(int width, int height);
     Scene scene_frosted_slab_inset(int width, int height);
@@ -164,8 +164,7 @@ namespace bolt {
     // A lit room (a wide panel lamp) with a ball of the given material in the air (its region,
     // "ball", touches no surface), n_lat x n_lon facets: the particles' laws are held one at
     // a time on it.
-    Scene scene_law_ball(int width, int height, const Material& ball, int n_lat = 16,
-                         int n_lon = 32);
+    Scene scene_law_ball(int width, int height, const Material& ball, int n_lat = 16, int n_lon = 32);
 
     // The fault page's second group (docs/implementation.md 10.1): glint_ball (a rough metal
     // ball lit by a small lamp over a diffuse floor), mirror_patch (a mirror throwing a
@@ -186,8 +185,7 @@ namespace bolt {
     // facets on its floor, with vertex normals if `smooth`: a Lambert one of albedo 0.6, a
     // mirror of weight 0.8 or a clear glass (index 1.5, base colour 0.9).
     enum class FurnaceBall { LAMBERT, MIRROR, GLASS };
-    Scene scene_shaded_furnace(int width, int height, FurnaceBall kind, int n_lat, int n_lon,
-                               bool smooth);
+    Scene scene_shaded_furnace(int width, int height, FurnaceBall kind, int n_lat, int n_lon, bool smooth);
 
     // Scenes of many cells: the room of scene box and its lamp, and K x K boxes
     // standing on its floor in a regular lattice, gaps of half a box's side between
@@ -233,8 +231,7 @@ namespace bolt {
     // The scene moved as a whole: every point p goes to R (scale p) + shift, with R the
     // rotation by angle_degrees about the unit axis; regions and the camera move with
     // it.
-    Scene transform_scene(const Scene& scene, Real scale, Vec3 axis, Real angle_degrees,
-                          Vec3 shift);
+    Scene transform_scene(const Scene& scene, Real scale, Vec3 axis, Real angle_degrees, Vec3 shift);
 
     // A pinhole camera at eye looking at target, with horizontal field of view
     // fov_x_degrees, the image's up as near to the world's +y as the view allows.

@@ -8,8 +8,7 @@ namespace bolt {
     namespace {
 
         [[noreturn]] void fail(std::size_t material, const std::string& what) {
-            throw std::invalid_argument("materials: material " + std::to_string(material) +
-                                        " " + what);
+            throw std::invalid_argument("materials: material " + std::to_string(material) + " " + what);
         }
 
         bool unit_interval(Real v) {
@@ -38,16 +37,14 @@ namespace bolt {
             if (!std::isfinite(m.normal.scale)) {
                 fail(k, "has a normal scale that is not finite");
             }
-            if (!texture_ok(m.base_texture) || !texture_ok(m.opacity.texture) ||
-                !texture_ok(m.coat.factor_texture) || !texture_ok(m.coat.roughness_texture) ||
-                !texture_ok(m.normal.texture)) {
+            if (!texture_ok(m.base_texture) || !texture_ok(m.opacity.texture) || !texture_ok(m.coat.factor_texture) ||
+                !texture_ok(m.coat.roughness_texture) || !texture_ok(m.normal.texture)) {
                 fail(k, "names a texture the scene does not have");
             }
         }
     }
 
-    std::string unread_materials(const Scene& s, bool reads_opacity, bool reads_coat,
-                                 bool reads_normal) {
+    std::string unread_materials(const Scene& s, bool reads_opacity, bool reads_coat, bool reads_normal) {
         std::string opacity, coat, normal;
         for (std::size_t k = 0; k < s.materials.size(); ++k) {
             // Only a material a triangle uses can be met.
@@ -76,12 +73,10 @@ namespace bolt {
             what += "materials " + opacity + " have an alpha mode MASK or BLEND";
         }
         if (!coat.empty()) {
-            what += (what.empty() ? "" : ", ") + std::string("materials ") + coat +
-                    " a clear coat";
+            what += (what.empty() ? "" : ", ") + std::string("materials ") + coat + " a clear coat";
         }
         if (!normal.empty()) {
-            what += (what.empty() ? "" : ", ") + std::string("materials ") + normal +
-                    " a normal texture";
+            what += (what.empty() ? "" : ", ") + std::string("materials ") + normal + " a normal texture";
         }
         if (what.empty()) {
             return "";

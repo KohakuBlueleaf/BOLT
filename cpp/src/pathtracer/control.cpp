@@ -29,8 +29,7 @@ namespace bolt {
 
         // The interval [*t0, *t1] of o + t d, 0 <= t <= t_max, inside the region (cut by
         // its planes): false when it is empty.
-        bool region_interval(const Region& r, Vec3 o, Vec3 d, Real t_max, Real* t0,
-                             Real* t1) {
+        bool region_interval(const Region& r, Vec3 o, Vec3 d, Real t_max, Real* t0, Real* t1) {
             Real lo = 0.0, hi = t_max;
             for (int f = 0; f < r.face_count(); ++f) {
                 const Region::Plane p = r.plane(f);
@@ -149,11 +148,10 @@ namespace bolt {
         validate_materials(scene);
         for (const Material& m : scene.materials) {
             cuts_by_weight_ = cuts_by_weight_ || m.gltf || m.coat.present() || m.normal.present();
-            if (m.gltf && m.transmission > 0.0 && !is_smooth_dielectric(m) &&
-                !is_rough_dielectric(m)) {
-                throw std::invalid_argument(
-                    "scene " + scene.name + ": a transmitting surface other than the smooth or "
-                    "the frosted dielectric (transmission 1, metallic 0) is not built yet");
+            if (m.gltf && m.transmission > 0.0 && !is_smooth_dielectric(m) && !is_rough_dielectric(m)) {
+                throw std::invalid_argument("scene " + scene.name +
+                                            ": a transmitting surface other than the smooth or "
+                                            "the frosted dielectric (transmission 1, metallic 0) is not built yet");
             }
         }
         plane_ = plane_groups(scene);
@@ -167,21 +165,17 @@ namespace bolt {
             frame_.push_back(triangle_frame(t.p));
             if (t.mesh >= 0) {
                 const int run = seen_of_mesh[t.mesh]++ / CHUNK;
-                auto [it, fresh] = group_of_run.try_emplace(
-                    {t.mesh, run}, static_cast<int>(groups_.size()));
+                auto [it, fresh] = group_of_run.try_emplace({t.mesh, run}, static_cast<int>(groups_.size()));
                 if (fresh) {
-                    const auto [mit, new_mesh] = mesh_index.try_emplace(
-                        t.mesh, static_cast<int>(mesh_index.size()));
+                    const auto [mit, new_mesh] = mesh_index.try_emplace(t.mesh, static_cast<int>(mesh_index.size()));
                     (void)new_mesh;
                     groups_.push_back({t.p[0], t.p[0], {}, mit->second});
                 }
                 Group& g = groups_[static_cast<std::size_t>(it->second)];
                 g.triangles.push_back(static_cast<int>(i));
                 for (const Vec3& p : t.p) {
-                    g.lo = {std::min(g.lo.x, p.x), std::min(g.lo.y, p.y),
-                            std::min(g.lo.z, p.z)};
-                    g.hi = {std::max(g.hi.x, p.x), std::max(g.hi.y, p.y),
-                            std::max(g.hi.z, p.z)};
+                    g.lo = {std::min(g.lo.x, p.x), std::min(g.lo.y, p.y), std::min(g.lo.z, p.z)};
+                    g.hi = {std::max(g.hi.x, p.x), std::max(g.hi.y, p.y), std::max(g.hi.z, p.z)};
                 }
             } else {
                 loose_.push_back(static_cast<int>(i));
@@ -193,8 +187,7 @@ namespace bolt {
                 const Real a = triangle_area(t.p);
                 const Real power = a * (e.x + e.y + e.z);
                 sources_.push_back(static_cast<int>(i));
-                source_cdf_.push_back(source_cdf_.empty() ? power
-                                                          : source_cdf_.back() + power);
+                source_cdf_.push_back(source_cdf_.empty() ? power : source_cdf_.back() + power);
                 // Next-event estimation draws the smoothing emitters only (11).
                 if (!is_sharp(mat)) {
                     light_of_[i] = static_cast<int>(lights_.size());
@@ -305,12 +298,10 @@ namespace bolt {
         const Material& m = scene_.materials[static_cast<std::size_t>(t.material)];
         e.kind = PathEvent::SURFACE;
         e.surface.point = p;
-        e.surface.normal = back ? -frame_[static_cast<std::size_t>(i)].m
-                                : frame_[static_cast<std::size_t>(i)].m;
+        e.surface.normal = back ? -frame_[static_cast<std::size_t>(i)].m : frame_[static_cast<std::size_t>(i)].m;
         // The base colour at the point: the material's, times its texture where it has
         // one (scene/base_colour.hpp).
-        e.surface.rho =
-            m.base_texture < 0 ? m.rho : base_colour(scene_, i, barycentric(t.p, p));
+        e.surface.rho = m.base_texture < 0 ? m.rho : base_colour(scene_, i, barycentric(t.p, p));
         e.surface.emitted = m.emitted;
         e.surface.piece = i;
         e.surface.back = back;
@@ -322,26 +313,25 @@ namespace bolt {
 
     bool ControlTracer::sharp(int i) const {
         guard::touch();
-        const Material& m = scene_.materials[static_cast<std::size_t>(
-            scene_.triangles[static_cast<std::size_t>(i)].material)];
+        const Material& m =
+            scene_.materials[static_cast<std::size_t>(scene_.triangles[static_cast<std::size_t>(i)].material)];
         return is_sharp(m) || is_smooth_dielectric(m);
     }
 
     bool ControlTracer::glass(int i) const {
         guard::touch();
-        return is_smooth_dielectric(scene_.materials[static_cast<std::size_t>(
-            scene_.triangles[static_cast<std::size_t>(i)].material)]);
+        return is_smooth_dielectric(
+            scene_.materials[static_cast<std::size_t>(scene_.triangles[static_cast<std::size_t>(i)].material)]);
     }
 
     bool ControlTracer::transmitting(int i) const {
         guard::touch();
-        const Material& m = scene_.materials[static_cast<std::size_t>(
-            scene_.triangles[static_cast<std::size_t>(i)].material)];
+        const Material& m =
+            scene_.materials[static_cast<std::size_t>(scene_.triangles[static_cast<std::size_t>(i)].material)];
         return m.gltf && m.transmission > 0.0;
     }
 
-    ControlTracer::GlassBranch ControlTracer::glass_branch(int i, bool back, Vec3 d,
-                                                           Real u, bool radiance,
+    ControlTracer::GlassBranch ControlTracer::glass_branch(int i, bool back, Vec3 d, Real u, bool radiance,
                                                            Vec3 point) const {
         guard::touch();
         const Triangle& tri = scene_.triangles[static_cast<std::size_t>(i)];
@@ -381,8 +371,7 @@ namespace bolt {
         return point_coverage(scene_, i, barycentric(tri.p, p));
     }
 
-    Vec3 ControlTracer::mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d,
-                                      bool* dropped) const {
+    Vec3 ControlTracer::mirror_branch(int i, Vec3 point, Vec3 facing, Vec3 d, bool* dropped) const {
         *dropped = false;
         if (!shaded(i)) {
             return sharp_branch(facing, d);
@@ -419,9 +408,8 @@ namespace bolt {
 
     Colour ControlTracer::glass_volume(int i, Real length) const {
         guard::touch();
-        return volume_factor(scene_.materials[static_cast<std::size_t>(
-                                 scene_.triangles[static_cast<std::size_t>(i)].material)],
-                             length);
+        return volume_factor(
+            scene_.materials[static_cast<std::size_t>(scene_.triangles[static_cast<std::size_t>(i)].material)], length);
     }
 
     int ControlTracer::flight(Vec3 o, Vec3 d, Real t_max, Real* depth, Real* t) const {
@@ -429,8 +417,7 @@ namespace bolt {
         for (std::size_t m = 0; m < scene_.media.size(); ++m) {
             const Medium& md = scene_.media[m];
             Real t0, t1;
-            if (region_interval(scene_.regions[static_cast<std::size_t>(md.region)], o,
-                                d, t_max, &t0, &t1)) {
+            if (region_interval(scene_.regions[static_cast<std::size_t>(md.region)], o, d, t_max, &t0, &t1)) {
                 along.emplace_back(t0, t1, static_cast<int>(m));
             }
         }
@@ -452,8 +439,7 @@ namespace bolt {
         Real tr = 1.0;
         for (const Medium& md : scene_.media) {
             Real t0, t1;
-            if (region_interval(scene_.regions[static_cast<std::size_t>(md.region)], o,
-                                d, t_max, &t0, &t1)) {
+            if (region_interval(scene_.regions[static_cast<std::size_t>(md.region)], o, d, t_max, &t0, &t1)) {
                 guard::touch();
                 tr *= bolt::transmittance(md.extinction, t1 - t0);
             }
@@ -472,8 +458,7 @@ namespace bolt {
         return e;
     }
 
-    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth, Real branch,
-                                       int target) const {
+    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth, Real branch, int target) const {
         Passage pass;
         // Inside a body (13.2), and the number of branches drawn on this passage.
         bool inside = false;
@@ -485,11 +470,9 @@ namespace bolt {
         const bool shadow = target >= 0;
         // The keyed numbers of the passage: the first is `branch`, the next derive from it.
         auto next_branch = [&] {
-            const Real u =
-                drawn == 0
-                    ? branch
-                    : keyed_uniform(static_cast<std::uint64_t>(branch * Real(16777216.0)),
-                                    static_cast<std::uint64_t>(drawn), 0, PURPOSE_BRANCH);
+            const Real u = drawn == 0 ? branch
+                                      : keyed_uniform(static_cast<std::uint64_t>(branch * Real(16777216.0)),
+                                                      static_cast<std::uint64_t>(drawn), 0, PURPOSE_BRANCH);
             ++drawn;
             return u;
         };
@@ -507,9 +490,7 @@ namespace bolt {
                     const int m = flight(o, d, t, &depth, &ts);
                     if (m >= 0) {
                         PathEvent e = scattering(m, o + ts * d, d);
-                        pass.emitted =
-                            pass.emitted +
-                            pass.weight * scene_.media[static_cast<std::size_t>(m)].emitted;
+                        pass.emitted = pass.emitted + pass.weight * scene_.media[static_cast<std::size_t>(m)].emitted;
                         e.passage = pass;
                         return e;
                     }
@@ -578,8 +559,8 @@ namespace bolt {
             if (back && e.kind == PathEvent::SURFACE && !sharp(i)) {
                 // A frosted dielectric met from behind: the segment was inside its body
                 // (13.3), which takes its volume's factor.
-                const Material& bm = scene_.materials[static_cast<std::size_t>(
-                    scene_.triangles[static_cast<std::size_t>(i)].material)];
+                const Material& bm =
+                    scene_.materials[static_cast<std::size_t>(scene_.triangles[static_cast<std::size_t>(i)].material)];
                 if (is_rough_dielectric(bm)) {
                     pass.weight = pass.weight * volume_factor(bm, segment);
                 }
@@ -617,19 +598,15 @@ namespace bolt {
         return trace_ray(o, d, -1, depth, branch);
     }
 
-    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth,
-                                        Real branch) const {
+    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth, Real branch) const {
         const int piece = from.surface.piece;
-        return trace_ray(from.surface.point, d,
-                         piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1, depth,
+        return trace_ray(from.surface.point, d, piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1, depth,
                          branch);
     }
 
-    PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d,
-                                         const LightPoint& to) const {
+    PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {
         const int piece = from.surface.piece;
-        return trace_ray(from.surface.point, d,
-                         piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1,
+        return trace_ray(from.surface.point, d, piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1,
                          TRANSMITTANCE, 0.0, plane_[static_cast<std::size_t>(to.piece)]);
     }
 
@@ -661,8 +638,7 @@ namespace bolt {
     Real ControlTracer::response(const PathEvent& at, Vec3 toward) const {
         if (at.medium >= 0) {
             guard::touch();
-            return PI * phase(dot(at.along, toward),
-                              scene_.media[static_cast<std::size_t>(at.medium)].g);
+            return PI * phase(dot(at.along, toward), scene_.media[static_cast<std::size_t>(at.medium)].g);
         }
         return dot(at.surface.normal, toward);
     }
@@ -670,15 +646,12 @@ namespace bolt {
     Vec3 ControlTracer::sample(const PathEvent& at, Vec2 u) const {
         if (at.medium >= 0) {
             guard::touch();
-            return phase_direction(
-                at.along, scene_.media[static_cast<std::size_t>(at.medium)].g, u);
+            return phase_direction(at.along, scene_.media[static_cast<std::size_t>(at.medium)].g, u);
         }
-        return lambert_direction(frame_[static_cast<std::size_t>(at.surface.piece)],
-                                 at.surface.back, u);
+        return lambert_direction(frame_[static_cast<std::size_t>(at.surface.piece)], at.surface.back, u);
     }
 
-    Scatter ControlTracer::scatter(const PathEvent& at, Vec3 wo, ScatterKey key,
-                                   bool radiance) const {
+    Scatter ControlTracer::scatter(const PathEvent& at, Vec3 wo, ScatterKey key, bool radiance) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
         const Triangle& tri = scene_.triangles[i];
@@ -687,13 +660,12 @@ namespace bolt {
             m.rho = at.surface.rho;  // the base colour at the point (textured or not)
             // A dielectric's lobes take the facing geometric normal, or with a shading normal
             // the glossy one, a direction on the wrong side of the geometric surface dropped.
-            const Frame side = shaded(static_cast<int>(i))
-                                   ? frame_about(normals_at(static_cast<int>(i), at.surface.normal,
-                                                            at.surface.point, wo).glossy)
-                                   : side_frame(frame_[i], at.surface.back);
+            const Frame side =
+                shaded(static_cast<int>(i))
+                    ? frame_about(normals_at(static_cast<int>(i), at.surface.normal, at.surface.point, wo).glossy)
+                    : side_frame(frame_[i], at.surface.back);
             const LawSample s = rough_dielectric_sample(m, side, at.surface.back, wo, key.lobe, key.u, radiance);
-            if (shaded(static_cast<int>(i)) && s.pdf > 0.0 &&
-                !same_side(at.surface.normal, side.m, s.direction)) {
+            if (shaded(static_cast<int>(i)) && s.pdf > 0.0 && !same_side(at.surface.normal, side.m, s.direction)) {
                 return {};
             }
             return {s.direction, s.weight, s.pdf};
@@ -703,9 +675,10 @@ namespace bolt {
         const PointLaw law = law_at(at, wo);
         LawSample s;
         if (law.coated) {
-            s = coated_sample(law.base, law.coat, law.shading, wo,
-                              keyed_uniform(static_cast<std::uint64_t>(key.lobe * Real(16777216.0)), 2, 0, PURPOSE_LOBE),
-                              key.lobe, key.u);
+            s = coated_sample(
+                law.base, law.coat, law.shading, wo,
+                keyed_uniform(static_cast<std::uint64_t>(key.lobe * Real(16777216.0)), 2, 0, PURPOSE_LOBE), key.lobe,
+                key.u);
         } else if (law.base.gltf) {
             s = rough_sample(law.base, law.shading, wo, key.lobe, key.u);
         } else {
@@ -719,18 +692,17 @@ namespace bolt {
         return {s.direction, s.weight, s.pdf};
     }
 
-    Response ControlTracer::respond(const PathEvent& at, Vec3 wo, Vec3 wi,
-                                    bool radiance) const {
+    Response ControlTracer::respond(const PathEvent& at, Vec3 wo, Vec3 wi, bool radiance) const {
         const std::size_t i = static_cast<std::size_t>(at.surface.piece);
         guard::touch();
         const Triangle& tri = scene_.triangles[i];
         if (is_rough_dielectric(scene_.materials[static_cast<std::size_t>(tri.material)])) {
             Material m = scene_.materials[static_cast<std::size_t>(tri.material)];
             m.rho = at.surface.rho;  // the base colour at the point (textured or not)
-            const Frame side = shaded(static_cast<int>(i))
-                                   ? frame_about(normals_at(static_cast<int>(i), at.surface.normal,
-                                                            at.surface.point, wo).glossy)
-                                   : side_frame(frame_[i], at.surface.back);
+            const Frame side =
+                shaded(static_cast<int>(i))
+                    ? frame_about(normals_at(static_cast<int>(i), at.surface.normal, at.surface.point, wo).glossy)
+                    : side_frame(frame_[i], at.surface.back);
             if (shaded(static_cast<int>(i)) && !same_side(at.surface.normal, side.m, wi)) {
                 return {};
             }
@@ -768,19 +740,16 @@ namespace bolt {
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(hit.surface.piece)];
         Vec3 point, direction;
         Real omega = 0.0;
-        if (!triangle_point_seen(t.p, x, {0.5, 0.5}, &point, &omega, &direction) ||
-            !(omega > 0.0)) {
+        if (!triangle_point_seen(t.p, x, {0.5, 0.5}, &point, &omega, &direction) || !(omega > 0.0)) {
             return 0.0;
         }
-        const Real chosen = (cdf_[static_cast<std::size_t>(c)] -
-                             (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) /
-                            cdf_.back();
+        const Real chosen =
+            (cdf_[static_cast<std::size_t>(c)] - (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) / cdf_.back();
         return chosen / omega;
     }
 
     LightPoint ControlTracer::light_by_power(Real u, Vec2 uv) const {
-        const int i =
-            sources_[static_cast<std::size_t>(choose_by_area(source_cdf_, u))];
+        const int i = sources_[static_cast<std::size_t>(choose_by_area(source_cdf_, u))];
         if (i < 0) {
             // A point or a spot lamp (1.3).
             const int k = -i - 1;
@@ -817,9 +786,8 @@ namespace bolt {
         guard::touch();
         // A partly covered emitter emits its coverage of its radiance (13.5).
         lp.emitted = coverage(i, lp.point) * scene_.materials[static_cast<std::size_t>(t.material)].emitted;
-        const Real chosen = (cdf_[static_cast<std::size_t>(c)] -
-                             (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) /
-                            cdf_.back();
+        const Real chosen =
+            (cdf_[static_cast<std::size_t>(c)] - (c > 0 ? cdf_[static_cast<std::size_t>(c - 1)] : 0.0)) / cdf_.back();
         lp.weight = omega / chosen;
         return lp;
     }
@@ -827,10 +795,8 @@ namespace bolt {
     bool ControlTracer::is(const PathEvent& e, const LightPoint& l) const {
         // The line reached the emitter's plane before anything else (see the cells'
         // reaches_plane_of): the same decision as the traced estimator's.
-        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 &&
-               !e.surface.back && e.surface.piece >= 0 &&
-               plane_[static_cast<std::size_t>(e.surface.piece)] ==
-                   plane_[static_cast<std::size_t>(l.piece)];
+        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 && !e.surface.back && e.surface.piece >= 0 &&
+               plane_[static_cast<std::size_t>(e.surface.piece)] == plane_[static_cast<std::size_t>(l.piece)];
     }
 
 }  // namespace bolt

@@ -27,8 +27,7 @@ namespace bolt {
         Vec2 rect_coords(const Region& r, int f, Vec3 x) {
             const RegionFace& rf = r.rectangles[static_cast<std::size_t>(f)];
             const Vec3 q = x - rf.origin;
-            return {dot(q, rf.eu) / dot(rf.eu, rf.eu),
-                    dot(q, rf.ev) / dot(rf.ev, rf.ev)};
+            return {dot(q, rf.eu) / dot(rf.eu, rf.eu), dot(q, rf.ev) / dot(rf.ev, rf.ev)};
         }
 
         // Where the ray from x (inside or on the boundary) along d leaves a region of
@@ -50,8 +49,7 @@ namespace bolt {
                 }
             }
             e.t = std::max<Real>(e.t, 0.0);
-            const Vec3 y =
-                onto(r.planes[static_cast<std::size_t>(e.face)], x + e.t * d);
+            const Vec3 y = onto(r.planes[static_cast<std::size_t>(e.face)], x + e.t * d);
             e.point = {y.x, y.y, y.z};
             e.st = rect_coords(r, e.face, y);
             return e;
@@ -87,8 +85,7 @@ namespace bolt {
             }
             entry.t = t_near;
             entry.face = face;
-            const Vec3 y =
-                onto(r.planes[static_cast<std::size_t>(face)], o + t_near * d);
+            const Vec3 y = onto(r.planes[static_cast<std::size_t>(face)], o + t_near * d);
             entry.point = {y.x, y.y, y.z};
             entry.st = rect_coords(r, face, y);
             return true;
@@ -124,8 +121,7 @@ namespace bolt {
         if (!r.is_box()) {
             const RegionFace& rf = r.rectangles[static_cast<std::size_t>(f)];
             const Vec3 q = Vec3{l[0], l[1], l[2]} - rf.origin;
-            return {dot(q, rf.eu) / dot(rf.eu, rf.eu),
-                    dot(q, rf.ev) / dot(rf.ev, rf.ev)};
+            return {dot(q, rf.eu) / dot(rf.eu, rf.eu), dot(q, rf.ev) / dot(rf.ev, rf.ev)};
         }
         const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
         return {Real((l[b] + half_of(r, b)) / (2.0 * half_of(r, b))),
@@ -259,15 +255,12 @@ namespace bolt {
                         continue;
                     }
                     const Real tol =
-                        numerics().face_across_distance *
-                        std::max(region_scale(regions[a]), region_scale(regions[b]));
+                        numerics().face_across_distance * std::max(region_scale(regions[a]), region_scale(regions[b]));
                     for (int g = 0; g < regions[b].face_count(); ++g) {
                         const Region::Plane fb = regions[b].plane(g);
-                        if (dot(fa.normal, fb.normal) <
-                                -1.0 + numerics().face_across_normal &&
+                        if (dot(fa.normal, fb.normal) < -1.0 + numerics().face_across_normal &&
                             std::abs(dot(fb.point - fa.point, fa.normal)) <= tol) {
-                            across[a][static_cast<std::size_t>(f)].push_back(
-                                {static_cast<int>(b), g});
+                            across[a][static_cast<std::size_t>(f)].push_back({static_cast<int>(b), g});
                         }
                     }
                 }
@@ -317,12 +310,11 @@ namespace bolt {
         return true;
     }
 
-    int region_across(const std::vector<Region>& regions, const FacesAcross& across,
-                      int r, int f, Vec3 q, int* face, Vec2* st, int* held) {
+    int region_across(const std::vector<Region>& regions, const FacesAcross& across, int r, int f, Vec3 q, int* face,
+                      Vec2* st, int* held) {
         int next = -1;
         *held = 0;
-        for (const auto& [b, g] :
-             across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)]) {
+        for (const auto& [b, g] : across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)]) {
             const Region& rb = regions[static_cast<std::size_t>(b)];
             const Vec2 c = face_coords(rb, g, region_local(rb, q));
             if (face_holds(rb, g, c)) {

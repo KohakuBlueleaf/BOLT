@@ -27,9 +27,8 @@ namespace bolt {
 
         const std::set<std::string>& read_extensions() {
             static const std::set<std::string> names = {
-                "KHR_materials_emissive_strength", "KHR_lights_punctual",
-                "KHR_materials_ior", "KHR_materials_volume",
-                "KHR_materials_transmission", "KHR_mesh_quantization"};
+                "KHR_materials_emissive_strength", "KHR_lights_punctual",  "KHR_materials_ior", "KHR_materials_volume",
+                "KHR_materials_transmission",      "KHR_mesh_quantization"};
             return names;
         }
 
@@ -39,11 +38,9 @@ namespace bolt {
 
         std::string Loader::finish_report() const {
             std::ostringstream r;
-            r << "glTF " << out_.scene.name << ": " << out_.scene.triangles.size()
-              << " triangles in " << instances_ << " primitives (" << closed_
-              << " closed meshes), " << out_.materials.size() << " materials, "
-              << out_.scene.regions.size() << " regions, " << dropped_
-              << " zero-area triangles dropped\n";
+            r << "glTF " << out_.scene.name << ": " << out_.scene.triangles.size() << " triangles in " << instances_
+              << " primitives (" << closed_ << " closed meshes), " << out_.materials.size() << " materials, "
+              << out_.scene.regions.size() << " regions, " << dropped_ << " zero-area triangles dropped\n";
             r << "convention: a triangle is two-sided where its material is doubleSided, "
                  "else one-sided (from behind it absorbs); a metal of roughness 0 is a "
                  "mirror, metallic 0 with roughness 1 a Lambert surface of the base colour\n";
@@ -63,8 +60,7 @@ namespace bolt {
             const Json& root = doc_.root();
             const std::string version = root.at("asset").string_or("version", "");
             if (version.rfind("2.", 0) != 0) {
-                throw std::invalid_argument("glTF: asset version " + version +
-                                            " is not 2.x");
+                throw std::invalid_argument("glTF: asset version " + version + " is not 2.x");
             }
             if (const Json* req = root.find("extensionsRequired")) {
                 for (const Json& e : req->items) {
@@ -95,9 +91,8 @@ namespace bolt {
             out_.scene.name = stem;
             const std::size_t dot = path_.find_last_of('.');
             const std::string regions_path =
-                (dot == std::string::npos || (slash != std::string::npos && dot < slash)
-                     ? path_
-                     : path_.substr(0, dot)) +
+                (dot == std::string::npos || (slash != std::string::npos && dot < slash) ? path_
+                                                                                         : path_.substr(0, dot)) +
                 ".regions";
 
             read_materials();
@@ -114,28 +109,27 @@ namespace bolt {
             apply_overrides(rf);
             out_.scene.regions = rf.regions;
             out_.scene.environment = rf.environment;
-            for (const PointLamp& l : rf.points) out_.scene.points.push_back(l);
-            for (const SpotLamp& l : rf.spots) out_.scene.spots.push_back(l);
-            for (const DirectionalLamp& l : rf.directionals) out_.scene.directionals.push_back(l);
+            for (const PointLamp& l : rf.points)
+                out_.scene.points.push_back(l);
+            for (const SpotLamp& l : rf.spots)
+                out_.scene.spots.push_back(l);
+            for (const DirectionalLamp& l : rf.directionals)
+                out_.scene.directionals.push_back(l);
 
             // The scene's roots, depth first.
             std::vector<int> roots;
             const Json* nodes = root.find("nodes");
             const long scene_index = root.integer_or("scene", 0);
             if (const Json* scenes = root.find("scenes")) {
-                if (scene_index < 0 ||
-                    static_cast<std::size_t>(scene_index) >= scenes->items.size()) {
-                    throw std::invalid_argument("glTF: the scene " + std::to_string(scene_index) +
-                                                " does not exist");
+                if (scene_index < 0 || static_cast<std::size_t>(scene_index) >= scenes->items.size()) {
+                    throw std::invalid_argument("glTF: the scene " + std::to_string(scene_index) + " does not exist");
                 }
-                for (const Json& n : scenes->items[static_cast<std::size_t>(scene_index)]
-                                         .at("nodes")
-                                         .items) {
+                for (const Json& n : scenes->items[static_cast<std::size_t>(scene_index)].at("nodes").items) {
                     roots.push_back(static_cast<int>(n.number));
                 }
                 if (scenes->items.size() > 1) {
-                    note("scene " + std::to_string(scene_index) + " of " +
-                         std::to_string(scenes->items.size()) + " read");
+                    note("scene " + std::to_string(scene_index) + " of " + std::to_string(scenes->items.size()) +
+                         " read");
                 }
             } else if (nodes != nullptr) {
                 std::set<int> child;

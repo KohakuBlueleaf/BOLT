@@ -26,9 +26,8 @@ namespace bolt {
         }
     }
 
-    Colour Connector::connection(int e, const Answer& a, Vec3 xw, Colour weight,
-                                 std::uint64_t key, std::size_t k, Vec2 u,
-                                 ReadStats* stats, bool skip_unreachable) const {
+    Colour Connector::connection(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k,
+                                 Vec2 u, ReadStats* stats, bool skip_unreachable) const {
         const UnifiedCell& E = carrier_.cell(e);
         if (!E.rays.kernel) {
             return {};
@@ -59,8 +58,7 @@ namespace bolt {
             }
             jacobian = cosine / (r2 * t.density);
         }
-        const KernelValue kv =
-            E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)});
+        const KernelValue kv = E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)});
         if (kv.value.x <= 0.0 && kv.value.y <= 0.0 && kv.value.z <= 0.0) {
             return {};
         }

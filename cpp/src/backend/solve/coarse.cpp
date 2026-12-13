@@ -32,8 +32,7 @@ namespace bolt {
                 }
                 piv[static_cast<std::size_t>(k)] = best;
                 if (best != k) {
-                    std::swap_ranges(a.begin() + static_cast<long>(k) * n,
-                                     a.begin() + static_cast<long>(k + 1) * n,
+                    std::swap_ranges(a.begin() + static_cast<long>(k) * n, a.begin() + static_cast<long>(k + 1) * n,
                                      a.begin() + static_cast<long>(best) * n);
                 }
                 const Real* row = &a[static_cast<std::size_t>(k) * n];
@@ -58,8 +57,7 @@ namespace bolt {
             }
         }
 
-        void lu_solve(const std::vector<Real>& a, const std::vector<int>& piv, int n,
-                      std::vector<Real>& b) {
+        void lu_solve(const std::vector<Real>& a, const std::vector<int>& piv, int n, std::vector<Real>& b) {
             for (int k = 0; k < n; ++k) {
                 std::swap(b[static_cast<std::size_t>(k)],
                           b[static_cast<std::size_t>(piv[static_cast<std::size_t>(k)])]);
@@ -125,12 +123,12 @@ namespace bolt {
         // The global unknown of an element of a set of a cell.
         int unknown_of(const EntryNumbering& num, std::size_t cell, SetId set, int i) {
             switch (set.kind) {
-            case SetKind::IN:
-                return num.in_global[cell][static_cast<std::size_t>(i)];
-            case SetKind::OUT:
-                return num.out_global[cell][static_cast<std::size_t>(i)];
-            default:
-                return num.private_first[cell][static_cast<std::size_t>(set.index)] + i;
+                case SetKind::IN:
+                    return num.in_global[cell][static_cast<std::size_t>(i)];
+                case SetKind::OUT:
+                    return num.out_global[cell][static_cast<std::size_t>(i)];
+                default:
+                    return num.private_first[cell][static_cast<std::size_t>(set.index)] + i;
             }
         }
 
@@ -143,11 +141,10 @@ namespace bolt {
         for (std::size_t p = 0; p < itf.pieces.size(); ++p) {
             const PositionPiece& pc = itf.pieces[p];
             const int ip = static_cast<int>(p);
-            const std::array<int, 5> key =
-                b == 1 ? std::array<int, 5>{-1, ip, 0, 0, 0}
-                : b == COARSE_FACE
-                    ? std::array<int, 5>{pc.cell, pc.face, pc.part, 0, 0}
-                    : std::array<int, 5>{pc.cell, pc.face, pc.part, pc.iu / b, pc.iv / b};
+            const std::array<int, 5> key = b == 1 ? std::array<int, 5>{-1, ip, 0, 0, 0}
+                                           : b == COARSE_FACE
+                                               ? std::array<int, 5>{pc.cell, pc.face, pc.part, 0, 0}
+                                               : std::array<int, 5>{pc.cell, pc.face, pc.part, pc.iu / b, pc.iv / b};
             const auto [it, fresh] = id.try_emplace(key, static_cast<int>(id.size()));
             out[p] = it->second;
         }
@@ -187,9 +184,8 @@ namespace bolt {
         return COARSE_FACE;
     }
 
-    CoarseLevel::CoarseLevel(const Operators& ops, const AssembledScene& scene,
-                             const Transport& transport, int b, const EntryRelation* relation,
-                             const std::vector<char>* dark)
+    CoarseLevel::CoarseLevel(const Operators& ops, const AssembledScene& scene, const Transport& transport, int b,
+                             const EntryRelation* relation, const std::vector<char>* dark)
         : ops_(ops), relation_(relation), scene_(scene), transport_(transport) {
         const Interface& itf = scene.faces;
         const EntryNumbering& num = scene.numbering;
@@ -216,8 +212,7 @@ namespace bolt {
         for (int e = 0; e < nE; ++e) {
             const int c = block_of_entry_[static_cast<std::size_t>(e)];
             if (c >= 0) {
-                share_of_entry_[static_cast<std::size_t>(e)] /=
-                    measure[static_cast<std::size_t>(c)];
+                share_of_entry_[static_cast<std::size_t>(e)] /= measure[static_cast<std::size_t>(c)];
             }
         }
         // The private unknowns: a cell's private unknowns belong to that cell's coarse space, one
@@ -274,8 +269,8 @@ namespace bolt {
                 if (blk.format() == BlockFormat::APPLY) {
                     continue;
                 }
-                if (relation && relation->chosen(u) && blk.arrival == Arrival::KEPT &&
-                    blk.from.kind == SetKind::IN && blk.to.kind == SetKind::OUT) {
+                if (relation && relation->chosen(u) && blk.arrival == Arrival::KEPT && blk.from.kind == SetKind::IN &&
+                    blk.to.kind == SetKind::OUT) {
                     continue;  // G stands in its place
                 }
                 // The rows of a block of any stored format: its values as triplets.
@@ -291,8 +286,8 @@ namespace bolt {
                                               blk.to.kind == SetKind::OUT
                                           ? relation->scale_of(out)
                                           : Real(1.0);
-                    bucket[static_cast<std::size_t>(row)]
-                        .push_back({unknown_of(num, u, blk.from, s.cols[k]), keep * s.vals[k]});
+                    bucket[static_cast<std::size_t>(row)].push_back(
+                        {unknown_of(num, u, blk.from, s.cols[k]), keep * s.vals[k]});
                     products += 1;
                 }
             }
@@ -307,8 +302,8 @@ namespace bolt {
                     if (row < 0) {
                         continue;
                     }
-                    bucket[static_cast<std::size_t>(row)]
-                        .push_back({in, relation->row_weight[static_cast<std::size_t>(k)]});
+                    bucket[static_cast<std::size_t>(row)].push_back(
+                        {in, relation->row_weight[static_cast<std::size_t>(k)]});
                     products += 1;
                 }
             }
@@ -321,8 +316,7 @@ namespace bolt {
 #pragma omp parallel reduction(+ : products)
         {
             std::vector<Colour> rf(static_cast<std::size_t>(N)), acc(static_cast<std::size_t>(N));
-            std::vector<char> rf_used(static_cast<std::size_t>(N), 0),
-                used(static_cast<std::size_t>(N), 0);
+            std::vector<char> rf_used(static_cast<std::size_t>(N), 0), used(static_cast<std::size_t>(N), 0);
             std::vector<int> rf_touched, touched;
 #pragma omp for schedule(dynamic, 4)
             for (int c = 0; c < nc_; ++c) {
@@ -354,8 +348,7 @@ namespace bolt {
                         }
                         products += H.start[j + 1] - H.start[j];
                         for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
-                            const std::size_t o =
-                                static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
+                            const std::size_t o = static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
                             touch(o);
                             acc[o] = acc[o] + H.vals[static_cast<std::size_t>(bb)] * f;
                         }
@@ -382,8 +375,7 @@ namespace bolt {
         RT_.start.assign(static_cast<std::size_t>(nc_) + 1, 0);
         for (int c = 0; c < nc_; ++c) {
             RT_.start[static_cast<std::size_t>(c) + 1] =
-                RT_.start[static_cast<std::size_t>(c)] +
-                static_cast<int>(cols[static_cast<std::size_t>(c)].size());
+                RT_.start[static_cast<std::size_t>(c)] + static_cast<int>(cols[static_cast<std::size_t>(c)].size());
         }
         std::vector<Colour> rt_vals;
         for (int c = 0; c < nc_; ++c) {
@@ -394,15 +386,14 @@ namespace bolt {
         }
         rt_ = std::move(rt_vals);
         build_count_ = products + static_cast<OpCount>(rt_.size());
-        correction_count_ = static_cast<OpCount>(rt_.size()) + static_cast<OpCount>(nc_) * nc_ +
-                            static_cast<OpCount>(N);
+        correction_count_ =
+            static_cast<OpCount>(rt_.size()) + static_cast<OpCount>(nc_) * nc_ + static_cast<OpCount>(N);
         // A_c = I - (R T) P, a channel; (R T)'s columns (out-entries and private unknowns) times the
         // shares.
         const std::size_t n2 = static_cast<std::size_t>(nc_) * static_cast<std::size_t>(nc_);
         std::vector<Colour> a_colour(n2);
         for (int c = 0; c < nc_; ++c) {
-            for (int a = RT_.start[static_cast<std::size_t>(c)];
-                 a < RT_.start[static_cast<std::size_t>(c) + 1]; ++a) {
+            for (int a = RT_.start[static_cast<std::size_t>(c)]; a < RT_.start[static_cast<std::size_t>(c) + 1]; ++a) {
                 const int o = RT_.cols[static_cast<std::size_t>(a)];
                 const int q = block_of_entry_[static_cast<std::size_t>(o)];
                 if (q < 0) {
@@ -424,12 +415,11 @@ namespace bolt {
                     const Real s = share_of_entry_[static_cast<std::size_t>(e)];
                     if (e >= nE) {
                         // A private unknown of P e_q: X passes it straight through.
-                        z[static_cast<std::size_t>(e)] =
-                            z[static_cast<std::size_t>(e)] + s * Colour{1.0, 1.0, 1.0};
+                        z[static_cast<std::size_t>(e)] = z[static_cast<std::size_t>(e)] + s * Colour{1.0, 1.0, 1.0};
                         continue;
                     }
-                    for (int k = HT.start[static_cast<std::size_t>(e)];
-                         k < HT.start[static_cast<std::size_t>(e) + 1]; ++k) {
+                    for (int k = HT.start[static_cast<std::size_t>(e)]; k < HT.start[static_cast<std::size_t>(e) + 1];
+                         ++k) {
                         const std::size_t i = static_cast<std::size_t>(HT.cols[static_cast<std::size_t>(k)]);
                         z[i] = z[i] + (s * HT.vals[static_cast<std::size_t>(k)]) * Colour{1.0, 1.0, 1.0};
                     }
@@ -463,8 +453,7 @@ namespace bolt {
         std::vector<Colour> r(static_cast<std::size_t>(nc_));
         for (int c = 0; c < nc_; ++c) {
             Colour s{};
-            for (int a = RT_.start[static_cast<std::size_t>(c)];
-                 a < RT_.start[static_cast<std::size_t>(c) + 1]; ++a) {
+            for (int a = RT_.start[static_cast<std::size_t>(c)]; a < RT_.start[static_cast<std::size_t>(c) + 1]; ++a) {
                 s = s + rt_[static_cast<std::size_t>(a)] *
                             d[static_cast<std::size_t>(RT_.cols[static_cast<std::size_t>(a)])];
             }
@@ -481,8 +470,7 @@ namespace bolt {
             const std::vector<Colour> y = apply(ops_, scene_, xd, FORMAT_APPLY, relation_);
             for (int c = 0; c < nc_; ++c) {
                 for (const int e : entries_[static_cast<std::size_t>(c)]) {
-                    r[static_cast<std::size_t>(c)] =
-                        r[static_cast<std::size_t>(c)] + y[static_cast<std::size_t>(e)];
+                    r[static_cast<std::size_t>(c)] = r[static_cast<std::size_t>(c)] + y[static_cast<std::size_t>(e)];
                 }
             }
         }
@@ -499,15 +487,16 @@ namespace bolt {
                 // remains unchanged; never clip a solved coefficient.
                 const auto& group = entries_[static_cast<std::size_t>(c)];
                 const Real delta = b[static_cast<std::size_t>(c)];
-                if (delta < 0 && std::any_of(group.begin(), group.end(), [&](int e) {
-                        const auto i = static_cast<std::size_t>(e);
-                        return u[i][ch] + delta * share_of_entry_[i] < 0;
-                    })) {
+                if (delta < 0 && std::any_of(
+                                     group.begin(), group.end(),
+                                     [&](int e) {
+                                         const auto i = static_cast<std::size_t>(e);
+                                         return u[i][ch] + delta * share_of_entry_[i] < 0;
+                                     })) {
                     continue;
                 }
                 for (const int e : group) {
-                    const Real add = b[static_cast<std::size_t>(c)] *
-                                     share_of_entry_[static_cast<std::size_t>(e)];
+                    const Real add = b[static_cast<std::size_t>(c)] * share_of_entry_[static_cast<std::size_t>(e)];
                     Colour& v = u[static_cast<std::size_t>(e)];
                     (ch == 0 ? v.x : ch == 1 ? v.y : v.z) += add;
                 }

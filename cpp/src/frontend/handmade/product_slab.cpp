@@ -12,8 +12,7 @@ namespace bolt {
 
     using namespace detail;
 
-    HandmadeCell diffuse_slab_with_product(Vec3 half, int n, int K, int face,
-                                           Colour rho,
+    HandmadeCell diffuse_slab_with_product(Vec3 half, int n, int K, int face, Colour rho,
                                            const FieldBuildCounts& passage) {
         std::shared_ptr<const Box> box;
         HandmadeCell h = shell(half, n, K, face, &box);
@@ -46,8 +45,7 @@ namespace bolt {
             box->rebind(e);
             return diffuse_field(*box, rays, rho, passage, e, nullptr);
         };
-        h.cell.field =
-            diffuse_field(*box, rays, rho, passage, h.entries, &h.field_rays);
+        h.cell.field = diffuse_field(*box, rays, rho, passage, h.entries, &h.field_rays);
         return h;
     }
 

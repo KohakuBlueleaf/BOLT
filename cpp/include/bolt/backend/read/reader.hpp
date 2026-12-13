@@ -36,8 +36,8 @@ namespace bolt {
 
     // Visit disjoint cell-local chords in world ray order with the RGB transmission
     // from the receiver to each chord. Does not call the row or launch a new ray.
-    void visit_medium_chords(const Carrier& carrier, const std::vector<std::pair<int, MediumBoxes>>& media,
-                             Vec3 x, Vec3 direction, Real length,
+    void visit_medium_chords(const Carrier& carrier, const std::vector<std::pair<int, MediumBoxes>>& media, Vec3 x,
+                             Vec3 direction, Real length,
                              const std::function<void(int, Vec3, Vec3, Real, Colour)>& visit);
 
     // How a cell's event gives its field part: by the lattice of lines (every cell has
@@ -162,20 +162,19 @@ namespace bolt {
     public:
         // The carrier's cells and `inputs.scene`, the assembly of those same cells in the
         // same order, must outlive the reader.
-        Reader(const Carrier& carrier, const ReadInputs& inputs,
-               const ReadOptions& options);
+        Reader(const Carrier& carrier, const ReadInputs& inputs, const ReadOptions& options);
 
         // One sample of pixel (i, j) (the camera line through the pixel's centre); the
         // counts are added to *stats.
         // `tally` (if given) gets the field's term (c) of the reads of the field by the rule.
-        Colour sample(const CarryCamera& camera, int i, int j, int s,
-                      ReadStats* stats, LookupTally* tally = nullptr) const;
+        Colour sample(const CarryCamera& camera, int i, int j, int s, ReadStats* stats,
+                      LookupTally* tally = nullptr) const;
 
         // One line of the read by look-up (7.1): the camera's line of key `line` (replicate
         // `rep`: the keys of the parts made by lines) from its first meeting; what its row
         // events predict of their own error is added to *tally. Counts go to *stats.
-        Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep,
-                              ReadStats* stats, LookupTally* tally) const;
+        Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
+                              LookupTally* tally) const;
 
         // Whether a camera line that meets the cell ends on its faces: a cell with no ray part,
         // or that gives the field only (its bins are its resolution).
@@ -215,9 +214,8 @@ namespace bolt {
         // does not hold).
         // `along`: the world direction of the line the row is read for (the phase function of a box of squares is
         // taken toward it); `stored`: a medium's box reads its stored gather (push >= 1), else the solution's value.
-        RowRead read_row(const LookupRow& row, int cell, const Answer& a,
-                         const FieldSolution& solution, ReadStats* stats, Vec3 along = Vec3{},
-                         bool stored = true) const;
+        RowRead read_row(const LookupRow& row, int cell, const Answer& a, const FieldSolution& solution,
+                         ReadStats* stats, Vec3 along = Vec3{}, bool stored = true) const;
         // The medium's in-scatter along the straight segment from the world point x along the unit `direction` for
         // `length`: the cell's own row for it (RayPart::medium_row) read on the SOLVED values of the boxes crossed
         // (the k = 0 read of each box: at push = 1 the gather reads the field, never a stored gather).
@@ -231,19 +229,17 @@ namespace bolt {
         Colour aniso_value(int medium, int box, Vec3 along, ReadStats* stats) const;
         // A camera line that ends on the faces of a cell: its out-field, through the
         // reconstruction.
-        Colour face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
-                         LookupTally* tally) const;
+        Colour face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale, LookupTally* tally) const;
         // The same read of the out-field of a cell's face on `solution`.
-        Colour face_value(const FieldSolution& solution, int cell, int face, Vec2 st, Vec3 w_out,
-                          Colour scale, LookupTally* delta_span) const;
+        Colour face_value(const FieldSolution& solution, int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
+                          LookupTally* delta_span) const;
 
         Colour run(Packet p, Run& r, bool bare) const;
         // The gather at an integrating event of a line (point `xw`, answer `a` of cell `cell`): the sum over
         // the lattice's nodes of the cell's weight times the light of the next fragment beyond the point
         // (lines that land on a marked fragment or on nothing are pushed on r.stack). False: the cell
         // cannot say its density, the event takes its lines. The sum is per unit share.
-        bool gather(const Packet& p, Run& r, int cell, const Answer& a, Vec3 xw, bool took_maps,
-                    Colour* sum) const;
+        bool gather(const Packet& p, Run& r, int cell, const Answer& a, Vec3 xw, bool took_maps, Colour* sum) const;
         // The light that leaves fragment `index` of node `node` toward the line: the read's answer at the
         // event the fragment is (pass 1: emission, landed light, the row times the solution; pass k > 1:
         // emission, landed light, the gather over the pass before). `marked`: the event is not terminal.
@@ -294,8 +290,8 @@ namespace bolt {
                                bool* may_continue = nullptr) const;
         // The transmittance of the straight segment from the world point x along the node's direction to the world
         // point y of a fragment of cell `target_cell`, through every cell it crosses (a medium's among them).
-        Colour node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell,
-                                std::uint64_t key, ReadStats* stats) const;
+        Colour node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell, std::uint64_t key,
+                                  ReadStats* stats) const;
         // The medium's boxes as gather nodes: the cells that hold a medium (found when the gather is built), and
         // the stored value of each box of an isotropic one, made once after the passes: the mean incident radiance
         // at its centre, (1 / 4 pi) the sum over the direction nodes of the node's solid angle times the
@@ -326,8 +322,7 @@ namespace bolt {
         // field in step, so that a pass gathers over the pass before in both).
         void build_pass(GatherField& f, int pass);
         // Radiance of the field at an entry: flux over the cell's measure.
-        Colour radiance(const std::vector<Colour>& field, int cell, bool in,
-                        int local) const;
+        Colour radiance(const std::vector<Colour>& field, int cell, bool in, int local) const;
         bool counted(const Packet& p, int cell) const;
 
         const Carrier& carrier_;
@@ -390,7 +385,6 @@ namespace bolt {
 
     // `samples` samples a pixel through the centre of each, parallel over pixels. A
     // sample has its own keyed shift of every lattice; the samples are independent.
-    ReadPicture read_render(const Reader& reader, const CarryCamera& camera,
-                            int samples);
+    ReadPicture read_render(const Reader& reader, const CarryCamera& camera, int samples);
 
 }  // namespace bolt

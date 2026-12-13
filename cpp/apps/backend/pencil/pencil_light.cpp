@@ -39,8 +39,7 @@ namespace {
 
     Colour shaded(bool lit, Real lambert) {
         return lit ? Colour{1.0, 0.92, 0.75} * Colour{lambert, lambert, lambert}
-                   : Colour{Real(0.05) + Real(0.08) * lambert,
-                            Real(0.07) + Real(0.1) * lambert,
+                   : Colour{Real(0.05) + Real(0.08) * lambert, Real(0.07) + Real(0.1) * lambert,
                             Real(0.16) + Real(0.2) * lambert};
     }
 
@@ -55,16 +54,20 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]", 3, {"glass", "size", "tag", "light", "pos", "dir", "outer"}}, &taken)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv,
+            {"SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]",
+             3,
+             {"glass", "size", "tag", "light", "pos", "dir", "outer"}},
+            &taken)) {
         return 2;
     }
     const PencilArgs args(taken);
     if (args.positional.size() != 3) {
-        std::fprintf(
-            stderr,
-            "usage: %s SCENE WIDTH HEIGHT [light=point|spot|directional] [size=N] "
-            "[pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]\n",
-            argv[0]);
+        std::fprintf(stderr,
+                     "usage: %s SCENE WIDTH HEIGHT [light=point|spot|directional] [size=N] "
+                     "[pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]\n",
+                     argv[0]);
         return 2;
     }
     const std::string name = args.positional[0];
@@ -77,10 +80,9 @@ static int program_main(int argc, char** argv) {
     const Carrier& carrier = *s->carrier;
     std::printf("scene %s: %zu regions, %zu triangles, %d cells in the carrier%s; the "
                 "light: %s at (%.4g, %.4g, %.4g)\n",
-                s->scene->name.c_str(), s->scene->regions.size(),
-                s->scene->triangles.size(), carrier.count(),
-                glass ? " (with a glass ball)" : "", light.name(), light.position.x,
-                light.position.y, light.position.z);
+                s->scene->name.c_str(), s->scene->regions.size(), s->scene->triangles.size(), carrier.count(),
+                glass ? " (with a glass ball)" : "", light.name(), light.position.x, light.position.y,
+                light.position.z);
 
     // The camera's first hits.
     const CarryCamera& cam = s->unified.camera;
@@ -95,17 +97,13 @@ static int program_main(int argc, char** argv) {
         const Pencil pencil = light.pencil(n);
         PencilCounts by_lines, by_raster;
         const PencilMap lines = make_map(carrier, pencil, PencilMode::LINES, &by_lines);
-        const PencilMap raster =
-            make_map(carrier, pencil, PencilMode::RASTER, &by_raster);
+        const PencilMap raster = make_map(carrier, pencil, PencilMode::RASTER, &by_raster);
         const MapComparison c = compare_maps(raster, lines, false);
-        std::printf("\nthe light's lattice %d x %d (%zu views)\n", n, n,
-                    pencil.views.size());
-        std::printf(
-            "identity of the light's map, raster against lines: %ld points; agree "
-            "%ld, tied %ld, band %ld, unexplained %ld; sides wrong %ld; worst "
-            "relative difference of the distances %.2e\n",
-            c.points, c.agree, c.tied, c.band, c.unexplained, c.side_wrong,
-            c.worst_distance);
+        std::printf("\nthe light's lattice %d x %d (%zu views)\n", n, n, pencil.views.size());
+        std::printf("identity of the light's map, raster against lines: %ld points; agree "
+                    "%ld, tied %ld, band %ld, unexplained %ld; sides wrong %ld; worst "
+                    "relative difference of the distances %.2e\n",
+                    c.points, c.agree, c.tied, c.band, c.unexplained, c.side_wrong, c.worst_distance);
         print_counts("of the light's pencil", by_lines, by_raster);
         bad += c.unexplained > 0 ? 1 : 0;
 
@@ -126,25 +124,20 @@ static int program_main(int argc, char** argv) {
                     skipped += 1;
                     continue;
                 }
-                const Vec3 P =
-                    cam.position + h.distance * camera.views[0].direction(i, j);
-                const Vec3 to_light = light.kind == PencilLight::Kind::DIRECTIONAL
-                                          ? -1.0 * light.axis
-                                          : normalize(light.position - P);
+                const Vec3 P = cam.position + h.distance * camera.views[0].direction(i, j);
+                const Vec3 to_light =
+                    light.kind == PencilLight::Kind::DIRECTIONAL ? -1.0 * light.axis : normalize(light.position - P);
                 const Real lambert = std::max<Real>(0.0, dot(h.normal, to_light));
                 const bool reaches = light.reaches(P);
                 const Vec3 target = light.target(P);
-                const int target_cell = light.kind == PencilLight::Kind::DIRECTIONAL
-                                            ? carrier.inside(target)
-                                            : target_cell_point;
-                const Colour truth =
-                    general_transmittance(carrier, h.cell, P, target, target_cell, k);
+                const int target_cell =
+                    light.kind == PencilLight::Kind::DIRECTIONAL ? carrier.inside(target) : target_cell_point;
+                const Colour truth = general_transmittance(carrier, h.cell, P, target, target_cell, k);
                 const bool b = reaches && truth.x > 0.5;
                 // A point the spot does not reach is not asked of the map.
                 bool a = false, resolved = false;
                 if (reaches) {
-                    const Visible v =
-                        visible_exact(raster, carrier, P, h.cell, k, &counts, &h.key);
+                    const Visible v = visible_exact(raster, carrier, P, h.cell, k, &counts, &h.key);
                     a = v.transmittance.x > 0.5;
                     resolved = v.resolved;
                     leaks += (!v.resolved && a != b) ? 1 : 0;
@@ -154,31 +147,25 @@ static int program_main(int argc, char** argv) {
                 differ += a != b ? 1 : 0;
                 store(&shade.lookup, k, shaded(a, lambert));
                 store(&shade.general, k, shaded(b, lambert));
-                store(&shade.differ, k,
-                      resolved ? Colour{1.0, 0.0, 0.0} : 0.35 * shaded(a, lambert));
+                store(&shade.differ, k, resolved ? Colour{1.0, 0.0, 0.0} : 0.35 * shaded(a, lambert));
             }
         }
-        const Real share = counts.asked > 0 ? static_cast<Real>(counts.unsure) /
-                                                  static_cast<Real>(counts.asked)
-                                            : 0.0;
-        std::printf(
-            "lit or shadowed at %ld camera first hits asked of the map (%ld pixels met "
-            "nothing or were absorbed): lit by look-up with resolve %ld, by the "
-            "general "
-            "path %ld; the map answered SEEN %ld, HIDDEN %ld, UNSURE %ld (share %.4e, "
-            "times size %.3f; %s); sure answers that differ from the general path "
-            "(leaks) %ld; the look-up with resolve differs from the general path at "
-            "%ld "
-            "points\n",
-            counts.asked, skipped, lit_exact, lit_general, counts.seen, counts.hidden,
-            counts.unsure, share, share * n, counts.reasons().c_str(), leaks, differ);
-        std::printf(
-            "cost of the %ld look-ups: the map made once by raster (%ld triangles "
-            "submitted, %ld lattice points tested, %ld covered) + %ld look-ups with no "
-            "line + %ld lines of the resolve, against one line a point: %ld lines\n",
-            counts.asked, by_raster.triangles_submitted, by_raster.points_tested,
-            by_raster.points_covered, counts.asked - counts.unsure, counts.unsure,
-            counts.asked);
+        const Real share = counts.asked > 0 ? static_cast<Real>(counts.unsure) / static_cast<Real>(counts.asked) : 0.0;
+        std::printf("lit or shadowed at %ld camera first hits asked of the map (%ld pixels met "
+                    "nothing or were absorbed): lit by look-up with resolve %ld, by the "
+                    "general "
+                    "path %ld; the map answered SEEN %ld, HIDDEN %ld, UNSURE %ld (share %.4e, "
+                    "times size %.3f; %s); sure answers that differ from the general path "
+                    "(leaks) %ld; the look-up with resolve differs from the general path at "
+                    "%ld "
+                    "points\n",
+                    counts.asked, skipped, lit_exact, lit_general, counts.seen, counts.hidden, counts.unsure, share,
+                    share * n, counts.reasons().c_str(), leaks, differ);
+        std::printf("cost of the %ld look-ups: the map made once by raster (%ld triangles "
+                    "submitted, %ld lattice points tested, %ld covered) + %ld look-ups with no "
+                    "line + %ld lines of the resolve, against one line a point: %ld lines\n",
+                    counts.asked, by_raster.triangles_submitted, by_raster.points_tested, by_raster.points_covered,
+                    counts.asked - counts.unsure, counts.unsure, counts.asked);
         bad += (leaks > 0 || differ > 0) ? 1 : 0;
         if (n == size) {
             picture = shade;
@@ -187,9 +174,8 @@ static int program_main(int argc, char** argv) {
         }
     }
 
-    const std::string stem = std::filesystem::path(name).stem().string() + "_" +
-                             light.name() + (glass ? "_glass" : "") +
-                             args.text("tag", "");
+    const std::string stem = std::filesystem::path(name).stem().string() + "_" + light.name() +
+                             (glass ? "_glass" : "") + args.text("tag", "");
     write_panels(out_base("pencil_light_" + stem + "_lit"), width, height,
                  {picture.lookup, picture.general, picture.differ});
     std::vector<Panel> ids;
@@ -200,8 +186,7 @@ static int program_main(int argc, char** argv) {
     for (std::size_t w = 0; w < views; ++w) {
         ids.push_back(identity_panel(picture_raster, w));
     }
-    write_panels(out_base("pencil_light_" + stem + "_ids"), size, size, ids,
-                 static_cast<int>(views));
+    write_panels(out_base("pencil_light_" + stem + "_ids"), size, size, ids, static_cast<int>(views));
     return bad == 0 ? 0 : 1;
 }
 

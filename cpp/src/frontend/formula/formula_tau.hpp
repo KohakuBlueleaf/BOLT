@@ -85,8 +85,8 @@ namespace bolt {
         // budget, the draws' raw mean, the stored total, the flux the law drops, the budget no draw carried.
         struct LobeAccounts {
             Real weight = 0.0, budget = 0.0, raw = 0.0, stored = 0.0, dropped = 0.0, loss = 0.0;
-            // The arrivals that have the fine reference of `bfine`: their weight and the weighted sums of the budget and
-            // of the law's integral by the fine quadrature (the same arrivals).
+            // The arrivals that have the fine reference of `bfine`: their weight and the weighted sums of the budget
+            // and of the law's integral by the fine quadrature (the same arrivals).
             Real reference_weight = 0.0, reference_budget = 0.0, reference_value = 0.0;
         };
 
@@ -102,10 +102,10 @@ namespace bolt {
             // the boxes too): the whole response, for the relation does not start there.
             std::vector<std::vector<std::pair<int, Colour>>> matrix_x, matrix_z;
             std::vector<Real> arrived;
-            // Where the lines of the arrivals' responses go (arrival weight, a channel mean): from inside to leaving states, lost;
-            // from the in-entries (the wide density, the rest being R) to leaving states, lost.
+            // Where the lines of the arrivals' responses go (arrival weight, a channel mean): from inside to leaving
+            // states, lost; from the in-entries (the wide density, the rest being R) to leaving states, lost.
             Real z_to_states = 0.0, z_lost = 0.0, x_to_states = 0.0, x_lost = 0.0;
-            std::vector<Colour> first_rays; // Branch/narrow sum by arriving state from IN.
+            std::vector<Colour> first_rays;  // Branch/narrow sum by arriving state from IN.
             // The first rays' accounts (breport): R, the mass that leaves by ray lines at the first event, as the mean
             // over the arrivals from the in-entries of the response's branches and narrow lines (a channel mean), the
             // largest R an in-entry sends, and the largest D + M + R of an in-entry (D the passage, M the wide
@@ -149,7 +149,8 @@ namespace bolt {
             // Of the material loss the part (in arrival weight) of the lines that leave to a side with no
             // patch at their point, and of those that fall in no square of their patch.
             Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
-            // The first rays R (arrival weight) whose leaving side holds no patch, and the part whose direction no square holds.
+            // The first rays R (arrival weight) whose leaving side holds no patch, and the part whose direction no
+            // square holds.
             Real first_rays_no_patch = 0.0, first_rays_no_square = 0.0;
             // By material * 16 + the lobe's line index (printed under breport).
             std::map<int, LobeAccounts> by_lobe;
@@ -187,9 +188,8 @@ namespace bolt {
 
         // `lines` is the line-built cell (its ray part is the law), `scene` and `world_origin`
         // the scene and the world point of the cell's frame (the albedo at a point).
-        Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin,
-                        const PatchSet& patches, const std::vector<Piece>& pieces,
-                        const CellEntries& entries, const FormulaCounts& counts,
+        Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin, const PatchSet& patches,
+                        const std::vector<Piece>& pieces, const CellEntries& entries, const FormulaCounts& counts,
                         const LobeBudgetFn* lobe = nullptr);
 
     }  // namespace detail

@@ -13,9 +13,8 @@ namespace bolt {
         return sum;
     }
 
-    PencilPower power_by_first_piece(
-        const PencilMap& map,
-        const std::function<Real(std::size_t view, int i, int j)>& weight) {
+    PencilPower power_by_first_piece(const PencilMap& map,
+                                     const std::function<Real(std::size_t view, int i, int j)>& weight) {
         PencilPower out;
         for (std::size_t w = 0; w < map.pencil.views.size(); ++w) {
             const PencilView& v = map.pencil.views[w];

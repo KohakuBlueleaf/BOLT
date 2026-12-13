@@ -35,8 +35,7 @@ namespace bolt {
             }
         }
         for (RegionFace& f : out.rectangles) {
-            f = {pose.point(f.origin), pose.direction(f.eu), pose.direction(f.ev),
-                 pose.direction(f.normal)};
+            f = {pose.point(f.origin), pose.direction(f.eu), pose.direction(f.ev), pose.direction(f.normal)};
         }
         return out;
     }
@@ -66,12 +65,10 @@ namespace bolt::interface_build {
                     throw std::invalid_argument("assembly: a positive grid for every face");
                 }
             }
-            if (!cell.footprint.empty() &&
-                static_cast<int>(cell.footprint.size()) != cell.region.face_count()) {
+            if (!cell.footprint.empty() && static_cast<int>(cell.footprint.size()) != cell.region.face_count()) {
                 throw std::invalid_argument("assembly: a footprint for every face or none");
             }
-            if (!cell.blocked.empty() &&
-                static_cast<int>(cell.blocked.size()) != cell.region.face_count()) {
+            if (!cell.blocked.empty() && static_cast<int>(cell.blocked.size()) != cell.region.face_count()) {
                 throw std::invalid_argument("assembly: a blocked set for every face or none");
             }
             itf.regions.push_back(place_region(cell.region, cell.pose));
@@ -119,10 +116,8 @@ namespace bolt::interface_build {
                 for (int f = 0; f < itf.face_count(c); ++f) {
                     const RegionFace rf = r.face(f);
                     const int fi = itf.face_index(c, f);
-                    itf.face_nu[fi] =
-                        std::max(1, static_cast<int>(std::lround(length(rf.eu) / side)));
-                    itf.face_nv[fi] =
-                        std::max(1, static_cast<int>(std::lround(length(rf.ev) / side)));
+                    itf.face_nu[fi] = std::max(1, static_cast<int>(std::lround(length(rf.eu) / side)));
+                    itf.face_nv[fi] = std::max(1, static_cast<int>(std::lround(length(rf.ev) / side)));
                 }
             }
             for (int f = 0; f < itf.face_count(c); ++f) {

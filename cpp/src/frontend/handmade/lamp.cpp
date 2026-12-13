@@ -28,11 +28,8 @@ namespace bolt {
         const FaceGeometry& fg = box->surface();
         const Real area = (hi.x - lo.x) * (hi.y - lo.y) * fg.scale();
         const Colour power = (area * PI) * Le;
-        const auto holds = [lo, hi](Vec2 st) {
-            return st.x >= lo.x && st.x <= hi.x && st.y >= lo.y && st.y <= hi.y;
-        };
-        h.cell.declaration.content =
-            content_id(3, *box, {Le.x, Le.y, Le.z, lo.x, lo.y, hi.x, hi.y});
+        const auto holds = [lo, hi](Vec2 st) { return st.x >= lo.x && st.x <= hi.x && st.y >= lo.y && st.y <= hi.y; };
+        h.cell.declaration.content = content_id(3, *box, {Le.x, Le.y, Le.z, lo.x, lo.y, hi.x, hi.y});
         h.cell.declaration.gives = Gives::BOTH;
         h.cell.abilities.set(Ability::SOURCE_ONLY);
         h.cell.abilities.set(Ability::ANALYTIC_SOURCE);
@@ -51,8 +48,7 @@ namespace bolt {
         // rectangle meets the emission.
         h.cell.rays.answer = [box, holds, Le, area](const Line& line, Receiver&) {
             const Box& b = *box;
-            if (line.start == Line::Start::ENTER && line.face == b.face &&
-                holds(line.st)) {
+            if (line.start == Line::Start::ENTER && line.face == b.face && holds(line.st)) {
                 Answer a;
                 a.kind = Answer::Kind::EMIT;
                 a.distance = 0.0;
@@ -66,9 +62,7 @@ namespace bolt {
         };
         // The body is black: a segment that passes through it is blocked, one that ends
         // on the rectangle (a connection to the lamp) or does not meet the box is not.
-        h.cell.rays.transmit = [box](const LineSegment& s) {
-            return visibility_of(crosses_body(*box, s));
-        };
+        h.cell.rays.transmit = [box](const LineSegment& s) { return visibility_of(crosses_body(*box, s)); };
         // The source: lines from the rectangle about its normal, carrying the power;
         // the radiance toward a point of space.
         h.cell.source.emit = [box, lo, hi, power](int, int of, Vec2 u, Vec2 v) {
@@ -113,9 +107,8 @@ namespace bolt {
             Block block;
             block.from = {SetKind::IN, 0};
             block.to = {SetKind::OUT, 0};
-            block.payload = make_sparse_block(
-                {}, {}, {}, std::vector<int>(static_cast<std::size_t>(e.in_count()), 0),
-                1);
+            block.payload =
+                make_sparse_block({}, {}, {}, std::vector<int>(static_cast<std::size_t>(e.in_count()), 0), 1);
             part.blocks.push_back(std::move(block));
             return part;
         };
@@ -143,8 +136,7 @@ namespace bolt {
                 }
                 covered *= box->surface().scale();
                 for (int k = 0; k < e.out_group[p].count; ++k) {
-                    v.values[static_cast<std::size_t>(e.out_group[p].first + k)] =
-                        (covered * mu) * Le;
+                    v.values[static_cast<std::size_t>(e.out_group[p].first + k)] = (covered * mu) * Le;
                 }
             }
             return std::vector<SourceVector>{v};

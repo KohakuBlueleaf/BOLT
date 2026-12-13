@@ -98,8 +98,7 @@ namespace bolt {
         // cells a side. Gives up (usable() false) when a cell holds content it does not lend (a medium's
         // cell lends its triangles and is allowed: its boxes are the gather's nodes), or the fragments
         // exceed `max_fragments`.
-        GatherField(const Carrier& carrier, std::vector<DirectionNode> nodes, int cells,
-                    long max_fragments);
+        GatherField(const Carrier& carrier, std::vector<DirectionNode> nodes, int cells, long max_fragments);
 
         bool usable() const { return usable_; }
         const std::vector<DirectionNode>& nodes() const { return nodes_; }

@@ -35,9 +35,8 @@ namespace bolt {
             std::vector<char> dark_in;
         };
 
-        void run_callbacks(CallbackWhen when, const std::vector<UnifiedCell>& cells,
-                           const Operators& ops, const EntryNumbering& num, const std::vector<Colour>& u,
-                           const std::vector<Colour>& in_field,
+        void run_callbacks(CallbackWhen when, const std::vector<UnifiedCell>& cells, const Operators& ops,
+                           const EntryNumbering& num, const std::vector<Colour>& u, const std::vector<Colour>& in_field,
                            const std::vector<Colour>& rhs, const std::vector<Colour>& landed,
                            const std::vector<char>& dark, FieldSolution& out) {
             for (std::size_t c = 0; c < cells.size(); ++c) {
@@ -50,82 +49,80 @@ namespace bolt {
                     v.products = &out.products[c];
                     const std::size_t sets = ops.parts[c] ? ops.parts[c]->sets.size() : 0;
                     for (const CallbackTakes t : item.takes) {
-                        if (when == CallbackWhen::BEFORE_SOLVE &&
-                            t != CallbackTakes::RIGHT_HAND_SIDES && t != CallbackTakes::DARK) {
-                            throw std::invalid_argument(
-                                "solve: callback '" + name + "' of " + cell_name(c) +
-                                " runs before the solve and takes a vector that "
-                                "exists only after it");
+                        if (when == CallbackWhen::BEFORE_SOLVE && t != CallbackTakes::RIGHT_HAND_SIDES &&
+                            t != CallbackTakes::DARK) {
+                            throw std::invalid_argument("solve: callback '" + name + "' of " + cell_name(c) +
+                                                        " runs before the solve and takes a vector that "
+                                                        "exists only after it");
                         }
                         const auto set_spans = [&](const std::vector<Colour>& from) {
                             std::vector<std::span<const Colour>> spans;
                             for (std::size_t k = 0; k < sets; ++k) {
-                                spans.emplace_back(
-                                    from.data() + num.private_first[c][k],
-                                    static_cast<std::size_t>(ops.parts[c]->sets[k].count));
+                                spans.emplace_back(from.data() + num.private_first[c][k],
+                                                   static_cast<std::size_t>(ops.parts[c]->sets[k].count));
                             }
                             return spans;
                         };
                         switch (t) {
-                        case CallbackTakes::OUT_FIELD:
-                            for (const int e : num.out_global[c]) {
-                                g.out_field.push_back(u[static_cast<std::size_t>(e)]);
-                            }
-                            v.out_field = g.out_field;
-                            break;
-                        case CallbackTakes::IN_FIELD:
-                            for (const int e : num.in_global[c]) {
-                                g.in_field.push_back(in_field[static_cast<std::size_t>(e)]);
-                            }
-                            v.in_field = g.in_field;
-                            break;
-                        case CallbackTakes::PRIVATE_SOLUTIONS:
-                            v.private_solutions = set_spans(u);
-                            break;
-                        case CallbackTakes::RIGHT_HAND_SIDES:
-                            v.right_hand_sides = set_spans(rhs);
-                            break;
-                        case CallbackTakes::DARK:
-                            for (const int e : num.in_global[c]) {
-                                g.dark_in.push_back(dark[static_cast<std::size_t>(e)]);
-                            }
-                            v.dark_in = g.dark_in;
-                            for (std::size_t k = 0; k < sets; ++k) {
-                                v.dark_private.emplace_back(
-                                    dark.data() + num.private_first[c][k],
-                                    static_cast<std::size_t>(ops.parts[c]->sets[k].count));
-                            }
-                            break;
-                        case CallbackTakes::RELATION_LANDED:
-                            // Where the relation has no value on a private unknown nothing
-                            // landed: zeros.
-                            if (landed.empty()) {
-                                g.no_landing.assign(u.size(), Colour{});
-                            }
-                            v.relation_landed = set_spans(landed.empty() ? g.no_landing : landed);
-                            break;
-                        case CallbackTakes::INCIDENT:
-                            // Where the lamp wrote no incident light nothing arrived: zeros.
-                            if (out.incident.empty()) {
-                                g.no_incident.assign(u.size(), Colour{});
-                            }
-                            v.incident = set_spans(out.incident.empty() ? g.no_incident : out.incident);
-                            break;
-                        case CallbackTakes::RELATION_INCIDENT:
-                            if (out.relation_incident.empty()) {
-                                g.no_incident.assign(u.size(), Colour{});
-                            }
-                            v.relation_incident =
-                                set_spans(out.relation_incident.empty() ? g.no_incident : out.relation_incident);
-                            break;
+                            case CallbackTakes::OUT_FIELD:
+                                for (const int e : num.out_global[c]) {
+                                    g.out_field.push_back(u[static_cast<std::size_t>(e)]);
+                                }
+                                v.out_field = g.out_field;
+                                break;
+                            case CallbackTakes::IN_FIELD:
+                                for (const int e : num.in_global[c]) {
+                                    g.in_field.push_back(in_field[static_cast<std::size_t>(e)]);
+                                }
+                                v.in_field = g.in_field;
+                                break;
+                            case CallbackTakes::PRIVATE_SOLUTIONS:
+                                v.private_solutions = set_spans(u);
+                                break;
+                            case CallbackTakes::RIGHT_HAND_SIDES:
+                                v.right_hand_sides = set_spans(rhs);
+                                break;
+                            case CallbackTakes::DARK:
+                                for (const int e : num.in_global[c]) {
+                                    g.dark_in.push_back(dark[static_cast<std::size_t>(e)]);
+                                }
+                                v.dark_in = g.dark_in;
+                                for (std::size_t k = 0; k < sets; ++k) {
+                                    v.dark_private.emplace_back(dark.data() + num.private_first[c][k],
+                                                                static_cast<std::size_t>(ops.parts[c]->sets[k].count));
+                                }
+                                break;
+                            case CallbackTakes::RELATION_LANDED:
+                                // Where the relation has no value on a private unknown nothing
+                                // landed: zeros.
+                                if (landed.empty()) {
+                                    g.no_landing.assign(u.size(), Colour{});
+                                }
+                                v.relation_landed = set_spans(landed.empty() ? g.no_landing : landed);
+                                break;
+                            case CallbackTakes::INCIDENT:
+                                // Where the lamp wrote no incident light nothing arrived: zeros.
+                                if (out.incident.empty()) {
+                                    g.no_incident.assign(u.size(), Colour{});
+                                }
+                                v.incident = set_spans(out.incident.empty() ? g.no_incident : out.incident);
+                                break;
+                            case CallbackTakes::RELATION_INCIDENT:
+                                if (out.relation_incident.empty()) {
+                                    g.no_incident.assign(u.size(), Colour{});
+                                }
+                                v.relation_incident =
+                                    set_spans(out.relation_incident.empty() ? g.no_incident : out.relation_incident);
+                                break;
                         }
                     }
                     item.run(v);
                     for (const std::string& product : item.products) {
                         if (!out.products[c].count(product)) {
-                            throw std::runtime_error("solve: callback '" + name + "' of " +
-                                                     cell_name(c) + " did not make its "
-                                                     "product '" + product + "'");
+                            throw std::runtime_error("solve: callback '" + name + "' of " + cell_name(c) +
+                                                     " did not make its "
+                                                     "product '" +
+                                                     product + "'");
                         }
                     }
                 }
@@ -133,23 +130,20 @@ namespace bolt {
         }
 
         // Rows that must be zero: S on the in-entries, laid_in off them.
-        void expect_places(const std::vector<Colour>& v, const EntryNumbering& num,
-                           bool on_in_entries, const char* name) {
+        void expect_places(const std::vector<Colour>& v, const EntryNumbering& num, bool on_in_entries,
+                           const char* name) {
             if (v.size() != static_cast<std::size_t>(num.unknown_count)) {
-                throw std::invalid_argument(std::string("solve: ") + name + " has " +
-                                            std::to_string(v.size()) + " places, the scene " +
-                                            std::to_string(num.unknown_count) + " unknowns");
+                throw std::invalid_argument(std::string("solve: ") + name + " has " + std::to_string(v.size()) +
+                                            " places, the scene " + std::to_string(num.unknown_count) + " unknowns");
             }
             for (std::size_t cell = 0; cell < num.in_global.size(); ++cell) {
-                const std::vector<int>& wrong =
-                    on_in_entries ? num.out_global[cell] : num.in_global[cell];
+                const std::vector<int>& wrong = on_in_entries ? num.out_global[cell] : num.in_global[cell];
                 for (const int g : wrong) {
                     const Colour& c = v[static_cast<std::size_t>(g)];
                     if (c.x != 0.0 || c.y != 0.0 || c.z != 0.0) {
-                        throw std::invalid_argument(
-                            std::string("solve: ") + name + " has a value on " +
-                            (on_in_entries ? "an out-entry" : "an in-entry") + " of " +
-                            cell_name(cell));
+                        throw std::invalid_argument(std::string("solve: ") + name + " has a value on " +
+                                                    (on_in_entries ? "an out-entry" : "an in-entry") + " of " +
+                                                    cell_name(cell));
                     }
                 }
             }
@@ -157,17 +151,15 @@ namespace bolt {
 
     }  // namespace
 
-    FieldSolution solve(const std::vector<UnifiedCell>& cells, const Operators& ops,
-                        const AssembledScene& scene, const std::vector<Colour>& S,
-                        const std::vector<Colour>& laid_in_given,
+    FieldSolution solve(const std::vector<UnifiedCell>& cells, const Operators& ops, const AssembledScene& scene,
+                        const std::vector<Colour>& S, const std::vector<Colour>& laid_in_given,
                         const SolveOptions& options, const EntryRelation* relation) {
         const EntryNumbering& num = scene.numbering;
         const std::size_t N = static_cast<std::size_t>(num.unknown_count);
         if (options.max_rounds < 1) {
             throw std::invalid_argument("solve: max_rounds must be given (at least 1)");
         }
-        if (relation && (relation->entries != num.entry_count ||
-                         relation->unknowns != num.unknown_count ||
+        if (relation && (relation->entries != num.entry_count || relation->unknowns != num.unknown_count ||
                          relation->by_lines.size() != cells.size())) {
             throw std::invalid_argument("solve: the relation is not of this scene");
         }
@@ -175,8 +167,7 @@ namespace bolt {
             throw std::invalid_argument("solve: the cells of the operators");
         }
         expect_places(S, num, false, "S");
-        const std::vector<Colour> laid_in =
-            laid_in_given.empty() ? std::vector<Colour>(N) : laid_in_given;
+        const std::vector<Colour> laid_in = laid_in_given.empty() ? std::vector<Colour>(N) : laid_in_given;
         expect_places(laid_in, num, true, "laid_in");
         // laid_in on in-entries only: nothing on private unknowns either.
         for (int g = num.entry_count; g < num.unknown_count; ++g) {
@@ -194,8 +185,7 @@ namespace bolt {
         // The right-hand side b = S + F laid_in, including the relation's IN targets.
         std::vector<Colour> b = S;
         {
-            const std::vector<Colour> deposit =
-                apply(ops, scene, laid_in, FORMAT_ALL, relation);
+            const std::vector<Colour> deposit = apply(ops, scene, laid_in, FORMAT_ALL, relation);
             for (std::size_t k = 0; k < N; ++k) {
                 b[k] = b[k] + deposit[k];
             }
@@ -225,8 +215,7 @@ namespace bolt {
         fs.blocks_multiply_adds = static_cast<OpCount>(apply_count(ops, relation));
         fs.transport_stored = static_cast<OpCount>(h_cost.stored);
         fs.transport_multiply_adds = static_cast<OpCount>(h_cost.multiply_adds);
-        const OpCount values = fs.blocks_multiply_adds + fs.transport_multiply_adds +
-                             static_cast<OpCount>(N);
+        const OpCount values = fs.blocks_multiply_adds + fs.transport_multiply_adds + static_cast<OpCount>(N);
         fs.t_count = values;
         fs.relation_count = relation ? static_cast<OpCount>(relation->multiply_adds()) : 0;
         int coarse_unknowns = 0;
@@ -249,8 +238,8 @@ namespace bolt {
 
         // The iterate holds the relation's IN deposits alongside OUT and private values.
         // On IN, x = u + H u feeds those deposits to the receiver in the next round.
-        std::vector<Colour> u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b,
-            hu, x(N), next, d(N);
+        std::vector<Colour> u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b, hu,
+                            x(N), next, d(N);
         const Real stop = numerics().solve_stop;
         for (int it = 1;; ++it) {
             apply_transport(transport, u, hu);
@@ -290,8 +279,8 @@ namespace bolt {
             }
             if (it >= options.max_rounds) {
                 throw std::runtime_error("solve: not converged in " + std::to_string(it) +
-                                         " rounds (the last round changed the solution by " +
-                                         std::to_string(worst) + ")");
+                                         " rounds (the last round changed the solution by " + std::to_string(worst) +
+                                         ")");
             }
             if (coarse) {
                 coarse->correct(d, u);
@@ -345,8 +334,7 @@ namespace bolt {
                 }
                 for (std::size_t k = 0; k < ops.parts[c]->sets.size(); ++k) {
                     for (int i = 0; i < ops.parts[c]->sets[k].count; ++i) {
-                        const std::size_t g =
-                            static_cast<std::size_t>(num.private_first[c][k] + i);
+                        const std::size_t g = static_cast<std::size_t>(num.private_first[c][k] + i);
                         input = input + xtot[g];
                         output = output + y[g];
                     }
@@ -355,14 +343,13 @@ namespace bolt {
                 if (relation && relation->chosen(c)) {
                     // The unmixed light of the cell's in-entries: it left by lines.
                     for (const int e : num.in_global[c]) {
-                        by_lines = by_lines + relation->kept[static_cast<std::size_t>(e)] *
-                                                  xtot[static_cast<std::size_t>(e)];
+                        by_lines =
+                            by_lines + relation->kept[static_cast<std::size_t>(e)] * xtot[static_cast<std::size_t>(e)];
                     }
                     // The share of a private unknown's exit that goes on as lines (H).
                     for (std::size_t k = 0; k < ops.parts[c]->sets.size(); ++k) {
                         for (int i = 0; i < ops.parts[c]->sets[k].count; ++i) {
-                            const std::size_t g =
-                                static_cast<std::size_t>(num.private_first[c][k] + i);
+                            const std::size_t g = static_cast<std::size_t>(num.private_first[c][k] + i);
                             by_lines = by_lines + relation->kept[g] * xtot[g];
                         }
                     }
@@ -388,7 +375,8 @@ namespace bolt {
                             }
                         }
                         booked = booked + (L.absorbed[i] + L.cut[i] + L.lost[i] +
-                                           (i < L.unresolved.size() ? L.unresolved[i] : Colour{})) * w;
+                                           (i < L.unresolved.size() ? L.unresolved[i] : Colour{})) *
+                                              w;
                     }
                     if (own_sum) {
                         l.taken = l.taken + gone;
@@ -409,8 +397,8 @@ namespace bolt {
             }
             if (relation) {
                 for (int e = 0; e < num.unknown_count; ++e) {
-                    l.lost_by_lines = l.lost_by_lines + relation->lost[static_cast<std::size_t>(e)] *
-                                                            xtot[static_cast<std::size_t>(e)];
+                    l.lost_by_lines = l.lost_by_lines +
+                                      relation->lost[static_cast<std::size_t>(e)] * xtot[static_cast<std::size_t>(e)];
                 }
             }
             // The four blocks' fluxes at the solution (a channel mean each).
@@ -484,8 +472,8 @@ namespace bolt {
             if (wants_incident && !relation->inc_start.empty()) {
                 // The incident twin of the landing, with the same solution.
                 fs.relation_incident.assign(N, Colour{});
-                fs.relation_landed_count += static_cast<OpCount>(
-                    apply_relation_incident(*relation, x, fs.relation_incident));
+                fs.relation_landed_count +=
+                    static_cast<OpCount>(apply_relation_incident(*relation, x, fs.relation_incident));
             }
         }
         // The right-hand side the callbacks are handed: this solve's own, or in a corrected solve the
@@ -502,8 +490,8 @@ namespace bolt {
             }
         }
         const std::vector<Colour>& b_callbacks = b_uncorrected.empty() ? b : b_uncorrected;
-        run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b_callbacks,
-                      fs.relation_landed, fs.dark, fs);
+        run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b_callbacks, fs.relation_landed,
+                      fs.dark, fs);
         return fs;
     }
 

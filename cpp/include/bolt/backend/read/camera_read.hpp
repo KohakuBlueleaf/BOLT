@@ -40,8 +40,7 @@ namespace bolt {
     };
 
     // The picture by the read by look-up. `mode`: the realisation of the camera's map.
-    LookupPicture lookup_render(const Reader& reader, const Carrier& carrier,
-                                const CarryCamera& camera, int lattice, int reps,
-                                PencilMode mode);
+    LookupPicture lookup_render(const Reader& reader, const Carrier& carrier, const CarryCamera& camera, int lattice,
+                                int reps, PencilMode mode);
 
 }  // namespace bolt

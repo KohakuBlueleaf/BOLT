@@ -58,26 +58,16 @@ namespace bolt {
         Real half_a() const { return 0.5 * step_a(); }
         Real half_b() const { return 0.5 * step_b(); }
         // Whether lattice coordinates lie on the face.
-        bool in_face(Real a, Real b) const {
-            return a >= -1.0 && a <= 1.0 && b >= b_lo && b <= b_hi;
-        }
+        bool in_face(Real a, Real b) const { return a >= -1.0 && a <= 1.0 && b >= b_lo && b <= b_hi; }
 
         // The lattice coordinates of the (real) lattice index i, j; integers are the
         // lattice's points (cell centres; with the border the first point is at the face's
         // edge, else half a step inside it).
-        Real coord_a(Real i) const {
-            return -1.0 + step_a() * (i + (border ? 0.0 : 0.5)) + shift_a;
-        }
-        Real coord_b(Real j) const {
-            return b_lo + step_b() * (j + (border ? 0.0 : 0.5)) + shift_b;
-        }
+        Real coord_a(Real i) const { return -1.0 + step_a() * (i + (border ? 0.0 : 0.5)) + shift_a; }
+        Real coord_b(Real j) const { return b_lo + step_b() * (j + (border ? 0.0 : 0.5)) + shift_b; }
         // The lattice index of lattice coordinates (the inverse; not rounded).
-        Real index_i(Real a) const {
-            return (a - shift_a + 1.0) / step_a() - (border ? 0.0 : 0.5);
-        }
-        Real index_j(Real b) const {
-            return (b - shift_b - b_lo) / step_b() - (border ? 0.0 : 0.5);
-        }
+        Real index_i(Real a) const { return (a - shift_a + 1.0) / step_a() - (border ? 0.0 : 0.5); }
+        Real index_j(Real b) const { return (b - shift_b - b_lo) / step_b() - (border ? 0.0 : 0.5); }
 
         // The start of the line of lattice coordinates (a, b), and its direction (unit,
         // and not normalised: forward + a ax + b ay for PERSPECTIVE).
@@ -110,8 +100,7 @@ namespace bolt {
 
     // A frustum from `origin` looking along `forward` with horizontal field of view
     // fov_x_degrees, `up` any direction not parallel to it, a lattice width x height.
-    Pencil perspective_pencil(Vec3 origin, Vec3 forward, Vec3 up, Real fov_x_degrees,
-                              int width, int height);
+    Pencil perspective_pencil(Vec3 origin, Vec3 forward, Vec3 up, Real fov_x_degrees, int width, int height);
 
     // The six faces of a cube about `origin` (each a frustum of 90 degrees with a
     // square lattice of `size`): every direction is on one face.
@@ -130,8 +119,7 @@ namespace bolt {
     // Parallel lines along `direction`, from the rectangle of half sides half_x and
     // half_y about `centre` across it (its axes any two orthogonal unit vectors across
     // `direction`: the first is `across`).
-    Pencil parallel_pencil(Vec3 direction, Vec3 across, Vec3 centre, Real half_x,
-                           Real half_y, int width, int height);
+    Pencil parallel_pencil(Vec3 direction, Vec3 across, Vec3 centre, Real half_x, Real half_y, int width, int height);
 
     // A directional light's lines for a scene held by the sphere (centre, radius): the
     // square of half side `radius` across `direction`, centred at the distance `radius`

@@ -28,18 +28,16 @@ namespace bolt {
         Scene cell_instances(const std::string& name, int w, int h) {
             Kit k(name);
             stage(k, true, true);
-            const std::vector<Vec2> pawn = {{0.0, 0.0},   {0.12, 0.0},  {0.12, 0.03}, {0.09, 0.06},
-                                            {0.05, 0.12}, {0.04, 0.2},  {0.07, 0.22}, {0.04, 0.24},
-                                            {0.06, 0.27}, {0.07, 0.31}, {0.06, 0.35}, {0.03, 0.375},
-                                            {0.0, 0.38}};
+            const std::vector<Vec2> pawn = {{0.0, 0.0},   {0.12, 0.0},   {0.12, 0.03}, {0.09, 0.06}, {0.05, 0.12},
+                                            {0.04, 0.2},  {0.07, 0.22},  {0.04, 0.24}, {0.06, 0.27}, {0.07, 0.31},
+                                            {0.06, 0.35}, {0.03, 0.375}, {0.0, 0.38}};
             const int light = k.rough({0.8, 0.75, 0.6}, 0.0, 0.35);
             const int dark = k.rough({0.08, 0.06, 0.05}, 0.0, 0.2);
             for (int row = 0; row < 3; ++row) {
                 for (int col = 0; col < 6; ++col) {
                     const std::size_t first = k.mark();
                     k.lathe(-1.0 + 0.4 * col, -0.9 + 0.45 * row, pawn, 96, row == 1 ? dark : light);
-                    k.object("pawn_" + std::to_string(row) + "_" + std::to_string(col), first, true,
-                             0.01);
+                    k.object("pawn_" + std::to_string(row) + "_" + std::to_string(col), first, true, 0.01);
                 }
             }
             stage_camera(k, w, h);
@@ -96,8 +94,7 @@ namespace bolt {
             Kit k("cell_medium");
             stage(k, true, true);
             k.fog("fog", {-0.9, 0.0, -0.9}, {0.3, 1.2, 0.3}, 1.0, {0.9, 0.9, 0.9}, 0.0);
-            block(k, "orange_block", {-0.6, 0.0, -1.4}, {0.0, 0.9, -1.0},
-                  {0.85, 0.4, 0.1});
+            block(k, "orange_block", {-0.6, 0.0, -1.4}, {0.0, 0.9, -1.0}, {0.85, 0.4, 0.1});
             ball(k, "ball", {0.95, 0.3, 0.0}, 0.3, k.diffuse({0.8, 0.8, 0.8}));
             stage_camera(k, w, h);
             return k.scene;
@@ -110,8 +107,8 @@ namespace bolt {
             Kit k(name);
             stage(k, true, true);
             std::size_t first = k.mark();
-            k.solid({SLOT_X[0] - 0.25, 0.0, SLOT_Z - 0.25},
-                    {SLOT_X[0] + 0.25, 0.5, SLOT_Z + 0.25}, k.diffuse({0.75, 0.45, 0.15}));
+            k.solid({SLOT_X[0] - 0.25, 0.0, SLOT_Z - 0.25}, {SLOT_X[0] + 0.25, 0.5, SLOT_Z + 0.25},
+                    k.diffuse({0.75, 0.45, 0.15}));
             k.object("box", first, true);
             const Real x = moved ? SLOT_X[2] : SLOT_X[1], z = moved ? SLOT_Z + 0.4 : SLOT_Z;
             first = k.mark();

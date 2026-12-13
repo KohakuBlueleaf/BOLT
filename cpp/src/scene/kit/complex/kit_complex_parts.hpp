@@ -12,7 +12,7 @@ namespace bolt {
 
     namespace kit_complex_detail {
 
-    using namespace kit_detail;
+        using namespace kit_detail;
 
         // The kit and the curved meshes that get vertex normals when the scene is done.
         class Builder {
@@ -78,9 +78,12 @@ namespace bolt {
                             curved.push_back(mesh);
                         }
                         for (std::size_t i = 0; i < sh.p.size(); ++i) {
-                            k.scene.triangles.push_back({{place_point(sh.p[i][0]), place_point(sh.p[i][1]),
-                                                          place_point(sh.p[i][2])},
-                                                         part.material, false, mesh, sh.uv[i]});
+                            k.scene.triangles.push_back(
+                                {{place_point(sh.p[i][0]), place_point(sh.p[i][1]), place_point(sh.p[i][2])},
+                                 part.material,
+                                 false,
+                                 mesh,
+                                 sh.uv[i]});
                         }
                     }
                 }
@@ -137,8 +140,7 @@ namespace bolt {
             }
         };
 
-        template <class F>
-        Tex make_texture(Kit& k, int size, F colour) {
+        template <class F> Tex make_texture(Kit& k, int size, F colour) {
             std::vector<Rgb> c;
             Rgb top{0.0, 0.0, 0.0};
             for (int y = 0; y < size; ++y) {
@@ -151,12 +153,15 @@ namespace bolt {
             const Rgb factor{cap(top.r), cap(top.g), cap(top.b)};
             auto at = [&](int x, int y) {
                 const Rgb v = c[static_cast<std::size_t>(y * size + x)];
-                return Rgb{factor.r > 0.0 ? Real(v.r / factor.r) : Real(0.0), factor.g > 0.0 ? Real(v.g / factor.g) : Real(0.0),
+                return Rgb{factor.r > 0.0 ? Real(v.r / factor.r) : Real(0.0),
+                           factor.g > 0.0 ? Real(v.g / factor.g) : Real(0.0),
                            factor.b > 0.0 ? Real(v.b / factor.b) : Real(0.0)};
             };
-            return {k.texture(image_of(size, false, [&](Real u, Real v) {
-                        return at(std::min(size - 1, static_cast<int>(u * size)), std::min(size - 1, static_cast<int>(v * size)));
-                    })),
+            return {k.texture(image_of(size, false,
+                                       [&](Real u, Real v) {
+                                           return at(std::min(size - 1, static_cast<int>(u * size)),
+                                                     std::min(size - 1, static_cast<int>(v * size)));
+                                       })),
                     factor};
         }
 
@@ -167,8 +172,7 @@ namespace bolt {
 
         // A tangent-space normal map (linear bytes) of the slopes `sx`, `sy` at (u, v): the
         // normal (-sx, -sy, 1) normalised.
-        template <class F>
-        int normal_texture(Kit& k, int size, F slopes) {
+        template <class F> int normal_texture(Kit& k, int size, F slopes) {
             Texture t;
             t.image.width = t.image.height = size;
             t.image.channels = 3;
@@ -186,8 +190,8 @@ namespace bolt {
 
         // A sky map of W x H pixels: a gradient from the horizon to the zenith, the ground
         // below it, a glow of radius `radius` about `toward_sun`, everything times `scale`.
-        void sky_map(Scene& s, int W, int H, Rgb zenith, Rgb horizon, Rgb ground, Vec3 toward_sun,
-                     Real radius, Rgb glow, Real scale);
+        void sky_map(Scene& s, int W, int H, Rgb zenith, Rgb horizon, Rgb ground, Vec3 toward_sun, Real radius,
+                     Rgb glow, Real scale);
 
         Builder::Asset one(const Shape& shape, int material);
 

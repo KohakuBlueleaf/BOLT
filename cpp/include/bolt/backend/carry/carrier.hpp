@@ -59,9 +59,7 @@ namespace bolt {
             }
             return true;
         }
-        const UnifiedCell& cell(int i) const {
-            return *cells_[static_cast<std::size_t>(i)];
-        }
+        const UnifiedCell& cell(int i) const { return *cells_[static_cast<std::size_t>(i)]; }
 
         // (a) The first region the world line from o along the unit d meets, the cell
         // `skip` (the one the line has just left; -1: none) left out, or false: the
@@ -76,8 +74,7 @@ namespace bolt {
         // face: the cell whose coplanar opposite face holds p (closed), else the empty
         // space. Of several that hold p, one chosen by the keyed number of `key`.
         // `faces_tested` (if given) is added the faces whose polygon it tested.
-        Across across(int c, int face, Vec3 p, std::uint64_t key,
-                      long* faces_tested = nullptr) const;
+        Across across(int c, int face, Vec3 p, std::uint64_t key, long* faces_tested = nullptr) const;
 
         // The cell that holds the world point p strictly inside (every face's plane at
         // more than camera_inside of the region's scale), or -1.
@@ -107,9 +104,7 @@ namespace bolt {
         // The entry of the line into cell c: the distance and the face; false if the
         // line does not enter it.
         bool enter(int c, Vec3 o, Vec3 d, Real* t, int* face) const;
-        std::size_t face_count(int c) const {
-            return world_[static_cast<std::size_t>(c)].faces.size();
-        }
+        std::size_t face_count(int c) const { return world_[static_cast<std::size_t>(c)].faces.size(); }
         // The cells whose tree box meets the box [lo, hi].
         void overlapping(Vec3 lo, Vec3 hi, std::vector<int>* out) const;
 

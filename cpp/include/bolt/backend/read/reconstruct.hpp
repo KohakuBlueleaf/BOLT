@@ -8,8 +8,8 @@
 //   in position   the pieces near the point: piece q has the weight psi_q = max(0, 1 - d_q / h_q)
 //                 with d_q the distance of the point to q's polygons and h_q half the side of the
 //                 square of the MEAN of q's area and the area of the piece the point is read in
-//                 (symmetric across an edge between unequal pieces); the weights psi_q / sum psi (1 inside q away from its
-//                 neighbours' reach, 1/2 and 1/2 on the border of two equal pieces);
+//                 (symmetric across an edge between unequal pieces); the weights psi_q / sum psi (1 inside q away from
+//                 its neighbours' reach, 1/2 and 1/2 on the border of two equal pieces);
 //   in direction  the bilinear tent of the K x K squares in the square coordinates of the
 //                 direction (a square's centre is its own, the edge of the domain holds its edge
 //                 squares).
@@ -71,8 +71,7 @@ namespace bolt {
 
         // The value at the reading line (face coordinates `st`, square point `sq`, around `piece`),
         // `at(local)` the radiance of an entry of the side asked (a channel each).
-        Colour value(bool in, int piece, Vec2 st, Vec2 sq, EdgeMode edge,
-                     const std::function<Colour(int)>& at) const;
+        Colour value(bool in, int piece, Vec2 st, Vec2 sq, EdgeMode edge, const std::function<Colour(int)>& at) const;
 
         // The line of the cell's point `from` (the reader) that stands for an in-entry: from
         // `from` along the centre of the entry's direction square, to the face of its piece; its

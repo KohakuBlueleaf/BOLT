@@ -68,7 +68,13 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] [key=value ...]", 6, {"bev", "bkey", "chan", "eshare", "events", "fieldsrc", "gd", "hm", "K", "lamp", "ld", "lkey", "lp", "lside", "n", "rounds", "s", "skip", "steps", "tag", "truth", "truthfile"}}, &taken)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv,
+            {"ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] [key=value ...]",
+             6,
+             {"bev",  "bkey", "chan",  "eshare", "events", "fieldsrc", "gd",   "hm",    "K",   "lamp",  "ld",
+              "lkey", "lp",   "lside", "n",      "rounds", "s",        "skip", "steps", "tag", "truth", "truthfile"}},
+            &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -89,8 +95,7 @@ static int program_main(int argc, char** argv) {
         std::size_t from = 0;
         while (from <= list.size()) {
             const std::size_t to = list.find(',', from);
-            const std::string item =
-                list.substr(from, to == std::string::npos ? std::string::npos : to - from);
+            const std::string item = list.substr(from, to == std::string::npos ? std::string::npos : to - from);
             es.push_back(static_cast<Real>(std::atof(item.c_str())));
             if (to == std::string::npos) {
                 break;
@@ -122,8 +127,8 @@ static int program_main(int argc, char** argv) {
     lamp.field_sources = key("fieldsrc", 0) != 0;
     lamp.stream = static_cast<std::uint64_t>(key("lkey", 5));
     lamp.event_share = keys.count("eshare") ? static_cast<Real>(std::atof(keys["eshare"].c_str())) : Real(-1.0);
-    std::printf("lamp end: event share %s\n", lamp.event_share < 0.0 ? "by need (a pilot pass of the lamp lines)"
-                                                                          : "forced");
+    std::printf("lamp end: event share %s\n",
+                lamp.event_share < 0.0 ? "by need (a pilot pass of the lamp lines)" : "forced");
     SolveOptions solve_options;
     solve_options.max_rounds = key("rounds", 400);
     std::string e_list;
@@ -134,10 +139,9 @@ static int program_main(int argc, char** argv) {
                 "m %d s %d, builder l_p %d l_d %d (cut %d, key %d), lamp %ld lines "
                 "(direction side %d, key %d), solve at most %d rounds, cuts %d events %d "
                 "steps\n",
-                e_list.c_str(), g, gd, samples, truth_samples, counts.n, counts.K, hm, s,
-                counts.passage.l_p, counts.passage.l_d, counts.passage.max_events,
-                key("bkey", 1), lamp.lines, lamp.direction_side, key("lkey", 5),
-                solve_options.max_rounds, events, steps);
+                e_list.c_str(), g, gd, samples, truth_samples, counts.n, counts.K, hm, s, counts.passage.l_p,
+                counts.passage.l_d, counts.passage.max_events, key("bkey", 1), lamp.lines, lamp.direction_side,
+                key("lkey", 5), solve_options.max_rounds, events, steps);
 
     // The whole back end up to the solved field in one call: assemble, bind (prepare
     // the operators, the table's ray parts), the carrier, the lamp end, the loop, the
@@ -172,13 +176,11 @@ static int program_main(int argc, char** argv) {
                 v.values.assign(static_cast<std::size_t>(e.out_count()), Colour{});
                 for (std::size_t p = 0; p < e.pieces.size(); ++p) {
                     const int face = e.pieces[p].face;
-                    if (dot(geometry.faces[static_cast<std::size_t>(face)].normal(),
-                            emitter.normal) < 0.999) {
+                    if (dot(geometry.faces[static_cast<std::size_t>(face)].normal(), emitter.normal) < 0.999) {
                         continue;
                     }
                     for (int k = 0; k < e.out_group[p].count; ++k) {
-                        const std::size_t i =
-                            static_cast<std::size_t>(e.out_group[p].first + k);
+                        const std::size_t i = static_cast<std::size_t>(e.out_group[p].first + k);
                         v.values[i] = e.out_measure[i] * emitter.radiance;
                     }
                 }
@@ -190,17 +192,15 @@ static int program_main(int argc, char** argv) {
     const AssembledScene& scene = frame.scene();
     const Carrier& carrier = frame.carrier();
     FieldSolution& solution = frame.solution();
-    std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
-                frame.cells().size(), scene.numbering.entry_count, frame.seconds,
-                solution.rounds, solution.last_change);
+    std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n", frame.cells().size(),
+                scene.numbering.entry_count, frame.seconds, solution.rounds, solution.last_change);
 
     WalkOptions walk;
     walk.max_events = events;
     walk.max_steps = steps;
     walk.stream = 7;
     auto t0 = std::chrono::steady_clock::now();
-    const std::vector<std::size_t> shape{static_cast<std::size_t>(height),
-                                         static_cast<std::size_t>(width), 3};
+    const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
     std::vector<Real> truth_mean, truth_error;
     if (keys.count("truthfile")) {
         // A truth made elsewhere (NAME.npy and NAME_error.npy of the same size).
@@ -220,11 +220,9 @@ static int program_main(int argc, char** argv) {
         const CarryPicture t = carry_render(carrier, camera, truth_samples, walk);
         truth_mean = t.mean;
         truth_error = t.error;
-        std::printf("truth (the rays-only walk) %d spp: %.1f s\n", truth_samples,
-                    seconds_since(t0));
-        const std::string truth_base = std::string(BOLT_OUT_DIR) + "/" + name +
-                                       "_unified" + tag + "_truth_" +
-                                       std::to_string(truth_samples);
+        std::printf("truth (the rays-only walk) %d spp: %.1f s\n", truth_samples, seconds_since(t0));
+        const std::string truth_base =
+            std::string(BOLT_OUT_DIR) + "/" + name + "_unified" + tag + "_truth_" + std::to_string(truth_samples);
         write_picture(truth_base, width, height, truth_mean);
         write_npy(truth_base + "_error.npy", truth_error, shape);
     }
@@ -243,15 +241,12 @@ static int program_main(int argc, char** argv) {
         inputs.source_in_field[c] = carriers[c] == SourceCarrier::FIELD ? 1 : 0;
         field_sources += carriers[c] == SourceCarrier::FIELD ? 1 : 0;
     }
-    const LampSequences& channels =
-        frame.products.get<LampSequences>(product::LAMP_SEQUENCES);
-    inputs.never_mixed_landed.assign(static_cast<std::size_t>(scene.numbering.entry_count),
-                                     0.0);
+    const LampSequences& channels = frame.products.get<LampSequences>(product::LAMP_SEQUENCES);
+    inputs.never_mixed_landed.assign(static_cast<std::size_t>(scene.numbering.entry_count), 0.0);
     long landed_entries = 0;
     for (const LampSequences::Landing& l : channels.landings) {
         if (l.in_entry >= 0) {
-            inputs.never_mixed_landed[static_cast<std::size_t>(l.in_entry)] +=
-                l.power.x + l.power.y + l.power.z;
+            inputs.never_mixed_landed[static_cast<std::size_t>(l.in_entry)] += l.power.x + l.power.y + l.power.z;
         }
     }
     for (const Real v : inputs.never_mixed_landed) {
@@ -259,8 +254,7 @@ static int program_main(int argc, char** argv) {
     }
     std::printf("lamp channels: %zu sequences, %zu landings, never-mixed light with a ray "
                 "line lands on %ld in-entries; %ld cells' sources carried by the field\n",
-                channels.sequences.size(), channels.landings.size(), landed_entries,
-                field_sources);
+                channels.sequences.size(), channels.landings.size(), landed_entries, field_sources);
     for (const Real e : es) {
         ReadOptions options;
         options.e = e;
@@ -287,15 +281,12 @@ static int program_main(int argc, char** argv) {
                     "reads %ld (refused %ld = %.1f %% of the candidates, no entry %ld), ray-only answers "
                     "%ld (%.1f %% of the answers), table reads %ld, connections "
                     "%ld (blocked %ld)\n",
-                    number(e).c_str(), width, height, samples, seconds_since(t0),
-                    r.camera_events, r.lattice_lines, r.reader_events, r.steps,
-                    r.bare_steps, r.reads, r.refused,
-                    100.0 * r.refused / std::max<long>(1, r.reads + r.refused), r.unreadable,
-                    r.tail_steps, 100.0 * r.tail_steps / std::max<long>(1, r.steps), r.table_reads,
-                    r.connections, r.blocked);
-        const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_unified" +
-                                 tag + "_e" + number(e) + "_g" + std::to_string(g) + "_" +
-                                 std::to_string(samples);
+                    number(e).c_str(), width, height, samples, seconds_since(t0), r.camera_events, r.lattice_lines,
+                    r.reader_events, r.steps, r.bare_steps, r.reads, r.refused,
+                    100.0 * r.refused / std::max<long>(1, r.reads + r.refused), r.unreadable, r.tail_steps,
+                    100.0 * r.tail_steps / std::max<long>(1, r.steps), r.table_reads, r.connections, r.blocked);
+        const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_unified" + tag + "_e" + number(e) + "_g" +
+                                 std::to_string(g) + "_" + std::to_string(samples);
         write_picture(base, width, height, picture.mean);
         write_npy(base + "_error.npy", picture.error, shape);
         if (r.refused > 0) {
@@ -311,20 +302,18 @@ static int program_main(int argc, char** argv) {
             std::printf("  refused by the cell of the entry (cell: by D_dir alone / by D_pos):");
             for (std::size_t k = 0; k < std::min<std::size_t>(order.size(), 6); ++k) {
                 const std::size_t c = order[k].second;
-                std::printf(" %zu: %ld / %ld;", c,
-                            c < r.refused_dir.size() ? r.refused_dir[c] : 0,
+                std::printf(" %zu: %ld / %ld;", c, c < r.refused_dir.size() ? r.refused_dir[c] : 0,
                             c < r.refused_pos.size() ? r.refused_pos[c] : 0);
             }
             std::printf("\n");
         }
-        const PictureComparison c = compare_pictures(
-            {width, height, picture.mean, picture.error},
-            {width, height, truth_mean, truth_error}, 8);
+        const PictureComparison c =
+            compare_pictures({width, height, picture.mean, picture.error}, {width, height, truth_mean, truth_error}, 8);
         std::printf("  against the truth: mean deviation %+.3e (%+.2f standard errors; the "
-                    "standard error is %.3f %% of the mean; %+.3f %% of the mean %.5f); blocks of 8 x 8 beyond 3 standard errors: "
+                    "standard error is %.3f %% of the mean; %+.3f %% of the mean %.5f); blocks of 8 x 8 beyond 3 "
+                    "standard errors: "
                     "%d of %d (%.2f %%; noise gives 0.27 %%), worst %.2f -> %s\n",
-                    c.deviation, c.z, 100.0 * c.se / c.truth_mean, 100.0 * c.relative,
-                    c.truth_mean, c.beyond3,
+                    c.deviation, c.z, 100.0 * c.se / c.truth_mean, 100.0 * c.relative, c.truth_mean, c.beyond3,
                     c.blocks, 100.0 * c.beyond3 / c.blocks, c.worst, base.c_str());
     }
     return 0;

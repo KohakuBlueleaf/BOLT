@@ -28,8 +28,7 @@ namespace bolt {
         // Polygon p (counter-clockwise) and q (counter-clockwise) share the edge p[i] ->
         // p[i + 1] = q[j + 1] -> q[j] (each end within `tol` of the other's): the union as
         // one polygon with the collinear vertices left out, or empty if it is not convex.
-        Polygon join(const Polygon& p, std::size_t i, const Polygon& q, std::size_t j,
-                     Real extent_of_union) {
+        Polygon join(const Polygon& p, std::size_t i, const Polygon& q, std::size_t j, Real extent_of_union) {
             Polygon m;
             const std::size_t np = p.size(), nq = q.size();
             for (std::size_t k = 1; k <= np; ++k) {
@@ -43,8 +42,7 @@ namespace bolt {
             while (changed && m.size() >= 3) {
                 changed = false;
                 for (std::size_t k = 0; k < m.size(); ++k) {
-                    const Vec2 a = m[(k + m.size() - 1) % m.size()], b = m[k],
-                               c = m[(k + 1) % m.size()];
+                    const Vec2 a = m[(k + m.size() - 1) % m.size()], b = m[k], c = m[(k + 1) % m.size()];
                     const Vec2 d = c - a;
                     const Real len = std::sqrt(dot(d, d));
                     if (!(len > 0.0)) {

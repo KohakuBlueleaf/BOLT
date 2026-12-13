@@ -20,7 +20,7 @@ namespace bolt {
         // piece's centroid moves across it by more than c of a receiving piece; 0: no
         // division, one node a square (the comparison's).
         Real c = 0.0;
-        Triplets G;                // rows in-entries, columns out-entries on exposed parts
+        Triplets G;  // rows in-entries, columns out-entries on exposed parts
         // The table's FIRST MOMENTS (section 4, the table at second order): for each value of G (the
         // same order) the four numbers `integral over the lines of the out-entry that land in the
         // in-entry of (y - y_o) d nu / nu_o`, y = (the out-piece's face coordinates s, t, the
@@ -65,7 +65,8 @@ namespace bolt {
         std::vector<Real> spread;
         // By entry: the mean distance the light of an out-entry travels to the pieces it lands on
         // (the landed shares of its columns' fragments weighted, along the directions): one number a
-        // column, for the pattern that survives the way (the hand-on factor, ray_share.hpp). 0 for an entry that lands nowhere.
+        // column, for the pattern that survives the way (the hand-on factor, ray_share.hpp). 0 for an entry that lands
+        // nowhere.
         std::vector<Real> distance;
         // By entry: the share that lands on a receiving face where it has no entry (a shared
         // part, a blocked set, a dropped piece): nothing from the empty space can, so this
@@ -75,8 +76,8 @@ namespace bolt {
         // as receivers, receivers kept, of them those that took nothing, fragment splits,
         // receiving pieces intersected, values written.
         struct Counts {
-            long directions = 0, faces_tested = 0, receivers = 0, receivers_idle = 0,
-                 splits = 0, splits_idle = 0, piece_tests = 0, values = 0;
+            long directions = 0, faces_tested = 0, receivers = 0, receivers_idle = 0, splits = 0, splits_idle = 0,
+                 piece_tests = 0, values = 0;
             // The squares (out-entries) that had a node divided, the nodes made by dividing,
             // and the nodes that reached the cap with a landing that still moves by more than
             // c; and the weight (in squares) of those last.
@@ -132,8 +133,7 @@ namespace bolt {
             std::array<Real, 4> share{};
         };
         std::vector<Class> classes;
-        long faces_tested = 0, receivers = 0, receivers_idle = 0, splits = 0, splits_idle = 0,
-             piece_tests = 0;
+        long faces_tested = 0, receivers = 0, receivers_idle = 0, splits = 0, splits_idle = 0, piece_tests = 0;
         // By entry (as `shares`): the area centroid offset moment of the part of the piece whose
         // lines land on it, sum of share x (centroid - piece centroid) in the face's (s, t); the
         // same for the sink and the lost share.
@@ -164,8 +164,7 @@ namespace bolt {
 
     // The landing of a piece along d among the faces `faces` (a superset of those the
     // piece's bundle can meet; the receivers are those of them that d enters).
-    Landing land(const Interface& itf, const ReceiverIndex& index,
-                 const std::vector<FaceRef>& faces, int piece, Vec3 d,
+    Landing land(const Interface& itf, const ReceiverIndex& index, const std::vector<FaceRef>& faces, int piece, Vec3 d,
                  const Vec2* medians = nullptr);
 
     // Signed fluxes from the same frozen slopes as the deposited correction.
@@ -180,16 +179,15 @@ namespace bolt {
     // sided at the part's edge and never across parts; in direction over the neighbouring squares),
     // LIMITED by the monotone limiter (core/slope_limit.hpp: the linear light stays within the range
     // of the radiances of the entry and of the neighbours its slopes are taken from, the one-sided
-    // extrapolated range where it has neighbours on one side only), and the flux the moments move between the in-entries:
-    // c_e = sum_o nu_o M[e, o] . g_o, by in-entry (entry numbering). The sum of c is 0 up to the
-    // sink and the lost share's moments (the term only moves light between receivers).
-    // `out_flux` is by out-entry, a channel each; the limiter's scale is ONE for the three channels.
-    // `dark` (the solve's structurally dark flags, by unknown: the entries first, so by out-entry; null:
-    // none) makes a dark entry no neighbour of a lit one and the reverse; a piece in the entry's own
-    // grid cell (a cut line inside one grid cell) is none either.
-    std::vector<std::array<Real, 3>> second_order_correction(
-        const Interface& itf, const EmptyTable& table,
-        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark = nullptr,
-        BoundaryCorrection* boundary = nullptr);
+    // extrapolated range where it has neighbours on one side only), and the flux the moments move between the
+    // in-entries: c_e = sum_o nu_o M[e, o] . g_o, by in-entry (entry numbering). The sum of c is 0 up to the sink and
+    // the lost share's moments (the term only moves light between receivers). `out_flux` is by out-entry, a channel
+    // each; the limiter's scale is ONE for the three channels. `dark` (the solve's structurally dark flags, by unknown:
+    // the entries first, so by out-entry; null: none) makes a dark entry no neighbour of a lit one and the reverse; a
+    // piece in the entry's own grid cell (a cut line inside one grid cell) is none either.
+    std::vector<std::array<Real, 3>> second_order_correction(const Interface& itf, const EmptyTable& table,
+                                                             const std::vector<std::array<Real, 3>>& out_flux,
+                                                             const std::vector<char>* dark = nullptr,
+                                                             BoundaryCorrection* boundary = nullptr);
 
 }  // namespace bolt

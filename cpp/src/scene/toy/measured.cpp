@@ -106,8 +106,8 @@ namespace bolt {
             out.push_back(out.back());
             why.push_back(why.back());
         } else if (name == "toy_black_channel") {
-            const PlaneView wall{cam, rgb, 2, 0.0, -1.0, 1.0, 0.0, 2.0};     // u = x, v = y
-            const PlaneView patch{cam, rgb, 2, 0.002, 0.2, 0.6, 0.5, 1.0};   // the emitting quad
+            const PlaneView wall{cam, rgb, 2, 0.0, -1.0, 1.0, 0.0, 2.0};    // u = x, v = y
+            const PlaneView patch{cam, rgb, 2, 0.002, 0.2, 0.6, 0.5, 1.0};  // the emitting quad
             for (int c = 0; c < 3; ++c) {
                 measure(wall, -0.5, 1.0, 0.05, 0.05, c);
             }

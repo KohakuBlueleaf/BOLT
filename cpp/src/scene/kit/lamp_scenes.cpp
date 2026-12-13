@@ -28,8 +28,7 @@ namespace bolt {
             Kit k("light_rect");
             stage(k, true, false);
             trio(k);
-            k.quad({-0.35, 2.3, -0.35}, 0.7 * X, 0.7 * Z, -1.0 * Y,
-                   k.emissive({1.0, 0.95, 0.88}, 10.0), -1);
+            k.quad({-0.35, 2.3, -0.35}, 0.7 * X, 0.7 * Z, -1.0 * Y, k.emissive({1.0, 0.95, 0.88}, 10.0), -1);
             k.region("area_lamp", {-0.35, 2.28, -0.35}, {0.35, 2.32, 0.35});
             stage_camera(k, w, h);
             return k.scene;

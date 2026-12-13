@@ -31,8 +31,7 @@ namespace bolt {
 
         // A slab of glass: the closed box (a mesh of its own, in its own region).
         void add_slab(Scene& s, const std::string& name, Vec3 centre, Vec3 half, int m) {
-            add_box(s, name, centre, {X, Y, Z}, half, m,
-                    static_cast<int>(s.regions.size()));
+            add_box(s, name, centre, {X, Y, Z}, half, m, static_cast<int>(s.regions.size()));
         }
 
     }  // namespace
@@ -52,8 +51,7 @@ namespace bolt {
         shade_smooth(s, "glass");
         shade_smooth(s, "red");
         shade_smooth(s, "blue");
-        s.camera =
-            look_at_vertical({0.0, 1.0, 2.5}, {0.0, 0.3, -0.2}, 42.0, width, height);
+        s.camera = look_at_vertical({0.0, 1.0, 2.5}, {0.0, 0.3, -0.2}, 42.0, width, height);
         return s;
     }
 
@@ -68,11 +66,9 @@ namespace bolt {
         c.back = c.front = c.floor = c.ceiling = base;
         add_room(s, -1.7, 1.7, 2.2, -1.3, 2.6, c, {lamp_at(0.0, -0.1, 0.5, 0.5, 6.0)});
         // 32 x 64 facets: the light tracer follows millions of particles through it.
-        add_ball_of(s, "glass", {0.0, 0.0, -0.1}, 0.5,
-                    add_glass(s, {0.97, 0.99, 0.97}, 1.5, {}), 32, 64);
+        add_ball_of(s, "glass", {0.0, 0.0, -0.1}, 0.5, add_glass(s, {0.97, 0.99, 0.97}, 1.5, {}), 32, 64);
         shade_smooth(s, "glass");
-        s.camera =
-            look_at_vertical({0.0, 1.6, 1.9}, {0.0, 0.0, -0.1}, 42.0, width, height);
+        s.camera = look_at_vertical({0.0, 1.6, 1.9}, {0.0, 0.0, -0.1}, 42.0, width, height);
         return s;
     }
 
@@ -90,8 +86,7 @@ namespace bolt {
         // A slab 0.3 thick that takes red and blue by Beer-Lambert (sigma 1.5, 0.1, 1.5).
         add_slab(s, "glass", {0.0, 0.55, 0.45}, {0.9, 0.5, 0.15},
                  add_glass(s, {0.98, 0.98, 0.98}, 1.5, {1.5, 0.1, 1.5}));
-        s.camera =
-            look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
+        s.camera = look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
         return s;
     }
 
@@ -101,8 +96,7 @@ namespace bolt {
         Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
         s.name = "glass_furnace";
         // 32 x 64 facets: the control tests every triangle of a ball a ray may meet.
-        add_ball_of(s, "glass", {2.0, 0.0, 2.2}, 0.8,
-                    add_glass(s, {0.9, 0.9, 0.9}, 1.5, {}), 32, 64);
+        add_ball_of(s, "glass", {2.0, 0.0, 2.2}, 0.8, add_glass(s, {0.9, 0.9, 0.9}, 1.5, {}), 32, 64);
         s.camera = room_camera(width, height);
         return s;
     }
@@ -111,8 +105,7 @@ namespace bolt {
         // The same room and a slab of attenuating glass standing before the camera.
         Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
         s.name = "glass_slab_furnace";
-        add_slab(s, "slab", {2.0, 0.9, 2.0}, {0.9, 0.7, 0.15},
-                 add_glass(s, {0.85, 0.85, 0.85}, 1.5, {0.5, 1.0, 2.0}));
+        add_slab(s, "slab", {2.0, 0.9, 2.0}, {0.9, 0.7, 0.15}, add_glass(s, {0.85, 0.85, 0.85}, 1.5, {0.5, 1.0, 2.0}));
         s.camera = room_camera(width, height);
         return s;
     }
@@ -137,16 +130,17 @@ namespace bolt {
         }
         shade_smooth(s, "frosted_");
         shade_smooth(s, "green");
-        s.camera =
-            look_at_vertical({0.0, 1.0, 2.4}, {0.0, 0.4, -0.3}, 42.0, width, height);
+        s.camera = look_at_vertical({0.0, 1.0, 2.4}, {0.0, 0.4, -0.3}, 42.0, width, height);
         return s;
     }
 
     namespace {
 
-        // The frosted slab's room with the slab's attenuation, its law (frosted of roughness 0.25, or the smooth dielectric of the
-        // same body) and the gap between the slab and its region (0: the region is the slab's box, its faces the slab's faces).
-        Scene frosted_slab_variant(const std::string& name, Colour attenuation, bool frosted, Real gap, int width, int height) {
+        // The frosted slab's room with the slab's attenuation, its law (frosted of roughness 0.25, or the smooth
+        // dielectric of the same body) and the gap between the slab and its region (0: the region is the slab's box,
+        // its faces the slab's faces).
+        Scene frosted_slab_variant(const std::string& name, Colour attenuation, bool frosted, Real gap, int width,
+                                   int height) {
             Scene s;
             s.name = name;
             RoomColours c;
@@ -161,7 +155,8 @@ namespace bolt {
                                   : add_glass(s, {0.98, 0.98, 0.98}, 1.5, attenuation);
             const Vec3 centre{0.0, 0.55, 0.45}, half{0.9, 0.5, 0.15};
             if (gap > 0.0) {
-                // The slab (a closed mesh) inside a region a gap larger on every side: no face of the region is a face of the slab.
+                // The slab (a closed mesh) inside a region a gap larger on every side: no face of the region is a face
+                // of the slab.
                 const Region body{"frosted", centre, {X, Y, Z}, half};
                 for (int f = 0; f < Region::FACES; ++f) {
                     const RegionFace face = body.face(f);
@@ -171,8 +166,7 @@ namespace bolt {
             } else {
                 add_slab(s, "frosted", centre, half, m);
             }
-            s.camera =
-                look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
+            s.camera = look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
             return s;
         }
 
@@ -203,8 +197,7 @@ namespace bolt {
         // base colour 0.9: no pixel is above what the smooth ball shows.
         Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
         s.name = "frosted_furnace";
-        add_ball_of(s, "frosted", {2.0, 0.0, 2.2}, 0.8,
-                    add_frosted(s, {0.9, 0.9, 0.9}, 1.5, {}, 0.3), 32, 64);
+        add_ball_of(s, "frosted", {2.0, 0.0, 2.2}, 0.8, add_frosted(s, {0.9, 0.9, 0.9}, 1.5, {}, 0.3), 32, 64);
         s.camera = room_camera(width, height);
         return s;
     }

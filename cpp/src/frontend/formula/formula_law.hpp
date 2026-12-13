@@ -33,8 +33,7 @@ namespace bolt {
 
         // The split of the event with `lines` ray lines. `drawn`, when given, takes the number
         // of the law's lines drawn (calls of the ray part's `line`) added to it.
-        LawSplit split_law(const RayPart& rays, const Handle& handle, int lines,
-                           long* drawn = nullptr);
+        LawSplit split_law(const RayPart& rays, const Handle& handle, int lines, long* drawn = nullptr);
 
         // The density lines of the split BY SCALE (formulation 9.1): the bits (by the line's
         // index) of those whose lobe is NARROWER than a direction square, in PROJECTED solid angle
@@ -46,8 +45,8 @@ namespace bolt {
         // of the draws' directions with `axis`, the unit normal of the side the squares are of (a
         // zero axis: c = 1). The law's own numbers: no length and no tuned number. The rest are
         // wide: the field holds them.
-        std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split,
-                                   int lattice, int K, Vec3 axis, long* drawn = nullptr);
+        std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split, int lattice, int K,
+                                   Vec3 axis, long* drawn = nullptr);
 
         // The numbers of the k-th draw of the regular lattice shifted by `shift` (each in [0, 1)).
         Vec2 lattice_numbers(int k, int lattice, Vec2 shift);
@@ -88,13 +87,13 @@ namespace bolt {
             std::vector<LobeReport> lobes;
             // The budgets of the known lobes and the weights of the branches, summed (a channel each),
             // the quadrature loss, the excess and the shortfall of the raw estimates, the flux the law
-        // drops itself (draws on the other side of the geometric surface: absorbed); false when some
+            // drops itself (draws on the other side of the geometric surface: absorbed); false when some
             // density lobe has no budget.
             Colour budget{}, branch_sum{}, loss{}, excess{}, shortfall{}, dropped{};
             bool all_known = true;
         };
-        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                         long* drawn = nullptr, std::uint32_t narrow = 0, const LobeBudgetFn* lobe = nullptr);
+        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice, long* drawn = nullptr,
+                         std::uint32_t narrow = 0, const LobeBudgetFn* lobe = nullptr);
 
         // The k-th draw of the lattice of the lobe `line` of the event, shifted by `shift`, with the
         // weight it is STORED with (the budget's share above, or the old estimate's 1 / lattice^2
@@ -106,8 +105,8 @@ namespace bolt {
         // The same response with the split by scale decided from its own draws (no draw twice):
         // the lines of the response are classed by `narrow_lines`' rule and `*narrow` takes the
         // bits. The draws, and so the response, are those of `respond` after `narrow_lines`.
-        Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count,
+        Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice, int K, Vec3 axis,
+                                  long* drawn, std::uint32_t* narrow, int* narrow_count,
                                   const LobeBudgetFn* lobe = nullptr, const Vec2* shift = nullptr);
 
         // The sum of the stored weights of a response, a channel each (branches, wide and narrow

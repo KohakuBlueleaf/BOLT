@@ -64,7 +64,8 @@ namespace bolt {
                     // The budget and the raw weights of the whole lattice in one call: the budget depends
                     // on the material and the arrival only.
                     Colour reference{};
-                    known = (*lobe)(handle, line, numbers, &budget, &raw, fine_points > 0 ? &reference : nullptr, fine_points) &&
+                    known = (*lobe)(handle, line, numbers, &budget, &raw, fine_points > 0 ? &reference : nullptr,
+                                    fine_points) &&
                             raw.size() == count;
                     if (known && fine_points > 0 && reference.x >= 0.0 && reference.y >= 0.0 && reference.z >= 0.0) {
                         account->reference = reference;
@@ -148,8 +149,8 @@ namespace bolt {
             return split;
         }
 
-        std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split,
-                                   int lattice, int K, Vec3 axis, long* drawn) {
+        std::uint32_t narrow_lines(const RayPart& rays, const Handle& handle, const LawSplit& split, int lattice, int K,
+                                   Vec3 axis, long* drawn) {
             std::uint32_t mask = 0;
             const Real square = PI / static_cast<Real>(K * K);
             std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
@@ -180,8 +181,8 @@ namespace bolt {
             fine_points = points;
         }
 
-        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                         long* drawn, std::uint32_t narrow, const LobeBudgetFn* lobe) {
+        Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice, long* drawn,
+                         std::uint32_t narrow, const LobeBudgetFn* lobe) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
             Response r;
             if (drawn != nullptr) {
@@ -203,7 +204,8 @@ namespace bolt {
                         rays.line(handle, i, lattice_numbers(k, lattice, NUMBER_SHIFT));
                 }
                 LobeAccount account;
-                const std::vector<Colour> stored = stored_weights(draws, lobe, handle, i, lattice, NUMBER_SHIFT, &account);
+                const std::vector<Colour> stored =
+                    stored_weights(draws, lobe, handle, i, lattice, NUMBER_SHIFT, &account);
                 if (account.known) {
                     r.budget = r.budget + account.budget;
                     r.loss = r.loss + account.loss;
@@ -216,16 +218,17 @@ namespace bolt {
                 for (int k = 0; k < lattice * lattice; ++k) {
                     if (positive(stored[static_cast<std::size_t>(k)])) {
                         (is_narrow ? r.narrow : r.density)
-                            .push_back({draws[static_cast<std::size_t>(k)].direction, stored[static_cast<std::size_t>(k)]});
+                            .push_back(
+                                {draws[static_cast<std::size_t>(k)].direction, stored[static_cast<std::size_t>(k)]});
                     }
                 }
             }
             return r;
         }
 
-        Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice,
-                                  int K, Vec3 axis, long* drawn, std::uint32_t* narrow, int* narrow_count,
-                                  const LobeBudgetFn* lobe, const Vec2* shift_given) {
+        Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice, int K, Vec3 axis,
+                                  long* drawn, std::uint32_t* narrow, int* narrow_count, const LobeBudgetFn* lobe,
+                                  const Vec2* shift_given) {
             const LawSplit split = split_law(rays, handle, lines, drawn);
             const Vec2 shift = shift_given != nullptr ? *shift_given : NUMBER_SHIFT;
             Response r;
@@ -246,8 +249,7 @@ namespace bolt {
             std::vector<LineDraw> draws(static_cast<std::size_t>(lattice) * lattice);
             for (const int i : split.density) {
                 for (int k = 0; k < lattice * lattice; ++k) {
-                    draws[static_cast<std::size_t>(k)] =
-                        rays.line(handle, i, lattice_numbers(k, lattice, shift));
+                    draws[static_cast<std::size_t>(k)] = rays.line(handle, i, lattice_numbers(k, lattice, shift));
                 }
                 const Real projected = lobe_projected_angle(draws, axis);
                 const bool is_narrow = projected > 0.0 && projected < square && i < 32;
@@ -263,8 +265,8 @@ namespace bolt {
                     r.excess = r.excess + account.excess;
                     r.shortfall = r.shortfall + account.shortfall;
                     r.dropped = r.dropped + account.dropped;
-                    r.lobes.push_back({i, account.budget, account.raw_mean, account.stored, account.dropped, account.loss,
-                                       account.reference, account.has_reference});
+                    r.lobes.push_back({i, account.budget, account.raw_mean, account.stored, account.dropped,
+                                       account.loss, account.reference, account.has_reference});
                 } else {
                     r.all_known = false;
                 }
@@ -297,11 +299,12 @@ namespace bolt {
                 std::vector<Colour> stored;
             };
             static thread_local Cache cache;
-            if (!(cache.valid && cache.owner == &rays && cache.words == handle.word && cache.line == line && cache.lattice == lattice &&
-                  cache.shift.x == shift.x && cache.shift.y == shift.y)) {
+            if (!(cache.valid && cache.owner == &rays && cache.words == handle.word && cache.line == line &&
+                  cache.lattice == lattice && cache.shift.x == shift.x && cache.shift.y == shift.y)) {
                 cache.draws.assign(static_cast<std::size_t>(lattice) * lattice, LineDraw{});
                 for (int j = 0; j < lattice * lattice; ++j) {
-                    cache.draws[static_cast<std::size_t>(j)] = rays.line(handle, line, lattice_numbers(j, lattice, shift));
+                    cache.draws[static_cast<std::size_t>(j)] =
+                        rays.line(handle, line, lattice_numbers(j, lattice, shift));
                 }
                 LobeAccount account;
                 cache.stored = stored_weights(cache.draws, lobe, handle, line, lattice, shift, &account);

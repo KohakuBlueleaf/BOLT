@@ -41,8 +41,7 @@ namespace bolt {
             return c;
         }
 
-        void set_smooth_abilities(UnifiedCell& c, const Material& m, LawKind kind,
-                                  int event_lines) {
+        void set_smooth_abilities(UnifiedCell& c, const Material& m, LawKind kind, int event_lines) {
             c.declaration.costs.max_event_lines = event_lines;
             if (kind == LawKind::LAMBERT) {
                 c.abilities.set(Ability::ANALYTIC_KERNEL);
@@ -53,8 +52,7 @@ namespace bolt {
 
     }  // namespace
 
-    AnalyticCell AnalyticCell::plane(const Region& region, int n, int K,
-                                     const PlaneSurface& surface) {
+    AnalyticCell AnalyticCell::plane(const Region& region, int n, int K, const PlaneSurface& surface) {
         RegionCell rc = region_cell(region, n, K);
         const LawKind kind = law_of(surface.material);
         const int faces = static_cast<int>(rc.geometry.faces.size());
@@ -62,10 +60,9 @@ namespace bolt {
             throw std::invalid_argument("analytic plane: the face is out of range");
         }
         if (surface.in_face >= 0 && surface.two_sided) {
-            throw std::invalid_argument(
-                "analytic plane: a two-sided surface in a face is refused (split it "
-                "into "
-                "its two sides)");
+            throw std::invalid_argument("analytic plane: a two-sided surface in a face is refused (split it "
+                                        "into "
+                                        "its two sides)");
         }
         Vec3 p0, normal;
         if (surface.in_face >= 0) {
@@ -82,18 +79,20 @@ namespace bolt {
         UnifiedCell& c = out.cell_;
         c = base_cell(rc);
         const auto geometry = std::make_shared<const CellGeometry>(rc.geometry);
-        c.rays = plane_rays(geometry, p0, normal, surface.in_face, surface.two_sided,
-                            surface.material);
+        c.rays = plane_rays(geometry, p0, normal, surface.in_face, surface.two_sided, surface.material);
         set_smooth_abilities(c, surface.material, kind, 0);
         Content id;
-        id.add(Real(1)).add(p0).add(normal).add(Real(surface.in_face))
-            .add(Real(surface.two_sided ? 1 : 0)).add(surface.material);
+        id.add(Real(1))
+            .add(p0)
+            .add(normal)
+            .add(Real(surface.in_face))
+            .add(Real(surface.two_sided ? 1 : 0))
+            .add(surface.material);
         c.declaration.content = id.value();
         return out;
     }
 
-    AnalyticCell AnalyticCell::sphere(const Region& region, int n, int K,
-                                      const SphereSurface& surface) {
+    AnalyticCell AnalyticCell::sphere(const Region& region, int n, int K, const SphereSurface& surface) {
         const RegionCell rc = region_cell(region, n, K);
         const Glass* glass = std::get_if<Glass>(&surface.law);
         const Material* material = std::get_if<Material>(&surface.law);
@@ -111,8 +110,7 @@ namespace bolt {
         }
         for (const FaceGeometry& f : rc.geometry.faces) {
             // The distance of the centre inside the face's plane must be the radius.
-            if (-dot(centre - f.origin, f.normal()) <
-                surface.radius - numerics().region_corner_distance * scale) {
+            if (-dot(centre - f.origin, f.normal()) < surface.radius - numerics().region_corner_distance * scale) {
                 throw std::invalid_argument("analytic sphere: the sphere is not inside "
                                             "the region");
             }

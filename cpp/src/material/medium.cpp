@@ -46,9 +46,7 @@ namespace bolt {
         // expanded so that the division by g cancels.
         const Real c = 2.0 * u - 1.0;
         const Real a = 1.0 + g * c;
-        const Real cos = (c + 0.5 * g * (c * c + 3.0) + g * g * c +
-                          0.5 * g * g * g * (c * c - 1.0)) /
-                         (a * a);
+        const Real cos = (c + 0.5 * g * (c * c + 3.0) + g * g * c + 0.5 * g * g * g * (c * c - 1.0)) / (a * a);
         return std::min<Real>(1.0, std::max<Real>(-1.0, cos));
     }
 
@@ -57,12 +55,10 @@ namespace bolt {
         const Real sin = std::sqrt(std::max<Real>(0.0, 1.0 - cos * cos));
         const Real phi = 2.0 * PI * u.y;
         // Two axes across `along`, a function of `along` alone.
-        const Vec3 x = std::abs(along.x) < 0.5 ? Vec3{1.0, 0.0, 0.0}
-                                               : Vec3{0.0, 1.0, 0.0};
+        const Vec3 x = std::abs(along.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
         const Vec3 t1 = normalize(x - dot(x, along) * along);
         const Vec3 t2 = cross(along, t1);
-        return normalize((sin * std::cos(phi)) * t1 + (sin * std::sin(phi)) * t2 +
-                         cos * along);
+        return normalize((sin * std::cos(phi)) * t1 + (sin * std::sin(phi)) * t2 + cos * along);
     }
 
     void validate_media(const Scene& s) {
@@ -72,11 +68,9 @@ namespace bolt {
             const std::string which = "scene " + s.name + ": medium " + std::to_string(m);
             if (md.region < 0 || md.region >= static_cast<int>(s.regions.size()) ||
                 filled[static_cast<std::size_t>(md.region)]++ > 0) {
-                throw std::invalid_argument(which +
-                                            " names no region, or one already filled");
+                throw std::invalid_argument(which + " names no region, or one already filled");
             }
-            bool ok = md.extinction >= 0.0 && std::isfinite(md.extinction) &&
-                      md.g > -1.0 && md.g < 1.0;
+            bool ok = md.extinction >= 0.0 && std::isfinite(md.extinction) && md.g > -1.0 && md.g < 1.0;
             for (const Real v : {md.albedo.x, md.albedo.y, md.albedo.z}) {
                 ok = ok && v >= 0.0 && v < 1.0;
             }
@@ -84,9 +78,8 @@ namespace bolt {
                 ok = ok && v >= 0.0;
             }
             if (!ok) {
-                throw std::invalid_argument(
-                    which + " has an extinction below 0, an albedo outside [0, 1), a "
-                            "g outside (-1, 1) or an emission below 0");
+                throw std::invalid_argument(which + " has an extinction below 0, an albedo outside [0, 1), a "
+                                                    "g outside (-1, 1) or an emission below 0");
             }
         }
     }

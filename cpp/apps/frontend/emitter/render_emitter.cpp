@@ -25,13 +25,17 @@ using namespace bolt;
 
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (!bolt::setup::take_arguments(argc, argv, {"LAYOUT KIND WIDTH HEIGHT [key=value ...]", 4, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"LAYOUT KIND WIDTH HEIGHT [key=value ...]",
+                                      4,
+                                      {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps",
+                                       "field_sources", "n", "K", "hm", "q", "s"}},
+                                     nullptr)) {
         return 2;
     }
     const chain_run::Options o = chain_run::parse(argc, argv);
     if (o.positional.size() != 4) {
-        std::fprintf(stderr, "usage: %s LAYOUT KIND WIDTH HEIGHT [key=value ...]\n",
-                     argv[0]);
+        std::fprintf(stderr, "usage: %s LAYOUT KIND WIDTH HEIGHT [key=value ...]\n", argv[0]);
         return 2;
     }
     const std::string layout = o.positional[0], kind = o.positional[1];
@@ -39,17 +43,14 @@ static int program_main(int argc, char** argv) {
     const int height = std::atoi(o.positional[3].c_str());
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
-    BoundArrangement b = bind(
-        emitter_check::make_scene(layout, kind, width, height, counts, 6), counts);
-    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n",
-                b.cells.size(), b.scene.numbering.entry_count, b.operators.builds,
-                b.operators.expressed);
+    BoundArrangement b = bind(emitter_check::make_scene(layout, kind, width, height, counts, 6), counts);
+    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n", b.cells.size(),
+                b.scene.numbering.entry_count, b.operators.builds, b.operators.expressed);
     const CarryPicture truth = chain_run::truth_of(b, o);
     const CarryCamera camera = b.camera;
     const FrameResult frame = chain_run::solve_chain(b, o);
     const std::string name = "emitter_" + layout + "_" + kind;
-    chain_run::read_chain(frame, camera, truth,
-                          name + (o.field_sources ? "_field" : "_rays"), o);
+    chain_run::read_chain(frame, camera, truth, name + (o.field_sources ? "_field" : "_rays"), o);
     return 0;
 }
 

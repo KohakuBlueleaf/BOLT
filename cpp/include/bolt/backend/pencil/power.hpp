@@ -26,8 +26,7 @@ namespace bolt {
     };
 
     // The sum over lattice points of `weight(view, i, j)`, by the hit of the map there.
-    PencilPower power_by_first_piece(
-        const PencilMap& map,
-        const std::function<Real(std::size_t view, int i, int j)>& weight);
+    PencilPower power_by_first_piece(const PencilMap& map,
+                                     const std::function<Real(std::size_t view, int i, int j)>& weight);
 
 }  // namespace bolt

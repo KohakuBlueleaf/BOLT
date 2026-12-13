@@ -43,7 +43,6 @@ namespace bolt {
     // Sets the count of the emitting pieces of `cells` (their `source.emitter_groups`) from the
     // pilots and replaces the points of the groups; the cells' other pencils stay. Local frames:
     // the pilots are in the world, the points in the cell's frame.
-    EmitterPointReport refine_emitter_points(std::vector<UnifiedCell>& cells,
-                                             const EmitterPointCounts& counts);
+    EmitterPointReport refine_emitter_points(std::vector<UnifiedCell>& cells, const EmitterPointCounts& counts);
 
 }  // namespace bolt

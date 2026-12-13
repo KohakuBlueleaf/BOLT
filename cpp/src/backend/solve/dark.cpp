@@ -15,12 +15,12 @@ namespace bolt {
         // The global unknown of an element of a set of a cell.
         int unknown_of(const EntryNumbering& num, std::size_t cell, SetId set, int i) {
             switch (set.kind) {
-            case SetKind::IN:
-                return num.in_global[cell][static_cast<std::size_t>(i)];
-            case SetKind::OUT:
-                return num.out_global[cell][static_cast<std::size_t>(i)];
-            default:
-                return num.private_first[cell][static_cast<std::size_t>(set.index)] + i;
+                case SetKind::IN:
+                    return num.in_global[cell][static_cast<std::size_t>(i)];
+                case SetKind::OUT:
+                    return num.out_global[cell][static_cast<std::size_t>(i)];
+                default:
+                    return num.private_first[cell][static_cast<std::size_t>(set.index)] + i;
             }
         }
 
@@ -34,8 +34,8 @@ namespace bolt {
         // block is one `virtual` node: apply_edge(from, virtual) for each unknown it reads and
         // apply_edge(virtual, to) for each it writes.
         template <class Edge>
-        void for_each_edge(const Operators& ops, const AssembledScene& scene,
-                           const EntryRelation* relation, Edge&& edge, int* virtuals) {
+        void for_each_edge(const Operators& ops, const AssembledScene& scene, const EntryRelation* relation,
+                           Edge&& edge, int* virtuals) {
             const EntryNumbering& num = scene.numbering;
             const int base = num.unknown_count;
             int next_virtual = 0;
@@ -54,11 +54,10 @@ namespace bolt {
                     if (blk.format() == BlockFormat::APPLY) {
                         const int v = base + next_virtual++;
                         const auto count_of = [&](SetId s) {
-                            return s.kind == SetKind::IN
-                                       ? static_cast<int>(num.in_global[c].size())
-                                       : s.kind == SetKind::OUT
-                                             ? static_cast<int>(num.out_global[c].size())
-                                             : ops.parts[c]->sets[static_cast<std::size_t>(s.index)].count;
+                            return s.kind == SetKind::IN ? static_cast<int>(num.in_global[c].size())
+                                   : s.kind == SetKind::OUT
+                                       ? static_cast<int>(num.out_global[c].size())
+                                       : ops.parts[c]->sets[static_cast<std::size_t>(s.index)].count;
                         };
                         for (int i = 0; i < count_of(blk.from); ++i) {
                             edge(unknown_of(num, c, blk.from, i), v);
@@ -105,9 +104,8 @@ namespace bolt {
 
     }  // namespace
 
-    DarkSet dark_unknowns(const Operators& ops, const AssembledScene& scene,
-                          const std::vector<Colour>& rhs, const std::vector<Colour>& laid_in,
-                          const EntryRelation* relation) {
+    DarkSet dark_unknowns(const Operators& ops, const AssembledScene& scene, const std::vector<Colour>& rhs,
+                          const std::vector<Colour>& laid_in, const EntryRelation* relation) {
         const std::size_t unknowns = static_cast<std::size_t>(scene.numbering.unknown_count);
         // Pass 1 counts the edges of every node, pass 2 fills them (CSR): no list of pairs.
         int virtuals = 0;

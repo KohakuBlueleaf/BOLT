@@ -19,8 +19,7 @@ namespace bolt {
           << "  \"c\": " << t.c << ",\n"
           << "  \"entries\": " << itf.entry_count() << ",\n"
           << "  \"values\": " << t.G.vals.size() << ",\n"
-          << numerics_json()
-          << "  \"index\": {\n"
+          << numerics_json() << "  \"index\": {\n"
           << "    \"empty\": \"G: rows in-entries, cols out-entries of exposed parts, vals the "
              "share of the out-entry's flux; entries as in the interface's interface.json\",\n"
           << "    \"empty_sink\": \"by entry: the share of an out-entry that meets nothing\",\n"

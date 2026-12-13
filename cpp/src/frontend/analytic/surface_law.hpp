@@ -20,15 +20,12 @@ namespace bolt {
         // facing the line) for a line that arrived with `wo` (toward the viewer):
         // Lambert, the cosine draw with weight rho; rough, the law's mixture draw (the
         // technique by a number keyed by the draw).
-        LineDraw smooth_draw(const Material& m, LawKind kind, const Frame& side,
-                             Vec3 wo,
-                             Vec3 origin, Vec2 u);
+        LineDraw smooth_draw(const Material& m, LawKind kind, const Frame& side, Vec3 wo, Vec3 origin, Vec2 u);
 
         // The value of the response toward wi (cosine included) and the density with
         // which the draw would have given wi.
-        void smooth_response(const Material& m, LawKind kind, const Frame& side,
-                             Vec3 wo,
-                             Vec3 wi, Colour* value, Real* density);
+        void smooth_response(const Material& m, LawKind kind, const Frame& side, Vec3 wo, Vec3 wi, Colour* value,
+                             Real* density);
 
     }  // namespace analytic_detail
 

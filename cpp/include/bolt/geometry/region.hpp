@@ -73,7 +73,7 @@ namespace bolt {
     // region across whose coplanar face holds q (closed in its two coordinates), its
     // face and the coordinates there; -1 when none does (the empty space). *held counts
     // the faces that do.
-    int region_across(const std::vector<Region>& regions, const FacesAcross& across,
-                      int r, int f, Vec3 q, int* face, Vec2* st, int* held);
+    int region_across(const std::vector<Region>& regions, const FacesAcross& across, int r, int f, Vec3 q, int* face,
+                      Vec2* st, int* held);
 
 }  // namespace bolt

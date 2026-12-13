@@ -52,8 +52,8 @@ namespace bolt {
         public:
             // `members` index `triangles` and `plane`, which must outlive the tree; a box
             // only culls, never decides.
-            TriangleTree(const std::vector<std::array<Vec3, 3>>& triangles,
-                         const std::vector<int>& plane, std::vector<int> members);
+            TriangleTree(const std::vector<std::array<Vec3, 3>>& triangles, const std::vector<int>& plane,
+                         std::vector<int> members);
 
             // The member met first by o + t d, 0 < t < *t, skipping the plane skip_plane
             // (-1: none): its index, or -1; *t becomes its distance.

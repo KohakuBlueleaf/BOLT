@@ -49,12 +49,10 @@ namespace bolt {
         Mat from_trs(Vec3 t, std::array<Real, 4> q, Vec3 s) {
             const Real n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
             const Real x = q[0] / n, y = q[1] / n, z = q[2] / n, w = q[3] / n;
-            const Real r[3][3] = {{Real(1.0 - 2.0 * (y * y + z * z)), Real(2.0 * (x * y - z * w)),
-                                   Real(2.0 * (x * z + y * w))},
-                                  {Real(2.0 * (x * y + z * w)), Real(1.0 - 2.0 * (x * x + z * z)),
-                                   Real(2.0 * (y * z - x * w))},
-                                  {Real(2.0 * (x * z - y * w)), Real(2.0 * (y * z + x * w)),
-                                   Real(1.0 - 2.0 * (x * x + y * y))}};
+            const Real r[3][3] = {
+                {Real(1.0 - 2.0 * (y * y + z * z)), Real(2.0 * (x * y - z * w)), Real(2.0 * (x * z + y * w))},
+                {Real(2.0 * (x * y + z * w)), Real(1.0 - 2.0 * (x * x + z * z)), Real(2.0 * (y * z - x * w))},
+                {Real(2.0 * (x * z - y * w)), Real(2.0 * (y * z + x * w)), Real(1.0 - 2.0 * (x * x + y * y))}};
             const Real scale[3] = {s.x, s.y, s.z};
             Mat m = identity();
             for (int c = 0; c < 3; ++c) {
@@ -73,8 +71,7 @@ namespace bolt {
         }
 
         Vec3 transform_point(const Mat& m, Vec3 p) {
-            return p.x * column(m, 0) + p.y * column(m, 1) + p.z * column(m, 2) +
-                   column(m, 3);
+            return p.x * column(m, 0) + p.y * column(m, 1) + p.z * column(m, 2) + column(m, 3);
         }
 
         // The determinant of the matrix's upper 3 x 3.

@@ -44,8 +44,8 @@ namespace bolt {
             Real xlo = INF, xhi = -INF, ylo = INF, yhi = -INF;
             for (int j = 0; j <= S; ++j) {
                 for (int i = 0; i <= S; ++i) {
-                    const Vec2 d = square_to_disc({(k % K + static_cast<Real>(i) / S) / K,
-                                                   (k / K + static_cast<Real>(j) / S) / K});
+                    const Vec2 d = square_to_disc(
+                        {(k % K + static_cast<Real>(i) / S) / K, (k / K + static_cast<Real>(j) / S) / K});
                     xlo = std::min(xlo, d.x);
                     xhi = std::max(xhi, d.x);
                     ylo = std::min(ylo, d.y);
@@ -57,10 +57,8 @@ namespace bolt {
             xhi += reach;
             ylo -= reach;
             yhi += reach;
-            const Real fx = std::max(std::fabs(xlo), std::fabs(xhi)),
-                       fy = std::max(std::fabs(ylo), std::fabs(yhi));
-            const Real nx = xlo > 0.0 ? xlo : xhi < 0.0 ? -xhi : 0.0,
-                       ny = ylo > 0.0 ? ylo : yhi < 0.0 ? -yhi : 0.0;
+            const Real fx = std::max(std::fabs(xlo), std::fabs(xhi)), fy = std::max(std::fabs(ylo), std::fabs(yhi));
+            const Real nx = xlo > 0.0 ? xlo : xhi < 0.0 ? -xhi : 0.0, ny = ylo > 0.0 ? ylo : yhi < 0.0 ? -yhi : 0.0;
             Box b;
             b.add({xlo, ylo, std::sqrt(std::max<Real>(0.0, 1.0 - fx * fx - fy * fy)) - pad});
             b.add({xhi, yhi, std::min<Real>(1.0, std::sqrt(std::max<Real>(0.0, 1.0 - nx * nx - ny * ny)) + pad)});
@@ -107,11 +105,9 @@ namespace bolt {
             if (!cell.geometry.has_region()) {
                 continue;
             }
-            locators_[c] = std::make_unique<EntryLocator>(cell.geometry,
-                                                          scene.cell_entries[c]);
+            locators_[c] = std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[c]);
             for (const FaceGeometry& f : cell.geometry.faces) {
-                planes_.push_back({cell.placement.to_world(f.origin),
-                                   cell.placement.to_world_direction(f.normal())});
+                planes_.push_back({cell.placement.to_world(f.origin), cell.placement.to_world_direction(f.normal())});
                 plane_first_[c + 1] += 1;
             }
         }
@@ -125,8 +121,7 @@ namespace bolt {
             if (num.side_of[g] != SIDE_OUT) {
                 continue;
             }
-            const PositionPiece& piece = faces.pieces[static_cast<std::size_t>(
-                faces.entry_piece(static_cast<int>(g)))];
+            const PositionPiece& piece = faces.pieces[static_cast<std::size_t>(faces.entry_piece(static_cast<int>(g)))];
             const Part& part = faces.parts[static_cast<std::size_t>(piece.part)];
             bundles_ += 1;
             if (!part.shared) {
@@ -136,8 +131,7 @@ namespace bolt {
             const bool on_a = piece.cell == part.cell_a && piece.face == part.face_a;
             const int other = on_a ? part.cell_b : part.cell_a;
             kind_[g] = Kind::SHARED;
-            twin_[g] = {scene.cell_of_face_cell[static_cast<std::size_t>(other)],
-                        on_a ? part.face_b : part.face_a};
+            twin_[g] = {scene.cell_of_face_cell[static_cast<std::size_t>(other)], on_a ? part.face_b : part.face_a};
         }
         reach_of_exposed_bundles();
     }
@@ -199,8 +193,7 @@ namespace bolt {
         std::vector<std::vector<std::pair<int, int>>> lists(kind_.size());
         const long pieces = static_cast<long>(faces.pieces.size());
         long n_pieces = 0, n_pairs = 0, n_candidates = 0, n_cone = 0, n_blocker = 0;
-#pragma omp parallel for schedule(dynamic, 8) \
-    reduction(+ : n_pieces, n_pairs, n_candidates, n_cone, n_blocker)
+#pragma omp parallel for schedule(dynamic, 8) reduction(+ : n_pieces, n_pairs, n_candidates, n_cone, n_blocker)
         for (long pi = 0; pi < pieces; ++pi) {
             const PositionPiece& P = faces.pieces[static_cast<std::size_t>(pi)];
             if (faces.parts[static_cast<std::size_t>(P.part)].shared) {
@@ -210,8 +203,7 @@ namespace bolt {
             const UnifiedCell& cell = carrier_->cell(u);
             const FaceGeometry& fg = cell.geometry.faces[static_cast<std::size_t>(P.face)];
             const Frame fr = fg.frame();
-            const Vec3 T[3] = {cell.placement.to_world_direction(fr.t1),
-                               cell.placement.to_world_direction(fr.t2),
+            const Vec3 T[3] = {cell.placement.to_world_direction(fr.t1), cell.placement.to_world_direction(fr.t2),
                                cell.placement.to_world_direction(fr.m)};
             const Vec3 origin = cell.placement.to_world(fg.origin);
             const auto local = [&](Vec3 x) {
@@ -256,8 +248,7 @@ namespace bolt {
                 }
                 H.lo = H.lo - Vec3{w, w, w};
                 H.hi = H.hi + Vec3{w, w, w};
-                cands.push_back({i, H, Vec3{dot(F.normal, T[0]), dot(F.normal, T[1]),
-                                            dot(F.normal, T[2])}});
+                cands.push_back({i, H, Vec3{dot(F.normal, T[0]), dot(F.normal, T[1]), dot(F.normal, T[2])}});
             }
             n_candidates += static_cast<long>(cands.size());
             const int K = cell.geometry.K;
@@ -272,10 +263,9 @@ namespace bolt {
                     const Vec3& n = cands[i].n;
                     n_cone += 1;
                     for (int h = 0; h < SUB * SUB; ++h) {
-                        const Box& S = finer[static_cast<std::size_t>(
-                            (SUB * iu + h % SUB) + SUB * K * (SUB * iv + h / SUB))];
-                        const Real against = (n.x > 0.0 ? S.lo.x : S.hi.x) * n.x +
-                                             (n.y > 0.0 ? S.lo.y : S.hi.y) * n.y +
+                        const Box& S =
+                            finer[static_cast<std::size_t>((SUB * iu + h % SUB) + SUB * K * (SUB * iv + h / SUB))];
+                        const Real against = (n.x > 0.0 ? S.lo.x : S.hi.x) * n.x + (n.y > 0.0 ? S.lo.y : S.hi.y) * n.y +
                                              (n.z > 0.0 ? S.lo.z : S.hi.z) * n.z;
                         if (against < pad && cone_meets_box(S, cands[i].H)) {
                             C.push_back(i);
@@ -286,8 +276,7 @@ namespace bolt {
                 // The blockers.
                 Vec3 gens[8];
                 for (int c8 = 0; c8 < 8; ++c8) {
-                    const Vec3 b{(c8 & 1) ? B.hi.x : B.lo.x, (c8 & 2) ? B.hi.y : B.lo.y,
-                                 (c8 & 4) ? B.hi.z : B.lo.z};
+                    const Vec3 b{(c8 & 1) ? B.hi.x : B.lo.x, (c8 & 2) ? B.hi.y : B.lo.y, (c8 & 4) ? B.hi.z : B.lo.z};
                     gens[c8] = b.x * T[0] + b.y * T[1] + b.z * T[2];
                 }
                 std::vector<char> hidden(C.size(), 0);
@@ -358,8 +347,7 @@ namespace bolt {
         }
     }
 
-    std::pair<const std::pair<int, int>*, const std::pair<int, int>*> Channels::list(
-        int out) const {
+    std::pair<const std::pair<int, int>*, const std::pair<int, int>*> Channels::list(int out) const {
         const std::size_t g = static_cast<std::size_t>(out);
         return {faces_.data() + first_[g], faces_.data() + first_[g + 1]};
     }
@@ -370,8 +358,7 @@ namespace bolt {
             return -1;
         }
         bool out = false;
-        const int e = locators_[c]->find(
-            face, st, carrier_->cell(cell).placement.to_local_direction(direction), &out);
+        const int e = locators_[c]->find(face, st, carrier_->cell(cell).placement.to_local_direction(direction), &out);
         if (e < 0 || !out) {
             return -1;
         }
@@ -388,8 +375,7 @@ namespace bolt {
             }
         }
         CarrierHit h;
-        if (!carrier_->first_region(line.point, line.direction, line.cell, line.key, &h,
-                                   tested)) {
+        if (!carrier_->first_region(line.point, line.direction, line.cell, line.key, &h, tested)) {
             return {};
         }
         return {h.cell, h.face, h.st, h.point, h.distance};
@@ -410,9 +396,7 @@ namespace bolt {
             n.shared += 1;
             const int c = twin_[g].first, f = twin_[g].second;
             const UnifiedCell& cell = carrier_->cell(c);
-            return {c, f,
-                    cell.geometry.faces[static_cast<std::size_t>(f)].coords(
-                        cell.placement.to_local(line.point)),
+            return {c, f, cell.geometry.faces[static_cast<std::size_t>(f)].coords(cell.placement.to_local(line.point)),
                     line.point, 0.0};
         }
         const auto [begin, end] = list(out);

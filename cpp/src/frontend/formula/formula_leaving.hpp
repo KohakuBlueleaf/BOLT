@@ -38,8 +38,8 @@ namespace bolt {
             // directions the surface does not leave along: the tables never send light there).
             Real weight = 0.0;
         };
-        LeavingPlace leaving_place(const PatchSet& patches, const std::vector<Piece>& pieces, int l,
-                                   int i, int n, Vec2 u);
+        LeavingPlace leaving_place(const PatchSet& patches, const std::vector<Piece>& pieces, int l, int i, int n,
+                                   Vec2 u);
 
     }  // namespace detail
 

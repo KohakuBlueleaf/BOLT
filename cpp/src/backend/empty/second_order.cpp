@@ -49,10 +49,10 @@ namespace bolt {
 
     }  // namespace
 
-    std::vector<std::array<Real, 3>> second_order_correction(
-        const Interface& itf, const EmptyTable& table,
-        const std::vector<std::array<Real, 3>>& out_flux, const std::vector<char>* dark,
-        BoundaryCorrection* boundary) {
+    std::vector<std::array<Real, 3>> second_order_correction(const Interface& itf, const EmptyTable& table,
+                                                             const std::vector<std::array<Real, 3>>& out_flux,
+                                                             const std::vector<char>* dark,
+                                                             BoundaryCorrection* boundary) {
         if (boundary) {
             *boundary = {};
         }
@@ -109,8 +109,8 @@ namespace bolt {
                 for (const Neighbour& nb : neighbours[static_cast<std::size_t>(p)]) {
                     const PositionPiece& q = itf.pieces[static_cast<std::size_t>(nb.piece)];
                     if (itf.parts[static_cast<std::size_t>(q.part)].shared || q.part != piece.part ||
-                        (q.iu == piece.iu && q.iv == piece.iv) ||
-                        !(retained(itf.entry(nb.piece, SIDE_OUT, k)) > 0) || is_dark(itf.entry(nb.piece, SIDE_OUT, k)) != dark_here) {
+                        (q.iu == piece.iu && q.iv == piece.iv) || !(retained(itf.entry(nb.piece, SIDE_OUT, k)) > 0) ||
+                        is_dark(itf.entry(nb.piece, SIDE_OUT, k)) != dark_here) {
                         continue;
                     }
                     const Vec2 d = shape[static_cast<std::size_t>(nb.piece)].centre - me.centre;
@@ -147,7 +147,7 @@ namespace bolt {
                             const Real disc = std::sqrt(std::max<Real>(0.0, half * half - det));
                             const Real lambda = half + disc;
                             Vec2 v = std::abs(axy) > 0.0 ? Vec2{lambda - ayy, axy}
-                                                          : (axx >= ayy ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0});
+                                                         : (axx >= ayy ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0});
                             const Real norm = std::sqrt(v.x * v.x + v.y * v.y);
                             if (norm > 0.0 && lambda > 0.0) {
                                 v = (Real(1.0) / norm) * v;
@@ -160,8 +160,10 @@ namespace bolt {
                     const int ku = k % K, kv = k / K;
                     const auto difference = [&](bool lower, bool upper, int step) -> Real {
                         // (a direction square of the other kind of light is no neighbour either)
-                        lower = lower && retained(itf.entry(p, SIDE_OUT, k - step)) > 0 && is_dark(itf.entry(p, SIDE_OUT, k - step)) == dark_here;
-                        upper = upper && retained(itf.entry(p, SIDE_OUT, k + step)) > 0 && is_dark(itf.entry(p, SIDE_OUT, k + step)) == dark_here;
+                        lower = lower && retained(itf.entry(p, SIDE_OUT, k - step)) > 0 &&
+                                is_dark(itf.entry(p, SIDE_OUT, k - step)) == dark_here;
+                        upper = upper && retained(itf.entry(p, SIDE_OUT, k + step)) > 0 &&
+                                is_dark(itf.entry(p, SIDE_OUT, k + step)) == dark_here;
                         if (lower) {
                             widen_range(here, radiance(p, k - step, ch), !upper, &lowest, &highest);
                         }
@@ -187,7 +189,7 @@ namespace bolt {
                     // within [lowest, highest], the values of the entry and its neighbours (the
                     // monotone limiter: a jump of the light is cut, it is the lines' work).
                     Real spread = std::abs(gc[0]) * me.reach.x + std::abs(gc[1]) * me.reach.y +
-                                        Real(0.5) * (std::abs(gc[2]) + std::abs(gc[3])) * h;
+                                  Real(0.5) * (std::abs(gc[2]) + std::abs(gc[3])) * h;
                     if (!table.lines_moment.empty()) {
                         for (std::size_t axis = 0; axis < 4; ++axis) {
                             spread += std::abs(gc[axis] * table.lines_moment[static_cast<std::size_t>(out)][axis]);

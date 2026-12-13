@@ -23,8 +23,7 @@ namespace bolt {
             }
         }
         if (found) {
-            const FaceGeometry& face =
-                geometry.faces[static_cast<std::size_t>(out.face)];
+            const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(out.face)];
             out.point = o + out.distance * d;
             out.st = face.coords(out.point);
         }

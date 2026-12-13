@@ -48,8 +48,7 @@ namespace bolt {
                 return {p.x * c - p.y * s, p.x * s + p.y * c, p.z};
             }
 
-            template <class F>
-            Shape map_points(const Shape& s, F f) {
+            template <class F> Shape map_points(const Shape& s, F f) {
                 Shape out = s;
                 for (Shell& sh : out.shells) {
                     for (auto& t : sh.p) {
@@ -75,8 +74,7 @@ namespace bolt {
                 }
                 std::vector<std::array<int, 3>> out;
                 auto inside = [&](Vec2 p, Vec2 a, Vec2 b, Vec2 c) {
-                    return cross(b - a, p - a) >= 0.0 && cross(c - b, p - b) >= 0.0 &&
-                           cross(a - c, p - c) >= 0.0;
+                    return cross(b - a, p - a) >= 0.0 && cross(c - b, p - b) >= 0.0 && cross(a - c, p - c) >= 0.0;
                 };
                 int guard = 0;
                 while (idx.size() > 3 && guard++ < 100000) {
@@ -131,9 +129,7 @@ namespace bolt {
                     Vec3 e[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
                     const Vec3 n = sign * e[a];
                     Vec3 o{}, eu{}, ev{};
-                    auto set = [&](Vec3& v, int axis, Real val) {
-                        (axis == 0 ? v.x : axis == 1 ? v.y : v.z) = val;
-                    };
+                    auto set = [&](Vec3& v, int axis, Real val) { (axis == 0 ? v.x : axis == 1 ? v.y : v.z) = val; };
                     set(o, a, sign > 0 ? hi[a] : lo[a]);
                     set(o, b, lo[b]);
                     set(o, c, lo[c]);
@@ -163,8 +159,8 @@ namespace bolt {
             s.curved = true;
             std::vector<Real> length(profile.size(), 0.0);
             for (std::size_t i = 1; i < profile.size(); ++i) {
-                length[i] = length[i - 1] + std::hypot(profile[i].x - profile[i - 1].x,
-                                                         profile[i].y - profile[i - 1].y);
+                length[i] =
+                    length[i - 1] + std::hypot(profile[i].x - profile[i - 1].x, profile[i].y - profile[i - 1].y);
             }
             const Real total = length.back() > 0.0 ? length.back() : Real(1.0);  // a profile of no length: any
 
@@ -217,9 +213,7 @@ namespace bolt {
                 const Real ct = i == 0 ? Real(1.0) : i == n_lat ? Real(-1.0) : Real(std::cos(th));
                 return c + vec(r * st * std::cos(ph), r * ct, -r * st * std::sin(ph));
             };
-            auto uv = [&](int i, int j) {
-                return Vec2{Real(Real(n_lon - j) / n_lon), Real(Real(i) / n_lat)};
-            };
+            auto uv = [&](int i, int j) { return Vec2{Real(Real(n_lon - j) / n_lon), Real(Real(i) / n_lat)}; };
             for (int j = 0; j < n_lon; ++j) {
                 for (int i = 0; i < n_lat; ++i) {
                     const Vec3 a = ring(i, j), b = ring(i, j + 1), cc = ring(i + 1, j + 1), d = ring(i + 1, j);
@@ -381,8 +375,8 @@ namespace bolt {
 
         LampParts table_lamp() {
             LampParts l;
-            l.body.add(lathe_shell({{0.0, 0.0}, {0.1, 0.0}, {0.1, 0.02}, {0.07, 0.04}, {0.03, 0.06},
-                                    {0.015, 0.08}, {0.0, 0.08}}, 96));
+            l.body.add(lathe_shell(
+                {{0.0, 0.0}, {0.1, 0.0}, {0.1, 0.02}, {0.07, 0.04}, {0.03, 0.06}, {0.015, 0.08}, {0.0, 0.08}}, 96));
             l.body.add(cylinder_shell(0.012, 0.08, 0.34, 32));
             l.shade.add(lathe_shell({{0.17, 0.3}, {0.1, 0.5}, {0.094, 0.5}, {0.164, 0.3}, {0.17, 0.3}}, 128));
             l.bulb.add(sphere_shell(vec(0.0, 0.38, 0.0), 0.04, 32, 64));
@@ -417,9 +411,8 @@ namespace bolt {
             }
             shaft.push_back({0.0, y1});
             const Real n = flutes;
-            c.shaft.add(lathe_shell(shaft, segments, [n](Real phi, Real) {
-                return 1.0 - 0.03 * (0.5 + 0.5 * std::cos(n * phi));
-            }));
+            c.shaft.add(lathe_shell(shaft, segments,
+                                    [n](Real phi, Real) { return 1.0 - 0.03 * (0.5 + 0.5 * std::cos(n * phi)); }));
             return c;
         }
 
@@ -444,7 +437,8 @@ namespace bolt {
         }
 
         Shape urn(int segments) {
-            const std::vector<Vec2> k = {{0.0, 0.09}, {0.12, 0.12}, {0.45, 0.22}, {0.82, 0.08}, {0.93, 0.09}, {1.0, 0.12}};
+            const std::vector<Vec2> k = {{0.0, 0.09},  {0.12, 0.12}, {0.45, 0.22},
+                                         {0.82, 0.08}, {0.93, 0.09}, {1.0, 0.12}};
             return vessel([k](Real t) { return knots(k, t); }, 0.7, 0.012, 96, segments);
         }
 
@@ -504,10 +498,10 @@ namespace bolt {
 
         Shape spanner(Real length) {
             const Real L = length;
-            const std::vector<Vec2> outline = {{0.0, -0.012}, {Real(L - 0.05), -0.012}, {Real(L - 0.04), -0.025},
-                                               {L, -0.025}, {L, -0.008}, {Real(L - 0.025), -0.008},
-                                               {Real(L - 0.025), 0.008}, {L, 0.008}, {L, 0.025},
-                                               {Real(L - 0.04), 0.025}, {Real(L - 0.05), 0.012}, {0.0, 0.012}};
+            const std::vector<Vec2> outline = {
+                {0.0, -0.012}, {Real(L - 0.05), -0.012},  {Real(L - 0.04), -0.025}, {L, -0.025},
+                {L, -0.008},   {Real(L - 0.025), -0.008}, {Real(L - 0.025), 0.008}, {L, 0.008},
+                {L, 0.025},    {Real(L - 0.04), 0.025},   {Real(L - 0.05), 0.012},  {0.0, 0.012}};
             return turned_x(one(extrude_shell(outline, 0.0, 0.008)), -0.5 * PI);
         }
 

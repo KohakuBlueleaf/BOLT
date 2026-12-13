@@ -28,13 +28,16 @@ namespace bolt {
     namespace detail {
 
         // What the callback after the solve needs of the tables: S_x and S_z (without B) over
-        // the arriving states, the patches' measures (Patch::measure: the unknown's basis), and the albedo B holds (the declared measure's). The arrival is not recovered from a deposit by a division: the lamp side and the relation record the light that arrives where they lay it (Receiver::add_incident).
+        // the arriving states, the patches' measures (Patch::measure: the unknown's basis), and the albedo B holds (the
+        // declared measure's). The arrival is not recovered from a deposit by a division: the lamp side and the
+        // relation record the light that arrives where they lay it (Receiver::add_incident).
         struct ArrivalTables {
             int arriving = 0, leaving = 0, in_count = 0;
             std::vector<int> sx_row, sx_col, sz_row, sz_col;
             std::vector<Real> sx_val, sz_val;
-            // By arriving state: the measure of its patch (its AREA; under deposit=weights a uniform side's is the integral of its weight; stored as `area`), the patch's uniform flag, and (uniform)
-            // the albedo B holds, the leaving unknown that is its reverse.
+            // By arriving state: the measure of its patch (its AREA; under deposit=weights a uniform side's is the
+            // integral of its weight; stored as `area`), the patch's uniform flag, and (uniform) the albedo B holds,
+            // the leaving unknown that is its reverse.
             std::vector<Real> area;
             std::vector<char> uniform;
             std::vector<Colour> albedo;
@@ -57,8 +60,7 @@ namespace bolt {
             Real measure_gap = 0.0, measure_gap_mean = 0.0;
         };
 
-        Operator form_operator(const Tau& tau, const PatchSet& patches,
-                               const CellEntries& entries);
+        Operator form_operator(const Tau& tau, const PatchSet& patches, const CellEntries& entries);
 
         // The first number of the cell's tables or blocks that is not finite, named by its table or
         // block and the entry (an in-entry, a leaving state) it belongs to; empty when every number

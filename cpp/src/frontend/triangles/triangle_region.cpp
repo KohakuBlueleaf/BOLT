@@ -30,8 +30,7 @@ namespace bolt {
         // (one side for the whole cell: the largest extent of any face along either of its
         // axes over n; max(1, round(extent / side)) cells along each), its blocked set and
         // its in-plane footprint.
-        CellGeometry region_geometry(const Region& region, Vec3 origin, int n, int K,
-                                     std::vector<ConvexSet> blocked,
+        CellGeometry region_geometry(const Region& region, Vec3 origin, int n, int K, std::vector<ConvexSet> blocked,
                                      std::vector<ConvexSet> footprint) {
             CellGeometry g;
             g.K = K;
@@ -116,9 +115,8 @@ namespace bolt {
                 }
             }
             if (medium) {
-                for (const Real r : {medium->sigma, medium->g, medium->albedo.x,
-                                     medium->albedo.y, medium->albedo.z, medium->emitted.x,
-                                     medium->emitted.y, medium->emitted.z}) {
+                for (const Real r : {medium->sigma, medium->g, medium->albedo.x, medium->albedo.y, medium->albedo.z,
+                                     medium->emitted.x, medium->emitted.y, medium->emitted.z}) {
                     add(bits(r));
                 }
                 add(medium->sharp ? 1 : 0);
@@ -153,8 +151,7 @@ namespace bolt {
 
         // By piece: whether its surface is partly covered (13.5): 2 for an alpha-tested (MASK)
         // surface, whose coverage is 0 or 1 and whose two outcomes lie finer than any entry.
-        static std::vector<char> partial_pieces(const Scene& scene,
-                                                const std::vector<Piece>& pieces) {
+        static std::vector<char> partial_pieces(const Scene& scene, const std::vector<Piece>& pieces) {
             std::vector<char> out;
             for (const Piece& pc : pieces) {
                 const OpacityLaw& law = scene.materials[static_cast<std::size_t>(pc.material)].opacity;
@@ -164,25 +161,18 @@ namespace bolt {
         }
 
         // The coverage of a piece at a point of the cell's frame.
-        static std::function<Real(const Piece&, Vec3)> cover_function(
-            const std::shared_ptr<const Scene>& scene, Vec3 origin) {
-            return [scene, origin](const Piece& pc, Vec3 point) {
-                return coverage_at(*scene, pc, origin, point);
-            };
+        static std::function<Real(const Piece&, Vec3)> cover_function(const std::shared_ptr<const Scene>& scene,
+                                                                      Vec3 origin) {
+            return [scene, origin](const Piece& pc, Vec3 point) { return coverage_at(*scene, pc, origin, point); };
         }
 
-        Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin,
-              CellGeometry geometry, Real tolerance, const Medium* in_region,
-              std::vector<std::vector<BodySection>> in_bodies)
-            : scene(std::move(s)),
-              content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance,
-                      partial_pieces(*scene, pieces), cover_function(scene, origin)),
+        Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin, CellGeometry geometry,
+              Real tolerance, const Medium* in_region, std::vector<std::vector<BodySection>> in_bodies)
+            : scene(std::move(s)), content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance,
+                                           partial_pieces(*scene, pieces), cover_function(scene, origin)),
               emitters(std::make_shared<const EmitterSet>(*scene, content)),
-              medium(in_region ? std::optional<MediumLaw>(medium_law(*in_region,
-                                                                     content.geometry().K))
-                               : std::nullopt),
-              bodies(std::move(in_bodies)),
-              id(content_id(*scene, content, medium)) {
+              medium(in_region ? std::optional<MediumLaw>(medium_law(*in_region, content.geometry().K)) : std::nullopt),
+              bodies(std::move(in_bodies)), id(content_id(*scene, content, medium)) {
             for (const std::vector<BodySection>& face : bodies) {
                 has_bodies = has_bodies || !face.empty();
             }
@@ -207,10 +197,8 @@ namespace bolt {
                     return -1;
                 case Line::Start::LEAVE:
                     if (!is_scatter(line.handle)) {
-                        const Piece& pc =
-                            content.pieces()[static_cast<std::size_t>(piece_of(line.handle))];
-                        if (transmits(surface_kind(
-                                scene->materials[static_cast<std::size_t>(pc.material)])) &&
+                        const Piece& pc = content.pieces()[static_cast<std::size_t>(piece_of(line.handle))];
+                        if (transmits(surface_kind(scene->materials[static_cast<std::size_t>(pc.material)])) &&
                             dot(line.direction, pc.frame.m) < 0.0) {
                             return pc.material;
                         }
@@ -228,22 +216,19 @@ namespace bolt {
             Vec3 start = line.origin;
             switch (line.start) {
                 case Line::Start::ENTER:
-                    start = content.geometry().faces[static_cast<std::size_t>(line.face)].point(
-                        line.st);
+                    start = content.geometry().faces[static_cast<std::size_t>(line.face)].point(line.st);
                     m = content.enter(line.face, line.st, line.direction);
                     break;
                 case Line::Start::LEAVE:
-                    m = is_scatter(line.handle)
-                            ? content.start(line.origin, line.direction)
-                            : content.leave(piece_of(line.handle), line.origin, line.direction);
+                    m = is_scatter(line.handle) ? content.start(line.origin, line.direction)
+                                                : content.leave(piece_of(line.handle), line.origin, line.direction);
                     break;
                 case Line::Start::INSIDE:
                     // A line that starts ON a face (an emitter that lies in it looks out of the
                     // region) goes out by that face at once; it does not meet the surface it
                     // starts from.
-                    m = line.face >= 0
-                            ? content.start_on_face(line.face, line.origin, line.direction)
-                            : content.start(line.origin, line.direction);
+                    m = line.face >= 0 ? content.start_on_face(line.face, line.origin, line.direction)
+                                       : content.start(line.origin, line.direction);
                     break;
             }
             Answer a;
@@ -256,8 +241,7 @@ namespace bolt {
                     a.point = start + flight * line.direction;
                     a.handle = pack_scatter(a.point, line.direction);
                     a.lines = medium->sharp ? 1 : 0;
-                    if (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 ||
-                        medium->emitted.z > 0.0) {
+                    if (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 || medium->emitted.z > 0.0) {
                         a.value = line.weight * medium->emitted;
                     }
                     a.visibility = {a.point, {}, {}, 1, 0};
@@ -284,8 +268,8 @@ namespace bolt {
                     if (has_bodies || line.start == Line::Start::LEAVE) {
                         const int body = body_at_start(line);
                         if (body >= 0) {
-                            a.weight = a.weight * volume_factor(
-                                scene->materials[static_cast<std::size_t>(body)], m.distance);
+                            a.weight =
+                                a.weight * volume_factor(scene->materials[static_cast<std::size_t>(body)], m.distance);
                         }
                     }
                     return a;
@@ -302,9 +286,8 @@ namespace bolt {
             const bool in_body = transmits(surface_kind(mat));
             int chain = 0;
             if (in_body) {
-                const int before = line.start == Line::Start::LEAVE && !is_scatter(line.handle)
-                                       ? chain_of(line.handle)
-                                       : 0;
+                const int before =
+                    line.start == Line::Start::LEAVE && !is_scatter(line.handle) ? chain_of(line.handle) : 0;
                 if (before >= static_cast<int>(numerics().glass_chain_budget)) {
                     a.kind = Answer::Kind::ENDED;
                     a.distance = m.distance;
@@ -315,27 +298,24 @@ namespace bolt {
             }
             a.kind = Answer::Kind::EVENT;
             a.point = m.point;
-            a.handle = pack_surface(pc, m.piece, m.back, m.point, line.direction,
-                                    line.carries == Line::Carries::RADIANCE, m.distance, chain,
-                                    line_layout(mat).straight);
+            a.handle =
+                pack_surface(pc, m.piece, m.back, m.point, line.direction, line.carries == Line::Carries::RADIANCE,
+                             m.distance, chain, line_layout(mat).straight);
             a.lines = event_lines(mat);
             if (mat.emitted.x > 0.0 || mat.emitted.y > 0.0 || mat.emitted.z > 0.0) {
-                a.value = surface_cover(*scene, content.pieces()[static_cast<std::size_t>(m.piece)],
-                                        content.origin(), m.point, m.back) *
+                a.value = surface_cover(*scene, content.pieces()[static_cast<std::size_t>(m.piece)], content.origin(),
+                                        m.point, m.back) *
                           (line.weight * mat.emitted);
             }
             const Frame side = side_frame(pc.frame, m.back);
-            a.visibility = {m.point, side.m, side.m, m.back ? -1 : 1,
-                            static_cast<std::uint64_t>(m.piece)};
+            a.visibility = {m.point, side.m, side.m, m.back ? -1 : 1, static_cast<std::uint64_t>(m.piece)};
             return a;
         }
     };
 
-    TriangleRegion::TriangleRegion(std::shared_ptr<const Scene> scene, int region,
-                                   const std::vector<Piece>& pieces, int n, int K,
-                                   std::vector<ConvexSet> blocked, Real plane_tolerance,
-                                   const Medium* medium,
-                                   std::vector<std::vector<BodySection>> bodies) {
+    TriangleRegion::TriangleRegion(std::shared_ptr<const Scene> scene, int region, const std::vector<Piece>& pieces,
+                                   int n, int K, std::vector<ConvexSet> blocked, Real plane_tolerance,
+                                   const Medium* medium, std::vector<std::vector<BodySection>> bodies) {
         if (n < 1 || K < 1) {
             throw std::invalid_argument("TriangleRegion: n and K are counts of 1 or more");
         }
@@ -345,8 +325,7 @@ namespace bolt {
         }
         const Vec3 origin = r.centre;
         parts_ = std::make_shared<const Parts>(
-            scene, pieces, origin,
-            region_geometry(r, origin, n, K, std::move(blocked), footprints(pieces, r)),
+            scene, pieces, origin, region_geometry(r, origin, n, K, std::move(blocked), footprints(pieces, r)),
             plane_tolerance, medium, std::move(bodies));
     }
 
@@ -409,8 +388,7 @@ namespace bolt {
         }
         for (std::size_t i = 0; i < p->content.pieces().size(); ++i) {
             const Piece& pc = p->content.pieces()[i];
-            c.abilities.triangles.push_back(
-                {pc.p, pc.two_sided, static_cast<std::uint64_t>(i)});
+            c.abilities.triangles.push_back({pc.p, pc.two_sided, static_cast<std::uint64_t>(i)});
             // A partly covered surface (13.5) is lent with its coverage: one constant for a BLEND
             // surface with no texture that passes straight (a line goes on with the share 1 - a),
             // else it varies over the triangle and the map cannot decide it.
@@ -431,8 +409,8 @@ namespace bolt {
             // opacity, no coat; a mirror that reads any of those, a smooth (curved) or a rough
             // one, is answered line by line.
             const Material& m = p->scene->materials[static_cast<std::size_t>(pc.material)];
-            if (m.mirror && !m.gltf && pc.triangle >= 0 && m.base_texture < 0 &&
-                !m.normal.present() && !m.opacity.partial() && !m.coat.present() &&
+            if (m.mirror && !m.gltf && pc.triangle >= 0 && m.base_texture < 0 && !m.normal.present() &&
+                !m.opacity.partial() && !m.coat.present() &&
                 !p->scene->triangles[static_cast<std::size_t>(pc.triangle)].smooth()) {
                 c.abilities.mirrors.push_back({pc.p, m.rho, static_cast<std::uint64_t>(i)});
                 c.abilities.set(Ability::FLAT_MIRRORS);
@@ -455,8 +433,7 @@ namespace bolt {
         // kernel of a scattering is then 0), a surface's kernel is its own.
         c.rays.kernel = [p](const Handle& h, const Toward& to) {
             if (is_scatter(h)) {
-                return p->medium->sharp ? KernelValue{}
-                                        : scatter_kernel(*p->medium, p->content, h, to);
+                return p->medium->sharp ? KernelValue{} : scatter_kernel(*p->medium, p->content, h, to);
             }
             return surface_kernel(met_surface(*p->scene, p->content, h), p->content, to);
         };
@@ -465,25 +442,21 @@ namespace bolt {
             if (!(pass > 0.0)) {
                 return Colour{};
             }
-            const Real t = pass * (p->medium ? transmittance(p->medium->sigma,
-                                                             p->content.length_inside(s))
-                                              : Real(1.0));
+            const Real t =
+                pass * (p->medium ? transmittance(p->medium->sigma, p->content.length_inside(s)) : Real(1.0));
             return Colour{t, t, t};
         };
 
         c.declaration.content = p->id;
         c.declaration.gives = Gives::RAYS_ONLY;
-        c.declaration.premise =
-            "the field part is the framework's builder's, from the ray part";
+        c.declaration.premise = "the field part is the framework's builder's, from the ray part";
         // An event: its ray lines (the law's branches, the coat's lobe, the straight pass of a
         // partly covered surface: line_layout) and the field-law line, which comes after them;
         // the most of any surface of the cell, and of a scattering in its medium (one ray line
         // where the phase lobe is sharp). It writes no row.
         int most = 1;
         for (const Piece& pc : p->content.pieces()) {
-            most = std::max(
-                most,
-                1 + event_lines(p->scene->materials[static_cast<std::size_t>(pc.material)]));
+            most = std::max(most, 1 + event_lines(p->scene->materials[static_cast<std::size_t>(pc.material)]));
         }
         if (p->medium) {
             most = std::max(most, p->medium->sharp ? 2 : 1);

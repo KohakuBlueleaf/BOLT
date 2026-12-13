@@ -96,13 +96,11 @@ namespace bolt {
     }
 
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode) {
-        std::vector<SourceCarrier> out(static_cast<std::size_t>(carrier.count()),
-                                       SourceCarrier::NONE);
+        std::vector<SourceCarrier> out(static_cast<std::size_t>(carrier.count()), SourceCarrier::NONE);
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             const bool field = lamp_detail::field_form(cell);
-            const bool rays = static_cast<bool>(cell.source.emit) ||
-                              static_cast<bool>(cell.source.toward);
+            const bool rays = static_cast<bool>(cell.source.emit) || static_cast<bool>(cell.source.toward);
             SourceCarrier& k = out[static_cast<std::size_t>(c)];
             // The comparison setting moves every source that has a ray form to its lines; the field
             // setting every source that has a field form to the field. By default a source is carried
@@ -115,7 +113,7 @@ namespace bolt {
             } else if (mode == SOURCES_FIELD) {
                 k = field ? SourceCarrier::FIELD : rays ? SourceCarrier::RAYS : SourceCarrier::NONE;
             } else if (field && rays) {
-                k = asks == SourceAsks::RAYS ? SourceCarrier::RAYS
+                k = asks == SourceAsks::RAYS    ? SourceCarrier::RAYS
                     : asks == SourceAsks::PARTS ? SourceCarrier::BOTH
                                                 : SourceCarrier::FIELD;
             } else if (field) {
@@ -131,31 +129,23 @@ namespace bolt {
 
         // The unknown of the assembly's numbering that a vector of a source's field form
         // names; the entries of the cell's own numbering of its IN, OUT or private set.
-        std::size_t field_unknown(const AssembledScene& scene, int cell, const SetId& set,
-                                  int index) {
+        std::size_t field_unknown(const AssembledScene& scene, int cell, const SetId& set, int index) {
             const EntryNumbering& n = scene.numbering;
             int g = -1;
             if (set.kind == SetKind::IN) {
-                g = n.in_global.at(static_cast<std::size_t>(cell))
-                        .at(static_cast<std::size_t>(index));
+                g = n.in_global.at(static_cast<std::size_t>(cell)).at(static_cast<std::size_t>(index));
             } else if (set.kind == SetKind::OUT) {
-                g = n.out_global.at(static_cast<std::size_t>(cell))
-                        .at(static_cast<std::size_t>(index));
+                g = n.out_global.at(static_cast<std::size_t>(cell)).at(static_cast<std::size_t>(index));
             } else if (set.kind == SetKind::PRIVATE) {
                 if (static_cast<std::size_t>(cell) >= n.private_first.size() ||
-                    static_cast<std::size_t>(set.index) >=
-                        n.private_first[static_cast<std::size_t>(cell)].size()) {
-                    throw std::invalid_argument(
-                        "lamp side: a source vector on a private set the scene has not "
-                        "numbered (number_private_unknowns)");
+                    static_cast<std::size_t>(set.index) >= n.private_first[static_cast<std::size_t>(cell)].size()) {
+                    throw std::invalid_argument("lamp side: a source vector on a private set the scene has not "
+                                                "numbered (number_private_unknowns)");
                 }
-                g = n.private_first[static_cast<std::size_t>(cell)]
-                                   [static_cast<std::size_t>(set.index)] +
-                    index;
+                g = n.private_first[static_cast<std::size_t>(cell)][static_cast<std::size_t>(set.index)] + index;
             } else {
-                throw std::invalid_argument(
-                    "lamp side: a source vector is on in-entries, out-entries or a "
-                    "private set");
+                throw std::invalid_argument("lamp side: a source vector is on in-entries, out-entries or a "
+                                            "private set");
             }
             if (g < 0 || g >= n.unknown_count) {
                 throw std::out_of_range("lamp side: a source vector out of range");
@@ -192,7 +182,8 @@ namespace bolt {
                 for (int q = 0; q < K * K; ++q) {
                     const int rev = reversed_square(q, K);
                     const int in = itf.entry(static_cast<int>(p), SIDE_IN, q);
-                    const auto& escape = scene.table.geometric_sink.empty() ? scene.table.sink : scene.table.geometric_sink;
+                    const auto& escape =
+                        scene.table.geometric_sink.empty() ? scene.table.sink : scene.table.geometric_sink;
                     const Real share = escape[static_cast<std::size_t>(itf.entry(static_cast<int>(p), SIDE_OUT, rev))];
                     if (!(share > 0.0)) {
                         continue;
@@ -229,7 +220,7 @@ namespace bolt {
         // pi R^2 / A points, a point's sphere 4 pi R^2 / A, a cone its solid angle's share of
         // that (R the scene's half extent), and never fewer than pencil_lattice_side_min^2 points or
         // more than pencil_lattice_side_max^2.
-        
+
 
         struct PieceScale {
             Real area = 0.0, radius = 0.0;
@@ -254,8 +245,7 @@ namespace bolt {
             }
             PieceScale out;
             if (!areas.empty()) {
-                std::nth_element(areas.begin(), areas.begin() + static_cast<long>(areas.size() / 2),
-                                 areas.end());
+                std::nth_element(areas.begin(), areas.begin() + static_cast<long>(areas.size() / 2), areas.end());
                 out.area = areas[areas.size() / 2];
                 out.radius = 0.5 * length(hi - lo);
             }
@@ -282,8 +272,9 @@ namespace bolt {
             // ONE cap, the side a view: pencil_lattice_side_max squared points a view, so the points
             // of the whole pencil (the views' worth of lattice points it has) at most that times
             // the views (a sphere's cube six, a hemisphere's one whole and four half faces three).
-            const Real views = sp.shape == SourcePencil::Shape::SPHERE ? 6.0
-                               : sp.shape == SourcePencil::Shape::HEMISPHERE ? 3.0 : 1.0;
+            const Real views = sp.shape == SourcePencil::Shape::SPHERE       ? 6.0
+                               : sp.shape == SourcePencil::Shape::HEMISPHERE ? 3.0
+                                                                             : 1.0;
             return std::min(std::max(points, floor_points),
                             views * numerics().pencil_lattice_side_max * numerics().pencil_lattice_side_max);
         }
@@ -353,8 +344,7 @@ namespace bolt {
         }
 
         ImageSet make_images(const Carrier& carrier, const std::vector<LampPencil>& originals,
-                             const std::vector<LampSide::LightMap>& maps, PencilCounts* counts,
-                             std::uint64_t stream) {
+                             const std::vector<LampSide::LightMap>& maps, PencilCounts* counts, std::uint64_t stream) {
             ImageSet set;
             set.skips.resize(maps.size());
             struct World {
@@ -447,10 +437,12 @@ namespace bolt {
                     img.power = Colour{met_power.x * w.rho.x, met_power.y * w.rho.y, met_power.z * w.rho.z};
                     img.border = true;
                     const std::uint64_t id = static_cast<std::uint64_t>(originals.size() + set.maps.size());
-                    img.shift_a = 2.0 * keyed_uniform(stream, static_cast<std::uint64_t>(lp.cell), id,
-                                                      PURPOSE_PENCIL_SHIFT_A) - 1.0;
-                    img.shift_b = 2.0 * keyed_uniform(stream, static_cast<std::uint64_t>(lp.cell), id,
-                                                      PURPOSE_PENCIL_SHIFT_B) - 1.0;
+                    img.shift_a =
+                        2.0 * keyed_uniform(stream, static_cast<std::uint64_t>(lp.cell), id, PURPOSE_PENCIL_SHIFT_A) -
+                        1.0;
+                    img.shift_b =
+                        2.0 * keyed_uniform(stream, static_cast<std::uint64_t>(lp.cell), id, PURPOSE_PENCIL_SHIFT_B) -
+                        1.0;
                     Pencil ip = make_pencil(img);
                     // The points that carry light: the line crosses the piece's triangle ahead of
                     // its start, at a point the original pencil sees.
@@ -488,23 +480,24 @@ namespace bolt {
                         continue;
                     }
                     const PencilClip clip{w.p[0], n};
-                    auto made = std::make_unique<PencilMap>(
-                        make_map(carrier, ip, PencilMode::RASTER, counts, true, &clip));
+                    auto made =
+                        std::make_unique<PencilMap>(make_map(carrier, ip, PencilMode::RASTER, counts, true, &clip));
                     // The faces the lines crossed before the plane are not the lines' (they are in
                     // the image space): their crossings are dropped.
-                    for (std::size_t vw = 0; vw < made->pencil.views.size() && vw < made->crossing_first.size();
-                         ++vw) {
+                    for (std::size_t vw = 0; vw < made->pencil.views.size() && vw < made->crossing_first.size(); ++vw) {
                         const PencilView& v = made->pencil.views[vw];
                         std::vector<int> first(made->crossing_first[vw].size(), 0);
                         std::vector<PencilCrossing> list;
-                        const std::size_t points = static_cast<std::size_t>(v.width) * static_cast<std::size_t>(v.height);
+                        const std::size_t points =
+                            static_cast<std::size_t>(v.width) * static_cast<std::size_t>(v.height);
                         for (std::size_t point = 0; point < points; ++point) {
                             first[point] = static_cast<int>(list.size());
                             const int i = static_cast<int>(point % static_cast<std::size_t>(v.width)),
                                       j = static_cast<int>(point / static_cast<std::size_t>(v.width));
                             const Real denominator = dot(v.direction(i, j), n);
                             const Real t = denominator > 1e-12 ? dot(w.p[0] - v.start(i, j), n) / denominator : 0.0;
-                            for (int k = made->crossing_first[vw][point]; k < made->crossing_first[vw][point + 1]; ++k) {
+                            for (int k = made->crossing_first[vw][point]; k < made->crossing_first[vw][point + 1];
+                                 ++k) {
                                 const PencilCrossing& c = made->crossing_list[vw][static_cast<std::size_t>(k)];
                                 if (c.distance > t) {
                                     list.push_back(c);
@@ -543,8 +536,8 @@ namespace bolt {
         // cell record, an upper bound: the cell records of the bands no triangle reaches are not
         // made), the largest of them, and, where the side is doubled (the comparison setting), the
         // old and the new map of the largest pencil held together. Nothing is lowered.
-        void announce_maps(const char* what, const std::vector<PencilDescription>& descriptions,
-                           bool doubling, int cap, int carrier_cells) {
+        void announce_maps(const char* what, const std::vector<PencilDescription>& descriptions, bool doubling, int cap,
+                           int carrier_cells) {
             const double per_point = static_cast<double>(sizeof(PencilHit) + sizeof(PencilCell));
             const auto points_of = [](PencilDescription d) {
                 d.border = true;
@@ -626,10 +619,9 @@ namespace bolt {
         // measure E_eff, f_S and f_stay; the lamp end of N = lines_a_entry E_eff / (f_S
         // f_stay) lines is made when no pilot has that many; the work of the pilots is added to
         // the ledger's counts (pilot_lines).
-        LampSide lamp_side_by_rule(const Carrier& carrier, const AssembledScene& scene,
-                                   const LampCounts& counts, const std::vector<LampPencil>& pencils,
-                                   const Channels* channels, const std::vector<Real>* receiver,
-                                   const std::vector<Real>* fine) {
+        LampSide lamp_side_by_rule(const Carrier& carrier, const AssembledScene& scene, const LampCounts& counts,
+                                   const std::vector<LampPencil>& pencils, const Channels* channels,
+                                   const std::vector<Real>* receiver, const std::vector<Real>* fine) {
             // The channels once for every lamp end of the rule.
             std::unique_ptr<Channels> own_channels;
             if (!channels) {
@@ -637,8 +629,7 @@ namespace bolt {
                 channels = own_channels.get();
             }
             LampCounts c = counts;
-            long n = static_cast<long>(counts.lines_a_entry) * counts.direction_side *
-                     counts.direction_side;
+            long n = static_cast<long>(counts.lines_a_entry) * counts.direction_side * counts.direction_side;
             LampLedger work;
             PencilCounts work_maps;
             long pilots = 0;
@@ -647,15 +638,13 @@ namespace bolt {
                 c.lines = n;
                 // A pilot is few lines: its lattice's first meetings are made by lines (a
                 // triangle map is not made for a pilot: it costs the same whatever the lattice).
-                c.pencil_first = counts.pencil_first == PencilFirst::RASTER ? PencilFirst::LINES
-                                                                            : counts.pencil_first;
+                c.pencil_first = counts.pencil_first == PencilFirst::RASTER ? PencilFirst::LINES : counts.pencil_first;
                 LampSide side = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
                 const RuleNumbers r = rule_numbers(side);
                 // A pilot's maps are by lines; the side returned has its maps by raster when the run
                 // asks for raster (nothing is traced twice that the raster gives).
                 const auto by_raster = [&](LampSide& made) {
-                    if (counts.pencil_first == PencilFirst::RASTER &&
-                        c.pencil_first != PencilFirst::RASTER) {
+                    if (counts.pencil_first == PencilFirst::RASTER && c.pencil_first != PencilFirst::RASTER) {
                         work.add_work(made.ledger);
                         work_maps.add(made.map_counts);
                         pilots += made.ledger.lines;
@@ -714,27 +703,23 @@ namespace bolt {
 
     }  // namespace
 
-    LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
-                       const LampCounts& counts, const std::vector<LampPencil>& pencils,
-                       const Channels* given_channels, const std::vector<Real>* receiver,
-                       const std::vector<Real>* fine) {
+    LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene, const LampCounts& counts,
+                       const std::vector<LampPencil>& pencils, const Channels* given_channels,
+                       const std::vector<Real>* receiver, const std::vector<Real>* fine) {
         if (counts.lines == 0 && counts.lines_a_entry >= 1 && counts.direction_side >= 1) {
             return lamp_side_by_rule(carrier, scene, counts, pencils, given_channels, receiver, fine);
         }
-        if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 ||
-            counts.max_steps < 1 || counts.sequence_length < 0) {
-            throw std::invalid_argument(
-                "lamp side: lines, direction_side, max_events and max_steps are counts "
-                "of 1 or more, sequence_length of 0 or more");
+        if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 || counts.max_steps < 1 ||
+            counts.sequence_length < 0) {
+            throw std::invalid_argument("lamp side: lines, direction_side, max_events and max_steps are counts "
+                                        "of 1 or more, sequence_length of 0 or more");
         }
         if (static_cast<std::size_t>(carrier.count()) != scene.cell_entries.size()) {
-            throw std::invalid_argument(
-                "lamp side: the scene was assembled from another list of cells");
+            throw std::invalid_argument("lamp side: the scene was assembled from another list of cells");
         }
         const std::size_t unknowns = static_cast<std::size_t>(scene.numbering.unknown_count);
         LampSide out;
-        const std::vector<SourceCarrier> carriers =
-            source_carriers(carrier, counts.field_sources);
+        const std::vector<SourceCarrier> carriers = source_carriers(carrier, counts.field_sources);
         out.carriers = carriers;
         out.S.assign(unknowns, Colour{});
         out.laid_in.assign(unknowns, Colour{});
@@ -752,8 +737,7 @@ namespace bolt {
             }
             for (const SourceVector& v : cell.source.field) {
                 for (std::size_t i = 0; i < v.values.size(); ++i) {
-                    const std::size_t g =
-                        field_unknown(scene, c, v.set, static_cast<int>(i));
+                    const std::size_t g = field_unknown(scene, c, v.set, static_cast<int>(i));
                     if (v.set.kind == SetKind::IN) {
                         out.laid_in[g] = out.laid_in[g] + v.values[i];
                         out.ledger.laid_in = out.ledger.laid_in + v.values[i];
@@ -779,13 +763,12 @@ namespace bolt {
             own_channels = std::make_unique<Channels>(carrier, scene);
         }
         const Channels& channels = given_channels ? *given_channels : *own_channels;
-        std::vector<std::unique_ptr<EntryLocator>> locators(
-            static_cast<std::size_t>(carrier.count()));
+        std::vector<std::unique_ptr<EntryLocator>> locators(static_cast<std::size_t>(carrier.count()));
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             if (cell.geometry.has_region()) {
-                locators[static_cast<std::size_t>(c)] = std::make_unique<EntryLocator>(
-                    cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
+                locators[static_cast<std::size_t>(c)] =
+                    std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
             }
         }
 
@@ -824,8 +807,8 @@ namespace bolt {
             }
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
-                if (covered[static_cast<std::size_t>(c)] || cell.source.pencils.empty() ||
-                    !cell.source.emit || !carries_rays(carriers[static_cast<std::size_t>(c)])) {
+                if (covered[static_cast<std::size_t>(c)] || cell.source.pencils.empty() || !cell.source.emit ||
+                    !carries_rays(carriers[static_cast<std::size_t>(c)])) {
                     continue;
                 }
                 rest_only[static_cast<std::size_t>(c)] = 1;
@@ -872,8 +855,7 @@ namespace bolt {
         };
         std::vector<Lattice> lattices;
         if (use_pencils) {
-            const PencilMode mode =
-                counts.pencil_first == PencilFirst::RASTER ? PencilMode::RASTER : PencilMode::LINES;
+            const PencilMode mode = counts.pencil_first == PencilFirst::RASTER ? PencilMode::RASTER : PencilMode::LINES;
             // What the maps make of the carrier alone is made once for all of them.
             PencilWork work;
             if (mode == PencilMode::RASTER) {
@@ -888,9 +870,8 @@ namespace bolt {
                 LampPencil& lp = all_pencils[q];
                 if (lp.cell < 0 || lp.cell >= carrier.count() ||
                     !carries_rays(carriers[static_cast<std::size_t>(lp.cell)])) {
-                    throw std::invalid_argument(
-                        "lamp side: a pencil names a cell whose source is not in the RAYS "
-                        "carrier");
+                    throw std::invalid_argument("lamp side: a pencil names a cell whose source is not in the RAYS "
+                                                "carrier");
                 }
                 // EVERY PENCIL IS OFFSET BY A KEY: its lattice is shifted along both coordinates
                 // by a fraction of half a cell keyed by (stream, cell, pencil), and has one more
@@ -898,11 +879,11 @@ namespace bolt {
                 // their cells on the same places and an edge is aliased the same way by none.
                 lp.pencil.border = true;
                 lp.pencil.shift_a = 2.0 * keyed_uniform(counts.stream, static_cast<std::uint64_t>(lp.cell),
-                                                        static_cast<std::uint64_t>(q),
-                                                        PURPOSE_PENCIL_SHIFT_A) - 1.0;
+                                                        static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_A) -
+                                    1.0;
                 lp.pencil.shift_b = 2.0 * keyed_uniform(counts.stream, static_cast<std::uint64_t>(lp.cell),
-                                                        static_cast<std::uint64_t>(q),
-                                                        PURPOSE_PENCIL_SHIFT_B) - 1.0;
+                                                        static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_B) -
+                                    1.0;
                 PencilMap map = make_map(carrier, make_pencil(lp.pencil), mode, &out.map_counts, true, nullptr, &work);
                 // THE LATTICE'S SIDE FOLLOWS WHAT THE PENCIL SEES: from the side the rule of 6.6
                 // gives (the lower bound) the side is doubled while the share of boundary cells
@@ -925,9 +906,9 @@ namespace bolt {
         if (use_pencils && counts.pencil_first == PencilFirst::RASTER) {
             images = make_images(carrier, all_pencils, out.light_maps, &out.map_counts, counts.stream);
         }
-        const std::vector<lamp_detail::SourcePlan> plans = lamp_detail::plan_sources(
-            carrier, counts.lines, counts.direction_side, &carriers,
-            use_pencils ? &covered : nullptr, use_pencils ? &rest_only : nullptr);
+        const std::vector<lamp_detail::SourcePlan> plans =
+            lamp_detail::plan_sources(carrier, counts.lines, counts.direction_side, &carriers,
+                                      use_pencils ? &covered : nullptr, use_pencils ? &rest_only : nullptr);
         long total = 0;
         for (const lamp_detail::SourcePlan& p : plans) {
             total += p.of;
@@ -978,150 +959,143 @@ namespace bolt {
         // fourth; a bundle of fewer than four lines whole), so that no bundle is unseen.
         const auto follow_block = [&](lamp_detail::Follower& follower, long block,
                                       std::vector<lamp_detail::EventRecord>* events) {
-                    const long end = std::min(total, (block + 1) * lamp_detail::BLOCK_LINES);
-                    std::size_t s = 0, q = 0;
-                    for (long g = block * lamp_detail::BLOCK_LINES; g < end; ++g) {
-                        if (g >= ordinary) {
-                            // A lattice point of a pencil: its first segment is the map's.
-                            while (g >= lattices[q].first + lattices[q].points) {
-                                ++q;
-                            }
-                            const Lattice& l = lattices[q];
-                            const long k = g - l.first;
-                            std::size_t view = l.view_first.size() - 1;
-                            while (l.view_first[view] > k) {
-                                --view;
-                            }
-                            const PencilView& v = l.map->pencil.views[view];
-                            const long local = k - l.view_first[view];
-                            const int i = static_cast<int>(local % v.width),
-                                      j = static_cast<int>(local / v.width);
-                            if (events != nullptr && l.points >= 4 && (i % 2 != 0 || j % 2 != 0)) {
-                                continue;
-                            }
-                            const Colour raw = pencil_point_power(*l.description, v, i, j);
-                            const Colour power{raw.x * l.scale.x, raw.y * l.scale.y, raw.z * l.scale.z};
-                            if (!(power.x > 0.0 || power.y > 0.0 || power.z > 0.0)) {
-                                // A lattice point that carries no light is no line.
-                                continue;
-                            }
-                            const PencilHit& hit = l.map->at(view, i, j);
-                            bool skip = false;
-                            Colour skip_reflectance{};
-                            if (!l.image && q < images.skips.size() && hit.kind != PencilHit::Kind::NONE &&
-                                hit.cell >= 0 && hit.key_known) {
-                                const auto found = images.skips[q].find({hit.cell, hit.key});
-                                if (found != images.skips[q].end()) {
-                                    skip = true;
-                                    skip_reflectance = found->second;
-                                }
-                            }
-                            if (skip) {
-                                // A flat mirror piece with an image pencil: the image's lines
-                                // carry what it reflects; the line is booked, what the mirror
-                                // absorbs of it (1 - reflectance) is its share of the emission.
-                                follower.book_mirror_skip(power, skip_reflectance);
-                                continue;
-                            }
-                            int hit_cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
-                            if (hit_cell >= 0 &&
-                                !carrier.cell(hit_cell).geometry.has_region()) {
-                                hit_cell = -1;
-                            }
-                            // The key of a lattice's line: the stream, the cell, the lattice (several
-                            // pencils of one cell, and the cell's ordinary lines, never share a key)
-                            // and the point.
-                            const std::uint64_t line_key =
-                                mix64(mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
-                                            (0x70656e63696cULL + static_cast<std::uint64_t>(q))) ^
-                                      static_cast<std::uint64_t>(k));
-                            if (events) {
-                                follower.record_events(events, l.cell);
-                            }
-                            // The lines of the lattice as functions of its coordinates, and the cell this
-                            // line stands for (its rectangle of lattice coordinates, cut to the face): the
-                            // quad (A5) and the footprint (the line's beam) are of that cell.
-                            const lamp_detail::LatticeLines lattice_lines{
-                                [&v](Real a, Real b) { return std::make_pair(v.start(a, b), v.direction(a, b)); },
-                                [&v](Real a, Real b) {
-                                    return v.kind == PencilKind::PERSPECTIVE
-                                               ? std::pow(dot(v.direction(a, b), v.forward), 3.0)
-                                               : Real(1.0);
-                                },
-                                [&carrier, &l, &v, view](Vec3 origin) {
-                                    return v.kind == PencilKind::PERSPECTIVE
-                                               ? (view < l.map->origin_cell.size() ? l.map->origin_cell[view] : -1)
-                                               : carrier.inside(origin);
-                                },
-                                [&v](Real a0, Real a1, Real b0, Real b1) {
-                                    // THE BEAM of the cell: a parallel pencil's cell is the parallelogram of its
-                                    // two half sides across the lines, constant along them; a point pencil's
-                                    // is nothing at its origin and grows with the distance by the angular
-                                    // cell (the change of the unit direction across the cell, taken
-                                    // perpendicular to the cell's central direction).
-                                    lamp_detail::LatticeBeam beam;
-                                    if (v.kind == PencilKind::PARALLEL) {
-                                        beam.u = (a1 - a0) * v.ax;
-                                        beam.v = (b1 - b0) * v.ay;
-                                    } else {
-                                        const Real am = 0.5 * (a0 + a1), bm = 0.5 * (b0 + b1);
-                                        const Vec3 centre = v.direction(am, bm);
-                                        const Vec3 du = v.direction(a1, bm) - v.direction(a0, bm);
-                                        const Vec3 dv = v.direction(am, b1) - v.direction(am, b0);
-                                        beam.growth_u = du - dot(du, centre) * centre;
-                                        beam.growth_v = dv - dot(dv, centre) * centre;
-                                    }
-                                    return beam;
-                                }};
-                            const Real ca = v.coord_a(static_cast<Real>(i)), cb = v.coord_b(static_cast<Real>(j));
-                            const Real cell_a0 = std::max(ca - v.half_a(), Real(-1.0)),
-                                       cell_a1 = std::min(ca + v.half_a(), Real(1.0)),
-                                       cell_b0 = std::max(cb - v.half_b(), v.b_lo),
-                                       cell_b1 = std::min(cb + v.half_b(), v.b_hi);
-                            const lamp_detail::LatticeBeam cell_beam = lattice_lines.beam(cell_a0, cell_a1, cell_b0, cell_b1);
-                            // A5 (7.2): a lattice cell whose centre line turns before it lands is
-                            // laid over the quad of its four corners' landing points.
-                            Real limit = -1.0;
-                            bool laid = false;
-                            if (numerics().quad_split_depth >= 0.0) {
-                                laid = follower.lay_lattice_cell(
-                                    l.cell, power, line_key, lattice_lines, cell_a0, cell_a1, cell_b0, cell_b1,
-                                    hit_cell, v.start(i, j), v.direction(i, j), &limit);
-                            }
-                            if (!laid) {
-                                limit = follower.follow_hit(l.cell, power, v.start(i, j), v.direction(i, j),
-                                                            hit_cell, line_key, &cell_beam);
-                            }
-                            if (limit >= 0.0 && view < l.map->crossing_first.size()) {
-                                // The faces the line crossed before it met what it met.
-                                const std::vector<int>& first = l.map->crossing_first[view];
-                                const std::vector<PencilCrossing>& list = l.map->crossing_list[view];
-                                const std::size_t point = static_cast<std::size_t>(local);
-                                follower.cross_first(list.data() + first[point],
-                                                     list.data() + first[point + 1], hit_cell,
-                                                     limit, v.direction(i, j), power);
-                            }
-                            continue;
-                        }
-                        while (g >= plans[s].first + plans[s].of) {
-                            ++s;
-                        }
-                        const lamp_detail::SourcePlan& plan = plans[s];
-                        const long k = g - plan.first;
-                        if (events != nullptr && plan.of >= 4 && k % 4 != 0) {
-                            continue;
-                        }
-                        const Line line = lamp_detail::source_line(
-                            carrier.cell(plan.cell), plan, k, counts.direction_side,
-                            counts.stream);
-                        if (events) {
-                            follower.record_events(events, plan.cell);
-                        }
-                        follower.follow(plan.cell, line,
-                                        mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(
-                                                                         plan.cell)) ^
-                                              static_cast<std::uint64_t>(k)));
+            const long end = std::min(total, (block + 1) * lamp_detail::BLOCK_LINES);
+            std::size_t s = 0, q = 0;
+            for (long g = block * lamp_detail::BLOCK_LINES; g < end; ++g) {
+                if (g >= ordinary) {
+                    // A lattice point of a pencil: its first segment is the map's.
+                    while (g >= lattices[q].first + lattices[q].points) {
+                        ++q;
                     }
+                    const Lattice& l = lattices[q];
+                    const long k = g - l.first;
+                    std::size_t view = l.view_first.size() - 1;
+                    while (l.view_first[view] > k) {
+                        --view;
+                    }
+                    const PencilView& v = l.map->pencil.views[view];
+                    const long local = k - l.view_first[view];
+                    const int i = static_cast<int>(local % v.width), j = static_cast<int>(local / v.width);
+                    if (events != nullptr && l.points >= 4 && (i % 2 != 0 || j % 2 != 0)) {
+                        continue;
+                    }
+                    const Colour raw = pencil_point_power(*l.description, v, i, j);
+                    const Colour power{raw.x * l.scale.x, raw.y * l.scale.y, raw.z * l.scale.z};
+                    if (!(power.x > 0.0 || power.y > 0.0 || power.z > 0.0)) {
+                        // A lattice point that carries no light is no line.
+                        continue;
+                    }
+                    const PencilHit& hit = l.map->at(view, i, j);
+                    bool skip = false;
+                    Colour skip_reflectance{};
+                    if (!l.image && q < images.skips.size() && hit.kind != PencilHit::Kind::NONE && hit.cell >= 0 &&
+                        hit.key_known) {
+                        const auto found = images.skips[q].find({hit.cell, hit.key});
+                        if (found != images.skips[q].end()) {
+                            skip = true;
+                            skip_reflectance = found->second;
+                        }
+                    }
+                    if (skip) {
+                        // A flat mirror piece with an image pencil: the image's lines
+                        // carry what it reflects; the line is booked, what the mirror
+                        // absorbs of it (1 - reflectance) is its share of the emission.
+                        follower.book_mirror_skip(power, skip_reflectance);
+                        continue;
+                    }
+                    int hit_cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
+                    if (hit_cell >= 0 && !carrier.cell(hit_cell).geometry.has_region()) {
+                        hit_cell = -1;
+                    }
+                    // The key of a lattice's line: the stream, the cell, the lattice (several
+                    // pencils of one cell, and the cell's ordinary lines, never share a key)
+                    // and the point.
+                    const std::uint64_t line_key =
+                        mix64(mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(l.cell)) ^
+                                    (0x70656e63696cULL + static_cast<std::uint64_t>(q))) ^
+                              static_cast<std::uint64_t>(k));
+                    if (events) {
+                        follower.record_events(events, l.cell);
+                    }
+                    // The lines of the lattice as functions of its coordinates, and the cell this
+                    // line stands for (its rectangle of lattice coordinates, cut to the face): the
+                    // quad (A5) and the footprint (the line's beam) are of that cell.
+                    const lamp_detail::LatticeLines lattice_lines{
+                        [&v](Real a, Real b) { return std::make_pair(v.start(a, b), v.direction(a, b)); },
+                        [&v](Real a, Real b) {
+                            return v.kind == PencilKind::PERSPECTIVE ? std::pow(dot(v.direction(a, b), v.forward), 3.0)
+                                                                     : Real(1.0);
+                        },
+                        [&carrier, &l, &v, view](Vec3 origin) {
+                            return v.kind == PencilKind::PERSPECTIVE
+                                       ? (view < l.map->origin_cell.size() ? l.map->origin_cell[view] : -1)
+                                       : carrier.inside(origin);
+                        },
+                        [&v](Real a0, Real a1, Real b0, Real b1) {
+                            // THE BEAM of the cell: a parallel pencil's cell is the parallelogram of its
+                            // two half sides across the lines, constant along them; a point pencil's
+                            // is nothing at its origin and grows with the distance by the angular
+                            // cell (the change of the unit direction across the cell, taken
+                            // perpendicular to the cell's central direction).
+                            lamp_detail::LatticeBeam beam;
+                            if (v.kind == PencilKind::PARALLEL) {
+                                beam.u = (a1 - a0) * v.ax;
+                                beam.v = (b1 - b0) * v.ay;
+                            } else {
+                                const Real am = 0.5 * (a0 + a1), bm = 0.5 * (b0 + b1);
+                                const Vec3 centre = v.direction(am, bm);
+                                const Vec3 du = v.direction(a1, bm) - v.direction(a0, bm);
+                                const Vec3 dv = v.direction(am, b1) - v.direction(am, b0);
+                                beam.growth_u = du - dot(du, centre) * centre;
+                                beam.growth_v = dv - dot(dv, centre) * centre;
+                            }
+                            return beam;
+                        }};
+                    const Real ca = v.coord_a(static_cast<Real>(i)), cb = v.coord_b(static_cast<Real>(j));
+                    const Real cell_a0 = std::max(ca - v.half_a(), Real(-1.0)),
+                               cell_a1 = std::min(ca + v.half_a(), Real(1.0)),
+                               cell_b0 = std::max(cb - v.half_b(), v.b_lo), cell_b1 = std::min(cb + v.half_b(), v.b_hi);
+                    const lamp_detail::LatticeBeam cell_beam = lattice_lines.beam(cell_a0, cell_a1, cell_b0, cell_b1);
+                    // A5 (7.2): a lattice cell whose centre line turns before it lands is
+                    // laid over the quad of its four corners' landing points.
+                    Real limit = -1.0;
+                    bool laid = false;
+                    if (numerics().quad_split_depth >= 0.0) {
+                        laid =
+                            follower.lay_lattice_cell(l.cell, power, line_key, lattice_lines, cell_a0, cell_a1, cell_b0,
+                                                      cell_b1, hit_cell, v.start(i, j), v.direction(i, j), &limit);
+                    }
+                    if (!laid) {
+                        limit = follower.follow_hit(l.cell, power, v.start(i, j), v.direction(i, j), hit_cell, line_key,
+                                                    &cell_beam);
+                    }
+                    if (limit >= 0.0 && view < l.map->crossing_first.size()) {
+                        // The faces the line crossed before it met what it met.
+                        const std::vector<int>& first = l.map->crossing_first[view];
+                        const std::vector<PencilCrossing>& list = l.map->crossing_list[view];
+                        const std::size_t point = static_cast<std::size_t>(local);
+                        follower.cross_first(list.data() + first[point], list.data() + first[point + 1], hit_cell,
+                                             limit, v.direction(i, j), power);
+                    }
+                    continue;
+                }
+                while (g >= plans[s].first + plans[s].of) {
+                    ++s;
+                }
+                const lamp_detail::SourcePlan& plan = plans[s];
+                const long k = g - plan.first;
+                if (events != nullptr && plan.of >= 4 && k % 4 != 0) {
+                    continue;
+                }
+                const Line line =
+                    lamp_detail::source_line(carrier.cell(plan.cell), plan, k, counts.direction_side, counts.stream);
+                if (events) {
+                    follower.record_events(events, plan.cell);
+                }
+                follower.follow(plan.cell, line,
+                                mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(plan.cell)) ^
+                                      static_cast<std::uint64_t>(k)));
+            }
         };
         // THE EVENT'S SHARE BY NEED (6.5): an event with a row is field and rays at once, and the share
         // of its field-law line that goes on as a line is the exit's rule (ray_share) applied to the
@@ -1235,9 +1209,9 @@ namespace bolt {
         // The stages (6.6): every stopped line is shared by ray_share, the beam one source's
         // lines of the stage in an out-entry: (1 - r) w is laid on the out-entry (S), r w goes
         // on as the line to its next exit after a field-law event, the next stage.
-        const std::vector<std::unique_ptr<SubCells>> sub =
-            counts.share == ShareSetting::NEEDED ? lamp_detail::make_sub_cells(carrier, scene)
-                                                   : std::vector<std::unique_ptr<SubCells>>{};
+        const std::vector<std::unique_ptr<SubCells>> sub = counts.share == ShareSetting::NEEDED
+                                                               ? lamp_detail::make_sub_cells(carrier, scene)
+                                                               : std::vector<std::unique_ptr<SubCells>>{};
         // The landing rule (5.2): where an exit line lands one step on, and the fine content there.
         std::unique_ptr<Lander> landing;
         if (counts.share == ShareSetting::NEEDED && fine) {
@@ -1359,8 +1333,7 @@ namespace bolt {
     std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
                                                     const LampCounts& counts,
                                                     const std::vector<SourceCarrier>& carriers,
-                                                    std::vector<LampSide::LightMap> lamp_maps,
-                                                    PencilCounts* made) {
+                                                    std::vector<LampSide::LightMap> lamp_maps, PencilCounts* made) {
         const PieceScale pieces = piece_scale(scene);
         const int cap = static_cast<int>(numerics().pencil_lattice_side_max);
         PencilWork work;
@@ -1386,8 +1359,8 @@ namespace bolt {
                     if (by_source.count({c, q}) != 0 || k == SourceCarrier::NONE) {
                         continue;
                     }
-                    descriptions.push_back(describe_pencil(
-                        sp, std::min(cap, pencil_size(sp, pencil_points_to_resolve(sp, pieces)))));
+                    descriptions.push_back(
+                        describe_pencil(sp, std::min(cap, pencil_size(sp, pencil_points_to_resolve(sp, pieces)))));
                 }
             }
             if (!descriptions.empty()) {
@@ -1418,14 +1391,17 @@ namespace bolt {
                 world.origin = cell.placement.to_world(sp.origin);
                 world.centre = cell.placement.to_world(sp.centre);
                 world.axis = cell.placement.to_world_direction(sp.axis);
-                PencilDescription d = describe_pencil(
-                    world, std::min(cap, pencil_size(sp, pencil_points_to_resolve(sp, pieces))));
+                PencilDescription d =
+                    describe_pencil(world, std::min(cap, pencil_size(sp, pencil_points_to_resolve(sp, pieces))));
                 d.border = true;
                 d.shift_a = 2.0 * keyed_uniform(counts.stream ^ 0x7265616471ULL, static_cast<std::uint64_t>(c),
-                                                static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_A) - 1.0;
+                                                static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_A) -
+                            1.0;
                 d.shift_b = 2.0 * keyed_uniform(counts.stream ^ 0x7265616471ULL, static_cast<std::uint64_t>(c),
-                                                static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_B) - 1.0;
-                out.push_back({c, q, make_map(carrier, make_pencil(d), PencilMode::RASTER, made, false, nullptr, &work)});
+                                                static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_B) -
+                            1.0;
+                out.push_back(
+                    {c, q, make_map(carrier, make_pencil(d), PencilMode::RASTER, made, false, nullptr, &work)});
             }
         }
         return out;

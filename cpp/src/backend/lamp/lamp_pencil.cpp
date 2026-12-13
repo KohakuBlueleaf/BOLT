@@ -105,21 +105,19 @@ namespace bolt {
                 const Real mid = 0.5 * (a + b);
                 const Real s = std::sqrt(std::max<Real>(0.0, 1.0 - mid * mid));
                 const Real chord = half_chord_integral(b) - half_chord_integral(a);
-                const bool upper_is_curve = s < y1, lower_is_curve = -s > y0;
+                const bool upper_is_curve = s<y1, lower_is_curve = -s> y0;
                 const Real upper = std::min(y1, s), lower = std::max(y0, -s);
                 if (!(upper > lower)) {
                     continue;
                 }
-                area += (upper_is_curve ? chord : y1 * (b - a)) -
-                        (lower_is_curve ? -chord : y0 * (b - a));
+                area += (upper_is_curve ? chord : y1 * (b - a)) - (lower_is_curve ? -chord : y0 * (b - a));
             }
             return area;
         }
 
     }  // namespace
 
-    Colour pencil_point_power(const PencilDescription& d, const PencilView& view, int i,
-                              int j) {
+    Colour pencil_point_power(const PencilDescription& d, const PencilView& view, int i, int j) {
         if (view.keep && !(*view.keep)[static_cast<std::size_t>(j) * static_cast<std::size_t>(view.width) +
                                        static_cast<std::size_t>(i)]) {
             return Colour{};
@@ -147,12 +145,10 @@ namespace bolt {
 
     PencilDescription describe_pencil(const SourcePencil& s, int size) {
         PencilDescription d;
-        d.shape = s.shape == SourcePencil::Shape::SPHERE
-                      ? PencilDescription::Shape::SPHERE
-                      : s.shape == SourcePencil::Shape::CONE ? PencilDescription::Shape::CONE
-                      : s.shape == SourcePencil::Shape::HEMISPHERE
-                          ? PencilDescription::Shape::HEMISPHERE
-                          : PencilDescription::Shape::PARALLEL;
+        d.shape = s.shape == SourcePencil::Shape::SPHERE       ? PencilDescription::Shape::SPHERE
+                  : s.shape == SourcePencil::Shape::CONE       ? PencilDescription::Shape::CONE
+                  : s.shape == SourcePencil::Shape::HEMISPHERE ? PencilDescription::Shape::HEMISPHERE
+                                                               : PencilDescription::Shape::PARALLEL;
         d.origin = s.origin;
         d.axis = s.axis;
         d.cone_angle = s.cone_angle;
@@ -184,8 +180,9 @@ namespace bolt {
     int pencil_size(const SourcePencil& s, Real points) {
         // A sphere's cube has six whole faces, a hemisphere's one whole and four half faces (three
         // faces' worth of lattice points).
-        const Real views = s.shape == SourcePencil::Shape::SPHERE ? 6.0
-                           : s.shape == SourcePencil::Shape::HEMISPHERE ? 3.0 : 1.0;
+        const Real views = s.shape == SourcePencil::Shape::SPHERE       ? 6.0
+                           : s.shape == SourcePencil::Shape::HEMISPHERE ? 3.0
+                                                                        : 1.0;
         const Real lit = s.shape == SourcePencil::Shape::PARALLEL ? 0.25 * PI : 1.0;
         return std::max(1, static_cast<int>(std::ceil(std::sqrt(points / (views * lit)))));
     }

@@ -9,8 +9,8 @@
 namespace bolt {
 
     int grid_side(Real lines, int rows_per_cell) {
-        const Real per_side = std::sqrt(std::max<Real>(0.0, lines) /
-                                        (CHI_SQUARE_MIN_EXPECTED * static_cast<Real>(rows_per_cell)));
+        const Real per_side =
+            std::sqrt(std::max<Real>(0.0, lines) / (CHI_SQUARE_MIN_EXPECTED * static_cast<Real>(rows_per_cell)));
         const int side = static_cast<int>(std::floor(per_side));
         return std::max(2, side);
     }
@@ -30,8 +30,7 @@ namespace bolt {
             bool carries() const { return n_eff > 0.0 && spread > SIGNIFICANT_SDS * sd; }
         };
 
-        Raw raw_estimate(const Real* bins, const Real* measure, std::size_t cells, Real sum,
-                         Real square) {
+        Raw raw_estimate(const Real* bins, const Real* measure, std::size_t cells, Real sum, Real square) {
             Raw out;
             if (!(sum > 0.0) || !(square > 0.0)) {
                 return out;
@@ -65,8 +64,8 @@ namespace bolt {
         }
         const Raw entry = raw_estimate(own.sub.data(), measure.data(), own.sub.size(), own.sum, own.square);
         const Raw quarters = raw_estimate(folded.data(), positions.data(), 4, own.sum, own.square);
-        const Raw grid = raw_estimate(pooled.bin.data(), pooled_measure.data(), pooled.bin.size(),
-                                      pooled.sum, pooled.square);
+        const Raw grid =
+            raw_estimate(pooled.bin.data(), pooled_measure.data(), pooled.bin.size(), pooled.sum, pooled.square);
         BeamStat out;
         out.n_eff = entry.n_eff;
         const Real position = grid.carries() ? grid.spread : 0.0;
@@ -75,15 +74,15 @@ namespace bolt {
         return out;
     }
 
-    BeamStat position_stat(const PositionCount& own, const std::array<Real, 4>& measure,
-                           const BinCount& pooled, const std::vector<Real>& pooled_measure) {
+    BeamStat position_stat(const PositionCount& own, const std::array<Real, 4>& measure, const BinCount& pooled,
+                           const std::vector<Real>& pooled_measure) {
         const Raw quarters = raw_estimate(own.bin.data(), measure.data(), own.bin.size(), own.sum, own.square);
-        const Raw grid = raw_estimate(pooled.bin.data(), pooled_measure.data(), pooled.bin.size(),
-                                      pooled.sum, pooled.square);
+        const Raw grid =
+            raw_estimate(pooled.bin.data(), pooled_measure.data(), pooled.bin.size(), pooled.sum, pooled.square);
         BeamStat out;
         out.n_eff = quarters.n_eff;
-        out.spread = std::max(grid.carries() ? grid.spread : Real(0.0),
-                              quarters.carries() ? quarters.spread : Real(0.0));
+        out.spread =
+            std::max(grid.carries() ? grid.spread : Real(0.0), quarters.carries() ? quarters.spread : Real(0.0));
         return out;
     }
 
@@ -146,8 +145,7 @@ namespace bolt {
         return 1.0 - f;
     }
 
-    Real ray_share(ShareSetting setting, bool field_law, const BeamStat* beam,
-                   Real receiver_spread) {
+    Real ray_share(ShareSetting setting, bool field_law, const BeamStat* beam, Real receiver_spread) {
         if (!field_law || setting == ShareSetting::ALL_RAYS) {
             return 1.0;
         }
@@ -162,8 +160,7 @@ namespace bolt {
         // The area of the piece's polygons on the side of the line `axis` = x (axis 0: s,
         // 1: t) where the coordinate is at most x.
         Real area_below(const ConvexSet& polygons, int axis, Real x) {
-            const HalfPlane h{axis == 0 ? Vec2{-1.0, 0.0} : Vec2{0.0, -1.0},
-                              axis == 0 ? Vec2{x, 0.0} : Vec2{0.0, x}};
+            const HalfPlane h{axis == 0 ? Vec2{-1.0, 0.0} : Vec2{0.0, -1.0}, axis == 0 ? Vec2{x, 0.0} : Vec2{0.0, x}};
             Real a = 0.0;
             for (const Polygon& p : polygons) {
                 a += area(clip(p, h));
@@ -206,12 +203,10 @@ namespace bolt {
         const bool upper_s = (quarter & 1) != 0, upper_t = (quarter & 2) != 0;
         Vec2 lo, hi;
         bounds(polygon, lo, hi);
-        if ((upper_s ? hi.x <= median.x : lo.x >= median.x) ||
-            (upper_t ? hi.y <= median.y : lo.y >= median.y)) {
+        if ((upper_s ? hi.x <= median.x : lo.x >= median.x) || (upper_t ? hi.y <= median.y : lo.y >= median.y)) {
             return 0.0;
         }
-        if ((upper_s ? lo.x >= median.x : hi.x <= median.x) &&
-            (upper_t ? lo.y >= median.y : hi.y <= median.y)) {
+        if ((upper_s ? lo.x >= median.x : hi.x <= median.x) && (upper_t ? lo.y >= median.y : hi.y <= median.y)) {
             return area(polygon);
         }
         Polygon p = polygon;
@@ -283,8 +278,7 @@ namespace bolt {
             // into the cells of t.
             g.measure.assign(static_cast<std::size_t>(side) * side, 0.0);
             Real total = 0.0;
-            const auto between = [](const Polygon& p, int axis, bool has_lo, Real lo, bool has_hi,
-                                    Real hi) {
+            const auto between = [](const Polygon& p, int axis, bool has_lo, Real lo, bool has_hi, Real hi) {
                 Polygon q = p;
                 if (has_lo && !q.empty()) {
                     q = clip(q, HalfPlane{axis == 0 ? Vec2{Real(1.0), Real(0.0)} : Vec2{Real(0.0), Real(1.0)},
@@ -298,14 +292,16 @@ namespace bolt {
             };
             for (const Polygon& poly : polygons) {
                 for (int si = 0; si < side; ++si) {
-                    const Polygon strip = between(poly, 0, si > 0, si > 0 ? g.s_cut[static_cast<std::size_t>(si - 1)] : 0.0,
-                                                  si + 1 < side, si + 1 < side ? g.s_cut[static_cast<std::size_t>(si)] : 0.0);
+                    const Polygon strip =
+                        between(poly, 0, si > 0, si > 0 ? g.s_cut[static_cast<std::size_t>(si - 1)] : 0.0,
+                                si + 1 < side, si + 1 < side ? g.s_cut[static_cast<std::size_t>(si)] : 0.0);
                     if (strip.empty()) {
                         continue;
                     }
                     for (int ti = 0; ti < side; ++ti) {
-                        const Polygon cell = between(strip, 1, ti > 0, ti > 0 ? g.t_cut[static_cast<std::size_t>(ti - 1)] : 0.0,
-                                                     ti + 1 < side, ti + 1 < side ? g.t_cut[static_cast<std::size_t>(ti)] : 0.0);
+                        const Polygon cell =
+                            between(strip, 1, ti > 0, ti > 0 ? g.t_cut[static_cast<std::size_t>(ti - 1)] : 0.0,
+                                    ti + 1 < side, ti + 1 < side ? g.t_cut[static_cast<std::size_t>(ti)] : 0.0);
                         const Real a = cell.empty() ? 0.0 : area(cell);
                         g.measure[static_cast<std::size_t>(si + side * ti)] += a;
                         total += a;

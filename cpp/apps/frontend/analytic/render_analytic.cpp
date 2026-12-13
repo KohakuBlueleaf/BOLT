@@ -23,7 +23,12 @@ using namespace bolt;
 
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (!bolt::setup::take_arguments(argc, argv, {"ROOM WIDTH HEIGHT [key=value ...]", 3, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"ROOM WIDTH HEIGHT [key=value ...]",
+                                      3,
+                                      {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps",
+                                       "field_sources", "n", "K", "hm", "q", "s"}},
+                                     nullptr)) {
         return 2;
     }
     const chain_run::Options o = chain_run::parse(argc, argv);
@@ -36,14 +41,10 @@ static int program_main(int argc, char** argv) {
     const int height = std::atoi(o.positional[2].c_str());
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
-    BoundArrangement b = bind(analytic_check::twin_room(room, width, height, counts),
-                              counts);
-    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n",
-                b.cells.size(),
-                b.scene.numbering.entry_count, b.operators.builds,
-                        b.operators.expressed);
-    const BoundArrangement original =
-        bind(analytic_check::original_room(room, width, height, counts), counts);
+    BoundArrangement b = bind(analytic_check::twin_room(room, width, height, counts), counts);
+    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n", b.cells.size(),
+                b.scene.numbering.entry_count, b.operators.builds, b.operators.expressed);
+    const BoundArrangement original = bind(analytic_check::original_room(room, width, height, counts), counts);
     const CarryPicture truth = chain_run::truth_of(original, o);
     const CarryCamera camera = b.camera;
     const FrameResult frame = chain_run::solve_chain(b, o);

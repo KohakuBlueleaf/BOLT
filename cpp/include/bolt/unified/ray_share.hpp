@@ -55,15 +55,15 @@ namespace bolt {
     // table (operators.cpp) and the cells' exits (build_field.cpp) both call.
     inline Real hand_on_factor(HandOn setting, Real t2) {
         switch (setting) {
-        case HandOn::BOUND:
-            return 1.0;
-        case HandOn::NONE:
-            return 0.0;
-        case HandOn::POINT_READER: {
-            const Real q = t2 / (t2 + 0.5);
-            const Real b = 1.0 - q * std::sqrt(q);
-            return b * b;
-        }
+            case HandOn::BOUND:
+                return 1.0;
+            case HandOn::NONE:
+                return 0.0;
+            case HandOn::POINT_READER: {
+                const Real q = t2 / (t2 + 0.5);
+                const Real b = 1.0 - q * std::sqrt(q);
+                return b * b;
+            }
         }
         return 1.0;
     }
@@ -168,8 +168,8 @@ namespace bolt {
     // n_eff = (sum w)^2 / sum w^2 over the events, each counted once; the spread is the larger of the
     // two position estimates (the quarters' and the grid's, which is the finer version of the same
     // thing: they are not added), each used only above SIGNIFICANT_SDS of its own standard deviation.
-    BeamStat position_stat(const PositionCount& own, const std::array<Real, 4>& measure,
-                           const BinCount& pooled, const std::vector<Real>& pooled_measure);
+    BeamStat position_stat(const PositionCount& own, const std::array<Real, 4>& measure, const BinCount& pooled,
+                           const std::vector<Real>& pooled_measure);
 
     // The effect size of a table of `rows` rows (the cells of an entry) and `classes`
     // columns (what the receiver does with a unit of light that lands in the sub-cell), stored
@@ -193,8 +193,7 @@ namespace bolt {
     // by NEEDED only; null: no beam, r = 0 after a field-law event); `receiver_spread`: the
     // receiver's unevenness s2 inside the entry. An exit with no field-law event has r = 1 in
     // every setting.
-    Real ray_share(ShareSetting setting, bool field_law, const BeamStat* beam,
-                   Real receiver_spread);
+    Real ray_share(ShareSetting setting, bool field_law, const BeamStat* beam, Real receiver_spread);
 
     // The ray share of the builder's lines by cell, out-entry and in-face of the line (the index
     // out * slots[cell] + in_face of the cell's dense table; a cell the builder did not make has
@@ -206,7 +205,8 @@ namespace bolt {
         Real at(int cell, int out, int in_face) const {
             const std::vector<Real>& v = r[static_cast<std::size_t>(cell)];
             return v.empty() ? none
-                             : v[static_cast<std::size_t>(out) * static_cast<std::size_t>(slots[static_cast<std::size_t>(cell)]) +
+                             : v[static_cast<std::size_t>(out) *
+                                     static_cast<std::size_t>(slots[static_cast<std::size_t>(cell)]) +
                                  static_cast<std::size_t>(in_face)];
         }
     };

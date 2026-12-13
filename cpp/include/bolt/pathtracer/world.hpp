@@ -27,8 +27,7 @@ namespace bolt {
         // medium scatters it (docs/implementation.md 13) is not used: the cell side of
         // a medium is not built yet, and a scene with one is refused by make_cells.
         PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE) const;
-        PathEvent trace_from(const PathEvent& from, Vec3 d,
-                             Real depth = TRANSMITTANCE) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
         // pi times the density of `sample` toward a direction: the cosine.
         Real response(const PathEvent& at, Vec3 toward) const;

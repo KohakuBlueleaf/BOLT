@@ -59,10 +59,8 @@ namespace bolt {
 
         std::unique_ptr<Item> make_item(const PointSource& s, const Sphere& scene);
         std::unique_ptr<Item> make_item(const SpotSource& s, const Sphere& scene);
-        std::unique_ptr<Item> make_item(const DirectionalSource& s,
-                const Sphere& scene);
-        std::unique_ptr<Item> make_item(const ConstantEnvironment& s,
-                                        const Sphere& scene);
+        std::unique_ptr<Item> make_item(const DirectionalSource& s, const Sphere& scene);
+        std::unique_ptr<Item> make_item(const ConstantEnvironment& s, const Sphere& scene);
         std::unique_ptr<Item> make_item(const EnvironmentMap& s, const Sphere& scene);
 
     }  // namespace empty_detail

@@ -29,10 +29,10 @@
 //           builder), events, steps (the walks' cuts; events 0 takes the scene's walk
 //           cut), calls, per_call (the tally: calls of two batches of per_call
 //           particles; 8 and 10000: with no key a run is seconds and the faces that
-//           carry light have a few tenths of a percent of error), ref (the reference store: a file, or a folder holding it under the
-//           scene's name; the folder of the environment BOLT_REFERENCE if not given; its
-//           batches are the cell-free batches), stream, show (how many worst items to print), probe (PIECE:SIDE:SQUARE,...:
-//           print those entries' values in every call and batch).
+//           carry light have a few tenths of a percent of error), ref (the reference store: a file, or a folder holding
+//           it under the scene's name; the folder of the environment BOLT_REFERENCE if not given; its batches are the
+//           cell-free batches), stream, show (how many worst items to print), probe (PIECE:SIDE:SQUARE,...: print those
+//           entries' values in every call and batch).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -71,8 +71,7 @@ using namespace bolt;
 namespace {
 
     Real seconds_since(std::chrono::steady_clock::time_point t0) {
-        return std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0)
-            .count();
+        return std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     }
 
     Real sum3(Colour c) {
@@ -112,8 +111,7 @@ namespace {
     // Whether a point of the face's plane lies in the convex polygon (closed, to a
     // slack of the face's scale squared times face_across_distance); the polygon runs
     // either way about the normal.
-    bool inside_polygon(const std::vector<Vec3>& poly, Vec3 normal, Vec3 x,
-                        Real slack) {
+    bool inside_polygon(const std::vector<Vec3>& poly, Vec3 normal, Vec3 x, Real slack) {
         Real turn = 0.0;
         for (std::size_t i = 0; i < poly.size(); ++i) {
             const Vec3 a = poly[i], b = poly[(i + 1) % poly.size()];
@@ -172,11 +170,8 @@ namespace {
                     const SceneFace& sf = m.faces[i];
                     const Real dist = std::fabs(dot(cf.centroid - sf.point, sf.normal));
                     const Real slack = numerics().face_across_distance * sf.scale;
-                    if (dot(cf.normal, sf.normal) >=
-                            1.0 - numerics().face_across_normal &&
-                        dist <= slack &&
-                        inside_polygon(sf.polygon, sf.normal, cf.centroid,
-                                       slack * sf.scale)) {
+                    if (dot(cf.normal, sf.normal) >= 1.0 - numerics().face_across_normal && dist <= slack &&
+                        inside_polygon(sf.polygon, sf.normal, cf.centroid, slack * sf.scale)) {
                         found = static_cast<int>(i);
                         break;
                     }
@@ -192,12 +187,8 @@ namespace {
     // The probability that |t| exceeds 3 for Student's t of `dof` degrees of freedom
     // (Simpson's rule on its density).
     Real beyond_three(Real dof) {
-        const Real c =
-            std::exp(std::lgamma((dof + 1.0) / 2.0) - std::lgamma(dof / 2.0)) /
-            std::sqrt(dof * PI);
-        const auto f = [&](Real t) {
-            return c * std::pow(1.0 + t * t / dof, -(dof + 1.0) / 2.0);
-        };
+        const Real c = std::exp(std::lgamma((dof + 1.0) / 2.0) - std::lgamma(dof / 2.0)) / std::sqrt(dof * PI);
+        const auto f = [&](Real t) { return c * std::pow(1.0 + t * t / dof, -(dof + 1.0) / 2.0); };
         const int steps = 3000;
         const Real h = 3.0 / steps;
         Real sum = f(0.0) + f(3.0);
@@ -247,9 +238,8 @@ namespace {
     // 0 takes every item.
     // With `sa` and `sb` (estimates from other rows of the same counts) the items are
     // chosen by them and tested by a and b.
-    Table compare(const char* what, const Estimate& a, const Estimate& b, int calls,
-                  int batches, int show, const std::function<std::string(int)>& name,
-                  Real well = 0.0, const Estimate* sa = nullptr,
+    Table compare(const char* what, const Estimate& a, const Estimate& b, int calls, int batches, int show,
+                  const std::function<std::string(int)>& name, Real well = 0.0, const Estimate* sa = nullptr,
                   const Estimate* sb = nullptr) {
         Table t;
         std::vector<std::pair<Real, int>> worst;
@@ -261,8 +251,7 @@ namespace {
             if (well > 0.0) {
                 const Estimate& ca = sa ? *sa : a;
                 const Estimate& cb = sb ? *sb : b;
-                if (!(ca.mean[i] > 0.0 && cb.mean[i] > 0.0 &&
-                      ca.error[i] <= well * ca.mean[i] &&
+                if (!(ca.mean[i] > 0.0 && cb.mean[i] > 0.0 && ca.error[i] <= well * ca.mean[i] &&
                       cb.error[i] <= well * cb.mean[i])) {
                     continue;
                 }
@@ -271,8 +260,7 @@ namespace {
             t.total_a += a.mean[i];
             t.total_b += b.mean[i];
             t.abs_diff += std::fabs(a.mean[i] - b.mean[i]);
-            const Real den =
-                std::sqrt(a.error[i] * a.error[i] + b.error[i] * b.error[i]);
+            const Real den = std::sqrt(a.error[i] * a.error[i] + b.error[i] * b.error[i]);
             if (!(den > 0.0)) {
                 continue;
             }
@@ -298,37 +286,28 @@ namespace {
         }
         std::sort(rel_a.begin(), rel_a.end());
         std::sort(rel_b.begin(), rel_b.end());
-        const auto med = [](const std::vector<Real>& v) {
-            return v.empty() ? 0.0 : v[v.size() / 2];
-        };
-        const auto top = [](const std::vector<Real>& v) {
-            return v.empty() ? 0.0 : v.back();
-        };
+        const auto med = [](const std::vector<Real>& v) { return v.empty() ? 0.0 : v[v.size() / 2]; };
+        const auto top = [](const std::vector<Real>& v) { return v.empty() ? 0.0 : v.back(); };
         t.chance = beyond_three(static_cast<Real>(std::min(calls, batches) - 1));
         std::printf("  %-8s %6d items (%d with an error), rms z %.2f, beyond 3 SE %d "
                     "(%.2f %%; chance %.2f %%), flux cells %.6g cell-free %.6g "
                     "(share of the flux that differs %.3f %%)\n",
-                    what, t.items, t.estimable, t.rms, t.beyond,
-                    t.estimable > 0 ? 100.0 * t.beyond / t.estimable : 0.0,
-                    100.0 * t.chance, t.total_a, t.total_b,
-                    t.total_b > 0.0 ? 100.0 * t.abs_diff / t.total_b : 0.0);
+                    what, t.items, t.estimable, t.rms, t.beyond, t.estimable > 0 ? 100.0 * t.beyond / t.estimable : 0.0,
+                    100.0 * t.chance, t.total_a, t.total_b, t.total_b > 0.0 ? 100.0 * t.abs_diff / t.total_b : 0.0);
         std::printf("           beyond +3 SE (cells above the cell-free count): %d, "
                     "beyond -3 SE: %d\n",
                     t.above, t.below);
         std::printf("           relative standard error (median / worst): cells "
                     "%.3f %% / %.3f %%, cell-free %.3f %% / %.3f %%\n",
-                    100.0 * med(rel_a), 100.0 * top(rel_a), 100.0 * med(rel_b),
-                    100.0 * top(rel_b));
+                    100.0 * med(rel_a), 100.0 * top(rel_a), 100.0 * med(rel_b), 100.0 * top(rel_b));
         std::sort(worst.rbegin(), worst.rend());
         for (std::size_t k = 0; k < std::min<std::size_t>(worst.size(), show); ++k) {
             const int i = worst[k].second;
             const std::size_t u = static_cast<std::size_t>(i);
-            const Real den =
-                std::sqrt(a.error[u] * a.error[u] + b.error[u] * b.error[u]);
+            const Real den = std::sqrt(a.error[u] * a.error[u] + b.error[u] * b.error[u]);
             std::printf("      %-52s cells %.5g +- %.2g  cell-free %.5g +- %.2g  "
                         "z %+.2f\n",
-                        name(i).c_str(), a.mean[u], a.error[u], b.mean[u], b.error[u],
-                        (a.mean[u] - b.mean[u]) / den);
+                        name(i).c_str(), a.mean[u], a.error[u], b.mean[u], b.error[u], (a.mean[u] - b.mean[u]) / den);
         }
         return t;
     }
@@ -338,7 +317,12 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"calls", "events", "hm", "K", "ld", "lp", "n", "per_call", "probe", "ref", "s", "show", "steps", "stream"}}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"SCENE [key=value ...]",
+                                      1,
+                                      {"calls", "events", "hm", "K", "ld", "lp", "n", "per_call", "probe", "ref", "s",
+                                       "show", "steps", "stream"}},
+                                     &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -354,9 +338,9 @@ static int program_main(int argc, char** argv) {
     };
     const bool arrangement = name.rfind("arr:", 0) == 0;
     const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
-    const int hm = static_cast<int>(key("hm", 8)),
-              s = static_cast<int>(key("s", 8));
-    const int lp = static_cast<int>(key("lp", FieldBuildCounts().l_p)), ld = static_cast<int>(key("ld", FieldBuildCounts().l_d));
+    const int hm = static_cast<int>(key("hm", 8)), s = static_cast<int>(key("s", 8));
+    const int lp = static_cast<int>(key("lp", FieldBuildCounts().l_p)),
+              ld = static_cast<int>(key("ld", FieldBuildCounts().l_d));
     const int calls = static_cast<int>(key("calls", 8));
     const long per_call = key("per_call", 10000);
     const std::string ref = keys.count("ref") ? keys["ref"] : "";
@@ -397,12 +381,8 @@ static int program_main(int argc, char** argv) {
         prepare_operators(own_cells, assembled, build);
     }
     const AssembledScene& asm_scene = arrangement ? bound.scene : assembled;
-    const int events = static_cast<int>(key("events", 0)) > 0
-                           ? static_cast<int>(key("events", 0))
-                           : walk_events;
-    const int steps = static_cast<int>(key("steps", 0)) > 0
-                          ? static_cast<int>(key("steps", 0))
-                          : 4 * events;
+    const int events = static_cast<int>(key("events", 0)) > 0 ? static_cast<int>(key("events", 0)) : walk_events;
+    const int steps = static_cast<int>(key("steps", 0)) > 0 ? static_cast<int>(key("steps", 0)) : 4 * events;
     std::vector<const UnifiedCell*> pointers;
     for (const UnifiedCell& c : *cells) {
         pointers.push_back(&c);
@@ -410,8 +390,8 @@ static int program_main(int argc, char** argv) {
     const Carrier carrier(pointers);
     std::printf("scene %s: %zu regions, %zu cells, %d entries, walk cut %d events (%d "
                 "steps); built in %.1f s\n",
-                name.c_str(), scene->regions.size(), cells->size(),
-                asm_scene.numbering.entry_count, events, steps, seconds_since(t0));
+                name.c_str(), scene->regions.size(), cells->size(), asm_scene.numbering.entry_count, events, steps,
+                seconds_since(t0));
     // The reference store: the cell-free particles, made once.
     const ReferenceReader store(reference_path(ref, name));
     store.require_scene(*scene);
@@ -424,8 +404,7 @@ static int program_main(int argc, char** argv) {
     // lamps) and those beyond it (the constant environment or the sky map, the directional lamps).
     lamps = lamps || !scene->points.empty() || !scene->spots.empty();
     const bool environment = sum3(scene->environment) > 0.0 || !scene->sky.empty() || !scene->directionals.empty();
-    if ((lamps && !store.has(REFERENCE_LAMPS)) ||
-        (environment && !store.has(REFERENCE_ENVIRONMENT))) {
+    if ((lamps && !store.has(REFERENCE_LAMPS)) || (environment && !store.has(REFERENCE_ENVIRONMENT))) {
         std::fprintf(stderr, "the reference store holds no particles of a source the scene "
                              "has: make it again with reference_store\n");
         return 2;
@@ -442,8 +421,7 @@ static int program_main(int argc, char** argv) {
     }
     std::printf("counts: cells' tally %d calls x 2 batches x %ld particles = %ld "
                 "particles; cell-free (the store) %d batches x %ld = %ld particles\n",
-                calls, per_call, 2L * calls * per_call, cf_batches, cf_per_batch,
-                cf_batches * cf_per_batch);
+                calls, per_call, 2L * calls * per_call, cf_batches, cf_per_batch, cf_batches * cf_per_batch);
 
     // ---- the faces ----
     const FaceMap faces = match_faces(*scene, *cells);
@@ -476,11 +454,9 @@ static int program_main(int argc, char** argv) {
         const int l = asm_scene.numbering.local_of[e];
         const bool in = asm_scene.numbering.side_of[e] == SIDE_IN;
         const CellEntries& ce = asm_scene.cell_entries[static_cast<std::size_t>(c)];
-        const EntryRef ref = in ? ce.in_ref[static_cast<std::size_t>(l)]
-                                : ce.out_ref[static_cast<std::size_t>(l)];
+        const EntryRef ref = in ? ce.in_ref[static_cast<std::size_t>(l)] : ce.out_ref[static_cast<std::size_t>(l)];
         const int g = ce.pieces[static_cast<std::size_t>(ref.piece)].face;
-        const int f = faces.of_cell_face[static_cast<std::size_t>(c)]
-                                       [static_cast<std::size_t>(g)];
+        const int f = faces.of_cell_face[static_cast<std::size_t>(c)][static_cast<std::size_t>(g)];
         entry_item[e] = f < 0 ? -1 : 2 * f + (in ? 0 : 1);
     }
 
@@ -496,8 +472,8 @@ static int program_main(int argc, char** argv) {
         tc.particles = per_call;
         tc.max_events = events;
         tc.max_steps = steps;
-        tc.stream = mix64(static_cast<std::uint64_t>(stream) * 0x9e3779b97f4a7c15ULL +
-                          static_cast<std::uint64_t>(j + 1));
+        tc.stream =
+            mix64(static_cast<std::uint64_t>(stream) * 0x9e3779b97f4a7c15ULL + static_cast<std::uint64_t>(j + 1));
         const ParticleTally t = particle_tally(carrier, asm_scene, tc);
         std::vector<Real> face(static_cast<std::size_t>(2 * nf), 0.0), entry(E, 0.0);
         for (std::size_t e = 0; e < E; ++e) {
@@ -520,8 +496,7 @@ static int program_main(int argc, char** argv) {
     const int threads = omp_get_max_threads();
     std::vector<std::vector<Real>> free_face(static_cast<std::size_t>(cf_batches),
                                              std::vector<Real>(static_cast<std::size_t>(2 * nf), 0.0)),
-        free_entry(static_cast<std::size_t>(cf_batches),
-                   std::vector<Real>(by_entry ? E : 0, 0.0));
+        free_entry(static_cast<std::size_t>(cf_batches), std::vector<Real>(by_entry ? E : 0, 0.0));
     ParticleLedger free_ledger;
     long unbinned_entries = 0;
     for (const std::uint32_t source : {REFERENCE_LAMPS, REFERENCE_ENVIRONMENT}) {
@@ -535,10 +510,8 @@ static int program_main(int argc, char** argv) {
             source,
             [&](const StoredBatch& b) {
                 row += 1;
-                tf.assign(static_cast<std::size_t>(threads),
-                          std::vector<Real>(static_cast<std::size_t>(2 * nf), 0.0));
-                te.assign(static_cast<std::size_t>(threads),
-                          std::vector<Real>(by_entry ? E : 0, 0.0));
+                tf.assign(static_cast<std::size_t>(threads), std::vector<Real>(static_cast<std::size_t>(2 * nf), 0.0));
+                te.assign(static_cast<std::size_t>(threads), std::vector<Real>(by_entry ? E : 0, 0.0));
                 lost.assign(static_cast<std::size_t>(threads), 0);
                 free_ledger.emitted = free_ledger.emitted + b.emitted;
                 free_ledger.entered = free_ledger.entered + b.entered;
@@ -551,15 +524,12 @@ static int program_main(int argc, char** argv) {
                 for (std::size_t i = 0; i < count; ++i) {
                     const Crossing& c = chunk[i];
                     const std::size_t t = static_cast<std::size_t>(omp_get_thread_num());
-                    const int f = faces.of_scene[static_cast<std::size_t>(c.region)]
-                                                [static_cast<std::size_t>(c.face)];
+                    const int f = faces.of_scene[static_cast<std::size_t>(c.region)][static_cast<std::size_t>(c.face)];
                     const Real v = sum3(c.flux);
                     tf[t][static_cast<std::size_t>(2 * f + (c.into ? 0 : 1))] += v;
                     if (by_entry) {
-                        const int cell =
-                            asm_scene.face_cell_of[static_cast<std::size_t>(c.region)];
-                        const int e =
-                            find_entry(asm_scene.faces, cell, c.face, c.st, c.direction);
+                        const int cell = asm_scene.face_cell_of[static_cast<std::size_t>(c.region)];
+                        const int e = find_entry(asm_scene.faces, cell, c.face, c.st, c.direction);
                         if (e < 0) {
                             lost[t] += 1;
                         } else {
@@ -584,9 +554,8 @@ static int program_main(int argc, char** argv) {
     }
     std::printf("cell-free particles read from the store: %.1f s (%s%s%s); crossings binned on "
                 "no entry: %ld\n",
-                seconds_since(t0), lamps ? "lamps" : "",
-                lamps && environment ? " + " : "", environment ? "environment" : "",
-                unbinned_entries);
+                seconds_since(t0), lamps ? "lamps" : "", lamps && environment ? " + " : "",
+                environment ? "environment" : "", unbinned_entries);
 
     // ---- the totals ----
     {
@@ -594,17 +563,16 @@ static int program_main(int argc, char** argv) {
         const Real batches_total = 2.0 * calls;
         std::printf("totals, per unit of emitted power, cells' tally: emitted %.6g = "
                     "sink %.5g + absorbed %.5g + cut %.3g + lost %.3g + laid_in %.3g\n",
-                    sum3(l.emitted) / batches_total, sum3(l.sink) / batches_total,
-                    sum3(l.absorbed) / batches_total, sum3(l.cut) / batches_total,
-                    sum3(l.lost) / batches_total, sum3(l.laid_in) / batches_total);
+                    sum3(l.emitted) / batches_total, sum3(l.sink) / batches_total, sum3(l.absorbed) / batches_total,
+                    sum3(l.cut) / batches_total, sum3(l.lost) / batches_total, sum3(l.laid_in) / batches_total);
         std::printf("                                  cells' tally, of the empty space's lines: "
-                    "entered %.6g\n", sum3(l.entered) / batches_total);
+                    "entered %.6g\n",
+                    sum3(l.entered) / batches_total);
         const Real B = cf_batches;
         std::printf("                                  cell-free: emitted %.6g + "
                     "entered %.5g = sink %.5g + absorbed %.5g + cut %.3g\n",
-                    sum3(free_ledger.emitted) / B, sum3(free_ledger.entered) / B,
-                    sum3(free_ledger.sink) / B, sum3(free_ledger.absorbed) / B,
-                    sum3(free_ledger.cut) / B);
+                    sum3(free_ledger.emitted) / B, sum3(free_ledger.entered) / B, sum3(free_ledger.sink) / B,
+                    sum3(free_ledger.absorbed) / B, sum3(free_ledger.cut) / B);
     }
 
     // ---- the comparison ----
@@ -613,14 +581,13 @@ static int program_main(int argc, char** argv) {
         const SceneFace& sf = faces.faces[static_cast<std::size_t>(item / 2)];
         char buf[160];
         std::snprintf(buf, sizeof buf, "region %d (%s) face %d %s", sf.region,
-                      scene->regions[static_cast<std::size_t>(sf.region)].name.c_str(),
-                      sf.face, item % 2 == 0 ? "in" : "out");
+                      scene->regions[static_cast<std::size_t>(sf.region)].name.c_str(), sf.face,
+                      item % 2 == 0 ? "in" : "out");
         return std::string(buf);
     };
     std::printf("BY FACE AND DIRECTION (flux entering and leaving each region by each "
                 "face):\n");
-    const Table face_table =
-        compare("faces", a_face, b_face, calls, cf_batches, show, face_name);
+    const Table face_table = compare("faces", a_face, b_face, calls, cf_batches, show, face_name);
     {
         int above = 0;
         Real share = 0.0, all = 0.0;
@@ -643,14 +610,12 @@ static int program_main(int argc, char** argv) {
         // The pieces: the entries of a piece's squares, side apart, summed in each
         // call/batch.
         const auto to_piece = [&](const std::vector<std::vector<Real>>& per_entry) {
-            std::vector<std::vector<Real>> out(per_entry.size(),
-                                               std::vector<Real>(2 * P, 0.0));
+            std::vector<std::vector<Real>> out(per_entry.size(), std::vector<Real>(2 * P, 0.0));
             for (std::size_t j = 0; j < per_entry.size(); ++j) {
                 for (std::size_t e = 0; e < E; ++e) {
                     const int id = static_cast<int>(e);
                     const std::size_t p = static_cast<std::size_t>(itf.entry_piece(id));
-                    const std::size_t side =
-                        static_cast<std::size_t>(itf.entry_side(id));
+                    const std::size_t side = static_cast<std::size_t>(itf.entry_side(id));
                     out[j][2 * p + side] += per_entry[j][e];
                 }
             }
@@ -659,18 +624,15 @@ static int program_main(int argc, char** argv) {
         const auto piece_name = [&](int item) {
             const int p = item / 2;
             char buf[160];
-            std::snprintf(buf, sizeof buf, "cell %d face %d piece %d %s",
-                          itf.pieces[p].cell, itf.pieces[p].face, p,
+            std::snprintf(buf, sizeof buf, "cell %d face %d piece %d %s", itf.pieces[p].cell, itf.pieces[p].face, p,
                           item % 2 == SIDE_IN ? "in" : "out");
             return std::string(buf);
         };
         const auto entry_name = [&](int e) {
             char buf[160];
             const int p = itf.entry_piece(e);
-            std::snprintf(buf, sizeof buf, "cell %d face %d piece %d %s square %d",
-                          itf.pieces[p].cell, itf.pieces[p].face, p,
-                          itf.entry_side(e) == SIDE_IN ? "in" : "out",
-                          itf.entry_square(e));
+            std::snprintf(buf, sizeof buf, "cell %d face %d piece %d %s square %d", itf.pieces[p].cell,
+                          itf.pieces[p].face, p, itf.entry_side(e) == SIDE_IN ? "in" : "out", itf.entry_square(e));
             return std::string(buf);
         };
         // The rows of a count that fall on one parity: the even rows choose the items
@@ -685,15 +647,12 @@ static int program_main(int argc, char** argv) {
             return out;
         };
         // One level (pieces or entries) with its table by cell.
-        const auto level = [&](const char* what,
-                               const std::vector<std::vector<Real>>& rows_a,
+        const auto level = [&](const char* what, const std::vector<std::vector<Real>>& rows_a,
                                const std::vector<std::vector<Real>>& rows_b,
                                const std::function<std::string(int)>& name,
                                const std::function<int(std::size_t)>& cell_of) {
-            const Estimate sa = estimate(parity(rows_a, 0)),
-                           sb = estimate(parity(rows_b, 0));
-            const Estimate ta = estimate(parity(rows_a, 1)),
-                           tb = estimate(parity(rows_b, 1));
+            const Estimate sa = estimate(parity(rows_a, 0)), sb = estimate(parity(rows_b, 0));
+            const Estimate ta = estimate(parity(rows_a, 1)), tb = estimate(parity(rows_b, 1));
             std::printf("BY %s (items chosen on the even calls and batches, those both "
                         "counts measure to a relative standard error of 20 %% or "
                         "better, tested on the odd ones):\n",
@@ -705,13 +664,11 @@ static int program_main(int argc, char** argv) {
                 int items = 0, up = 0, down = 0;
                 Real sq = 0.0, fa = 0.0, fb = 0.0;
                 for (std::size_t i = 0; i < ta.mean.size(); ++i) {
-                    if (cell_of(i) != cell || !(sa.mean[i] > 0.0) ||
-                        !(sb.mean[i] > 0.0) || sa.error[i] > 0.2 * sa.mean[i] ||
-                        sb.error[i] > 0.2 * sb.mean[i]) {
+                    if (cell_of(i) != cell || !(sa.mean[i] > 0.0) || !(sb.mean[i] > 0.0) ||
+                        sa.error[i] > 0.2 * sa.mean[i] || sb.error[i] > 0.2 * sb.mean[i]) {
                         continue;
                     }
-                    const Real den = std::sqrt(ta.error[i] * ta.error[i] +
-                                               tb.error[i] * tb.error[i]);
+                    const Real den = std::sqrt(ta.error[i] * ta.error[i] + tb.error[i] * tb.error[i]);
                     if (!(den > 0.0)) {
                         continue;
                     }
@@ -730,17 +687,12 @@ static int program_main(int argc, char** argv) {
                 }
             }
         };
-        const std::vector<std::vector<Real>> piece_a = to_piece(cells_entry),
-                                             piece_b = to_piece(free_entry);
-        level("PIECES (side apart)", piece_a, piece_b, piece_name, [&](std::size_t i) {
-            return itf.pieces[i / 2].cell;
+        const std::vector<std::vector<Real>> piece_a = to_piece(cells_entry), piece_b = to_piece(free_entry);
+        level("PIECES (side apart)", piece_a, piece_b, piece_name,
+              [&](std::size_t i) { return itf.pieces[i / 2].cell; });
+        level("ENTRIES (piece, direction square, in or out)", cells_entry, free_entry, entry_name, [&](std::size_t e) {
+            return itf.pieces[static_cast<std::size_t>(itf.entry_piece(static_cast<int>(e)))].cell;
         });
-        level("ENTRIES (piece, direction square, in or out)", cells_entry, free_entry,
-              entry_name, [&](std::size_t e) {
-                  return itf.pieces[static_cast<std::size_t>(
-                                        itf.entry_piece(static_cast<int>(e)))]
-                      .cell;
-              });
         // Entries' values in every call and batch (probe=PIECE:SIDE:SQUARE,...; side 0
         // in, 1 out), to read the shape of a count's noise.
         if (keys.count("probe")) {
@@ -769,30 +721,25 @@ static int program_main(int argc, char** argv) {
         // items): the flux of each count with the standard error of the sum.
         const std::size_t squares = static_cast<std::size_t>(K * K);
         const auto to_square = [&](const std::vector<std::vector<Real>>& per_entry) {
-            std::vector<std::vector<Real>> out(per_entry.size(),
-                                               std::vector<Real>(2 * squares, 0.0));
+            std::vector<std::vector<Real>> out(per_entry.size(), std::vector<Real>(2 * squares, 0.0));
             for (std::size_t j = 0; j < per_entry.size(); ++j) {
                 for (std::size_t e = 0; e < E; ++e) {
                     const int id = static_cast<int>(e);
                     out[j][2 * static_cast<std::size_t>(itf.entry_square(id)) +
-                           static_cast<std::size_t>(itf.entry_side(id))] +=
-                        per_entry[j][e];
+                           static_cast<std::size_t>(itf.entry_side(id))] += per_entry[j][e];
                 }
             }
             return out;
         };
-        const Estimate a_square = estimate(to_square(cells_entry)),
-                       b_square = estimate(to_square(free_entry));
+        const Estimate a_square = estimate(to_square(cells_entry)), b_square = estimate(to_square(free_entry));
         std::printf("BY DIRECTION SQUARE (all entries, no choice), square (the face's "
                     "own K x K), in / out: flux cells, flux cell-free, z\n");
         for (std::size_t i = 0; i < a_square.mean.size(); ++i) {
-            const Real den = std::sqrt(a_square.error[i] * a_square.error[i] +
-                                       b_square.error[i] * b_square.error[i]);
+            const Real den = std::sqrt(a_square.error[i] * a_square.error[i] + b_square.error[i] * b_square.error[i]);
             std::printf("    square %2zu %-3s  %10.5g +- %.2g  %10.5g +- %.2g  "
                         "z %+.2f\n",
-                        i / 2, i % 2 == SIDE_IN ? "in" : "out", a_square.mean[i],
-                        a_square.error[i], b_square.mean[i], b_square.error[i],
-                        den > 0.0 ? (a_square.mean[i] - b_square.mean[i]) / den : 0.0);
+                        i / 2, i % 2 == SIDE_IN ? "in" : "out", a_square.mean[i], a_square.error[i], b_square.mean[i],
+                        b_square.error[i], den > 0.0 ? (a_square.mean[i] - b_square.mean[i]) / den : 0.0);
         }
     }
     (void)face_table;

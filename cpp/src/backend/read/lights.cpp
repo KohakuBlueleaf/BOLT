@@ -11,16 +11,12 @@
 
 namespace bolt {
 
-    LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge,
-                         int patch_split, DirectOptions direct)
-        : carrier_(carrier),
-          maps_(static_cast<std::size_t>(carrier.count())),
-          edges_(static_cast<std::size_t>(carrier.count())),
-          mapped_(static_cast<std::size_t>(carrier.count()), 0),
-          edge_ramp_(edge),
-          patch_split_(std::max(0, patch_split)),
-          pencil_base_(static_cast<std::size_t>(carrier.count()), 0),
-          bins_(static_cast<std::size_t>(carrier.count())),
+    LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge, int patch_split,
+                         DirectOptions direct)
+        : carrier_(carrier), maps_(static_cast<std::size_t>(carrier.count())),
+          edges_(static_cast<std::size_t>(carrier.count())), mapped_(static_cast<std::size_t>(carrier.count()), 0),
+          edge_ramp_(edge), patch_split_(std::max(0, patch_split)),
+          pencil_base_(static_cast<std::size_t>(carrier.count()), 0), bins_(static_cast<std::size_t>(carrier.count())),
           direct_(direct) {
         direct_.lines = std::max(1, direct_.lines);
         // SHARE and MARCH read the edge of the pencil's map: its field is made for them too.
@@ -73,18 +69,18 @@ namespace bolt {
                             complete_support_ = false;
                             break;
                         }
-                        opaque_support_.push_back({cell.placement.to_world(t.p[0]), cell.placement.to_world(t.p[1]), cell.placement.to_world(t.p[2])});
+                        opaque_support_.push_back({cell.placement.to_world(t.p[0]), cell.placement.to_world(t.p[1]),
+                                                   cell.placement.to_world(t.p[2])});
                     }
                 }
             }
             // A source with a REST (the part of an emitter that is no pencil: `emit_rest`, `rest_power`) has light the
             // maps do not carry, and no connection could be made for the rest alone: every light of a source is
             // taken once, so such a cell is not mapped; its connection is the cell's own `toward` (the whole source).
-            const bool has_rest = static_cast<bool>(cell.source.emit_rest) &&
-                                  (cell.source.rest_power.x > 0.0 || cell.source.rest_power.y > 0.0 ||
-                                   cell.source.rest_power.z > 0.0);
-            if (has_rest || cell.source.pencils.empty() ||
-                maps_[i].size() != cell.source.pencils.size()) {
+            const bool has_rest =
+                static_cast<bool>(cell.source.emit_rest) &&
+                (cell.source.rest_power.x > 0.0 || cell.source.rest_power.y > 0.0 || cell.source.rest_power.z > 0.0);
+            if (has_rest || cell.source.pencils.empty() || maps_[i].size() != cell.source.pencils.size()) {
                 continue;
             }
             bool shapes = true;
@@ -255,18 +251,23 @@ namespace bolt {
 
     const char* direct_form_name(DirectForm form) {
         switch (form) {
-            case DirectForm::POINT: return "point";
-            case DirectForm::RAMP: return "ramp";
-            case DirectForm::SHARE: return "share";
-            case DirectForm::MARCH: return "march";
-            case DirectForm::LINES: return "lines";
+            case DirectForm::POINT:
+                return "point";
+            case DirectForm::RAMP:
+                return "ramp";
+            case DirectForm::SHARE:
+                return "share";
+            case DirectForm::MARCH:
+                return "march";
+            case DirectForm::LINES:
+                return "lines";
         }
         return "ramp";
     }
 
     bool direct_form_from_name(const std::string& name, DirectForm* form) {
-        for (const DirectForm f : {DirectForm::POINT, DirectForm::RAMP, DirectForm::SHARE, DirectForm::MARCH,
-                                   DirectForm::LINES}) {
+        for (const DirectForm f :
+             {DirectForm::POINT, DirectForm::RAMP, DirectForm::SHARE, DirectForm::MARCH, DirectForm::LINES}) {
             if (name == direct_form_name(f)) {
                 *form = f;
                 return true;
@@ -329,9 +330,7 @@ namespace bolt {
             const Vec3 u = world(up[static_cast<std::size_t>(p)]) - o00;
             const Vec3 w = world(up[1]) - o00;
             const Vec3 p0 = o00 - (1.0 / 3.0) * (u + w);
-            const auto corner = [&](int i, int j) {
-                return p0 + static_cast<Real>(i) * u + static_cast<Real>(j) * w;
-            };
+            const auto corner = [&](int i, int j) { return p0 + static_cast<Real>(i) * u + static_cast<Real>(j) * w; };
             const auto link = [&](int a, int b) {
                 Bin& A = out[g.first + static_cast<std::size_t>(a)];
                 Bin& B = out[g.first + static_cast<std::size_t>(b)];
@@ -384,9 +383,8 @@ namespace bolt {
         // is clamp(1/2 + t / span, 0, 1) on both sides, antisymmetric about the edge, so across an edge
         // the mean share equals the hard visibility's. `nearest` (the distance transform of the cells
         // whose first meeting differs, in cells) only bounds where to look.
-        Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth,
-                          Real cell_size, Real width, Real nearest, bool point_lit, int w, int h,
-                          Vec3 xw, Vec3 normal) {
+        Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth, Real cell_size,
+                          Real width, Real nearest, bool point_lit, int w, int h, Vec3 xw, Vec3 normal) {
             const PencilView& pv = map.pencil.views[vw];
             // The distance along the line of cell (x, y) to the receiver's PLANE (through the point,
             // with its normal): a cell whose first meeting is nearer than that is a blocker; the
@@ -410,12 +408,11 @@ namespace bolt {
             const int limit = static_cast<int>(std::ceil(reach / cell_size)) + 2;
             // The point's own cell must hold the state the point has (an unsure cell resolved by a
             // line against the map's meeting is not one continuous surface with its neighbours).
-            if (i < 0 || i >= w || j < 0 || j >= h || (map.at(vw, i, j).distance >= plane_depth(i, j) - tol) != point_lit) {
+            if (i < 0 || i >= w || j < 0 || j >= h ||
+                (map.at(vw, i, j).distance >= plane_depth(i, j) - tol) != point_lit) {
                 return -1.0;
             }
-            const auto lit_for = [&](int x, int y) {
-                return map.at(vw, x, y).distance >= plane_depth(x, y) - tol;
-            };
+            const auto lit_for = [&](int x, int y) { return map.at(vw, x, y).distance >= plane_depth(x, y) - tol; };
             Real best = std::numeric_limits<Real>::infinity(), best_blocker = 0.0;
             bool best_lit_side = true;
             for (int r = 0; r <= limit; ++r) {
@@ -488,8 +485,8 @@ namespace bolt {
     // blocker's depth are the map's: the nearest cell whose first meeting changes (the field of the
     // constructor), and its depth. Where no change is within the ramp, or the nearest change is not a
     // blocker of this point, the map's own answer.
-    Real LightMaps::ramp(const std::vector<EdgeField>& fields, const PencilMap& map,
-                         const SourcePencil& sp, Vec3 xw, Real t, Vec3 normal) const {
+    Real LightMaps::ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw,
+                         Real t, Vec3 normal) const {
         // The view that holds the point, its lattice cell, the point's distance along its line and
         // the length of one lattice cell in the units the width is given in: PARALLEL across the
         // lines (the width an angle, the blocker's depth multiplies it); a point's cube in angle at
@@ -543,9 +540,10 @@ namespace bolt {
             if (f.partner[at0] < 0) {
                 return t;
             }
-            const Real nearest = std::sqrt(static_cast<Real>(f.dx[at0]) * f.dx[at0] +
-                                           static_cast<Real>(f.dy[at0]) * f.dy[at0]);
-            const Real share = ramp_by_edge(map, vw, fi, fj, depth, cell_size, sp.width, nearest, t > 0.5, f.width, f.height, xw, normal);
+            const Real nearest =
+                std::sqrt(static_cast<Real>(f.dx[at0]) * f.dx[at0] + static_cast<Real>(f.dy[at0]) * f.dy[at0]);
+            const Real share = ramp_by_edge(map, vw, fi, fj, depth, cell_size, sp.width, nearest, t > 0.5, f.width,
+                                            f.height, xw, normal);
             return share < 0.0 ? t : share;
         }
         const std::size_t at = static_cast<std::size_t>(j) * f.width + i;
@@ -560,10 +558,8 @@ namespace bolt {
         const int sx = i + f.dx[at], sy = j + f.dy[at];
         const PencilHit& at_src = map.at(vw, sx, sy);
         const bool src_differs = surface_changes(view, own, i, j, at_src, sx, sy);
-        const PencilHit& across =
-            src_differs ? at_src : map.at(vw, f.partner[at] % f.width, f.partner[at] / f.width);
-        const Real cells = std::sqrt(static_cast<Real>(f.dx[at]) * f.dx[at] +
-                                     static_cast<Real>(f.dy[at]) * f.dy[at]) +
+        const PencilHit& across = src_differs ? at_src : map.at(vw, f.partner[at] % f.width, f.partner[at] / f.width);
+        const Real cells = std::sqrt(static_cast<Real>(f.dx[at]) * f.dx[at] + static_cast<Real>(f.dy[at]) * f.dy[at]) +
                            (src_differs ? Real(-0.5) : Real(0.5));
         const Real away = std::max<Real>(0.0, cells) * cell_size;
         // The blocker: for a lit point the nearer first meeting across the change, for a shadowed
@@ -587,8 +583,7 @@ namespace bolt {
         if (!parallel && blocker < numerics().edge_first_order * sp.spacing) {
             return t;
         }
-        const Real span = parallel ? (depth - blocker) * sp.width
-                                   : sp.spacing * (1.0 / blocker - 1.0 / depth);
+        const Real span = parallel ? (depth - blocker) * sp.width : sp.spacing * (1.0 / blocker - 1.0 / depth);
         if (!(span > 0.0) || away >= 0.5 * span) {
             return t;
         }
@@ -688,9 +683,19 @@ namespace bolt {
         // Up: (i, j), (i + 1, j), (i, j + 1). Down: (i + 1, j + 1), (i, j + 1), (i + 1, j).
         Real pu[3], pv[3];
         if (!down) {
-            pu[0] = i; pv[0] = j; pu[1] = i + 1.0; pv[1] = j; pu[2] = i; pv[2] = j + 1.0;
+            pu[0] = i;
+            pv[0] = j;
+            pu[1] = i + 1.0;
+            pv[1] = j;
+            pu[2] = i;
+            pv[2] = j + 1.0;
         } else {
-            pu[0] = i + 1.0; pv[0] = j + 1.0; pu[1] = i; pv[1] = j + 1.0; pu[2] = i + 1.0; pv[2] = j;
+            pu[0] = i + 1.0;
+            pv[0] = j + 1.0;
+            pu[1] = i;
+            pv[1] = j + 1.0;
+            pu[2] = i + 1.0;
+            pv[2] = j;
         }
         std::array<Vec3, 7> probes;
         {
@@ -721,10 +726,10 @@ namespace bolt {
             stats->map_hidden += counts.hidden;
             stats->patch_unsure += counts.unsure;
             ++stats->patch_probes;
-            state = counts.unsure > 0 ? PatchState::MIXED
+            state = counts.unsure > 0                          ? PatchState::MIXED
                     : (t.x == 1.0 && t.y == 1.0 && t.z == 1.0) ? PatchState::LIT
                     : (t.x == 0.0 && t.y == 0.0 && t.z == 0.0) ? PatchState::SHADOW
-                                                                : PatchState::MIXED;
+                                                               : PatchState::MIXED;
         }
         std::size_t vw = map.pencil.views.size();
         Real fi[7], fj[7], depth_max = 0.0;
@@ -804,8 +809,8 @@ namespace bolt {
             const int jj = std::clamp(static_cast<int>(std::floor(cj + 0.5)), 0, f.height - 1);
             const std::size_t at = static_cast<std::size_t>(jj) * f.width + ii;
             if (f.partner[at] >= 0) {
-                const Real nearest = std::sqrt(static_cast<Real>(f.dx[at]) * f.dx[at] +
-                                               static_cast<Real>(f.dy[at]) * f.dy[at]);
+                const Real nearest =
+                    std::sqrt(static_cast<Real>(f.dx[at]) * f.dx[at] + static_cast<Real>(f.dy[at]) * f.dy[at]);
                 // The ramp's reach in cells: PARALLEL half of the blocker's gap x width (at most the
                 // point's depth x width), a point's cube half of the spacing's angle at the nearest
                 // blocker seen in the change.
@@ -814,12 +819,13 @@ namespace bolt {
                 if (parallel) {
                     reach = 0.5 * depth_max * sp.width / cell_size;
                 } else {
-                    const int sx = std::clamp(ii + f.dx[at], 0, f.width - 1), sy = std::clamp(jj + f.dy[at], 0, f.height - 1);
-                    const Real blocker = std::min(map.at(vw, sx, sy).distance,
-                                                  map.at(vw, f.partner[at] % f.width, f.partner[at] / f.width).distance);
-                    reach = std::isfinite(blocker) && blocker > 0.0
-                                ? 0.5 * sp.spacing / blocker * 3.0 / cell_size
-                                : 0.0;
+                    const int sx = std::clamp(ii + f.dx[at], 0, f.width - 1),
+                              sy = std::clamp(jj + f.dy[at], 0, f.height - 1);
+                    const Real blocker =
+                        std::min(map.at(vw, sx, sy).distance,
+                                 map.at(vw, f.partner[at] % f.width, f.partner[at] / f.width).distance);
+                    reach =
+                        std::isfinite(blocker) && blocker > 0.0 ? 0.5 * sp.spacing / blocker * 3.0 / cell_size : 0.0;
                 }
                 if (!(nearest > spread + 1.5 + reach)) {
                     state = PatchState::MIXED;
@@ -926,8 +932,8 @@ namespace bolt {
         }
         // The widest band any blocker the first-order law admits can have, in cells: a window of the
         // search. A change of any kind farther than it is no edge of this bin's.
-        const int limit = std::min(static_cast<int>(std::ceil(extent / nearest_blocker / lambda_min)) + 2,
-                                   std::max(w, h));
+        const int limit =
+            std::min(static_cast<int>(std::ceil(extent / nearest_blocker / lambda_min)) + 2, std::max(w, h));
         const Real nearest = std::sqrt(static_cast<Real>(f.dx[static_cast<std::size_t>(cj) * w + ci]) *
                                            f.dx[static_cast<std::size_t>(cj) * w + ci] +
                                        static_cast<Real>(f.dy[static_cast<std::size_t>(cj) * w + ci]) *
@@ -1114,8 +1120,8 @@ namespace bolt {
         return out;
     }
 
-    Colour LightMaps::centre_transmittance(int s, std::size_t q, int e, const Answer& a, Vec3 xw,
-                                           std::uint64_t key, ReadStats* stats, BinWork& work) const {
+    Colour LightMaps::centre_transmittance(int s, std::size_t q, int e, const Answer& a, Vec3 xw, std::uint64_t key,
+                                           ReadStats* stats, BinWork& work) const {
         if (work.have[q]) {
             return work.t[q];
         }
@@ -1373,12 +1379,13 @@ namespace bolt {
                     continue;
                 }
                 const Real sign = h > 0 ? 1 : -1;
-                const Vec3 planes[] = {sign * n, sign * cross(t[0] - x, t[1] - x),
-                                       sign * cross(t[1] - x, t[2] - x), sign * cross(t[2] - x, t[0] - x)};
+                const Vec3 planes[] = {sign * n, sign * cross(t[0] - x, t[1] - x), sign * cross(t[1] - x, t[2] - x),
+                                       sign * cross(t[2] - x, t[0] - x)};
                 bool outside = false;
                 for (int i = 0; i < 4; ++i) {
                     const Vec3 origin = i == 0 ? t[0] : x;
-                    if (std::none_of(bin.begin(), bin.end(), [&](Vec3 y) { return dot(y - origin, planes[i]) > (i == 0 ? slack : Real(0)); })) {
+                    if (std::none_of(bin.begin(), bin.end(),
+                                     [&](Vec3 y) { return dot(y - origin, planes[i]) > (i == 0 ? slack : Real(0)); })) {
                         outside = true;
                         break;
                     }
@@ -1396,9 +1403,8 @@ namespace bolt {
                     // Check before splitting it at an earlier, irrelevant plane.
                     bool apart = false;
                     for (int i = 1; i < 4 && !apart; ++i) {
-                        apart = std::all_of(piece.begin(), piece.end(), [&](Vec3 p) {
-                            return dot(p - x, planes[i]) < 0;
-                        });
+                        apart =
+                            std::all_of(piece.begin(), piece.end(), [&](Vec3 p) { return dot(p - x, planes[i]) < 0; });
                     }
                     if (apart) {
                         remaining.push_back(std::move(piece));
@@ -1478,7 +1484,7 @@ namespace bolt {
                 Real end;
             };
             std::vector<Fan> fan;
-            Real area = 0; // twice physical area until normalized by the bin
+            Real area = 0;  // twice physical area until normalized by the bin
             const Triangle3& choose(Real u) const {
                 for (const auto& t : fan) {
                     if (u * area < t.end) {
@@ -1493,8 +1499,8 @@ namespace bolt {
         // be solid. A tangent plane through x certifies only the outside;
         // everything on the ball side remains a general visibility query.
         bool split_support(const Triangle3& bin, Vec3 x, Vec3 centre, Real radius,
-                           const std::vector<LitPolygon>& pieces, std::size_t budget,
-                           AreaPartition& clear, AreaPartition& rest, ReadStats* stats) {
+                           const std::vector<LitPolygon>& pieces, std::size_t budget, AreaPartition& clear,
+                           AreaPartition& rest, ReadStats* stats) {
             const Vec3 c = centre - x;
             const Real d = length(c);
             const Real scale = std::max({d, length(bin[0] - x), length(bin[1] - x), length(bin[2] - x)});
@@ -1522,8 +1528,7 @@ namespace bolt {
             // cannot resolve even the shortest bin altitude. Clip relative to x.
             const Real span = std::max({length(bin[1] - bin[0]), length(bin[2] - bin[0]), length(bin[2] - bin[1])});
             const Real precision = std::sqrt(std::numeric_limits<Real>::epsilon());
-            if (!(span > 0 && std::isnormal(dot(face, face)) &&
-                  full / span > precision * std::max(scale, length(x)) &&
+            if (!(span > 0 && std::isnormal(dot(face, face)) && full / span > precision * std::max(scale, length(x)) &&
                   std::abs(dot(face, bin[0] - x)) > full * slack)) {
                 return false;
             }
@@ -1546,7 +1551,8 @@ namespace bolt {
                         const Vec3 cross_area = cross(tri[1] - tri[0], tri[2] - tri[0]);
                         const Real a = length(cross_area);
                         if (!(std::isnormal(dot(cross_area, cross_area)) &&
-                              a > std::numeric_limits<Real>::epsilon() * full) || budget == 0) {
+                              a > std::numeric_limits<Real>::epsilon() * full) ||
+                            budget == 0) {
                             return false;
                         }
                         if (side == 0) {
@@ -1562,7 +1568,8 @@ namespace bolt {
                     }
                 }
             }
-            if (!(clear.area > 0 && rest.area > 0 && clear.area + rest.area <= (1 + numerics().gather_in_face) * full)) {
+            if (!(clear.area > 0 && rest.area > 0 &&
+                  clear.area + rest.area <= (1 + numerics().gather_in_face) * full)) {
                 return false;
             }
             clear.area /= full;
@@ -1587,14 +1594,14 @@ namespace bolt {
 
         struct AreaPoint {
             Vec3 delta;
-            Real relative_pdf; // area density times triangle area
+            Real relative_pdf;  // area density times triangle area
         };
 
         // Projected solid angle on both sides of the shading horizon. A uniform
         // component when the triangle straddles the horizon also covers kernels
         // whose support there differs from a Lambertian. No visibility probes.
-        AreaPoint projected_point(const std::array<Vec3, 3>& world, Vec3 receiver, Vec3 n,
-                                  std::uint64_t key, int s, std::size_t k, ReadStats* stats) {
+        AreaPoint projected_point(const std::array<Vec3, 3>& world, Vec3 receiver, Vec3 n, std::uint64_t key, int s,
+                                  std::size_t k, ReadStats* stats) {
             const std::array<Vec3, 3> v{world[0] - receiver, world[1] - receiver, world[2] - receiver};
             const Vec3 x{};
             const auto uniform = [&](std::uint64_t tag) {
@@ -1640,7 +1647,7 @@ namespace bolt {
             }
             const Real base = crosses ? Real(0.125) : Real(0);
             const Real scale = (1 - base) * (twice / 2) * h / mass;
-            const Real upper = base + scale * std::min(rmin, std::max(-low, high)) / (rmin*rmin*rmin*rmin);
+            const Real upper = base + scale * std::min(rmin, std::max(-low, high)) / (rmin * rmin * rmin * rmin);
             if (!(upper > 0 && std::isfinite(upper))) {
                 return fresh();
             }
@@ -1663,7 +1670,7 @@ namespace bolt {
             // of attempt count. On exhaustion draw an independent uniform point.
             return fresh();
         }
-    }
+    }  // namespace
 
     // Every shadow segment is inside conv(x, bin). Reject an enclosing ball only on a
     // strict separating axis; failure to prove separation returns to the original map.
@@ -1673,7 +1680,8 @@ namespace bolt {
                 ++stats->support_bounds;
             }
             const Vec3 c = b.centre;
-            const Real scale = b.radius + std::max({length(c - x), length(c - bin[0]), length(c - bin[1]), length(c - bin[2])});
+            const Real scale =
+                b.radius + std::max({length(c - x), length(c - bin[0]), length(c - bin[1]), length(c - bin[2])});
             const Real radius = b.radius + numerics().gather_in_face * scale;
             const auto apart = [&](Vec3 axis) {
                 // A triple-cross axis can have a subnormal squared norm even
@@ -1689,8 +1697,8 @@ namespace bolt {
                 if (dot(x - c, axis) < 0) {
                     axis = -1 * axis;
                 }
-                return dot(x - c, axis) > r && dot(bin[0] - c, axis) > r &&
-                       dot(bin[1] - c, axis) > r && dot(bin[2] - c, axis) > r;
+                return dot(x - c, axis) > r && dot(bin[0] - c, axis) > r && dot(bin[1] - c, axis) > r &&
+                       dot(bin[2] - c, axis) > r;
             };
             bool ok = apart(x - c) || apart(cross(bin[1] - bin[0], bin[2] - bin[0]));
             for (int j = 0; j < 3 && !ok; ++j) {
@@ -1716,8 +1724,8 @@ namespace bolt {
         if (stats != nullptr) {
             stats->arrival_map += 1;
         }
-        const bool formed = direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH ||
-                            direct_.form == DirectForm::LINES;
+        const bool formed =
+            direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH || direct_.form == DirectForm::LINES;
         BinTally tally;
         for (const int s : cells_) {
             const UnifiedCell& S = carrier_.cell(s);
@@ -1913,7 +1921,8 @@ namespace bolt {
                     }
                     const Real law = sp.law ? sp.law(cosine) : cosine;
                     const Toward sampled{true, E.placement.to_local(y)};
-                    const Colour value = (share * law / r2) * (mask * sp.strength) * E.rays.kernel(a.handle, sampled).value;
+                    const Colour value =
+                        (share * law / r2) * (mask * sp.strength) * E.rays.kernel(a.handle, sampled).value;
                     if (resolved || (value.x == 0 && value.y == 0 && value.z == 0)) {
                         return value;
                     }
@@ -1990,7 +1999,8 @@ namespace bolt {
                                 }
                                 const Real law = sp.law ? sp.law(cosine) : cosine;
                                 const Toward sampled{true, E.placement.to_local(y)};
-                                const Colour at = (share * law / r2 / draw.relative_pdf) * sp.strength * E.rays.kernel(a.handle, sampled).value;
+                                const Colour at = (share * law / r2 / draw.relative_pdf) * sp.strength *
+                                                  E.rays.kernel(a.handle, sampled).value;
                                 if (!query) {
                                     return at;
                                 }
@@ -2000,7 +2010,8 @@ namespace bolt {
                             if (split) {
                                 const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
                                 const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
-                                const auto left = projected_point(p, {}, normal, mix64(key ^ 0x434c454152ULL), s, k, stats);
+                                const auto left =
+                                    projected_point(p, {}, normal, mix64(key ^ 0x434c454152ULL), s, k, stats);
                                 const auto right = projected_point(q, {}, normal, key, s, k, stats);
                                 term = evaluate(left, clear.area, false) + evaluate(right, rest.area, true);
                                 if (stats) {

@@ -16,17 +16,14 @@ namespace bolt {
 
         // The point where three planes meet (Cramer's rule), false if they do not meet
         // in one point.
-        bool meet(const RegionPlane& a, const RegionPlane& b, const RegionPlane& c,
-                  Vec3* x) {
+        bool meet(const RegionPlane& a, const RegionPlane& b, const RegionPlane& c, Vec3* x) {
             const Vec3 bc = cross(b.normal, c.normal);
             const Real det = dot(a.normal, bc);
             if (std::abs(det) <= numerics().region_corner_determinant) {
                 return false;
             }
-            const Real da = dot(a.normal, a.point), db = dot(b.normal, b.point),
-                       dc = dot(c.normal, c.point);
-            *x = (1.0 / det) * (da * bc + db * cross(c.normal, a.normal) +
-                                dc * cross(a.normal, b.normal));
+            const Real da = dot(a.normal, a.point), db = dot(b.normal, b.point), dc = dot(c.normal, c.point);
+            *x = (1.0 / det) * (da * bc + db * cross(c.normal, a.normal) + dc * cross(a.normal, b.normal));
             return true;
         }
 
@@ -35,21 +32,17 @@ namespace bolt {
     Region make_region(const std::string& name, std::vector<RegionPlane> planes) {
         const std::size_t m = planes.size();
         if (m < 4) {
-            throw std::invalid_argument(
-                "region " + name + ": its planes enclose no volume (fewer than four)");
+            throw std::invalid_argument("region " + name + ": its planes enclose no volume (fewer than four)");
         }
         Real scale = 0.0;
         for (std::size_t f = 0; f < m; ++f) {
             const RegionPlane& p = planes[f];
             const Real unit = numerics().region_unit_length;
-            if (std::abs(length(p.normal) - 1.0) > unit ||
-                std::abs(length(p.u) - 1.0) > unit) {
-                throw std::invalid_argument(
-                    face_name(name, f) + ": its normal or its u is not a unit vector");
+            if (std::abs(length(p.normal) - 1.0) > unit || std::abs(length(p.u) - 1.0) > unit) {
+                throw std::invalid_argument(face_name(name, f) + ": its normal or its u is not a unit vector");
             }
             if (std::abs(dot(p.u, p.normal)) > numerics().region_axes_orthogonal) {
-                throw std::invalid_argument(face_name(name, f) +
-                                            ": its u does not lie in its plane");
+                throw std::invalid_argument(face_name(name, f) + ": its u does not lie in its plane");
             }
             for (std::size_t g = 0; g < f; ++g) {
                 scale = std::max(scale, length(p.point - planes[g].point));
@@ -120,9 +113,7 @@ namespace bolt {
                 }
             }
             if (cs.size() < 3) {
-                throw std::invalid_argument(
-                    face_name(name, f) +
-                    ": its plane leaves no polygon of positive area");
+                throw std::invalid_argument(face_name(name, f) + ": its plane leaves no polygon of positive area");
             }
             Real ms = 0.0, mt = 0.0;
             for (const Corner& c : cs) {
@@ -154,25 +145,19 @@ namespace bolt {
                 t1 = std::max(t1, cs[k].t);
                 const Corner& a = cs[k];
                 const Corner& b = cs[(k + 1) % cs.size()];
-                area2 += (a.s - cs[0].s) * (b.t - cs[0].t) -
-                         (b.s - cs[0].s) * (a.t - cs[0].t);
+                area2 += (a.s - cs[0].s) * (b.t - cs[0].t) - (b.s - cs[0].s) * (a.t - cs[0].t);
             }
             const Real area = 0.5 * area2;
             if (!(area > numerics().region_face_area * scale * scale)) {
-                throw std::invalid_argument(
-                    face_name(name, f) +
-                    ": its plane leaves no polygon of positive area");
+                throw std::invalid_argument(face_name(name, f) + ": its plane leaves no polygon of positive area");
             }
             closure = closure + area * p.normal;
             total += area;
             r.polygons.push_back(poly);
-            r.rectangles.push_back({p.point + s0 * p.u + t0 * v, (s1 - s0) * p.u,
-                                    (t1 - t0) * v, p.normal});
+            r.rectangles.push_back({p.point + s0 * p.u + t0 * v, (s1 - s0) * p.u, (t1 - t0) * v, p.normal});
         }
         if (length(closure) > numerics().region_closure * total) {
-            throw std::invalid_argument(
-                "region " + name +
-                ": its planes enclose no volume (its faces do not close)");
+            throw std::invalid_argument("region " + name + ": its planes enclose no volume (its faces do not close)");
         }
         r.planes = std::move(planes);
         return r;
@@ -187,8 +172,7 @@ namespace bolt {
         return out;
     }
 
-    Region prism_region(const std::string& name, const std::vector<Vec3>& base, Vec3 up,
-                        Real height) {
+    Region prism_region(const std::string& name, const std::vector<Vec3>& base, Vec3 up, Real height) {
         const Vec3 n = normalize(up);
         const std::size_t k = base.size();
         std::vector<RegionPlane> planes;
@@ -203,8 +187,7 @@ namespace bolt {
         return make_region(name, planes);
     }
 
-    Region cut_box_region(const Region& box,
-                          const std::vector<std::pair<Vec3, Vec3>>& cuts) {
+    Region cut_box_region(const Region& box, const std::vector<std::pair<Vec3, Vec3>>& cuts) {
         std::vector<RegionPlane> planes = box_planes(box);
         for (const auto& [normal, point] : cuts) {
             const Vec3 n = normalize(normal);

@@ -11,7 +11,7 @@ namespace bolt {
     // rho / pi on that piece's unknown of the product (SetKind::PRODUCT, index 0 in
     // Callbacks::product_names()). The light row, the field part and the rest are the
     // plain slab's, which gives BOTH.
-    HandmadeCell diffuse_slab_with_product(Vec3 half, int n, int K, int face,
-                                           Colour rho, const FieldBuildCounts& passage);
+    HandmadeCell diffuse_slab_with_product(Vec3 half, int n, int K, int face, Colour rho,
+                                           const FieldBuildCounts& passage);
 
 }  // namespace bolt

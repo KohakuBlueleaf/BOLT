@@ -63,8 +63,8 @@ namespace bolt {
         }
         if (!s.sky.empty()) {
             if (s.sky.width < 1 || s.sky.height < 1 ||
-                s.sky.rgb.size() != 3 * static_cast<std::size_t>(s.sky.width) *
-                                        static_cast<std::size_t>(s.sky.height)) {
+                s.sky.rgb.size() !=
+                    3 * static_cast<std::size_t>(s.sky.width) * static_cast<std::size_t>(s.sky.height)) {
                 fail("the sky map's array is not 3 x width x height");
             }
             for (const Real v : s.sky.rgb) {
@@ -83,8 +83,7 @@ namespace bolt {
         std::string what;
         auto add = [&](std::size_t n, const char* name) {
             if (n > 0) {
-                what += (what.empty() ? "" : ", ") + std::to_string(n) + " " + name +
-                        (n > 1 ? "s" : "");
+                what += (what.empty() ? "" : ", ") + std::to_string(n) + " " + name + (n > 1 ? "s" : "");
             }
         };
         add(s.points.size(), "point light");

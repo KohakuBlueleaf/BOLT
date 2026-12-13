@@ -94,7 +94,7 @@ namespace bolt {
             }
             axes_[0][p].centre = total > 0.0 ? (1.0 / total) * c : Vec2{};
             Vec2 lo{std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max()},
-                 hi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max()};
+                hi{-std::numeric_limits<Real>::max(), -std::numeric_limits<Real>::max()};
             for (const Polygon& poly : piece.polygons) {
                 for (const Vec2& v : poly) {
                     const Vec2 m = metric(v, scale);
@@ -189,8 +189,7 @@ namespace bolt {
         return position;
     }
 
-    void Reconstruction::weights(bool in, int piece, Vec2 st, Vec2 sq,
-                                 std::vector<Term>* out) const {
+    void Reconstruction::weights(bool in, int piece, Vec2 st, Vec2 sq, std::vector<Term>* out) const {
         out->clear();
         const int K = geometry_.K;
         const std::vector<std::pair<int, Real>> position = position_weights(in ? 1 : 0, piece, st);
@@ -236,8 +235,8 @@ namespace bolt {
         }
         Real sum = 0.0;
         for (const auto& [q, psi] : position) {
-            const EntryGroup& g = in ? entries_.in_group[static_cast<std::size_t>(q)]
-                                     : entries_.out_group[static_cast<std::size_t>(q)];
+            const EntryGroup& g =
+                in ? entries_.in_group[static_cast<std::size_t>(q)] : entries_.out_group[static_cast<std::size_t>(q)];
             if (g.count != K * K) {
                 continue;
             }
@@ -258,17 +257,14 @@ namespace bolt {
         const FaceGeometry& face = geometry_.faces[static_cast<std::size_t>(piece.face)];
         const Frame f = face.frame();
         const int K = geometry_.K;
-        const Vec2 centre{static_cast<Real>((ref.square % K + 0.5) / K),
-                          static_cast<Real>((ref.square / K + 0.5) / K)};
+        const Vec2 centre{static_cast<Real>((ref.square % K + 0.5) / K), static_cast<Real>((ref.square / K + 0.5) / K)};
         // The line from the reader along the reverse of the square's centre direction (which
         // enters the cell) to the face's plane.
         const Vec3 into = face_square_direction(f, centre, false);
         const Vec3 d = -1.0 * into;
         const Real along = dot(d, f.m);
         const Vec2 scale = scale_of(face);
-        Vec2 hit = piece.polygons.empty() || piece.polygons.front().empty()
-                       ? Vec2{}
-                       : piece.polygons.front().front();
+        Vec2 hit = piece.polygons.empty() || piece.polygons.front().empty() ? Vec2{} : piece.polygons.front().front();
         bool met = false;
         if (along > 0.0) {
             const Real t = dot(face.origin - from, f.m) / along;

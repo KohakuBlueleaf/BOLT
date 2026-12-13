@@ -31,11 +31,10 @@ namespace bolt {
             const int g = k.glass({1.0, 1.0, 1.0});
             const std::size_t first = k.mark();
             if (plate) {
-                k.solid(vec(SLOT_X[1] - 0.6, lift, SLOT_Z - 0.45),
-                        vec(SLOT_X[1] + 0.6, lift + 0.08, SLOT_Z + 0.45), g);
+                k.solid(vec(SLOT_X[1] - 0.6, lift, SLOT_Z - 0.45), vec(SLOT_X[1] + 0.6, lift + 0.08, SLOT_Z + 0.45), g);
             } else {
-                k.solid(vec(SLOT_X[1] - 0.25, lift, SLOT_Z - 0.25),
-                        vec(SLOT_X[1] + 0.25, lift + 0.5, SLOT_Z + 0.25), g);
+                k.solid(vec(SLOT_X[1] - 0.25, lift, SLOT_Z - 0.25), vec(SLOT_X[1] + 0.25, lift + 0.5, SLOT_Z + 0.25),
+                        g);
             }
             k.object(plate ? "glass_plate" : "glass_block", first, true);
             stage_camera(k, w, h);
@@ -110,8 +109,8 @@ namespace bolt {
             Kit k(name);
             stage(k, true, true);
             const std::size_t first = k.mark();
-            k.solid(vec(SLOT_X[1] - 0.6, lift, SLOT_Z - 0.45),
-                    vec(SLOT_X[1] + 0.6, lift + 0.08, SLOT_Z + 0.45), k.glass({1.0, 1.0, 1.0}, 1.0));
+            k.solid(vec(SLOT_X[1] - 0.6, lift, SLOT_Z - 0.45), vec(SLOT_X[1] + 0.6, lift + 0.08, SLOT_Z + 0.45),
+                    k.glass({1.0, 1.0, 1.0}, 1.0));
             k.object("invisible_plate", first, true);
             stage_camera(k, w, h);
             return k.scene;
@@ -123,8 +122,7 @@ namespace bolt {
         // an opacity mask (a lattice of round holes) in front of the back wall.
         Scene touching(int kind, Real gap, int w, int h) {
             static const char* const names[3] = {"glass", "emit", "mask"};
-            Kit k(std::string("touch_") + names[kind] + "_g" +
-                  (gap == 0.0 ? "0" : gap > 0.0005 ? "3" : "5"));
+            Kit k(std::string("touch_") + names[kind] + "_g" + (gap == 0.0 ? "0" : gap > 0.0005 ? "3" : "5"));
             const Rgb grey{0.7, 0.7, 0.7};
             room(k, 0.0, 1.0, 1.0, 0.0, 1.0, {grey, grey, grey, grey, grey, grey});
             ceiling_lamp(k, "lamp", 0.5, 0.5, 1.0, 0.15, 0.15, 12.0);

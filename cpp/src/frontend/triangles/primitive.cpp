@@ -58,8 +58,7 @@ namespace bolt {
         return square_direction(back ? Frame{f.t1, -1.0 * f.t2, -1.0 * f.m} : f, u);
     }
 
-    bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point,
-                             Real* omega, Vec3* direction) {
+    bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point, Real* omega, Vec3* direction) {
         guard::touch();
         *omega = 0.0;
         const Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
@@ -87,8 +86,7 @@ namespace bolt {
         const Real triple = dot(A, cross(B, C));
         // 1 + X . Y for unit vectors, as |X + Y|^2 / 2 (no cancellation near -1).
         auto one_plus = [](Vec3 X, Vec3 Y) { return 0.5 * dot(X + Y, X + Y); };
-        const Real area = 2.0 * std::atan2(triple, one_plus(A, B) + one_plus(B, C) +
-                                                       one_plus(C, A) - 2.0);
+        const Real area = 2.0 * std::atan2(triple, one_plus(A, B) + one_plus(B, C) + one_plus(C, A) - 2.0);
         if (!(area > 0.0)) {
             return false;
         }
@@ -99,8 +97,7 @@ namespace bolt {
         const Vec3 T = normalize(C - dot(C, A) * A);
         const Real half = 0.5 * u.x * area;
         const Real sh = std::sin(half), ch = std::cos(half);
-        const Real theta = 2.0 * std::atan2(sh * one_plus(A, B),
-                                            ch * dot(A, cross(B, T)) - sh * dot(B, T));
+        const Real theta = 2.0 * std::atan2(sh * one_plus(A, B), ch * dot(A, cross(B, T)) - sh * dot(B, T));
         const Vec3 c_hat = std::cos(theta) * A + std::sin(theta) * T;
         // Step 2 (Arvo): along the arc from B to C', the cosine from B uniform.
         const Real z = 1.0 - u.y * (1.0 - dot(c_hat, B));

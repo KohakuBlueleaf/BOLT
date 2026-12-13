@@ -46,8 +46,8 @@ namespace bolt {
         Real xlo = INF, xhi = -INF, ylo = INF, yhi = -INF;
         for (int j = 0; j <= S; ++j) {
             for (int i = 0; i <= S; ++i) {
-                const Vec2 d = square_to_disc({(k % K + static_cast<Real>(i) / S) / K,
-                                               (k / K + static_cast<Real>(j) / S) / K});
+                const Vec2 d =
+                    square_to_disc({(k % K + static_cast<Real>(i) / S) / K, (k / K + static_cast<Real>(j) / S) / K});
                 xlo = std::min(xlo, d.x);
                 xhi = std::max(xhi, d.x);
                 ylo = std::min(ylo, d.y);
@@ -59,10 +59,8 @@ namespace bolt {
         xhi += reach;
         ylo -= reach;
         yhi += reach;
-        const Real fx = std::max(std::fabs(xlo), std::fabs(xhi)),
-                   fy = std::max(std::fabs(ylo), std::fabs(yhi));
-        const Real nx = xlo > 0.0 ? xlo : xhi < 0.0 ? -xhi : 0.0,
-                   ny = ylo > 0.0 ? ylo : yhi < 0.0 ? -yhi : 0.0;
+        const Real fx = std::max(std::fabs(xlo), std::fabs(xhi)), fy = std::max(std::fabs(ylo), std::fabs(yhi));
+        const Real nx = xlo > 0.0 ? xlo : xhi < 0.0 ? -xhi : 0.0, ny = ylo > 0.0 ? ylo : yhi < 0.0 ? -yhi : 0.0;
         VectorBox b = empty_box();
         add(b, {xlo, ylo, std::sqrt(std::max<Real>(0.0, 1.0 - fx * fx - fy * fy)) - pad});
         add(b, {xhi, yhi, std::min<Real>(1.0, std::sqrt(std::max<Real>(0.0, 1.0 - nx * nx - ny * ny)) + pad)});
@@ -255,7 +253,8 @@ namespace bolt {
             // The polygon's winding about its normal and its size.
             Real sign = 0.0, extent = 0.0;
             for (std::size_t i = 0; i + 2 < G.vertices.size() && sign == 0.0; ++i) {
-                const Real w = dot(cross(G.vertices[i + 1] - G.vertices[i], G.vertices[i + 2] - G.vertices[i + 1]), G.normal);
+                const Real w =
+                    dot(cross(G.vertices[i + 1] - G.vertices[i], G.vertices[i + 2] - G.vertices[i + 1]), G.normal);
                 sign = w > 0.0 ? 1.0 : w < 0.0 ? -1.0 : 0.0;
             }
             for (const Vec3& v : G.vertices) {
@@ -315,8 +314,8 @@ namespace bolt {
         const VectorBox B = direction_box({dot(d, frame_.t1), dot(d, frame_.t2), dot(d, frame_.m)});
         std::size_t c = 0;
         for (const FaceRef& f : among) {
-            while (c < cands_.size() && (cands_[c].face.cell < f.cell ||
-                                         (cands_[c].face.cell == f.cell && cands_[c].face.face < f.face))) {
+            while (c < cands_.size() &&
+                   (cands_[c].face.cell < f.cell || (cands_[c].face.cell == f.cell && cands_[c].face.face < f.face))) {
                 ++c;
             }
             if (c < cands_.size() && cands_[c].face.cell == f.cell && cands_[c].face.face == f.face &&

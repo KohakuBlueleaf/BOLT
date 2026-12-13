@@ -18,9 +18,13 @@ namespace bolt {
 
     namespace {
 
-        Real beam_flux() { return BEAM_I * 2.0 * PI * (1.0 - std::cos(BEAM_ALPHA)); }
+        Real beam_flux() {
+            return BEAM_I * 2.0 * PI * (1.0 - std::cos(BEAM_ALPHA));
+        }
 
-        Real beam_second_moment(Real d) { return d * d * (1.0 - std::cos(BEAM_ALPHA)) / std::cos(BEAM_ALPHA); }
+        Real beam_second_moment(Real d) {
+            return d * d * (1.0 - std::cos(BEAM_ALPHA)) / std::cos(BEAM_ALPHA);
+        }
 
         // ---- toy_identity_10 ---------------------------------------------------------------------------
         // Ten empty cells in a row (z from 0 to 3, each 0.3 deep) that a spot beam (half angle 0.05) crosses
@@ -100,7 +104,8 @@ namespace bolt {
                     for (std::size_t x = 0; x < e.size(); ++x) {
                         Real sum = 0.0;
                         for (std::size_t y = 0; y < e.size(); ++y) {
-                            sum += e[y] * kernel(ys[y] - ys[x], yz[y] - yz[x]) * transmission(ys[y], yz[y], ys[x], yz[x]);
+                            sum +=
+                                e[y] * kernel(ys[y] - ys[x], yz[y] - yz[x]) * transmission(ys[y], yz[y], ys[x], yz[x]);
                         }
                         next[x] = rf * rm / PI * sum * g * g;
                     }
@@ -162,8 +167,8 @@ namespace bolt {
     std::vector<ToyExpected> toy_expected(const std::string& name) {
         std::vector<ToyExpected> out;
         if (name == "toy_uniform") {
-            out.push_back({"radiance of every patch and pixel", UNIFORM_E / (1.0 - UNIFORM_RHO),
-                           "e / (1 - rho): the furnace"});
+            out.push_back(
+                {"radiance of every patch and pixel", UNIFORM_E / (1.0 - UNIFORM_RHO), "e / (1 - rho): the furnace"});
         } else if (name == "toy_ramp") {
             for (const Real x : {0.25, 0.5, 0.75}) {
                 out.push_back({"radiance at x = " + std::to_string(x).substr(0, 4), Real(0.99 * x * RAMP_E / PI),
@@ -190,7 +195,8 @@ namespace bolt {
                     const Real first = CORNER_FLOOR * L_B * corner_view_factor(s);
                     const std::string at = std::string(channel[c]) + ", s = " + std::to_string(s).substr(0, 4);
                     out.push_back({"floor radiance, first bounce (lower end), " + at, first,
-                                   "rho_F L_B F(s), F = [atan(W / s) - (s / q) atan(W / q)] / pi, q = sqrt(s^2 + H^2), the finite wall; the layer behind must add nothing",
+                                   "rho_F L_B F(s), F = [atan(W / s) - (s / q) atan(W / q)] / pi, q = sqrt(s^2 + H^2), "
+                                   "the finite wall; the layer behind must add nothing",
                                    1});
                     out.push_back({"floor radiance, all bounces (upper end), " + at,
                                    Real(first / (1.0 - CORNER_B[c] * CORNER_FLOOR / 4.0)),
@@ -207,10 +213,12 @@ namespace bolt {
         } else if (name == "toy_two_sheets_mirror") {
             const MirrorSeries& series = mirror_series();
             const Real no_sheets = mirror_irradiance() / (sheet_coefficient() * sheet_coefficient());
-            out.push_back({"coefficient of the light at P over the mirror's, no sheets", series.total / no_sheets,
-                           "the series of all trips (1.058 times the first term) over the small-lamp value with no sheets"});
+            out.push_back(
+                {"coefficient of the light at P over the mirror's, no sheets", series.total / no_sheets,
+                 "the series of all trips (1.058 times the first term) over the small-lamp value with no sheets"});
             out.push_back({"irradiance at P, all trips", series.total,
-                           "lamp -> mirror -> P and k trips floor -> mirror -> floor, by quadrature with the sheets' exact crossings"});
+                           "lamp -> mirror -> P and k trips floor -> mirror -> floor, by quadrature with the sheets' "
+                           "exact crossings"});
             out.push_back({"irradiance at P, the mirror path alone (lamp -> mirror -> P)", series.first,
                            "the first term: a picture holds all trips, so this line is n/a"});
         } else if (name.rfind("toy_occluders_", 0) == 0) {
@@ -226,8 +234,8 @@ namespace bolt {
         } else if (name == "toy_fog_slab") {
             out.push_back({"straight transmission (fog alone)", std::exp(-FOG_SIGMA * (FOG_D - FOG_L)),
                            "exp(-sigma (D - L)): no medium inside the closed slab"});
-            out.push_back({"with the glass's base colour on two surfaces", std::exp(-FOG_SIGMA * (FOG_D - FOG_L)) *
-                                                                             FOG_TINT * FOG_TINT,
+            out.push_back({"with the glass's base colour on two surfaces",
+                           std::exp(-FOG_SIGMA * (FOG_D - FOG_L)) * FOG_TINT * FOG_TINT,
                            "times 0.99^2 if the material tints its transmission"});
         } else if (name == "toy_fog_sheet") {
             out.push_back({"straight transmission (fog alone)", std::exp(-FOG_SIGMA * FOG_D),

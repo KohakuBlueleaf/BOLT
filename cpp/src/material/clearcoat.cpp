@@ -29,8 +29,8 @@ namespace bolt {
     }
 
     Real coat_attenuation(const Coat& coat, Real cos_o, Real cos_i) {
-        return 1.0 - coat.factor * std::max(coat_lobe_albedo(coat.roughness, cos_o),
-                                            coat_lobe_albedo(coat.roughness, cos_i));
+        return 1.0 -
+               coat.factor * std::max(coat_lobe_albedo(coat.roughness, cos_o), coat_lobe_albedo(coat.roughness, cos_i));
     }
 
     Colour base_response(const Material& base, const Frame& side, Vec3 wo, Vec3 wi) {
@@ -74,8 +74,7 @@ namespace bolt {
             return out;
         }
         const Real alpha = ggx::alpha_of(coat.roughness);
-        const Vec3 h = ggx::to_world(
-            side, ggx::visible_normal(alpha, ggx::to_local(side, wo), u));
+        const Vec3 h = ggx::to_world(side, ggx::visible_normal(alpha, ggx::to_local(side, wo), u));
         const Vec3 wi = (2.0 * dot(wo, h)) * h - wo;
         out.direction = wi;
         const LawResponse r = coat_lobe(coat, side, wo, wi);
@@ -86,8 +85,7 @@ namespace bolt {
         return out;
     }
 
-    LawResponse coated_response(const Material& base, const Coat& coat, const Frame& side,
-                                Vec3 wo, Vec3 wi) {
+    LawResponse coated_response(const Material& base, const Coat& coat, const Frame& side, Vec3 wo, Vec3 wi) {
         LawResponse r;
         const Real co = dot(side.m, wo), ci = dot(side.m, wi);
         if (!(co > 0.0) || !(ci > 0.0)) {
@@ -100,8 +98,8 @@ namespace bolt {
         return r;
     }
 
-    LawSample coated_sample(const Material& base, const Coat& coat, const Frame& side,
-                            Vec3 wo, Real u_technique, Real u_lobe, Vec2 u) {
+    LawSample coated_sample(const Material& base, const Coat& coat, const Frame& side, Vec3 wo, Real u_technique,
+                            Real u_lobe, Vec2 u) {
         LawSample out;
         if (!(dot(side.m, wo) > 0.0)) {
             return out;

@@ -52,8 +52,8 @@ namespace bolt {
 
     }  // namespace
 
-    UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
-                               const std::vector<CellCounts>& counts, const KindChoice& kind) {
+    UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K, const std::vector<CellCounts>& counts,
+                               const KindChoice& kind) {
         // A medium fills the region it names (validate_media refuses one outside its range).
         validate_media(*scene);
         std::vector<const Medium*> medium_of(scene->regions.size(), nullptr);
@@ -69,18 +69,15 @@ namespace bolt {
             const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
             const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
             const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
-            const std::string refusal =
-                kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
-                             : "the line-built kind was asked for";
+            const std::string refusal = kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
+                                                     : "the line-built kind was asked for";
             // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
             const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n, cell_K,
-                                        blocked_sets(meshes, r), tolerance,
-                                        refusal.empty() ? nullptr : medium_of[c],
+                                        blocked_sets(meshes, r), tolerance, refusal.empty() ? nullptr : medium_of[c],
                                         body_sections(*scene, meshes, r));
             if (refusal.empty()) {
-                out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c],
-                                                 kind.lattice, medium_of[c], r.name, region.lobe_of(),
-                                                 region.event_place()));
+                out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c], kind.lattice, medium_of[c],
+                                                 r.name, region.lobe_of(), region.event_place()));
                 out.kinds.push_back(medium_of[c] ? "formula (with its medium)" : "formula");
             } else {
                 out.cells.push_back(region.unified_cell());

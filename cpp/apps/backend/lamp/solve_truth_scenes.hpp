@@ -59,8 +59,8 @@ namespace solve_truth {
     inline SceneMaker fog_room_scene_k(bolt::Real sigma, bolt::Real g, int room_K, int fog_K) {
         return [sigma, g, room_K, fog_K](const SceneCounts& c) {
             MadeScene m;
-            m.cells = fog_room::cells({sigma, {0.8, 0.8, 0.8}, g}, c.n, room_K > 0 ? room_K : c.K, c.lp,
-                                      c.ld, c.stream, 0, fog_K > 0 ? fog_K : c.K);
+            m.cells = fog_room::cells({sigma, {0.8, 0.8, 0.8}, g}, c.n, room_K > 0 ? room_K : c.K, c.lp, c.ld, c.stream,
+                                      0, fog_K > 0 ? fog_K : c.K);
             m.note = "the fog room, room K " + std::to_string(room_K) + ", fog K " + std::to_string(fog_K);
             return m;
         };
@@ -82,26 +82,27 @@ namespace solve_truth {
                             }});
         }
         // The fog room (checks/common/fog_room.hpp): the medium kind under the lamp.
-        for (auto& e : std::vector<std::pair<std::string, SceneMaker>>{{"fog_g0", fog_room_scene(1.2, 0.0)},
-                {"fog_g03", fog_room_scene(1.2, 0.3)},
-                {"fog_fwd05", fog_room_scene(1.2, 0.5)},
-                {"fog_back05", fog_room_scene(1.2, -0.5)},
-                {"fog_fwd08", fog_room_scene(1.2, 0.8)},
-                {"fog_back08", fog_room_scene(1.2, -0.8)},
-                {"fog_thin", fog_room_scene(0.2 / 1.5, 0.3)},
-                {"fog_thick", fog_room_scene(5.0 / 1.5, 0.3)},
-                {"fogk_back05_f16", fog_room_scene_k(1.2, -0.5, 0, 16)},
-                {"fogk_back05_r16", fog_room_scene_k(1.2, -0.5, 16, 0)},
-                {"fogk_thin_f16", fog_room_scene_k(0.2 / 1.5, 0.3, 0, 16)},
-                {"fogk_thin_r16", fog_room_scene_k(0.2 / 1.5, 0.3, 16, 0)}}) {
+        for (auto& e : std::vector<std::pair<std::string, SceneMaker>>{
+                 {"fog_g0", fog_room_scene(1.2, 0.0)},
+                 {"fog_g03", fog_room_scene(1.2, 0.3)},
+                 {"fog_fwd05", fog_room_scene(1.2, 0.5)},
+                 {"fog_back05", fog_room_scene(1.2, -0.5)},
+                 {"fog_fwd08", fog_room_scene(1.2, 0.8)},
+                 {"fog_back08", fog_room_scene(1.2, -0.8)},
+                 {"fog_thin", fog_room_scene(0.2 / 1.5, 0.3)},
+                 {"fog_thick", fog_room_scene(5.0 / 1.5, 0.3)},
+                 {"fogk_back05_f16", fog_room_scene_k(1.2, -0.5, 0, 16)},
+                 {"fogk_back05_r16", fog_room_scene_k(1.2, -0.5, 16, 0)},
+                 {"fogk_thin_f16", fog_room_scene_k(0.2 / 1.5, 0.3, 0, 16)},
+                 {"fogk_thin_r16", fog_room_scene_k(0.2 / 1.5, 0.3, 16, 0)}}) {
             list.push_back(std::move(e));
         }
         // The triangle kind's own scenes (checks/common/triangle_scenes.hpp): partly covered
         // screens, clear-coated balls.
         for (const std::string& name : triangle_scenes::names()) {
             list.push_back({name, [name](const SceneCounts& c) {
-                                const auto scene = std::make_shared<const bolt::Scene>(
-                                    triangle_scenes::make(name, 64, 36));
+                                const auto scene =
+                                    std::make_shared<const bolt::Scene>(triangle_scenes::make(name, 64, 36));
                                 bolt::UnifiedScene u = bolt::unified_scene(scene, c.n, c.K);
                                 MadeScene m;
                                 m.cells = std::move(u.cells);

@@ -26,20 +26,16 @@ namespace bolt {
 
     }  // namespace
 
-    TriangleCell::TriangleCell(const Region& region, std::vector<Piece> pieces,
-                               std::vector<Material> materials, int cut)
-        : cut_(cut),
-          region_(region),
-          pieces_(std::move(pieces)),
-          materials_(std::move(materials)),
+    TriangleCell::TriangleCell(const Region& region, std::vector<Piece> pieces, std::vector<Material> materials,
+                               int cut)
+        : cut_(cut), region_(region), pieces_(std::move(pieces)), materials_(std::move(materials)),
           tree_(pieces_, inner_pieces(pieces_)) {
         guard::CellScope scope;
         in_face_.resize(static_cast<std::size_t>(region_.face_count()));
         for (std::size_t i = 0; i < pieces_.size(); ++i) {
             const Piece& pc = pieces_[i];
             if (pc.face >= 0) {
-                in_face_[static_cast<std::size_t>(pc.face)].push_back(
-                    static_cast<int>(i));
+                in_face_[static_cast<std::size_t>(pc.face)].push_back(static_cast<int>(i));
             }
             guard::touch();
             // The emitters next-event estimation draws: smoothing ones (a sharp
@@ -72,10 +68,8 @@ namespace bolt {
         return e;
     }
 
-    CellEvent TriangleCell::march(Vec3 o, Vec3 d, const Local& lo,
-                                  int skip_plane) const {
-        const RegionExit ex =
-            region_exit(region_, lo, region_local_direction(region_, d));
+    CellEvent TriangleCell::march(Vec3 o, Vec3 d, const Local& lo, int skip_plane) const {
+        const RegionExit ex = region_exit(region_, lo, region_local_direction(region_, d));
         Real best = ex.t;
         const int hit = tree_.nearest(pieces_, o, d, skip_plane, &best);
         if (hit >= 0) {
@@ -177,13 +171,11 @@ namespace bolt {
     }
 
     Real TriangleCell::emitter_area(int i) const {
-        return pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])]
-            .area;
+        return pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])].area;
     }
 
     int TriangleCell::emitter_key(int i) const {
-        return pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])]
-            .triangle;
+        return pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])].triangle;
     }
 
     EmitterPoint TriangleCell::emitter_point(int i, Vec2 u) const {
@@ -201,16 +193,14 @@ namespace bolt {
             // The same map in the face's coordinates: the point's own coordinates
             // there.
             const Real su = std::sqrt(u.x);
-            e.st = (1.0 - su) * pc.st[0] + (su * (1.0 - u.y)) * pc.st[1] +
-                   (su * u.y) * pc.st[2];
+            e.st = (1.0 - su) * pc.st[0] + (su * (1.0 - u.y)) * pc.st[1] + (su * u.y) * pc.st[2];
         }
         return e;
     }
 
     EmitterPolygon TriangleCell::emitter_polygon(int i) const {
         guard::CellScope scope;
-        const Piece& pc =
-            pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])];
+        const Piece& pc = pieces_[static_cast<std::size_t>(emitters_[static_cast<std::size_t>(i)])];
         guard::touch();
         EmitterPolygon e;
         e.vertices.assign(pc.p.begin(), pc.p.end());
@@ -256,8 +246,7 @@ namespace bolt {
 
     bool TriangleCell::reaches_plane_of(const SurfaceEvent& e, int piece) const {
         return !e.back && e.piece >= 0 &&
-               pieces_[static_cast<std::size_t>(e.piece)].plane ==
-                   pieces_[static_cast<std::size_t>(piece)].plane;
+               pieces_[static_cast<std::size_t>(e.piece)].plane == pieces_[static_cast<std::size_t>(piece)].plane;
     }
 
 }  // namespace bolt

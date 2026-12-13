@@ -23,8 +23,7 @@ namespace bolt {
     // in the face it enters by is crossed and not merely started on. The segment ends
     // on the target cell's boundary: that cell is not asked. `key` picks among the
     // cells that hold a point on an edge (Carrier::across).
-    Colour segment_transmittance(const Carrier& carrier, int e,
-                                 const LineSegment& leaving, Vec3 target,
+    Colour segment_transmittance(const Carrier& carrier, int e, const LineSegment& leaving, Vec3 target,
                                  int target_cell, std::uint64_t key);
 
 }  // namespace bolt

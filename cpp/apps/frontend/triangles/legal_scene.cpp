@@ -81,8 +81,8 @@ namespace {
         Table t;
         const SparseBlock s = summed_table(built.part);
         for (std::size_t k = 0; k < s.vals.size(); ++k) {
-            const std::uint64_t key = (static_cast<std::uint64_t>(s.rows[k]) << 32) |
-                                      static_cast<std::uint32_t>(s.cols[k]);
+            const std::uint64_t key =
+                (static_cast<std::uint64_t>(s.rows[k]) << 32) | static_cast<std::uint32_t>(s.cols[k]);
             Colour& v = t[key];
             v = v + s.vals[k];
         }
@@ -130,8 +130,8 @@ namespace {
         for (int i = 0; i < in_count; ++i) {
             const Colour& c = sum[static_cast<std::size_t>(i)];
             const Colour& se = built.column_se[static_cast<std::size_t>(i)];
-            const Real rounding = numerics().check_legal_round *
-                                  static_cast<Real>(built.rays[static_cast<std::size_t>(i)]);
+            const Real rounding =
+                numerics().check_legal_round * static_cast<Real>(built.rays[static_cast<std::size_t>(i)]);
             bool beyond = false;
             for (int ch = 0; ch < 3; ++ch) {
                 const Real excess = (ch == 0 ? c.x : ch == 1 ? c.y : c.z) - 1.0;
@@ -178,8 +178,8 @@ namespace {
     // over many thousands of entries is within a few percent of its noise value.
     constexpr Real MOST_EXCESS = 1.15;
 
-    Run run_legal(const UnifiedCell& cell, const CellEntries& entries,
-                  const FieldBuildCounts& build, Real standard_errors, bool finer) {
+    Run run_legal(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& build,
+                  Real standard_errors, bool finer) {
         Run r;
         const auto n = std::make_shared<std::atomic<long>>(0);
         UnifiedCell wrapped = counted(cell, n);
@@ -230,8 +230,8 @@ namespace {
 
     void print_rows(const char* indent, const Run& r) {
         for (const LegalRow& row : r.report.rows) {
-            std::printf("%s%-20s %-5s worst %-11.4g bound %-11.4g\n", indent,
-                        row.name.c_str(), row.ok ? "ok" : "FAILS", row.worst, row.bound);
+            std::printf("%s%-20s %-5s worst %-11.4g bound %-11.4g\n", indent, row.name.c_str(), row.ok ? "ok" : "FAILS",
+                        row.worst, row.bound);
             if (row.name == "kept_block" || row.name == "reciprocity" || row.name == "both_parts") {
                 std::printf("%s    %s\n", indent, row.note.c_str());
             }
@@ -241,25 +241,20 @@ namespace {
             std::printf("%s%-20s %-5s ratio %-8.4g noise-only %-8.4g excess %-8.4g (the part "
                         "against a build at 16 times the lines, over two builds at its counts, "
                         "measured)\n",
-                        indent, "converged", v.ok ? "ok" : "FAILS", v.ratio, v.expected,
-                        v.excess);
+                        indent, "converged", v.ok ? "ok" : "FAILS", v.ratio, v.expected, v.excess);
             const bool holds = columns_hold(v);
             std::printf("%s%-20s %-5s at the cell's %ld lines: %ld of %ld columns beyond the rule, "
                         "largest (sum - 1)/error %.3f, largest rounding excess %.3g; at %ld lines "
                         "(%.0f times): %ld beyond, %.3f, %.3g  (beyond: sum - 1 > se x error of "
                         "its own lines + rounding x its lines)\n",
-                        indent, "column_sums_sampled", holds ? "ok" : "ABOVE 1", v.base.lines,
-                        v.base.beyond, v.base.count, v.base.worst_z,
-                        v.base.rounding, v.fine.lines, 
-                        static_cast<Real>(v.fine.lines) / static_cast<Real>(v.base.lines),
-                        v.fine.beyond, v.fine.worst_z,
-                        v.fine.rounding);
+                        indent, "column_sums_sampled", holds ? "ok" : "ABOVE 1", v.base.lines, v.base.beyond,
+                        v.base.count, v.base.worst_z, v.base.rounding, v.fine.lines,
+                        static_cast<Real>(v.fine.lines) / static_cast<Real>(v.base.lines), v.fine.beyond,
+                        v.fine.worst_z, v.fine.rounding);
         }
     }
     bool legal_all(const Run& r) {
-        return r.report.ok() &&
-               (!r.has_convergence ||
-                (r.convergence.ok && columns_hold(r.convergence)));
+        return r.report.ok() && (!r.has_convergence || (r.convergence.ok && columns_hold(r.convergence)));
     }
 
 }  // namespace
@@ -267,7 +262,12 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"events", "finer", "height", "hm", "K", "kind", "ld", "lp", "lu", "n", "only", "recheck", "s", "se", "width"}}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"SCENE [key=value ...]",
+                                      1,
+                                      {"events", "finer", "height", "hm", "K", "kind", "ld", "lp", "lu", "n", "only",
+                                       "recheck", "s", "se", "width"}},
+                                     &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -281,18 +281,17 @@ static int program_main(int argc, char** argv) {
         return it == keys.end() ? fallback : std::atoi(it->second.c_str());
     };
     const std::string name = positional[0];
-    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8),
-              s = key("s", 8), lp = key("lp", FieldBuildCounts().l_p), ld = key("ld", FieldBuildCounts().l_d);
+    const int n = key("n", 8), K = key("K", 4), hm = key("hm", 8), s = key("s", 8),
+              lp = key("lp", FieldBuildCounts().l_p), ld = key("ld", FieldBuildCounts().l_d);
     const int only = key("only", -1), recheck = key("recheck", 0), finer = key("finer", 0);
     const Real standard_errors = static_cast<Real>(key("se", 6));
 
     const std::vector<std::string> own = triangle_scenes::names();
-    const std::shared_ptr<const Scene> scene = std::make_shared<const Scene>(
-        std::find(own.begin(), own.end(), name) != own.end()
-            ? triangle_scenes::make(name, key("width", 64), key("height", 36))
-            : load_scene(name, key("width", 64), key("height", 36)));
-    const int events = key("events", 0) > 0 ? key("events", 0)
-                                            : walk_cut(largest_albedo(*scene));
+    const std::shared_ptr<const Scene> scene =
+        std::make_shared<const Scene>(std::find(own.begin(), own.end(), name) != own.end()
+                                          ? triangle_scenes::make(name, key("width", 64), key("height", 36))
+                                          : load_scene(name, key("width", 64), key("height", 36)));
+    const int events = key("events", 0) > 0 ? key("events", 0) : walk_cut(largest_albedo(*scene));
     std::printf("counts: n %d, K %d, assembly m %d s %d, builder lp %d ld %d cut %d "
                 "events, standard errors %g\n",
                 n, K, hm, s, lp, ld, events, standard_errors);
@@ -317,8 +316,8 @@ static int program_main(int argc, char** argv) {
     std::vector<std::pair<FieldKey, int>> first_of;
     int failing = 0, run = 0, shared = 0;
     std::map<std::string, Real> worst_by_row;
-    std::printf("%5s %8s %8s %8s %12s %12s %8s  %s\n", "cell", "pieces", "in", "out", "lines",
-                "answers", "time s", "result");
+    std::printf("%5s %8s %8s %8s %12s %12s %8s  %s\n", "cell", "pieces", "in", "out", "lines", "answers", "time s",
+                "result");
     for (std::size_t c = 0; c < u.cells.size(); ++c) {
         const UnifiedCell& cell = u.cells[c];
         if (!cell.geometry.has_region() || (only >= 0 && static_cast<int>(c) != only)) {
@@ -326,8 +325,7 @@ static int program_main(int argc, char** argv) {
         }
         const CellEntries& e = assembled.cell_entries[c];
         const FieldKey fk = field_key(cell, e, build);
-        const auto seen = std::find_if(first_of.begin(), first_of.end(),
-                                       [&](const auto& p) { return p.first == fk; });
+        const auto seen = std::find_if(first_of.begin(), first_of.end(), [&](const auto& p) { return p.first == fk; });
         if (seen != first_of.end()) {
             ++shared;
             std::printf("%5zu %8d %8d %8d  built once with cell %d (equal content and "
@@ -341,14 +339,13 @@ static int program_main(int argc, char** argv) {
         try {
             r = run_legal(cell, e, build, standard_errors, finer != 0);
         } catch (const std::exception& ex) {
-            std::printf("%5zu %8d %8d %8d  legal() threw: %s\n", c, u.pieces[c], e.in_count(),
-                        e.out_count(), ex.what());
+            std::printf("%5zu %8d %8d %8d  legal() threw: %s\n", c, u.pieces[c], e.in_count(), e.out_count(),
+                        ex.what());
             ++failing;
             continue;
         }
-        std::printf("%5zu %8d %8d %8d %12ld %12ld %8.1f  %s\n", c, u.pieces[c], e.in_count(),
-                    e.out_count(), r.lines, r.answers, r.seconds,
-                    legal_all(r) ? "legal" : "FAILS");
+        std::printf("%5zu %8d %8d %8d %12ld %12ld %8.1f  %s\n", c, u.pieces[c], e.in_count(), e.out_count(), r.lines,
+                    r.answers, r.seconds, legal_all(r) ? "legal" : "FAILS");
         print_rows("        ", r);
         for (const LegalRow& row : r.report.rows) {
             worst_by_row[row.name] = std::max(worst_by_row[row.name], row.worst);
@@ -360,8 +357,7 @@ static int program_main(int argc, char** argv) {
                 more.l_p = 2 * lp;
                 more.l_d = 2 * ld;
                 const Run again = run_legal(cell, e, more, standard_errors, finer != 0);
-                std::printf("        again with the builder's lines multiplied by 16 (%ld lines):\n",
-                            again.lines);
+                std::printf("        again with the builder's lines multiplied by 16 (%ld lines):\n", again.lines);
                 print_rows("          ", again);
             }
         }
@@ -374,13 +370,16 @@ static int program_main(int argc, char** argv) {
     std::printf("\n%d cells run, %d of equal content shared, %d failing\n", run, shared, failing);
     {
         const FormulaLedger fl = formula_ledger();
-        std::printf("formula cells: %ld cells, %ld private unknowns (%ld fragments); regular lines %ld (crossings of the "
-                    "content %ld; segments %ld; ends no state holds %ld); tables' non-zeros S_x %ld S_z %ld E_x %ld E_z %ld; "
-                    "stored values %ld; the quadrature's measure differs from the entries' own by at most %.4f (mean over "
-                    "cells %.4f); arrivals the law was asked at %ld, its lines no square holds %ld, B's non-zeros %ld; %.2f s\n",
-                    fl.cells, fl.patches, fl.fragments, fl.lines, fl.crossings, fl.segments, fl.unplaced, fl.sx_values,
-                    fl.sz_values, fl.ex_values, fl.ez_values, fl.stored_values, fl.measure_gap_max,
-                    fl.cells > 0 ? fl.measure_gap_sum / static_cast<Real>(fl.cells) : 0.0, fl.arrivals, fl.law_lost, fl.matrix_values, fl.seconds);
+        std::printf(
+            "formula cells: %ld cells, %ld private unknowns (%ld fragments); regular lines %ld (crossings of the "
+            "content %ld; segments %ld; ends no state holds %ld); tables' non-zeros S_x %ld S_z %ld E_x %ld E_z %ld; "
+            "stored values %ld; the quadrature's measure differs from the entries' own by at most %.4f (mean over "
+            "cells %.4f); arrivals the law was asked at %ld, its lines no square holds %ld, B's non-zeros %ld; %.2f "
+            "s\n",
+            fl.cells, fl.patches, fl.fragments, fl.lines, fl.crossings, fl.segments, fl.unplaced, fl.sx_values,
+            fl.sz_values, fl.ex_values, fl.ez_values, fl.stored_values, fl.measure_gap_max,
+            fl.cells > 0 ? fl.measure_gap_sum / static_cast<Real>(fl.cells) : 0.0, fl.arrivals, fl.law_lost,
+            fl.matrix_values, fl.seconds);
     }
     return failing == 0 ? 0 : 1;
 }

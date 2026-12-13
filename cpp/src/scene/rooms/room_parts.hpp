@@ -38,16 +38,15 @@ namespace bolt {
         // The rectangle corner + a * ea + b * eb, (a, b) in [0, 1]^2, as two triangles
         // whose front side looks along `front` (which must be +-(ea x eb) up to
         // length).
-        void add_quad(Scene& s, Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material,
-                      int mesh = -1);
+        void add_quad(Scene& s, Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material, int mesh = -1);
 
         // The axis-aligned box [lo, hi] as a region.
         Region box_region(const std::string& name, Vec3 lo, Vec3 hi);
 
         // A closed box mesh (outward, one-sided) of the oriented box, and its tight
         // region.
-        void add_box(Scene& s, const std::string& name, Vec3 centre,
-                     std::array<Vec3, 3> axis, Vec3 half, int material, int mesh);
+        void add_box(Scene& s, const std::string& name, Vec3 centre, std::array<Vec3, 3> axis, Vec3 half, int material,
+                     int mesh);
 
         // The six slabs around the interior [0, w] x [0, h] x [0, d].
         void add_room_slabs(Scene& s, Real w, Real h, Real d);
@@ -62,13 +61,11 @@ namespace bolt {
 
         // The ceiling's surface at y = h over [0, w] x [0, d] looking down, leaving out
         // the panel [x0, x1] x [z0, z1] (empty to leave nothing out).
-        void add_ceiling(Scene& s, Real w, Real h, Real d, int material, Real x0,
-                         Real x1, Real z0, Real z1);
+        void add_ceiling(Scene& s, Real w, Real h, Real d, int material, Real x0, Real x1, Real z0, Real z1);
 
         // The floor and the four walls' inner surfaces of the interior [0, w] x [0, h]
         // x [0, d].
-        void add_floor_and_walls(Scene& s, Real w, Real h, Real d,
-                                 const RoomMaterials& m);
+        void add_floor_and_walls(Scene& s, Real w, Real h, Real d, const RoomMaterials& m);
 
         // The panel [x0, x1] x [z0, z1] lying in the ceiling's face at y = h, looking
         // down.
@@ -91,41 +88,36 @@ namespace bolt {
         Lamp lamp_at(Real cx, Real cz, Real hx, Real hz, Real le);
 
         struct RoomColours {
-            Colour left = PLAIN, right = PLAIN, back = PLAIN, front = PLAIN,
-                   floor = PLAIN, ceiling = PLAIN;
+            Colour left = PLAIN, right = PLAIN, back = PLAIN, front = PLAIN, floor = PLAIN, ceiling = PLAIN;
         };
 
         // The room [x0, x1] x [0, y1] x [z0, z1]: its slabs (the ceiling's only when
         // `ceiling`), its inner surfaces, the ceiling's leaving out the lamps, the
         // lamps.
-        void add_room(Scene& s, Real x0, Real x1, Real y1, Real z0, Real z1,
-                      const RoomColours& c, const std::vector<Lamp>& lamps,
-                      bool ceiling = true);
+        void add_room(Scene& s, Real x0, Real x1, Real y1, Real z0, Real z1, const RoomColours& c,
+                      const std::vector<Lamp>& lamps, bool ceiling = true);
 
         // An axis box [lo, hi] as a tight region with the faces named in `faces` ("x"
         // the low face of x, "X" the high one, ...); a box with all six is a closed
         // mesh.
-        void add_part(Scene& s, const std::string& name, Vec3 lo, Vec3 hi, Colour rho,
-                      const std::string& faces);
+        void add_part(Scene& s, const std::string& name, Vec3 lo, Vec3 hi, Colour rho, const std::string& faces);
 
         // A ball of radius r resting with its lowest point exactly at `bottom`: a
         // closed mesh of 96 x 192 (36,480 triangles) in the tight box of its vertices.
-        void add_ball_of(Scene& s, const std::string& name, Vec3 bottom, Real r, int m,
-                         int n_lat = 96, int n_lon = 192, bool smooth = false);
+        void add_ball_of(Scene& s, const std::string& name, Vec3 bottom, Real r, int m, int n_lat = 96, int n_lon = 192,
+                         bool smooth = false);
 
-        void add_ball(Scene& s, const std::string& name, Vec3 bottom, Real r,
-                      Colour rho);
+        void add_ball(Scene& s, const std::string& name, Vec3 bottom, Real r, Colour rho);
 
         // The same ball of material m.
-        void add_ball_of(Scene& s, const std::string& name, Vec3 bottom, Real r, int m,
-                         int n_lat, int n_lon, bool smooth);
+        void add_ball_of(Scene& s, const std::string& name, Vec3 bottom, Real r, int m, int n_lat, int n_lon,
+                         bool smooth);
 
         // Vertex normals (13.4) on the balls of the regions whose names begin with prefix.
         void shade_smooth(Scene& s, const std::string& prefix);
 
         // A camera with a vertical field of view, as the descriptions give it.
-        Camera look_at_vertical(Vec3 eye, Vec3 target, Real fov_y_degrees, int width,
-                                int height);
+        Camera look_at_vertical(Vec3 eye, Vec3 target, Real fov_y_degrees, int width, int height);
 
         constexpr Colour RED{0.63, 0.065, 0.05}, GREEN{0.14, 0.45, 0.091};
 
@@ -136,8 +128,7 @@ namespace bolt {
         // Surfaces lying in faces of a region: each listed face's polygon as a fan of
         // triangles facing out of the region (counter-clockwise about the face's
         // normal).
-        void add_faces(Scene& s, const Region& r, const std::vector<int>& faces,
-                       int material, int mesh);
+        void add_faces(Scene& s, const Region& r, const std::vector<int>& faces, int material, int mesh);
 
         int add_mirror(Scene& s, Colour k);
 

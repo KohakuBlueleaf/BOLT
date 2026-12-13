@@ -50,8 +50,7 @@ namespace bolt {
             if (c < 0) {
                 return 1.0;
             }
-            const Real x = uv.x * static_cast<Real>(t.image.width),
-                       y = uv.y * static_cast<Real>(t.image.height);
+            const Real x = uv.x * static_cast<Real>(t.image.width), y = uv.y * static_cast<Real>(t.image.height);
             if (t.nearest) {
                 return texel(t, static_cast<long>(std::floor(x)), static_cast<long>(std::floor(y)), c);
             }

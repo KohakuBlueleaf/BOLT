@@ -88,7 +88,8 @@ namespace bolt {
     Vec3 LampLight::sky_draw(Vec2 u, int* pixel) const {
         const int w = scene_.sky.width, h = scene_.sky.height;
         const Real x = u.x * sky_cdf_.back();
-        const int p = std::min(static_cast<int>(std::upper_bound(sky_cdf_.begin(), sky_cdf_.end(), x) - sky_cdf_.begin()), w * h - 1);
+        const int p = std::min(
+            static_cast<int>(std::upper_bound(sky_cdf_.begin(), sky_cdf_.end(), x) - sky_cdf_.begin()), w * h - 1);
         const Real below = p > 0 ? sky_cdf_[static_cast<std::size_t>(p - 1)] : Real(0.0);
         const Real width = sky_cdf_[static_cast<std::size_t>(p)] - below;
         // The place inside the pixel: the rest of u.x along the azimuth, u.y along the cosine.
@@ -115,7 +116,8 @@ namespace bolt {
         LampDraw out;
         if (l < points_ + spots_) {
             const bool point = l < points_;
-            const Vec3 place = point ? scene_.points[static_cast<std::size_t>(l)].position : scene_.spots[static_cast<std::size_t>(l - points_)].position;
+            const Vec3 place = point ? scene_.points[static_cast<std::size_t>(l)].position
+                                     : scene_.spots[static_cast<std::size_t>(l - points_)].position;
             const Real r = length(place - x);
             if (!(r > 0.0)) {
                 return out;
@@ -171,7 +173,8 @@ namespace bolt {
         }
         if (l < points_ + spots_ + directionals_) {
             const DirectionalLamp& s = scene_.directionals[static_cast<std::size_t>(l - points_ - spots_)];
-            return s.half_angle > 0.0 && -dot(d, s.direction) >= std::cos(s.half_angle) ? (1.0 / cap(s)) * s.irradiance : Colour{};
+            return s.half_angle > 0.0 && -dot(d, s.direction) >= std::cos(s.half_angle) ? (1.0 / cap(s)) * s.irradiance
+                                                                                        : Colour{};
         }
         return sky_colour(sky_pixel(d));
     }
@@ -186,11 +189,13 @@ namespace bolt {
     }
 
     Vec3 LampLight::inner_position(int k) const {
-        return k < points_ ? scene_.points[static_cast<std::size_t>(k)].position : scene_.spots[static_cast<std::size_t>(k - points_)].position;
+        return k < points_ ? scene_.points[static_cast<std::size_t>(k)].position
+                           : scene_.spots[static_cast<std::size_t>(k - points_)].position;
     }
 
     Colour LampLight::inner_colour(int k) const {
-        return k < points_ ? scene_.points[static_cast<std::size_t>(k)].intensity : scene_.spots[static_cast<std::size_t>(k - points_)].intensity;
+        return k < points_ ? scene_.points[static_cast<std::size_t>(k)].intensity
+                           : scene_.spots[static_cast<std::size_t>(k - points_)].intensity;
     }
 
     Vec3 LampLight::inner_direction(int k, Vec2 u) const {

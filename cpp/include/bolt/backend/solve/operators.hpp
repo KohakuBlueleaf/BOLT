@@ -120,15 +120,12 @@ namespace bolt {
     // and keeps them as its own products), are the ones used; both must be made from these cells
     // and this scene (the scene object itself: the channels refer to it) and outlive the call.
     // Absent, the landing rule makes its own for the call (a caller outside the frame).
-    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
-                                const FieldBuildCounts& counts,
-                                const StorageMode& mode = StorageMode{},
-                                const Carrier* carrier = nullptr,
+    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene, const FieldBuildCounts& counts,
+                                const StorageMode& mode = StorageMode{}, const Carrier* carrier = nullptr,
                                 const Channels* channels = nullptr);
 
     // The storage formats an `apply` takes, as bits of a mask (BlockFormat's order).
-    constexpr unsigned FORMAT_SPARSE = 1u, FORMAT_LOW_RANK = 2u, FORMAT_DENSE = 4u,
-                       FORMAT_APPLY = 8u, FORMAT_ALL = 15u;
+    constexpr unsigned FORMAT_SPARSE = 1u, FORMAT_LOW_RANK = 2u, FORMAT_DENSE = 4u, FORMAT_APPLY = 8u, FORMAT_ALL = 15u;
 
     // y = F x by unknown: every block of every cell applied, from its source set (IN or
     // PRIVATE) of x to its destination set (OUT or PRIVATE) of y; the places of x on the
@@ -144,24 +141,21 @@ namespace bolt {
     // G x is added (the unmixed light of those cells goes by lines and lands as field at
     // its first exit from a cell that mixes it); G is added when `formats` has the
     // SPARSE bit (it is a table), so an APPLY-only application leaves it out.
-    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene,
-                              const std::vector<Colour>& x, unsigned formats = FORMAT_ALL,
-                              const EntryRelation* relation = nullptr);
+    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene, const std::vector<Colour>& x,
+                              unsigned formats = FORMAT_ALL, const EntryRelation* relation = nullptr);
 
     // `apply` of an x that is nonzero only on one cell's in-entries, at the cost of that
     // cell: y (x.size() places, zero before the call) takes the cell's blocks on x and G's
     // rows of the cell's in-entries; the places written are put in `touched`, for the
     // caller to read and to zero again. The result is `apply`'s, to rounding.
     void apply_from_cell(const Operators& ops, const AssembledScene& scene, std::size_t cell,
-                         const std::vector<Colour>& x, std::vector<Colour>& y,
-                         std::vector<int>& touched, unsigned formats = FORMAT_ALL,
-                         const EntryRelation* relation = nullptr);
+                         const std::vector<Colour>& x, std::vector<Colour>& y, std::vector<int>& touched,
+                         unsigned formats = FORMAT_ALL, const EntryRelation* relation = nullptr);
 
     // The same without G: the cells' blocks only (the chosen cells' KEPT blocks skipped);
     // what the ledger needs to count each cell's own output.
-    std::vector<Colour> apply_blocks(const Operators& ops, const AssembledScene& scene,
-                                     const std::vector<Colour>& x, unsigned formats = FORMAT_ALL,
-                                     const EntryRelation* relation = nullptr);
+    std::vector<Colour> apply_blocks(const Operators& ops, const AssembledScene& scene, const std::vector<Colour>& x,
+                                     unsigned formats = FORMAT_ALL, const EntryRelation* relation = nullptr);
 
     // The multiply-adds of one application of F (the sum of cost_of over the cells' parts:
     // a value of a table, a matrix or a factor a channel; an APPLY block's cost is the

@@ -23,8 +23,7 @@ namespace bolt {
         }
 
         bool holds(Vec3 lo, Vec3 hi, Vec3 p) {
-            return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y &&
-                   p.z >= lo.z && p.z <= hi.z;
+            return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z;
         }
 
         // The entry distance of the ray into the box (inclusive), or infinity if it
@@ -76,17 +75,12 @@ namespace bolt {
         const int index = static_cast<int>(nodes_.size());
         nodes_.push_back({});
         Node node;
-        node.lo =
-            lo_[static_cast<std::size_t>(members_[static_cast<std::size_t>(begin)])];
-        node.hi =
-            hi_[static_cast<std::size_t>(members_[static_cast<std::size_t>(begin)])];
+        node.lo = lo_[static_cast<std::size_t>(members_[static_cast<std::size_t>(begin)])];
+        node.hi = hi_[static_cast<std::size_t>(members_[static_cast<std::size_t>(begin)])];
         for (int k = begin; k < end; ++k) {
-            const std::size_t m =
-                static_cast<std::size_t>(members_[static_cast<std::size_t>(k)]);
-            node.lo = {std::min(node.lo.x, lo_[m].x), std::min(node.lo.y, lo_[m].y),
-                       std::min(node.lo.z, lo_[m].z)};
-            node.hi = {std::max(node.hi.x, hi_[m].x), std::max(node.hi.y, hi_[m].y),
-                       std::max(node.hi.z, hi_[m].z)};
+            const std::size_t m = static_cast<std::size_t>(members_[static_cast<std::size_t>(k)]);
+            node.lo = {std::min(node.lo.x, lo_[m].x), std::min(node.lo.y, lo_[m].y), std::min(node.lo.z, lo_[m].z)};
+            node.hi = {std::max(node.hi.x, hi_[m].x), std::max(node.hi.y, hi_[m].y), std::max(node.hi.z, hi_[m].z)};
         }
         if (end - begin <= LEAF) {
             node.first = begin;
@@ -95,18 +89,15 @@ namespace bolt {
             return index;
         }
         const Vec3 span = node.hi - node.lo;
-        const int axis =
-            span.x >= span.y && span.x >= span.z ? 0 : (span.y >= span.z ? 1 : 2);
+        const int axis = span.x >= span.y && span.x >= span.z ? 0 : (span.y >= span.z ? 1 : 2);
         auto centre = [&](int m) {
-            return lo_[static_cast<std::size_t>(m)][axis] +
-                   hi_[static_cast<std::size_t>(m)][axis];
+            return lo_[static_cast<std::size_t>(m)][axis] + hi_[static_cast<std::size_t>(m)][axis];
         };
         const int mid = (begin + end) / 2;
-        std::nth_element(members_.begin() + begin, members_.begin() + mid,
-                         members_.begin() + end, [&](int a, int b) {
-                             const Real ca = centre(a), cb = centre(b);
-                             return ca < cb || (ca == cb && a < b);
-                         });
+        std::nth_element(members_.begin() + begin, members_.begin() + mid, members_.begin() + end, [&](int a, int b) {
+            const Real ca = centre(a), cb = centre(b);
+            return ca < cb || (ca == cb && a < b);
+        });
         const int left = build(begin, mid);
         const int right = build(mid, end);
         node.first = left;
@@ -173,8 +164,7 @@ namespace bolt {
             }
             for (int k = n.first; k < n.first + n.count; ++k) {
                 const int r = members_[static_cast<std::size_t>(k)];
-                if (holds(lo_[static_cast<std::size_t>(r)],
-                          hi_[static_cast<std::size_t>(r)], p)) {
+                if (holds(lo_[static_cast<std::size_t>(r)], hi_[static_cast<std::size_t>(r)], p)) {
                     out->push_back(r);
                 }
             }
@@ -182,11 +172,9 @@ namespace bolt {
         std::sort(out->begin(), out->end());
     }
 
-    int region_across(const std::vector<Region>& regions, const FacesAcross& across,
-                      const RegionIndex& index, int r, int f, Vec3 q, int* face,
-                      Vec2* st, int* held) {
-        const auto& list =
-            across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)];
+    int region_across(const std::vector<Region>& regions, const FacesAcross& across, const RegionIndex& index, int r,
+                      int f, Vec3 q, int* face, Vec2* st, int* held) {
+        const auto& list = across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)];
         // Few candidates: the plain loop.
         if (list.size() <= 8) {
             return region_across(regions, across, r, f, q, face, st, held);

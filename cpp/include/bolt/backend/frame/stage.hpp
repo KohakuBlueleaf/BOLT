@@ -83,14 +83,14 @@ namespace bolt {
 
     // The names of the products the frame itself makes.
     namespace product {
-        constexpr const char* CELLS = "cells";            // std::vector<UnifiedCell>
-        constexpr const char* SCENE = "scene";            // AssembledScene
-        constexpr const char* OPERATORS = "operators";    // Operators
-        constexpr const char* CARRIER = "carrier";        // Carrier
+        constexpr const char* CELLS = "cells";          // std::vector<UnifiedCell>
+        constexpr const char* SCENE = "scene";          // AssembledScene
+        constexpr const char* OPERATORS = "operators";  // Operators
+        constexpr const char* CARRIER = "carrier";      // Carrier
         // The channels (backend/channels): the stored cell-to-cell step of a line by
         // bundle, made once before the stages, by every stage that carries lines.
-        constexpr const char* CHANNELS = "channels";      // Channels
-        constexpr const char* SOLUTION = "solution";      // FieldSolution (after the loop)
+        constexpr const char* CHANNELS = "channels";  // Channels
+        constexpr const char* SOLUTION = "solution";  // FieldSolution (after the loop)
         // The cells whose unmixed light goes by lines, std::vector<char> by cell (every cell with
         // a region and a ray part; the empty space never).
         constexpr const char* KEPT_CELLS = "kept_cells";
@@ -98,9 +98,9 @@ namespace bolt {
         // place of the chosen cells' KEPT blocks.
         constexpr const char* KEPT_RELATION = "kept_relation";
         // What the standard stages make.
-        constexpr const char* S = "S";                    // std::vector<Colour> (lamp end)
-        constexpr const char* LAID_IN = "laid_in";        // std::vector<Colour> (lamp end)
-        constexpr const char* LAMP_LEDGER = "lamp_ledger";  // LampLedger
+        constexpr const char* S = "S";                            // std::vector<Colour> (lamp end)
+        constexpr const char* LAID_IN = "laid_in";                // std::vector<Colour> (lamp end)
+        constexpr const char* LAMP_LEDGER = "lamp_ledger";        // LampLedger
         constexpr const char* LAMP_SEQUENCES = "lamp_sequences";  // LampSequences (6.6)
         // The lamp end's ray shares (LampShares) and its rays' crossings by global entry
         // (std::vector<Colour>): the light of the lamp's lines that is not in S where it crosses.
@@ -117,8 +117,8 @@ namespace bolt {
         constexpr const char* LIGHT_MAPS = "light_maps";  // std::vector<LampSide::LightMap>
         // The maps of the pencils whose lines the lamp end took (its own lattices): the read's
         // stage joins them with its own into product::LIGHT_MAPS.
-        constexpr const char* LAMP_MAPS = "lamp_maps";    // std::vector<LampSide::LightMap>
-        constexpr const char* DIFFERENCES = "differences";  // DifferenceReport
+        constexpr const char* LAMP_MAPS = "lamp_maps";            // std::vector<LampSide::LightMap>
+        constexpr const char* DIFFERENCES = "differences";        // DifferenceReport
         constexpr const char* PARTICLE_TALLY = "particle_tally";  // ParticleTally
     }  // namespace product
 
@@ -174,7 +174,6 @@ namespace bolt {
 
     // The truth of the lamp side by particles (after the loop; optional): product::
     // PARTICLE_TALLY.
-    Stage particle_tally_stage(const TallyCounts& counts,
-                               const std::vector<std::vector<int>>& blocks = {});
+    Stage particle_tally_stage(const TallyCounts& counts, const std::vector<std::vector<int>>& blocks = {});
 
 }  // namespace bolt

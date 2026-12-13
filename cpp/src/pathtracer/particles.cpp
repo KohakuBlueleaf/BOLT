@@ -64,8 +64,7 @@ namespace bolt {
         }
 
         bool is_across(const FacesAcross& across, int r, int f, int b, int g) {
-            for (const auto& [rb, fb] :
-                 across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)]) {
+            for (const auto& [rb, fb] : across[static_cast<std::size_t>(r)][static_cast<std::size_t>(f)]) {
                 if (rb == b && fb == g) {
                     return true;
                 }
@@ -78,10 +77,8 @@ namespace bolt {
         // reaches, into the region across that face point, else through the empty space
         // to the first face entered; the segment's ends are taken from the owners, not
         // from a distance.
-        void walk_crossings(const Scene& s, const FacesAcross& across,
-                            const RegionIndex& index, Vec3 o, Owner own, Vec3 d,
-                            Real t_end, const SegmentEnd& end,
-                            std::vector<Crossing>& out) {
+        void walk_crossings(const Scene& s, const FacesAcross& across, const RegionIndex& index, Vec3 o, Owner own,
+                            Vec3 d, Real t_end, const SegmentEnd& end, std::vector<Crossing>& out) {
             const auto& regions = s.regions;
             const int target = end.hit >= 0 && !end.back ? end.owner.face : -1;
             int inside = own.region, face = -1, held = 0;
@@ -90,8 +87,7 @@ namespace bolt {
             Real t = 0.0;
             auto step_across = [&](int r, int f, Vec3 at) {
                 out.push_back(crossing(s, r, f, false, at));
-                inside =
-                    region_across(regions, across, index, r, f, at, &face, &st, &held);
+                inside = region_across(regions, across, index, r, f, at, &face, &st, &held);
                 if (inside >= 0) {
                     out.push_back(crossing(s, inside, face, true, at));
                 }
@@ -100,25 +96,20 @@ namespace bolt {
             // through that face, unless it goes inward (a refraction into a body, 13.2:
             // a smooth dielectric's surface lies in the faces of its tight region).
             if (own.region >= 0 && own.face >= 0 &&
-                dot(d, regions[static_cast<std::size_t>(own.region)].face(own.face).normal) >
-                    0.0) {
+                dot(d, regions[static_cast<std::size_t>(own.region)].face(own.face).normal) > 0.0) {
                 step_across(own.region, own.face, o);
             }
             for (int guard_steps = 0; guard_steps < 100000; ++guard_steps) {
                 if (inside >= 0) {
                     const Region& r = regions[static_cast<std::size_t>(inside)];
-                    const RegionExit ex = region_exit(r, region_local(r, q),
-                                                      region_local_direction(r, d));
-                    if (end.hit >= 0 && inside == end.owner.region &&
-                        ex.face == end.owner.face) {
+                    const RegionExit ex = region_exit(r, region_local(r, q), region_local_direction(r, d));
+                    if (end.hit >= 0 && inside == end.owner.region && ex.face == end.owner.face) {
                         return;  // the surface lying in that face, met from behind
                     }
                     const Vec3 at = region_world(r, ex.point);
-                    if (target >= 0 &&
-                        is_across(across, inside, ex.face, end.owner.region, target)) {
+                    if (target >= 0 && is_across(across, inside, ex.face, end.owner.region, target)) {
                         out.push_back(crossing(s, inside, ex.face, false, at));
-                        out.push_back(
-                            crossing(s, end.owner.region, target, true, end.point));
+                        out.push_back(crossing(s, end.owner.region, target, true, end.point));
                         return;
                     }
                     if (t + ex.t >= t_end) {
@@ -153,14 +144,9 @@ namespace bolt {
         struct Tally {
             long particles = 0, unowned_events = 0;
             ColourSum emitted, entered, absorbed, sink, cut;
-            std::vector<ColourSum> region_emitted, region_absorbed, region_cut, region_in,
-                region_out;
+            std::vector<ColourSum> region_emitted, region_absorbed, region_cut, region_in, region_out;
             explicit Tally(std::size_t nr)
-                : region_emitted(nr),
-                  region_absorbed(nr),
-                  region_cut(nr),
-                  region_in(nr),
-                  region_out(nr) {}
+                : region_emitted(nr), region_absorbed(nr), region_cut(nr), region_in(nr), region_out(nr) {}
             void merge(const Tally& o) {
                 particles += o.particles;
                 unowned_events += o.unowned_events;
@@ -200,8 +186,7 @@ namespace bolt {
                     for (int k = 0; k < 8; ++k) {
                         Vec3 p = r.centre;
                         for (int a = 0; a < 3; ++a) {
-                            p = p +
-                                (((k >> a) & 1) ? r.half[a] : -r.half[a]) * r.axis[a];
+                            p = p + (((k >> a) & 1) ? r.half[a] : -r.half[a]) * r.axis[a];
                         }
                         mine.push_back(p);
                     }
@@ -214,10 +199,8 @@ namespace bolt {
                 }
                 for (const Vec3& p : mine) {
                     corners.push_back(p);
-                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y),
-                          std::min(lo.z, p.z)};
-                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y),
-                          std::max(hi.z, p.z)};
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                 }
             }
             *centre = 0.5 * (lo + hi);
@@ -251,14 +234,12 @@ namespace bolt {
         constexpr std::uint64_t ENVIRONMENT_STREAM = PARTICLE_STREAM + (1ULL << 47);
         constexpr int START_EVENT = 1000;
 
-        ParticleLedger trace(
-            const Scene& s, Source source, long count, long first,
-            const std::function<void(int, const Crossing&)>& on_crossing) {
+        ParticleLedger trace(const Scene& s, Source source, long count, long first,
+                             const std::function<void(int, const Crossing&)>& on_crossing) {
             const ControlTracer tr(s);
             for (const Medium& m : s.media) {
                 if (m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0) {
-                    throw std::invalid_argument(
-                        "particles from an emitting medium are not built yet");
+                    throw std::invalid_argument("particles from an emitting medium are not built yet");
                 }
             }
             const FacesAcross across = faces_across(s.regions);
@@ -314,13 +295,10 @@ namespace bolt {
                 std::vector<int> touched;
 #pragma omp for schedule(dynamic, 256)
                 for (long n = 0; n < count; ++n) {
-                    const std::uint64_t key =
-                        (source == Source::LAMPS ? PARTICLE_STREAM
-                                                 : ENVIRONMENT_STREAM) +
-                        static_cast<std::uint64_t>(first + n);
+                    const std::uint64_t key = (source == Source::LAMPS ? PARTICLE_STREAM : ENVIRONMENT_STREAM) +
+                                              static_cast<std::uint64_t>(first + n);
                     auto u = [&](int event, Purpose p) {
-                        return keyed_uniform(key, 0, static_cast<std::uint64_t>(event),
-                                             p);
+                        return keyed_uniform(key, 0, static_cast<std::uint64_t>(event), p);
                     };
                     for (int r : touched) {
                         visit[static_cast<std::size_t>(r)] = Visit{};
@@ -333,9 +311,8 @@ namespace bolt {
                     int crossed = 0;  // the crossings reported so far of this particle
                     int skip = -1;
                     if (source == Source::LAMPS) {
-                        const LightPoint lp = tr.light_by_power(
-                            u(0, PURPOSE_EMITTER),
-                            {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
+                        const LightPoint lp = tr.light_by_power(u(0, PURPOSE_EMITTER),
+                                                                {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
                         flux = tr.source_flux(lp, count);
                         const bool lamp = lp.piece < 0;
                         if (lamp) {
@@ -363,8 +340,7 @@ namespace bolt {
                         if (lamp) {
                             d = lamps.inner_direction(lp.cell, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
                         } else {
-                            d = tr.sample(
-                                ev, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
+                            d = tr.sample(ev, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
                             skip = tr.planes()[static_cast<std::size_t>(lp.piece)];
                         }
                     } else {
@@ -381,18 +357,15 @@ namespace bolt {
                             const Real sz = std::sqrt(std::max<Real>(0.0, 1.0 - cz * cz));
                             d = {sz * std::cos(phi), sz * std::sin(phi), cz};
                         } else {
-                            d = lamps.outer_direction(chosen, {u(START_EVENT, PURPOSE_EMITTER), u(START_EVENT, PURPOSE_EMITTER_U)}, &colour);
+                            d = lamps.outer_direction(
+                                chosen, {u(START_EVENT, PURPOSE_EMITTER), u(START_EVENT, PURPOSE_EMITTER_U)}, &colour);
                         }
                         // Two axes across d (any pair: the disc is uniform about d).
-                        const Vec3 a = std::abs(d.x) < 0.5 ? Vec3{1.0, 0.0, 0.0}
-                                                           : Vec3{0.0, 1.0, 0.0};
-                        const Vec3 t1 = normalize(a - dot(a, d) * d),
-                                   t2 = bolt::cross(d, t1);
-                        const Real rr =
-                            radius * std::sqrt(u(START_EVENT, PURPOSE_EMITTER_V));
+                        const Vec3 a = std::abs(d.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
+                        const Vec3 t1 = normalize(a - dot(a, d) * d), t2 = bolt::cross(d, t1);
+                        const Real rr = radius * std::sqrt(u(START_EVENT, PURPOSE_EMITTER_V));
                         const Real psi = 2.0 * PI * u(START_EVENT, PURPOSE_DIRECTION_U);
-                        o = centre - radius * d + (rr * std::cos(psi)) * t1 +
-                            (rr * std::sin(psi)) * t2;
+                        o = centre - radius * d + (rr * std::cos(psi)) * t1 + (rr * std::sin(psi)) * t2;
                         // Every particle carries the sources' power over the count (the
                         // channels' sum), in the colour of its own source.
                         flux = (PI * radius * radius * outer_cdf.back() /
@@ -418,13 +391,9 @@ namespace bolt {
                             o = ev.surface.point;
                             d = drawn    ? drawn_d
                                 : branch ? sharp_branch(ev.surface.normal, d)
-                                         : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U),
-                                                          u(k, PURPOSE_DIRECTION_V)});
+                                         : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
                             drawn = false;
-                            skip = ev.surface.piece < 0
-                                       ? -1
-                                       : tr.planes()[static_cast<std::size_t>(
-                                             ev.surface.piece)];
+                            skip = ev.surface.piece < 0 ? -1 : tr.planes()[static_cast<std::size_t>(ev.surface.piece)];
                         }
                         Real t;
                         bool back = false;
@@ -438,7 +407,8 @@ namespace bolt {
                             Real before = 0.0;
                             for (int passed = 0;; ++passed) {
                                 const Real a = tr.coverage(hit, hit_from + t * d);
-                                if (!(a < 1.0) || keyed_uniform(key, static_cast<std::uint64_t>(1 + passed), static_cast<std::uint64_t>(k), PURPOSE_BRANCH) < a) {
+                                if (!(a < 1.0) || keyed_uniform(key, static_cast<std::uint64_t>(1 + passed),
+                                                                static_cast<std::uint64_t>(k), PURPOSE_BRANCH) < a) {
                                     break;
                                 }
                                 before += t;
@@ -459,22 +429,19 @@ namespace bolt {
                         Real ts = 0.0;
                         if (!s.media.empty()) {
                             Real depth = flight_depth(u(k, PURPOSE_FLIGHT));
-                            medium = tr.flight(
-                                o, d, hit >= 0 ? t : std::numeric_limits<Real>::infinity(),
-                                &depth, &ts);
+                            medium = tr.flight(o, d, hit >= 0 ? t : std::numeric_limits<Real>::infinity(), &depth, &ts);
                         }
                         const bool collide = medium >= 0;
                         const Vec3 p = o + (collide ? ts : t) * d;
-                        const Owner next =
-                            collide ? Owner{s.media[static_cast<std::size_t>(medium)].region, -1}
-                                    : hit >= 0 ? owner_of(s, hit, p) : Owner{};
+                        const Owner next = collide    ? Owner{s.media[static_cast<std::size_t>(medium)].region, -1}
+                                           : hit >= 0 ? owner_of(s, hit, p)
+                                                      : Owner{};
                         cross.clear();
-                        walk_crossings(
-                            s, across, index, o, own, d,
-                            collide ? ts
-                                    : hit >= 0 ? t
-                                               : std::numeric_limits<Real>::infinity(),
-                            {collide ? -1 : hit, p, back, next}, cross);
+                        walk_crossings(s, across, index, o, own, d,
+                                       collide    ? ts
+                                       : hit >= 0 ? t
+                                                  : std::numeric_limits<Real>::infinity(),
+                                       {collide ? -1 : hit, p, back, next}, cross);
                         if (!entered) {
                             if (cross.empty()) {
                                 break;  // it meets no region: not booked
@@ -508,8 +475,7 @@ namespace bolt {
                                 }
                                 v = Visit{};
                             }
-                            add(c.into ? led.region_in : led.region_out, c.region,
-                                c.flux);
+                            add(c.into ? led.region_in : led.region_out, c.region, c.flux);
                             on_crossing(thread, c);
                         }
                         if (!collide && hit < 0) {
@@ -563,8 +529,7 @@ namespace bolt {
                             const Scatter sc =
                                 tr.scatter(ev, -1.0 * d,
                                            {u(k + 1, PURPOSE_LOBE),
-                                            {u(k + 1, PURPOSE_DIRECTION_U),
-                                             u(k + 1, PURPOSE_DIRECTION_V)}},
+                                            {u(k + 1, PURPOSE_DIRECTION_U), u(k + 1, PURPOSE_DIRECTION_V)}},
                                            false);
                             kept = carried * sc.weight;
                             drawn = true;
@@ -579,8 +544,8 @@ namespace bolt {
                             if (inside) {
                                 carried = carried * tr.glass_volume(hit, t);
                             }
-                            const ControlTracer::GlassBranch b = tr.glass_branch(
-                                hit, back, d, u(k + 1, PURPOSE_BRANCH), false, p);
+                            const ControlTracer::GlassBranch b =
+                                tr.glass_branch(hit, back, d, u(k + 1, PURPOSE_BRANCH), false, p);
                             kept = carried * b.weight;
                             inside = b.inside;
                             drawn = true;
@@ -612,8 +577,8 @@ namespace bolt {
                         // The walk's cut (7): after the cut's events, and in a scene with
                         // a surface answered by its law the moment the flux carried is at
                         // most walk_cut_weight of the flux it started with.
-                        if (k + 1 == tr.cut() ||
-                            (tr.cuts_by_weight() && std::max({flux.x, flux.y, flux.z}) <= numerics().walk_cut_weight * born)) {
+                        if (k + 1 == tr.cut() || (tr.cuts_by_weight() && std::max({flux.x, flux.y, flux.z}) <=
+                                                                             numerics().walk_cut_weight * born)) {
                             led.cut.add(flux);
                             if (next.region >= 0) {
                                 add(led.region_cut, next.region, flux);
@@ -645,15 +610,13 @@ namespace bolt {
 
     }  // namespace
 
-    ParticleLedger trace_particles(
-        const Scene& s, long count, long first,
-        const std::function<void(int, const Crossing&)>& on_crossing) {
+    ParticleLedger trace_particles(const Scene& s, long count, long first,
+                                   const std::function<void(int, const Crossing&)>& on_crossing) {
         return trace(s, Source::LAMPS, count, first, on_crossing);
     }
 
-    ParticleLedger trace_environment_particles(
-        const Scene& s, long count, long first,
-        const std::function<void(int, const Crossing&)>& on_crossing) {
+    ParticleLedger trace_environment_particles(const Scene& s, long count, long first,
+                                               const std::function<void(int, const Crossing&)>& on_crossing) {
         return trace(s, Source::ENVIRONMENT, count, first, on_crossing);
     }
 

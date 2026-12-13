@@ -48,8 +48,8 @@ namespace bolt {
         return m.gltf && m.transmission == 1.0 && m.metallic == 0.0 && m.roughness > 0.0;
     }
 
-    LawResponse rough_dielectric_response(const Material& m, const Frame& side, bool inside,
-                                          Vec3 wo, Vec3 wi, bool radiance) {
+    LawResponse rough_dielectric_response(const Material& m, const Frame& side, bool inside, Vec3 wo, Vec3 wi,
+                                          bool radiance) {
         using namespace ggx;
         LawResponse out;
         const Real co = dot(side.m, wo), signed_ci = dot(side.m, wi);
@@ -93,13 +93,12 @@ namespace bolt {
         const Real k = radiance ? eta_o * eta_o : eta_t * eta_t;
         const Real ft = std::abs(ih) * oh / (co * ci) * (1.0 - F) * D * g2 * k / len2;
         out.f = {ft * std::sqrt(m.rho.x), ft * std::sqrt(m.rho.y), ft * std::sqrt(m.rho.z)};
-        out.pdf = (1.0 - F) * smith_g1(co, a2) * oh * D / co * eta_t * eta_t * std::abs(ih) /
-                  len2;
+        out.pdf = (1.0 - F) * smith_g1(co, a2) * oh * D / co * eta_t * eta_t * std::abs(ih) / len2;
         return out;
     }
 
-    LawSample rough_dielectric_sample(const Material& m, const Frame& side, bool inside,
-                                      Vec3 wo, Real u_branch, Vec2 u, bool radiance) {
+    LawSample rough_dielectric_sample(const Material& m, const Frame& side, bool inside, Vec3 wo, Real u_branch, Vec2 u,
+                                      bool radiance) {
         using namespace ggx;
         LawSample out;
         const Real co = dot(side.m, wo);
@@ -107,8 +106,7 @@ namespace bolt {
             return out;
         }
         const Real eta_o = inside ? m.ior : Real(1.0), eta_t = inside ? Real(1.0) : m.ior;
-        const Vec3 h =
-            to_world(side, visible_normal(alpha_of(m.roughness), to_local(side, wo), u));
+        const Vec3 h = to_world(side, visible_normal(alpha_of(m.roughness), to_local(side, wo), u));
         const Real oh = dot(wo, h);
         const Real F = fresnel_dielectric(oh, eta_o, eta_t);
         // A reflection lobe's draw that lies below the surface, or a refraction lobe's
@@ -123,8 +121,7 @@ namespace bolt {
         if ((dot(side.m, out.direction) > 0.0) != reflect) {
             return out;
         }
-        const LawResponse r =
-            rough_dielectric_response(m, side, inside, wo, out.direction, radiance);
+        const LawResponse r = rough_dielectric_response(m, side, inside, wo, out.direction, radiance);
         out.pdf = r.pdf;
         if (r.pdf > 0.0) {
             const Real c = std::abs(dot(side.m, out.direction)) / r.pdf;
@@ -159,7 +156,8 @@ namespace bolt {
                         const Vec3 h = visible_normal(alpha, wo, u);
                         const Real F = fresnel_dielectric(dot(wo, h), eta_o, eta_t);
                         reflected += F * rough_dielectric_sample(unit, side, inside, wo, 0.0, u, false).weight.x;
-                        transmitted += (1.0 - F) * rough_dielectric_sample(unit, side, inside, wo, 1.0, u, false).weight.x;
+                        transmitted +=
+                            (1.0 - F) * rough_dielectric_sample(unit, side, inside, wo, 1.0, u, false).weight.x;
                     }
                 }
                 table[static_cast<std::size_t>(i)] = {reflected / (BUDGET_QUADRATURE * BUDGET_QUADRATURE),

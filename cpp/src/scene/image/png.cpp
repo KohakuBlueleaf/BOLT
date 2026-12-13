@@ -76,12 +76,23 @@ namespace bolt {
         }
         int samples;
         switch (colour) {
-            case 0: samples = 1; break;
-            case 2: samples = 3; break;
-            case 3: samples = 1; break;
-            case 4: samples = 2; break;
-            case 6: samples = 4; break;
-            default: fail("colour type " + std::to_string(colour));
+            case 0:
+                samples = 1;
+                break;
+            case 2:
+                samples = 3;
+                break;
+            case 3:
+                samples = 1;
+                break;
+            case 4:
+                samples = 2;
+                break;
+            case 6:
+                samples = 4;
+                break;
+            default:
+                fail("colour type " + std::to_string(colour));
         }
         if (colour == 3 && (palette.empty() || palette.size() % 3 != 0)) {
             fail("a palette image without a palette");
@@ -99,19 +110,30 @@ namespace bolt {
             const std::uint8_t* up = y > 0 ? cur - row : nullptr;
             for (std::size_t k = 0; k < row; ++k) {
                 const int x = static_cast<unsigned char>(raw[line + 1 + k]);
-                const int a = k >= static_cast<std::size_t>(samples)
-                                  ? cur[k - static_cast<std::size_t>(samples)] : 0;
+                const int a = k >= static_cast<std::size_t>(samples) ? cur[k - static_cast<std::size_t>(samples)] : 0;
                 const int b = up != nullptr ? up[k] : 0;
                 const int c = up != nullptr && k >= static_cast<std::size_t>(samples)
-                                  ? up[k - static_cast<std::size_t>(samples)] : 0;
+                                  ? up[k - static_cast<std::size_t>(samples)]
+                                  : 0;
                 int v;
                 switch (filter) {
-                    case 0: v = x; break;
-                    case 1: v = x + a; break;
-                    case 2: v = x + b; break;
-                    case 3: v = x + (a + b) / 2; break;
-                    case 4: v = x + paeth(a, b, c); break;
-                    default: fail("filter type " + std::to_string(filter));
+                    case 0:
+                        v = x;
+                        break;
+                    case 1:
+                        v = x + a;
+                        break;
+                    case 2:
+                        v = x + b;
+                        break;
+                    case 3:
+                        v = x + (a + b) / 2;
+                        break;
+                    case 4:
+                        v = x + paeth(a, b, c);
+                        break;
+                    default:
+                        fail("filter type " + std::to_string(filter));
                 }
                 cur[k] = static_cast<std::uint8_t>(v & 0xFF);
             }
@@ -133,12 +155,10 @@ namespace bolt {
                 fail("a palette index past the palette");
             }
             for (std::size_t c = 0; c < 3; ++c) {
-                im.bytes[k * static_cast<std::size_t>(im.channels) + c] =
-                    static_cast<std::uint8_t>(palette[p * 3 + c]);
+                im.bytes[k * static_cast<std::size_t>(im.channels) + c] = static_cast<std::uint8_t>(palette[p * 3 + c]);
             }
             if (im.channels == 4) {
-                im.bytes[k * 4 + 3] = p < transparency.size()
-                                          ? static_cast<std::uint8_t>(transparency[p]) : 255;
+                im.bytes[k * 4 + 3] = p < transparency.size() ? static_cast<std::uint8_t>(transparency[p]) : 255;
             }
         }
         return im;

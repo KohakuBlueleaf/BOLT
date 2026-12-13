@@ -91,8 +91,7 @@ namespace {
             std::vector<std::string> field;
             for (std::size_t from = 0; from <= item.size();) {
                 const std::size_t colon = item.find(':', from);
-                const std::size_t stop =
-                    colon == std::string::npos ? item.size() : colon;
+                const std::size_t stop = colon == std::string::npos ? item.size() : colon;
                 field.push_back(item.substr(from, stop - from));
                 from = stop + 1;
             }
@@ -122,8 +121,8 @@ namespace {
 
     // `lamp`: the largest emitted radiance (channels summed) of the scene's materials;
     // a sample whose estimate is that or more saw the emitter straight from the point.
-    Adjoint adjoint_entry(const ControlTracer& control, const Interface& itf, int cell,
-                          const Probe& pr, long rays, int stream, Real lamp) {
+    Adjoint adjoint_entry(const ControlTracer& control, const Interface& itf, int cell, const Probe& pr, long rays,
+                          int stream, Real lamp) {
         const PositionPiece& piece = itf.pieces[static_cast<std::size_t>(pr.piece)];
         const int face = piece.face;
         const RegionFace rf = itf.regions[static_cast<std::size_t>(cell)].face(face);
@@ -149,8 +148,7 @@ namespace {
 #pragma omp parallel for reduction(+ : sum, sq, direct, bad, tested) schedule(static)
         for (long k = 0; k < rays; ++k) {
             const auto u = [&](int purpose) {
-                return keyed_uniform(static_cast<std::uint64_t>(stream),
-                                     static_cast<std::uint64_t>(k), 0,
+                return keyed_uniform(static_cast<std::uint64_t>(stream), static_cast<std::uint64_t>(k), 0,
                                      static_cast<std::uint64_t>(purpose));
             };
             // The point: a polygon by area, a triangle of its fan by area, uniform in
@@ -178,8 +176,7 @@ namespace {
                 r1 = 1.0 - r1;
                 r2 = 1.0 - r2;
             }
-            const Vec2 st = poly[0] + r1 * (poly[ti + 1] - poly[0]) +
-                            r2 * (poly[ti + 2] - poly[0]);
+            const Vec2 st = poly[0] + r1 * (poly[ti + 1] - poly[0]) + r2 * (poly[ti + 2] - poly[0]);
             // The direction: the square's point, the way the light travels.
             const Vec2 sq_point{(iu + u(5)) / K, (iv + u(6)) / K};
             const Vec3 w = face_square_direction(frame, sq_point, out);
@@ -190,15 +187,13 @@ namespace {
             Camera cam;
             cam.eye = rf.point(st);
             cam.forward = -1.0 * w;
-            const Vec3 a1 = std::fabs(cam.forward.x) < 0.9 ? Vec3{1.0, 0.0, 0.0}
-                                                            : Vec3{0.0, 1.0, 0.0};
+            const Vec3 a1 = std::fabs(cam.forward.x) < 0.9 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
             cam.right = normalize(cross(a1, cam.forward));
             cam.up = cross(cam.forward, cam.right);
             cam.width = cam.height = 1;
             cam.tan_half_x = cam.tan_half_y = 1.0;
             PathStats stats;
-            const Colour L = estimate_path(control, cam, 0, 0,
-                                           static_cast<int>(k % 2000000000L), stats);
+            const Colour L = estimate_path(control, cam, 0, 0, static_cast<int>(k % 2000000000L), stats);
             const Real v = sum3(L);
             sum += v;
             sq += v * v;
@@ -239,8 +234,7 @@ namespace {
 #pragma omp for reduction(+ : sum, sq, a1, a2, z) schedule(static)
             for (long k = 0; k < draws; ++k) {
                 const auto u = [&](int purpose) {
-                    return keyed_uniform(static_cast<std::uint64_t>(stream),
-                                         static_cast<std::uint64_t>(k), 0,
+                    return keyed_uniform(static_cast<std::uint64_t>(stream), static_cast<std::uint64_t>(k), 0,
                                          static_cast<std::uint64_t>(purpose));
                 };
                 const LawSample d = rough_sample(m, side, wo, u(1), {u(2), u(3)});
@@ -270,13 +264,10 @@ namespace {
         r.above1 = a1 / n;
         r.above2 = a2 / n;
         r.zero = z / n;
-        r.rel = r.mean > 0.0
-                    ? std::sqrt(std::max<Real>(0.0, sq / n - r.mean * r.mean)) / r.mean
-                    : 0.0;
+        r.rel = r.mean > 0.0 ? std::sqrt(std::max<Real>(0.0, sq / n - r.mean * r.mean)) / r.mean : 0.0;
         {
             const auto u = [&](int purpose) {
-                return keyed_uniform(static_cast<std::uint64_t>(stream),
-                                     static_cast<std::uint64_t>(best), 0,
+                return keyed_uniform(static_cast<std::uint64_t>(stream), static_cast<std::uint64_t>(best), 0,
                                      static_cast<std::uint64_t>(purpose));
             };
             const LawSample d = rough_sample(m, side, wo, u(1), {u(2), u(3)});
@@ -285,8 +276,7 @@ namespace {
             const Real a2g = alpha * alpha;
             const Vec3 h = normalize(wo + d.direction);
             const Real ch = std::max<Real>(0.0, h.z);
-            const Real pdf_s =
-                ggx::smith_g1(cos_o, a2g) * ggx::ggx_d(ch, a2g) / (4.0 * cos_o);
+            const Real pdf_s = ggx::smith_g1(cos_o, a2g) * ggx::ggx_d(ch, a2g) / (4.0 * cos_o);
             const Real ci = d.direction.z;
             r.u_lobe = u(1);
             r.ci = ci;
@@ -316,27 +306,24 @@ namespace {
         Real all_sum = 0.0, all_max = 0.0, birth_sum = 0.0, birth_max = 0.0;
     };
 
-    void particle_record(const Scene& scene, const AssembledScene& assembled,
-                         const std::vector<Probe>& probes, int batches, long per_batch,
-                         long first_batch) {
+    void particle_record(const Scene& scene, const AssembledScene& assembled, const std::vector<Probe>& probes,
+                         int batches, long per_batch, long first_batch) {
         const Interface& itf = assembled.faces;
         std::vector<int> entry;
         for (const Probe& pr : probes) {
             entry.push_back(itf.entry(pr.piece, pr.side, pr.square));
         }
         const int threads = omp_get_max_threads();
-        std::vector<std::vector<Record>> per_thread(
-            static_cast<std::size_t>(threads),
-            std::vector<Record>(probes.size()));
+        std::vector<std::vector<Record>> per_thread(static_cast<std::size_t>(threads),
+                                                    std::vector<Record>(probes.size()));
         std::vector<std::vector<Real>> by_batch(probes.size());
         std::vector<Spread> spread(static_cast<std::size_t>(threads));
         Real quantum = 0.0;
         for (int b = 0; b < batches; ++b) {
             std::vector<std::vector<Real>> mine(static_cast<std::size_t>(threads),
                                                 std::vector<Real>(probes.size(), 0.0));
-            const ParticleLedger led = trace_particles(
-                scene, per_batch, (first_batch + b) * per_batch,
-                [&](int th, const Crossing& c) {
+            const ParticleLedger led =
+                trace_particles(scene, per_batch, (first_batch + b) * per_batch, [&](int th, const Crossing& c) {
                     Spread& sp = spread[static_cast<std::size_t>(th)];
                     const Real flux = sum3(c.flux);
                     sp.all += 1;
@@ -347,8 +334,7 @@ namespace {
                         sp.birth_sum += flux;
                         sp.birth_max = std::max(sp.birth_max, flux);
                     }
-                    const int cell =
-                        assembled.face_cell_of[static_cast<std::size_t>(c.region)];
+                    const int cell = assembled.face_cell_of[static_cast<std::size_t>(c.region)];
                     const int e = find_entry(itf, cell, c.face, c.st, c.direction);
                     if (e < 0) {
                         return;
@@ -398,8 +384,7 @@ namespace {
             std::printf("  every crossing: %ld, mean flux %.5g, largest %.5g = %.2f x "
                         "the mean; births (ordinal 0): %ld, mean %.5g, largest %.5g = "
                         "%.3f x the mean\n",
-                        t.all, t.all_sum / t.all, t.all_max,
-                        t.all_max * t.all / t.all_sum, t.births,
+                        t.all, t.all_sum / t.all, t.all_max, t.all_max * t.all / t.all_sum, t.births,
                         t.births > 0 ? t.birth_sum / t.births : 0.0, t.birth_max,
                         t.births > 0 ? t.birth_max * t.births / t.birth_sum : 0.0);
         }
@@ -442,13 +427,10 @@ namespace {
                         "(smallest %.4g = %.3f quanta, largest %.4g = %.3f quanta); of "
                         "them without a smoothing event: %ld crossings, flux %.5g "
                         "(smallest %.4g, largest %.4g)\n",
-                        probes[i].piece, probes[i].side == SIDE_IN ? "in " : "out",
-                        probes[i].square, m, se, t.crossings,
-                        t.crossings > 0 ? t.smallest : 0.0,
-                        t.crossings > 0 ? t.smallest / quantum : 0.0, t.largest,
-                        t.largest / quantum, t.direct_crossings, t.direct_flux / B,
-                        t.direct_crossings > 0 ? t.direct_smallest : 0.0,
-                        t.direct_largest);
+                        probes[i].piece, probes[i].side == SIDE_IN ? "in " : "out", probes[i].square, m, se,
+                        t.crossings, t.crossings > 0 ? t.smallest : 0.0, t.crossings > 0 ? t.smallest / quantum : 0.0,
+                        t.largest, t.largest / quantum, t.direct_crossings, t.direct_flux / B,
+                        t.direct_crossings > 0 ? t.direct_smallest : 0.0, t.direct_largest);
             // The crossings' flux in quanta: the shares of the crossings and of the
             // flux in each band (a bright lamp's particles are many quanta each).
             const Real edges[6] = {0.5, 1.0, 2.0, 10.0, 100.0, std::numeric_limits<Real>::max()};
@@ -465,9 +447,8 @@ namespace {
             std::printf("      crossings by flux in quanta (<0.5, <1, <2, <10, <100, "
                         "more): counts %ld %ld %ld %ld %ld %ld; flux %.3g %.3g %.3g "
                         "%.3g %.3g %.3g\n",
-                        count[0], count[1], count[2], count[3], count[4], count[5],
-                        mass[0] / B, mass[1] / B, mass[2] / B, mass[3] / B, mass[4] / B,
-                        mass[5] / B);
+                        count[0], count[1], count[2], count[3], count[4], count[5], mass[0] / B, mass[1] / B,
+                        mass[2] / B, mass[3] / B, mass[4] / B, mass[5] / B);
         }
     }
 
@@ -476,7 +457,12 @@ namespace {
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE [key=value ...]", 1, {"K", "batches", "draws", "entries", "first", "hm", "lamp_only", "n", "per_batch", "rays", "roughness", "s"}}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"SCENE [key=value ...]",
+                                      1,
+                                      {"K", "batches", "draws", "entries", "first", "hm", "lamp_only", "n", "per_batch",
+                                       "rays", "roughness", "s"}},
+                                     &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -490,8 +476,7 @@ static int run(int argc, char** argv) {
         return it == keys.end() ? fallback : std::atol(it->second.c_str());
     };
     const int n = static_cast<int>(key("n", 8)), K = static_cast<int>(key("K", 4));
-    const int hm = static_cast<int>(key("hm", 8)),
-              s = static_cast<int>(key("s", 8));
+    const int hm = static_cast<int>(key("hm", 8)), s = static_cast<int>(key("s", 8));
     const long rays = key("rays", 200000);
     const long draws = key("draws", 4000000);
 
@@ -523,17 +508,15 @@ static int run(int argc, char** argv) {
                 std::printf("  roughness %.2f cos_o %.2f: mean %.5f (albedo %.5f), "
                             "largest %.4f (%.2f x mean), above 1: %.4f, above 2: %.2g, "
                             "zero %.4f, relative spread %.3f\n",
-                            r, c, w.mean, w.albedo, w.largest,
-                            w.mean > 0.0 ? w.largest / w.mean : 0.0, w.above1, w.above2,
-                            w.zero, w.rel);
+                            r, c, w.mean, w.albedo, w.largest, w.mean > 0.0 ? w.largest / w.mean : 0.0, w.above1,
+                            w.above2, w.zero, w.rel);
                 if (w.largest > 2.0) {
                     std::printf("      the largest draw: u_lobe %.4f (specular share "
                                 "%.4f, so %s technique), cos wi %.3g, f %.4g, density "
                                 "%.4g (the specular technique alone %.4g, the cosine's "
                                 "%.4g)\n",
-                                w.u_lobe, w.ps,
-                                w.u_lobe < w.ps ? "the specular" : "the cosine", w.ci,
-                                w.f, w.pdf, w.pdf_s, w.ci / PI);
+                                w.u_lobe, w.ps, w.u_lobe < w.ps ? "the specular" : "the cosine", w.ci, w.f, w.pdf,
+                                w.pdf_s, w.ci / PI);
                 }
             }
         }
@@ -560,16 +543,15 @@ static int run(int argc, char** argv) {
     UnifiedScene unified = unified_scene(scene, n, K);
     const AssembledScene assembled = assemble(unified.cells, hm, s);
     const Interface& itf = assembled.faces;
-    std::printf("(A) scene %s: %d entries, %zu pieces\n", positional[0].c_str(),
-                assembled.numbering.entry_count, itf.pieces.size());
+    std::printf("(A) scene %s: %d entries, %zu pieces\n", positional[0].c_str(), assembled.numbering.entry_count,
+                itf.pieces.size());
     const ControlTracer control(*scene);
     Real lamp = 0.0;
     for (const Material& m : scene->materials) {
         lamp = std::max(lamp, sum3(m.emitted));
     }
     lamp *= 0.999;
-    const std::vector<Probe> probes =
-        keys.count("entries") ? parse_probes(keys["entries"]) : std::vector<Probe>{};
+    const std::vector<Probe> probes = keys.count("entries") ? parse_probes(keys["entries"]) : std::vector<Probe>{};
     int stream = 100;
     for (const Probe& pr : probes) {
         const int cell = itf.pieces[static_cast<std::size_t>(pr.piece)].cell;
@@ -579,9 +561,9 @@ static int run(int argc, char** argv) {
                     "(%.2f %%; piece area %.5g, from the polygons %.5g; find_entry "
                     "disagrees on %ld of %ld first samples; of the flux the part by "
                     "samples that saw the lamp straight from the entry: %.5g)",
-                    cell, face, pr.piece, pr.side == SIDE_IN ? "in " : "out", pr.square,
-                    a.flux, a.error, a.flux > 0.0 ? 100.0 * a.error / a.flux : 0.0,
-                    a.piece_area, a.area, a.mismatches, a.tested, a.direct);
+                    cell, face, pr.piece, pr.side == SIDE_IN ? "in " : "out", pr.square, a.flux, a.error,
+                    a.flux > 0.0 ? 100.0 * a.error / a.flux : 0.0, a.piece_area, a.area, a.mismatches, a.tested,
+                    a.direct);
         if (pr.other) {
             const Real zc = (a.flux - pr.cells) / std::hypot(a.error, pr.cells_se);
             const Real zf = (a.flux - pr.free_count) / std::hypot(a.error, pr.free_se);
@@ -593,8 +575,8 @@ static int run(int argc, char** argv) {
         std::fflush(stdout);
     }
     if (key("batches", 0) > 0) {
-        particle_record(*scene, assembled, probes, static_cast<int>(key("batches", 0)),
-                        key("per_batch", 375000), key("first", 0));
+        particle_record(*scene, assembled, probes, static_cast<int>(key("batches", 0)), key("per_batch", 375000),
+                        key("first", 0));
     }
     return 0;
 }

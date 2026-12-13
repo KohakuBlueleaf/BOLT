@@ -39,8 +39,8 @@ namespace bolt {
         // keyed number derived from `branch`) and passed otherwise; a shadow line (one drawn
         // to an emitter, whose plane is `target`; -1: no shadow line) passes it with the
         // weight 1 - a, but for the front of a surface in the plane `target`, which ends it.
-        PathEvent trace_ray(Vec3 o, Vec3 d, int skip, Real depth = TRANSMITTANCE,
-                            Real branch = 0.0, int target = -1) const;
+        PathEvent trace_ray(Vec3 o, Vec3 d, int skip, Real depth = TRANSMITTANCE, Real branch = 0.0,
+                            int target = -1) const;
         // True if triangle i is a sharp surface: a mirror (cells/surface_law) or a smooth
         // dielectric.
         bool sharp(int i) const;
@@ -60,8 +60,7 @@ namespace bolt {
             bool inside = false;
             bool dropped = false;
         };
-        GlassBranch glass_branch(int i, bool back, Vec3 d, Real u, bool radiance,
-                                 Vec3 point) const;
+        GlassBranch glass_branch(int i, bool back, Vec3 d, Real u, bool radiance, Vec3 point) const;
         // True if triangle i may have a shading normal: vertex normals or a normal map (13.4,
         // 13.7).
         bool shaded(int i) const;
@@ -74,10 +73,8 @@ namespace bolt {
         Real coverage(int i, Vec3 p) const;
         // The body's volume factor over a segment of length l inside triangle i's glass.
         Colour glass_volume(int i, Real length) const;
-        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE,
-                               Real branch = 0.0) const;
-        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE,
-                             Real branch = 0.0) const;
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0) const;
         // The shadow line from an event along d toward the emitter's point `to`: it passes the
         // partly covered surfaces on its way with their 1 - a and ends at the emitter's plane.
         PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const;
@@ -104,8 +101,7 @@ namespace bolt {
         // toward the light).
         // `radiance`: the form that carries radiance (the frosted dielectric's
         // transmission takes the factor of the index in its weight, 13.3), else flux.
-        Scatter scatter(const PathEvent& at, Vec3 wo, ScatterKey key,
-                        bool radiance = true) const;
+        Scatter scatter(const PathEvent& at, Vec3 wo, ScatterKey key, bool radiance = true) const;
         Response respond(const PathEvent& at, Vec3 wo, Vec3 wi, bool radiance = true) const;
         // The density with which next-event estimation from x draws a point of the
         // emitter the event `hit` lies on (P(emitter) / its solid angle at x), 0 if it
@@ -138,9 +134,7 @@ namespace bolt {
         // The sum over every emitter of its area times the channels' sum of its
         // emission, and over the point and spot lamps of their power in the same unit
         // (light_by_power draws from them all).
-        Real total_source_power() const {
-            return source_cdf_.empty() ? 0.0 : source_cdf_.back();
-        }
+        Real total_source_power() const { return source_cdf_.empty() ? 0.0 : source_cdf_.back(); }
         // True if the shadow ray's first event is on the light's emitter's plane,
         // front.
         bool is(const PathEvent& e, const LightPoint& l) const;

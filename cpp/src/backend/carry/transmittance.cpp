@@ -18,16 +18,14 @@ namespace bolt {
 
     }  // namespace
 
-    Colour segment_transmittance(const Carrier& carrier, int e,
-                                 const LineSegment& leaving, Vec3 target,
+    Colour segment_transmittance(const Carrier& carrier, int e, const LineSegment& leaving, Vec3 target,
                                  int target_cell, std::uint64_t key) {
         const UnifiedCell& E = carrier.cell(e);
         Colour T{1.0, 1.0, 1.0};
         if (leaving.face < 0) {
             return T * transmit(E, leaving);
         }
-        const Vec3 exit_local =
-            E.geometry.faces[static_cast<std::size_t>(leaving.face)].point(leaving.st);
+        const Vec3 exit_local = E.geometry.faces[static_cast<std::size_t>(leaving.face)].point(leaving.st);
         T = T * transmit(E, leaving);
         Vec3 pos = E.placement.to_world(exit_local);
         const Vec3 start = E.placement.to_world(leaving.origin);

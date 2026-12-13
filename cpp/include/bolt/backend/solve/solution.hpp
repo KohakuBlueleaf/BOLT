@@ -47,8 +47,8 @@ namespace bolt {
         // The light the relation G sent by lines that did not land in the field again
         // (absorbed on the way, sent to the sink, cut): zero without a relation.
         Colour lost_by_lines{};
-        // put in - taken out in the cells (absorbed, cut, lost, unresolved) - sink - lost - to_lines: the solve's convergence error
-        // and the builders' columns' gap together.
+        // put in - taken out in the cells (absorbed, cut, lost, unresolved) - sink - lost - to_lines: the solve's
+        // convergence error and the builders' columns' gap together.
         Colour residual{};
         // For the cells made by the builder: their input less their output less the
         // builder's own losses: what their columns do not book (rounding).

@@ -33,9 +33,7 @@ namespace bolt {
                     }
                 }
                 std::sort(cuts.begin(), cuts.end());
-                const auto extent = [&](Real a) {
-                    return std::max<Real>(0.0, std::min(b2, a) - std::max(b1, -a));
-                };
+                const auto extent = [&](Real a) { return std::max<Real>(0.0, std::min(b2, a) - std::max(b1, -a)); };
                 const auto height = [](Real a) { return std::sqrt(std::max<Real>(0.0, 1.0 - a * a)); };
                 Real sum = 0.0;
                 for (std::size_t k = 0; k + 1 < cuts.size(); ++k) {

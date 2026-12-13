@@ -41,8 +41,7 @@ namespace bolt {
         if (!frame.valid) {
             return frame.n;
         }
-        const Real x = (2.0 * texel.x - 1.0) * scale, y = (2.0 * texel.y - 1.0) * scale,
-                   z = 2.0 * texel.z - 1.0;
+        const Real x = (2.0 * texel.x - 1.0) * scale, y = (2.0 * texel.y - 1.0) * scale, z = 2.0 * texel.z - 1.0;
         if (x == 0.0 && y == 0.0) {
             return z > 0.0 ? frame.n : z < 0.0 ? -frame.n : frame.n;
         }

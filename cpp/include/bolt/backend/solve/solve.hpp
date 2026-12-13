@@ -74,9 +74,8 @@ namespace bolt {
     // of R F, G's rows summed into the blocks of their out-entries), so the plain and the
     // two-level iteration solve one equation. The ledger takes the light G sends by
     // lines and does not land (its `lost`) as its own line, lost_by_lines.
-    FieldSolution solve(const std::vector<UnifiedCell>& cells, const Operators& ops,
-                        const AssembledScene& scene, const std::vector<Colour>& S,
-                        const std::vector<Colour>& laid_in, const SolveOptions& options,
+    FieldSolution solve(const std::vector<UnifiedCell>& cells, const Operators& ops, const AssembledScene& scene,
+                        const std::vector<Colour>& S, const std::vector<Colour>& laid_in, const SolveOptions& options,
                         const EntryRelation* relation = nullptr);
 
 }  // namespace bolt

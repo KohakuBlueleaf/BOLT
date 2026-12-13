@@ -70,12 +70,11 @@ namespace bolt {
     // already has them). `lines` > 0 is an explicit count and holds as given.
     //
     // `lines_a_entry` is the lines of an in-entry of the cells' field parts (declared_lines_a_entry:
-    // what each cell declares, the builder's own count for the cells it built). The first segments of a source's pencils
-    // (a source's own declared `pencils`: point, spot and directional lights) are the map's by
-    // default (RASTER), their lattice the count's: about `lines` x the pencil's share of the
-    // power lattice points; the cell draws lines only for the rest of its source.
-    // The values of LampCounts::field_sources. SOURCES_AS_DECLARED (0, the default): each cell's
-    // source by its forms and its declaration, an area lamp and the sky in the FIELD carrier (a
+    // what each cell declares, the builder's own count for the cells it built). The first segments of a source's
+    // pencils (a source's own declared `pencils`: point, spot and directional lights) are the map's by default
+    // (RASTER), their lattice the count's: about `lines` x the pencil's share of the power lattice points; the cell
+    // draws lines only for the rest of its source. The values of LampCounts::field_sources. SOURCES_AS_DECLARED (0, the
+    // default): each cell's source by its forms and its declaration, an area lamp and the sky in the FIELD carrier (a
     // source is the initial value b of the solve on its own exits), a point, a spot and a
     // directional light as lines (one raster each). SOURCES_RAYS (2) is the COMPARISON SETTING: every
     // source that has a ray form is moved to its pencils and lines (the emitter points with their
@@ -258,8 +257,12 @@ namespace bolt {
     //   BOTH    its two PARTS (Declaration::source PARTS): the field part laid as S and the ray part
     //           by lines and pencils, each its own light (no light in both).
     enum class SourceCarrier { NONE, RAYS, FIELD, BOTH };
-    inline bool carries_rays(SourceCarrier k) { return k == SourceCarrier::RAYS || k == SourceCarrier::BOTH; }
-    inline bool carries_field(SourceCarrier k) { return k == SourceCarrier::FIELD || k == SourceCarrier::BOTH; }
+    inline bool carries_rays(SourceCarrier k) {
+        return k == SourceCarrier::RAYS || k == SourceCarrier::BOTH;
+    }
+    inline bool carries_field(SourceCarrier k) {
+        return k == SourceCarrier::FIELD || k == SourceCarrier::BOTH;
+    }
 
     // The carrier of every cell of `carrier`, by cell. `mode` is LampCounts::field_sources: a
     // source that has no ray form is carried by its field form and one that has no field form
@@ -341,8 +344,7 @@ namespace bolt {
     std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
                                                     const LampCounts& counts,
                                                     const std::vector<SourceCarrier>& carriers,
-                                                    std::vector<LampSide::LightMap> lamp_maps,
-                                                    PencilCounts* made);
+                                                    std::vector<LampSide::LightMap> lamp_maps, PencilCounts* made);
 
     // The lamp side of `scene` (assembled from the cells the carrier holds, in the same
     // order, and those cells bound to its entries by prepare_operators: the lamp side
@@ -374,11 +376,8 @@ namespace bolt {
     // every exit); `fine`: by global in-entry the fine content (Operators::fine; null or all 0: none):
     // under NEEDED an exit line is continued one step and goes on whole by the fine content of the
     // in-entry it lands on (the landing rule, 5.2).
-    LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene,
-                       const LampCounts& counts,
-                       const std::vector<LampPencil>& pencils = {},
-                       const Channels* channels = nullptr,
-                       const std::vector<Real>* receiver = nullptr,
-                       const std::vector<Real>* fine = nullptr);
+    LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene, const LampCounts& counts,
+                       const std::vector<LampPencil>& pencils = {}, const Channels* channels = nullptr,
+                       const std::vector<Real>* receiver = nullptr, const std::vector<Real>* fine = nullptr);
 
 }  // namespace bolt

@@ -49,8 +49,7 @@ namespace bolt {
         const Vec3 centre{0.5, 0.9, 0.6}, lamp{lx, 2.0, lz}, target{0.3, 0.8, -1.5};
         const Vec3 n = normalize(normalize(lamp - centre) + normalize(target - centre));
         const Vec3 u = normalize(cross(n, Y)), v = cross(n, u);
-        add_box(s, "mirror", centre, {u, v, n}, {0.25, 0.25, 0.01},
-                add_mirror(s, {0.9, 0.9, 0.9}), 0);
+        add_box(s, "mirror", centre, {u, v, n}, {0.25, 0.25, 0.01}, add_mirror(s, {0.9, 0.9, 0.9}), 0);
         s.camera = look_at_vertical({1.2, 1.3, 1.3}, {0.0, 0.9, -0.6}, 60.0, width, height);
         return s;
     }

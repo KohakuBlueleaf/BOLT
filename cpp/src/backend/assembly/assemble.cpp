@@ -14,10 +14,9 @@ namespace bolt {
         // out-entries numbered apart from 0 in the order of the groups. `ids` is filled
         // with the interface's piece of each of the cell's pieces; `local_of_piece` (by
         // interface piece) with the piece's number in its cell.
-        CellEntries entries_of(const Interface& itf, int c,
-                               const std::vector<std::vector<Neighbour>>& neighbours,
-                               const std::vector<std::vector<Neighbour>>& across,
-                               std::vector<int>& local_of_piece, std::vector<int>& ids) {
+        CellEntries entries_of(const Interface& itf, int c, const std::vector<std::vector<Neighbour>>& neighbours,
+                               const std::vector<std::vector<Neighbour>>& across, std::vector<int>& local_of_piece,
+                               std::vector<int>& ids) {
             ids.clear();
             for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
                 if (itf.pieces[p].cell == c) {
@@ -57,17 +56,14 @@ namespace bolt {
                     nb.push_back({local_of_piece[n.piece], n.length});
                 }
                 std::sort(nb.begin(), nb.end(),
-                          [](const EntryNeighbour& x, const EntryNeighbour& y) {
-                              return x.piece < y.piece;
-                          });
+                          [](const EntryNeighbour& x, const EntryNeighbour& y) { return x.piece < y.piece; });
                 e.neighbours.push_back(std::move(nb));
                 std::vector<EntryNeighbour> ac;
                 for (const Neighbour& n : across[ids[i]]) {
                     ac.push_back({local_of_piece[n.piece], n.length});
                 }
-                std::sort(ac.begin(), ac.end(), [](const EntryNeighbour& x, const EntryNeighbour& y) {
-                    return x.piece < y.piece;
-                });
+                std::sort(ac.begin(), ac.end(),
+                          [](const EntryNeighbour& x, const EntryNeighbour& y) { return x.piece < y.piece; });
                 e.across.push_back(std::move(ac));
             }
             return e;
@@ -75,8 +71,8 @@ namespace bolt {
 
         // The scene from the interface of its cells with a region; `face_cell_of` is by
         // cell given (-1: no region).
-        AssembledScene assembled(Interface itf, const std::vector<int>& face_cell_of,
-                                 int handover_m, int table_s, Real table_c) {
+        AssembledScene assembled(Interface itf, const std::vector<int>& face_cell_of, int handover_m, int table_s,
+                                 Real table_c) {
             AssembledScene out;
             out.faces = std::move(itf);
             const Interface& f = out.faces;
@@ -109,8 +105,7 @@ namespace bolt {
                     continue;
                 }
                 std::vector<int> ids;
-                const CellEntries& e = out.cell_entries[u] =
-                    entries_of(f, c, neighbours, across, local_of_piece, ids);
+                const CellEntries& e = out.cell_entries[u] = entries_of(f, c, neighbours, across, local_of_piece, ids);
                 for (int i = 0; i < e.in_count(); ++i) {
                     const int g = f.entry(ids[e.in_ref[i].piece], SIDE_IN, e.in_ref[i].square);
                     num.in_global[u].push_back(g);
@@ -119,8 +114,7 @@ namespace bolt {
                     num.side_of[g] = SIDE_IN;
                 }
                 for (int i = 0; i < e.out_count(); ++i) {
-                    const int g =
-                        f.entry(ids[e.out_ref[i].piece], SIDE_OUT, e.out_ref[i].square);
+                    const int g = f.entry(ids[e.out_ref[i].piece], SIDE_OUT, e.out_ref[i].square);
                     num.out_global[u].push_back(g);
                     num.cell_of[g] = static_cast<int>(u);
                     num.local_of[g] = i;
@@ -156,8 +150,7 @@ namespace bolt {
         return c;
     }
 
-    AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m,
-                            int table_s, Real table_c) {
+    AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s, Real table_c) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -169,8 +162,7 @@ namespace bolt {
         return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c);
     }
 
-    AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m,
-                            int table_s, Real table_c) {
+    AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m, int table_s, Real table_c) {
         std::vector<int> face_cell_of(cells.size());
         for (std::size_t u = 0; u < cells.size(); ++u) {
             face_cell_of[u] = static_cast<int>(u);

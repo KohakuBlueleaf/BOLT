@@ -49,8 +49,9 @@ namespace bolt {
         Kit& k = b.k;
         Materials m{k};
         const int concrete = m.plastic(0.8, noise_texture(k, 256, 12.0, {0.35, 0.35, 0.34}, {0.5, 0.5, 0.48}, 61));
-        const int brick = m.with_normal(m.textured(noise_texture(k, 256, 16.0, {0.45, 0.22, 0.15}, {0.6, 0.33, 0.22}, 62)),
-                                        tiles_normal(k, 512, 8, 0.05, 5.0), 1.0);
+        const int brick =
+            m.with_normal(m.textured(noise_texture(k, 256, 16.0, {0.45, 0.22, 0.15}, {0.6, 0.33, 0.22}, 62)),
+                          tiles_normal(k, 512, 8, 0.05, 5.0), 1.0);
         const int white = m.diffuse({0.75, 0.75, 0.73});
         const int oak = m.plastic(0.5, wood_texture(k, 256, {0.7, 0.5, 0.3}, {0.4, 0.26, 0.13}, 4, 63));
         const int steel = m.metal({0.6, 0.6, 0.62}, 0.3);
@@ -113,8 +114,8 @@ namespace bolt {
 
         // Crates against the right wall: three in a row, two stacked on them.
         const int crate_wood = m.plastic(0.6, wood_texture(k, 128, {0.75, 0.6, 0.4}, {0.55, 0.42, 0.27}, 2, 64));
-        const Builder::Asset crate_a = exact(one(crate(0.5, 0.35, 0.4), crate_wood), vec(-0.25, 0.0, -0.2),
-                                             vec(0.25, 0.35, 0.2));
+        const Builder::Asset crate_a =
+            exact(one(crate(0.5, 0.35, 0.4), crate_wood), vec(-0.25, 0.0, -0.2), vec(0.25, 0.35, 0.2));
         for (int i = 0; i < 3; ++i) {
             b.place(crate_a, vec(2.25, 0.0, -1.2 + 0.4 * i), 0, "crate_" + std::to_string(i));
         }
@@ -134,7 +135,8 @@ namespace bolt {
         b.place(exact(one(pendant, m.metal({0.15, 0.3, 0.25}, 0.4)), vec(-0.2, 0.0, -0.2), vec(0.2, 0.8, 0.2)),
                 vec(-0.6, H2 - 0.8, -1.4), 0, "pendant");
         k.scene.spots.push_back({vec(-0.6, H2 - 0.82, -1.4), -1.0 * Y, 0.45, 0.65, {30.0, 25.5, 19.5}});
-        k.quad(vec(0.8 - 0.6, H2 - 0.05, 0.4 - 0.4), 1.2 * X, 0.8 * Z, -1.0 * Y, k.emissive({0.85, 0.92, 1.0}, 8.0), -1);
+        k.quad(vec(0.8 - 0.6, H2 - 0.05, 0.4 - 0.4), 1.2 * X, 0.8 * Z, -1.0 * Y, k.emissive({0.85, 0.92, 1.0}, 8.0),
+               -1);
         k.region("skylight", vec(0.2, H2 - 0.07, 0.0), vec(1.4, H2 - 0.03, 0.8));
         k.camera({1.9, 1.7, 1.75}, {-0.8, 0.9, -1.6}, 55.0, w, h);
         return b.done();

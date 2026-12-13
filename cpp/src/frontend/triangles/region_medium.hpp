@@ -38,8 +38,8 @@ namespace bolt {
         Real flight_of(const MediumLaw& law, const Line& line, Vec3 origin);
 
         LineDraw scatter_line(const MediumLaw& law, const Handle& handle, int i, Vec2 u);
-        KernelValue scatter_kernel(const MediumLaw& law, const RegionContent& content,
-                                   const Handle& handle, const Toward& to);
+        KernelValue scatter_kernel(const MediumLaw& law, const RegionContent& content, const Handle& handle,
+                                   const Toward& to);
         Vec3 scatter_point(const Handle& handle);
 
     }  // namespace detail

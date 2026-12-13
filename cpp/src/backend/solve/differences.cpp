@@ -30,8 +30,8 @@ namespace bolt {
 
     }  // namespace
 
-    void make_differences(const AssembledScene& scene, const Operators& ops, FieldSolution& f,
-                          DifferenceReport* report, const EntryRelation* relation) {
+    void make_differences(const AssembledScene& scene, const Operators& ops, FieldSolution& f, DifferenceReport* report,
+                          const EntryRelation* relation) {
         const EntryNumbering& num = scene.numbering;
         const std::size_t nE = static_cast<std::size_t>(num.entry_count);
         if (f.u.size() < nE || f.xu.size() < nE || f.in_field.size() < nE ||
@@ -73,10 +73,9 @@ namespace bolt {
                     for (int k = 0; k < K2; ++k) {
                         const std::size_t ge = static_cast<std::size_t>(
                             num.out_global[c][static_cast<std::size_t>(e.out_group[p].first + k)]);
-                        const std::size_t gn = static_cast<std::size_t>(num.out_global[c][
-                            static_cast<std::size_t>(e.out_group[static_cast<std::size_t>(nb.piece)].first + k)]);
-                        f.d_pos[ge] = larger(f.d_pos[ge],
-                                             absolute(radiance[gn] - radiance[ge]));
+                        const std::size_t gn = static_cast<std::size_t>(num.out_global[c][static_cast<std::size_t>(
+                            e.out_group[static_cast<std::size_t>(nb.piece)].first + k)]);
+                        f.d_pos[ge] = larger(f.d_pos[ge], absolute(radiance[gn] - radiance[ge]));
                     }
                 }
             }
@@ -126,8 +125,7 @@ namespace bolt {
                 for (std::size_t k = 0; k < s.vals.size(); ++k) {
                     const std::size_t j = static_cast<std::size_t>(s.cols[k]);
                     const std::size_t gj = static_cast<std::size_t>(in_global[j]);
-                    const std::size_t ge = static_cast<std::size_t>(
-                        out_global[static_cast<std::size_t>(s.rows[k])]);
+                    const std::size_t ge = static_cast<std::size_t>(out_global[static_cast<std::size_t>(s.rows[k])]);
                     const Real mj = scene.measure(static_cast<int>(gj));
                     if (!(mj > 0.0)) {
                         continue;  // a column of no measure sends no light
@@ -138,8 +136,7 @@ namespace bolt {
                         put(kept_share[ge], ch, kept_share[ge][ch] + sigma);
                         put(kept_square[ge], ch, kept_square[ge][ch] + sigma * sigma);
                         put(kept_flux[ge], ch, kept_flux[ge][ch] + s.vals[k][ch] * f.in_field[gj][ch]);
-                        put(kept_dir[ge], ch,
-                            kept_dir[ge][ch] + sigma * std::fabs(L[ch] - radiance[ge][ch]));
+                        put(kept_dir[ge], ch, kept_dir[ge][ch] + sigma * std::fabs(L[ch] - radiance[ge][ch]));
                     }
                 }
             }
@@ -185,8 +182,7 @@ namespace bolt {
             Real placed = 0.0;
             for (int k = t.H.start[i]; k < t.H.start[i + 1]; ++k) {
                 const std::size_t o = static_cast<std::size_t>(t.H.cols[static_cast<std::size_t>(k)]);
-                placed += t.H.vals[static_cast<std::size_t>(k)] *
-                          scene.measure(static_cast<int>(o)) / m;
+                placed += t.H.vals[static_cast<std::size_t>(k)] * scene.measure(static_cast<int>(o)) / m;
             }
             transport_values += 2L * (t.H.start[i + 1] - t.H.start[i]);
             const Real rest = std::max(Real(0), Real(1) - placed);
@@ -205,8 +201,7 @@ namespace bolt {
             Colour pos{}, dir = rest * absolute(rest_light - mean);
             for (int k = t.H.start[i]; k < t.H.start[i + 1]; ++k) {
                 const std::size_t o = static_cast<std::size_t>(t.H.cols[static_cast<std::size_t>(k)]);
-                const Real phi = norm * t.H.vals[static_cast<std::size_t>(k)] *
-                                 scene.measure(static_cast<int>(o)) / m;
+                const Real phi = norm * t.H.vals[static_cast<std::size_t>(k)] * scene.measure(static_cast<int>(o)) / m;
                 pos = pos + phi * f.d_pos[o];
                 dir = dir + phi * (f.d_dir[o] + absolute(radiance[o] - mean));
             }

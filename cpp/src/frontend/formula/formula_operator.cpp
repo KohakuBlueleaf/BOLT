@@ -15,8 +15,7 @@ namespace bolt {
             std::vector<Colour> out(static_cast<std::size_t>(arriving));
             for (std::size_t k = 0; k < sx_val.size(); ++k) {
                 out[static_cast<std::size_t>(sx_row[k])] =
-                    out[static_cast<std::size_t>(sx_row[k])] +
-                    sx_val[k] * in_flux[static_cast<std::size_t>(sx_col[k])];
+                    out[static_cast<std::size_t>(sx_row[k])] + sx_val[k] * in_flux[static_cast<std::size_t>(sx_col[k])];
             }
             for (std::size_t k = 0; k < sz_val.size(); ++k) {
                 out[static_cast<std::size_t>(sz_row[k])] =
@@ -26,11 +25,9 @@ namespace bolt {
             return out;
         }
 
-        Operator form_operator(const Tau& tau, const PatchSet& patches,
-                               const CellEntries& entries) {
+        Operator form_operator(const Tau& tau, const PatchSet& patches, const CellEntries& entries) {
             Operator op;
-            const int nA = patches.arriving_count(), nL = patches.leaving_count(),
-                      nin = entries.in_count();
+            const int nA = patches.arriving_count(), nL = patches.leaving_count(), nin = entries.in_count();
             auto arrival = std::make_shared<ArrivalTables>();
             arrival->arriving = nA;
             arrival->leaving = nL;
@@ -52,9 +49,8 @@ namespace bolt {
             // B applied to a column of the tables: the sum over the arriving states of B[. <- a]
             // tau[a].
             const auto apply_matrix = [&](const std::vector<std::vector<std::pair<int, Colour>>>& matrix,
-                                          const Column& col, std::vector<int>* rows,
-                                          std::vector<Colour>* vals, int column,
-                                          std::vector<int>* cols) {
+                                          const Column& col, std::vector<int>* rows, std::vector<Colour>* vals,
+                                          int column, std::vector<int>* cols) {
                 std::map<int, Colour> sum;
                 for (std::size_t k = 0; k < col.arrive.size(); ++k) {
                     for (const auto& [l, b] : matrix[static_cast<std::size_t>(col.arrive[k])]) {
@@ -156,8 +152,7 @@ namespace bolt {
                                      ? arrival->albedo[static_cast<std::size_t>(patches.arriving_of(l))]
                                      : Colour{1.0, 1.0, 1.0};
                 priv_measure[static_cast<std::size_t>(l)] = {b.x * nu, b.y * nu, b.z * nu};
-                measure.private_blocks_by_law =
-                    measure.private_blocks_by_law || !patches.patch(p).uniform;
+                measure.private_blocks_by_law = measure.private_blocks_by_law || !patches.patch(p).uniform;
             }
             measure.sets.push_back(std::move(priv_measure));
             op.part.quadrature = std::move(measure);

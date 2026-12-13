@@ -82,8 +82,7 @@ namespace bolt {
             const std::uint32_t mantissa = bits & 0x7FFFFF;
             Real v;
             if (exponent == 0xFF) {
-                v = mantissa == 0 ? std::numeric_limits<Real>::infinity()
-                                  : std::numeric_limits<Real>::quiet_NaN();
+                v = mantissa == 0 ? std::numeric_limits<Real>::infinity() : std::numeric_limits<Real>::quiet_NaN();
             } else if (exponent == 0) {
                 v = std::ldexp(static_cast<Real>(mantissa), -149);
             } else {
@@ -95,22 +94,28 @@ namespace bolt {
         int component_size(int type) {
             switch (type) {
                 case 5120:
-                case 5121: return 1;
+                case 5121:
+                    return 1;
                 case 5122:
-                case 5123: return 2;
+                case 5123:
+                    return 2;
                 case 5125:
-                case 5126: return 4;
+                case 5126:
+                    return 4;
                 default:
-                    throw std::invalid_argument("glTF: unknown componentType " +
-                                                std::to_string(type));
+                    throw std::invalid_argument("glTF: unknown componentType " + std::to_string(type));
             }
         }
 
         int type_components(const std::string& t) {
-            if (t == "SCALAR") return 1;
-            if (t == "VEC2") return 2;
-            if (t == "VEC3") return 3;
-            if (t == "VEC4") return 4;
+            if (t == "SCALAR")
+                return 1;
+            if (t == "VEC2")
+                return 2;
+            if (t == "VEC3")
+                return 3;
+            if (t == "VEC4")
+                return 4;
             throw std::invalid_argument("glTF: accessor type " + t + " is not read");
         }
 
@@ -123,18 +128,22 @@ namespace bolt {
                 u = (u << 8) | static_cast<unsigned char>(bytes[k]);
             }
             switch (type) {
-                case 5126: return decode_binary32(u);
+                case 5126:
+                    return decode_binary32(u);
                 case 5120: {
                     const Real c = static_cast<std::int8_t>(u);
                     return normalized ? std::fmax(c / 127.0, -1.0) : c;
                 }
-                case 5121: return normalized ? u / 255.0 : static_cast<Real>(u);
+                case 5121:
+                    return normalized ? u / 255.0 : static_cast<Real>(u);
                 case 5122: {
                     const Real c = static_cast<std::int16_t>(u);
                     return normalized ? std::fmax(c / 32767.0, -1.0) : c;
                 }
-                case 5123: return normalized ? u / 65535.0 : static_cast<Real>(u);
-                default: return normalized ? u / 4294967295.0 : static_cast<Real>(u);
+                case 5123:
+                    return normalized ? u / 65535.0 : static_cast<Real>(u);
+                default:
+                    return normalized ? u / 4294967295.0 : static_cast<Real>(u);
             }
         }
 
@@ -186,8 +195,7 @@ namespace bolt {
                 } else if (i == 0 && !bin.empty()) {
                     data = bin;
                 } else {
-                    throw std::invalid_argument("glTF: buffer " + std::to_string(i) +
-                                                " has no data");
+                    throw std::invalid_argument("glTF: buffer " + std::to_string(i) + " has no data");
                 }
                 if (data.size() < static_cast<std::size_t>(b.integer_or("byteLength", 0))) {
                     throw std::invalid_argument("glTF: buffer " + std::to_string(i) +
@@ -220,8 +228,7 @@ namespace bolt {
         const std::size_t len = static_cast<std::size_t>(v.at("byteLength").number);
         if (b < 0 || static_cast<std::size_t>(b) >= buffers_.size() ||
             at + len > buffers_[static_cast<std::size_t>(b)].size()) {
-            throw std::invalid_argument("glTF: bufferView " + std::to_string(index) +
-                                        " lies outside its buffer");
+            throw std::invalid_argument("glTF: bufferView " + std::to_string(index) + " lies outside its buffer");
         }
         return buffers_[static_cast<std::size_t>(b)].substr(at, len);
     }
@@ -248,9 +255,7 @@ namespace bolt {
             if (const Json* bv = a.find("bufferView")) {
                 l.view = static_cast<int>(bv->number);
                 l.stride = static_cast<std::size_t>(
-                    root.at("bufferViews")
-                        .items.at(static_cast<std::size_t>(l.view))
-                        .integer_or("byteStride", 0));
+                    root.at("bufferViews").items.at(static_cast<std::size_t>(l.view)).integer_or("byteStride", 0));
             }
             if (l.stride == 0) {
                 l.stride = static_cast<std::size_t>(l.size * l.components);
@@ -269,17 +274,15 @@ namespace bolt {
             return out;  // an accessor with no buffer view is zeros
         }
         const std::string bytes = view_bytes(l.view);
-        const std::size_t last =
-            l.offset + l.stride * static_cast<std::size_t>(l.count - 1) +
-            static_cast<std::size_t>(l.size * l.components);
+        const std::size_t last = l.offset + l.stride * static_cast<std::size_t>(l.count - 1) +
+                                 static_cast<std::size_t>(l.size * l.components);
         if (last > bytes.size()) {
-            throw std::invalid_argument("glTF: accessor " + std::to_string(index) +
-                                        " reads past its bufferView");
+            throw std::invalid_argument("glTF: accessor " + std::to_string(index) + " reads past its bufferView");
         }
         for (int e = 0; e < l.count; ++e) {
             for (int c = 0; c < l.components; ++c) {
-                const std::size_t at = l.offset + l.stride * static_cast<std::size_t>(e) +
-                                       static_cast<std::size_t>(c * l.size);
+                const std::size_t at =
+                    l.offset + l.stride * static_cast<std::size_t>(e) + static_cast<std::size_t>(c * l.size);
                 out.values[static_cast<std::size_t>(e * l.components + c)] =
                     decode_component(bytes.data() + at, l.type, l.normalized);
             }
@@ -298,11 +301,10 @@ namespace bolt {
             return out;
         }
         const std::string bytes = view_bytes(l.view);
-        const std::size_t last = l.offset + l.stride * static_cast<std::size_t>(l.count - 1) +
-                                 static_cast<std::size_t>(l.size);
+        const std::size_t last =
+            l.offset + l.stride * static_cast<std::size_t>(l.count - 1) + static_cast<std::size_t>(l.size);
         if (last > bytes.size()) {
-            throw std::invalid_argument("glTF: accessor " + std::to_string(index) +
-                                        " reads past its bufferView");
+            throw std::invalid_argument("glTF: accessor " + std::to_string(index) + " reads past its bufferView");
         }
         for (int e = 0; e < l.count; ++e) {
             const std::size_t at = l.offset + l.stride * static_cast<std::size_t>(e);

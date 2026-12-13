@@ -137,10 +137,9 @@ namespace {
         Reader reader(rf.carrier(), inputs, options);
         reader.build_gather(rf.camera);
         say_begin("a read: the picture");
-        const LookupPicture pic =
-            lookup_render(reader, rf.carrier(), rf.camera, static_cast<int>(sk.key("lat")),
-                          static_cast<int>(sk.key("reps")),
-                          sk.word("cammap") == "lines" ? PencilMode::LINES : PencilMode::RASTER);
+        const LookupPicture pic = lookup_render(reader, rf.carrier(), rf.camera, static_cast<int>(sk.key("lat")),
+                                                static_cast<int>(sk.key("reps")),
+                                                sk.word("cammap") == "lines" ? PencilMode::LINES : PencilMode::RASTER);
         Made m;
         m.seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         m.mean = pic.mean;
@@ -237,7 +236,14 @@ static int program_main(int argc, char** argv) {
     say_begin("read_bench: the keys and the settings");
     const char* arguments = "SCENE WIDTH HEIGHT ref=SETTING list='SETTING;SETTING;...' [box=x0,y0,x1,y1]";
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {arguments, 3, [] { std::vector<std::string> k = bolt::setup::key_names(); k.insert(k.end(), {"ref", "list", "box"}); return k; }()}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {arguments, 3,
+                                      [] {
+                                          std::vector<std::string> k = bolt::setup::key_names();
+                                          k.insert(k.end(), {"ref", "list", "box"});
+                                          return k;
+                                      }()},
+                                     &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -329,8 +335,8 @@ static int program_main(int argc, char** argv) {
     const std::string out_dir = base.word("out");
     std::filesystem::create_directories(out_dir);
     const std::string tag = base.given("tag") ? "_" + base.word("tag") : "";
-    const std::string stem = std::filesystem::path(name).stem().string() +
-                             (base.key("arrangement") ? "_arr" : "") + "_bench" + tag;
+    const std::string stem =
+        std::filesystem::path(name).stem().string() + (base.key("arrangement") ? "_arr" : "") + "_bench" + tag;
     const std::string files = out_dir + "/" + stem;
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
 
@@ -353,8 +359,8 @@ static int program_main(int argc, char** argv) {
                 ref.segments_pixel);
 
     char head[512];
-    std::snprintf(head, sizeof head, "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s  %s", "no",
-                  "mean-ratio", "rms", "rms-low4", "worst-low4", "segments SP", "segments PX", "raster SP",
+    std::snprintf(head, sizeof head, "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s  %s",
+                  "no", "mean-ratio", "rms", "rms-low4", "worst-low4", "segments SP", "segments PX", "raster SP",
                   "raster PX", "look-ups SP", "look-ups PX", "lines SP", "lines PX", "read s",
                   "gather cut/undec/sub-lines/fine a px; direct summed/cut/undec/lines a px", "setting");
     std::vector<std::string> table;
@@ -362,7 +368,8 @@ static int program_main(int argc, char** argv) {
     const auto row = [&](const char* number, const Errors& e, const Made& m, const std::string& text) {
         char line[768];
         std::snprintf(line, sizeof line,
-                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %9.2f  %.2f/%.2f/%.2f/%.2f; %.2f/%.2f/%.2f/%.2f  %s",
+                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %9.2f  "
+                      "%.2f/%.2f/%.2f/%.2f; %.2f/%.2f/%.2f/%.2f  %s",
                       number, e.mean_ratio, e.rms, e.rms_low, e.worst_low, m.segments_space, m.segments_pixel,
                       m.raster_space, m.raster_pixel, m.lookups_space, m.lookups_pixel, m.lines_space, m.lines_pixel,
                       m.seconds, m.gather_form[0], m.gather_form[1], m.gather_form[2], m.gather_form[3],
@@ -375,7 +382,8 @@ static int program_main(int argc, char** argv) {
 
     for (std::size_t s = 0; s < settings.size(); ++s) {
         say_begin(("read_bench: setting " + std::to_string(s + 1) + " of " + std::to_string(settings.size()) + ": " +
-                   settings[s]).c_str());
+                   settings[s])
+                      .c_str());
         const Made made = make_read(rf, setting_keys_list[s], width, height);
         const std::string number = std::to_string(s + 1);
         std::vector<Real> diff(made.mean.size());

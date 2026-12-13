@@ -41,22 +41,15 @@ namespace bolt {
 
         }  // namespace
 
-        RegionContent::RegionContent(const std::vector<Piece>& world_pieces, Vec3 origin,
-                                     CellGeometry geometry, Real plane_tolerance,
-                                     std::vector<char> partial,
+        RegionContent::RegionContent(const std::vector<Piece>& world_pieces, Vec3 origin, CellGeometry geometry,
+                                     Real plane_tolerance, std::vector<char> partial,
                                      std::function<Real(const Piece&, Vec3)> cover)
-            : pieces_(localised(world_pieces, origin)),
-              origin_(origin),
-              geometry_(std::move(geometry)),
-              tolerance_(plane_tolerance),
-              in_face_(geometry_.faces.size()),
-              partial_(std::move(partial)),
-              cover_(std::move(cover)),
-              tree_(pieces_, inner_pieces(pieces_)) {
+            : pieces_(localised(world_pieces, origin)), origin_(origin), geometry_(std::move(geometry)),
+              tolerance_(plane_tolerance), in_face_(geometry_.faces.size()), partial_(std::move(partial)),
+              cover_(std::move(cover)), tree_(pieces_, inner_pieces(pieces_)) {
             for (std::size_t i = 0; i < pieces_.size(); ++i) {
                 if (pieces_[i].face >= 0) {
-                    in_face_[static_cast<std::size_t>(pieces_[i].face)].push_back(
-                        static_cast<int>(i));
+                    in_face_[static_cast<std::size_t>(pieces_[i].face)].push_back(static_cast<int>(i));
                 }
             }
         }
@@ -268,8 +261,7 @@ namespace bolt {
                 const Vec2 st = geometry_.faces[static_cast<std::size_t>(face)].coords(point);
                 for (const int i : in_face_[static_cast<std::size_t>(face)]) {
                     const Piece& pc = pieces_[static_cast<std::size_t>(i)];
-                    if (point_in_triangle_2d(st, pc.st) && !on_plane(pc, o) &&
-                        !(finite && on_plane(pc, end))) {
+                    if (point_in_triangle_2d(st, pc.st) && !on_plane(pc, o) && !(finite && on_plane(pc, end))) {
                         const bool partial = !partial_.empty() && partial_[static_cast<std::size_t>(i)];
                         return partial ? Real(1.0 - cover_(pc, point)) : Real(0.0);
                     }

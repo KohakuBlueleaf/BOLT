@@ -37,20 +37,17 @@ namespace bolt {
             for (int i = 0; i < 4; ++i) {
                 std::memcpy(&v[i], &h.word[static_cast<std::size_t>(i)], sizeof(Real));
             }
-            const Real z =
-                std::sqrt(std::max<Real>(0.0, 1.0 - v[2] * v[2] - v[3] * v[3]));
-            return {{v[0], v[1]},
-                    v[2] * b.frame.t1 + v[3] * b.frame.t2 - z * b.frame.m};
+            const Real z = std::sqrt(std::max<Real>(0.0, 1.0 - v[2] * v[2] - v[3] * v[3]));
+            return {{v[0], v[1]}, v[2] * b.frame.t1 + v[3] * b.frame.t2 - z * b.frame.m};
         }
 
     }  // namespace
 
-    HandmadeCell glossy_slab(Vec3 half, int n, int K, int face, Colour rho_d,
-                             Colour rho_s, Real e, const FieldBuildCounts& passage) {
+    HandmadeCell glossy_slab(Vec3 half, int n, int K, int face, Colour rho_d, Colour rho_s, Real e,
+                             const FieldBuildCounts& passage) {
         std::shared_ptr<const Box> box;
         HandmadeCell h = shell(half, n, K, face, &box);
-        h.cell.declaration.content = content_id(
-            7, *box, {rho_d.x, rho_d.y, rho_d.z, rho_s.x, rho_s.y, rho_s.z, e});
+        h.cell.declaration.content = content_id(7, *box, {rho_d.x, rho_d.y, rho_d.z, rho_s.x, rho_s.y, rho_s.z, e});
         h.cell.declaration.gives = Gives::BOTH;
         RayPart r;
         r.answer = [box, rho_d](const Line& line, Receiver& row) {
@@ -77,11 +74,9 @@ namespace bolt {
             Answer a;
             a.kind = Answer::Kind::EVENT;
             a.point = t.point;
-            a.handle = pack_glossy(t.st, {dot(line.direction, b.frame.t1),
-                                          dot(line.direction, b.frame.t2)});
+            a.handle = pack_glossy(t.st, {dot(line.direction, b.frame.t1), dot(line.direction, b.frame.t2)});
             a.lines = 1;
-            a.visibility = {t.point, b.normal, b.normal, 1,
-                            static_cast<std::uint64_t>(piece)};
+            a.visibility = {t.point, b.normal, b.normal, 1, static_cast<std::uint64_t>(piece)};
             return a;
         };
         r.line = [box, rho_d, rho_s, e](const Handle& hd, int i, Vec2 u) {
@@ -103,8 +98,7 @@ namespace bolt {
             const Real sa = std::sqrt(std::max<Real>(0.0, 1.0 - ca * ca));
             const Real phi = 2.0 * PI * u.y;
             const Frame f = frame_about(rr);
-            d.direction =
-                (sa * std::cos(phi)) * f.t1 + (sa * std::sin(phi)) * f.t2 + ca * rr;
+            d.direction = (sa * std::cos(phi)) * f.t1 + (sa * std::sin(phi)) * f.t2 + ca * rr;
             d.density = (e + 1.0) / (2.0 * PI) * std::pow(ca, e);
             // The weight f cos_o / density of the reciprocal lobe f = rho_s (e + 1) / (2 pi)
             // (r . wo)^e / max(cos_i, cos_o): rho_s min(1, cos_o / cos_i), at most rho_s
@@ -141,15 +135,12 @@ namespace bolt {
             return k;
         };
         // The surface blocks a segment that crosses its face (as the diffuse slab's).
-        r.transmit = [box](const LineSegment& s) {
-            return visibility_of(crosses_surface(*box, s));
-        };
+        r.transmit = [box](const LineSegment& s) { return visibility_of(crosses_surface(*box, s)); };
         h.cell.rays = r;
         // The field part: the lobe's part and the free passage by the builder (the
         // twin, whose Lambert line has weight 0), the Lambert part of the surface's
         // columns in closed form.
-        const auto express = [box, r, rho_d, passage](const CellEntries& en,
-                                                      std::vector<int>* field_rays) {
+        const auto express = [box, r, rho_d, passage](const CellEntries& en, std::vector<int>* field_rays) {
             box->rebind(en);
             UnifiedCell twin;
             twin.geometry = box->geometry;
@@ -170,8 +161,7 @@ namespace bolt {
             const SparseBlock* kept_block = nullptr;
             const SparseBlock* mixed_block = nullptr;
             for (const Block& blk : built.part.blocks) {
-                (blk.arrival == Arrival::KEPT ? kept_block : mixed_block) =
-                    &std::get<SparseBlock>(blk.payload);
+                (blk.arrival == Arrival::KEPT ? kept_block : mixed_block) = &std::get<SparseBlock>(blk.payload);
             }
             if (!kept_block || !mixed_block) {
                 throw std::logic_error("glossy slab: the builder gave no kept or no mixed block");
@@ -184,8 +174,7 @@ namespace bolt {
             std::vector<int> counts(static_cast<std::size_t>(en.in_count()), 0);
             for (int c = 0; c < en.in_count(); ++c) {
                 const int piece = en.in_ref[static_cast<std::size_t>(c)].piece;
-                counts[static_cast<std::size_t>(c)] =
-                    built.rays[static_cast<std::size_t>(c)];
+                counts[static_cast<std::size_t>(c)] = built.rays[static_cast<std::size_t>(c)];
                 if (en.pieces[static_cast<std::size_t>(piece)].face != box->face) {
                     continue;
                 }
@@ -197,17 +186,14 @@ namespace bolt {
                 }
             }
             FieldPart part;
-            part.blocks.push_back(
-                table_block(kept.rows, kept.cols, kept.vals, en, Arrival::KEPT));
+            part.blocks.push_back(table_block(kept.rows, kept.cols, kept.vals, en, Arrival::KEPT));
             part.blocks.push_back(table_block(mrows, mcols, mvals, en, Arrival::MIXED));
             if (field_rays) {
                 *field_rays = counts;
             }
             return part;
         };
-        h.cell.callbacks.express = [express](const CellEntries& en) {
-            return express(en, nullptr);
-        };
+        h.cell.callbacks.express = [express](const CellEntries& en) { return express(en, nullptr); };
         h.cell.field = express(h.entries, &h.field_rays);
         return h;
     }

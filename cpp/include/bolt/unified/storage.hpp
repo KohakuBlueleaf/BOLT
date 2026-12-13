@@ -42,14 +42,13 @@ namespace bolt {
     // sum: the columns of a converted block sum to the SPARSE block's to rounding).
     // Throws std::invalid_argument for a block that is not from IN to OUT or whose
     // format is APPLY, and for an SVD that does not converge (std::runtime_error).
-    Block convert_block(const Block& block, const CellEntries& entries,
-                        const StorageMode& mode, ConversionReport* report = nullptr);
+    Block convert_block(const Block& block, const CellEntries& entries, const StorageMode& mode,
+                        ConversionReport* report = nullptr);
 
     // The part with every IN -> OUT block that has stored values (not APPLY) in the
     // mode; the other blocks (a private set's, a read's row, an APPLY) as the cell gave
     // them.
-    FieldPart convert_field_part(const FieldPart& part, const CellEntries& entries,
-                                 const StorageMode& mode,
+    FieldPart convert_field_part(const FieldPart& part, const CellEntries& entries, const StorageMode& mode,
                                  ConversionReport* report = nullptr);
 
     // What a block stores and what one application of it costs.

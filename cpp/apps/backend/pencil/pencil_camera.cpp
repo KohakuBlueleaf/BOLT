@@ -25,13 +25,13 @@ using namespace bolt;
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [tag=...]", 3, {"glass", "tag"}}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [tag=...]", 3, {"glass", "tag"}},
+                                     &taken)) {
         return 2;
     }
     const PencilArgs args(taken);
     if (args.positional.size() != 3) {
-        std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT [glass=1] [tag=NAME]\n",
-                     argv[0]);
+        std::fprintf(stderr, "usage: %s SCENE WIDTH HEIGHT [glass=1] [tag=NAME]\n", argv[0]);
         return 2;
     }
     const std::string name = args.positional[0];
@@ -39,33 +39,28 @@ static int program_main(int argc, char** argv) {
     const int height = std::atoi(args.positional[2].c_str());
     const bool glass = args.count("glass", 0) != 0;
     const auto s = make_pencil_scene(name, width, height, glass);
-    std::printf("scene %s: %zu regions, %zu triangles, %d cells in the carrier%s\n",
-                s->scene->name.c_str(), s->scene->regions.size(),
-                s->scene->triangles.size(), s->carrier->count(),
+    std::printf("scene %s: %zu regions, %zu triangles, %d cells in the carrier%s\n", s->scene->name.c_str(),
+                s->scene->regions.size(), s->scene->triangles.size(), s->carrier->count(),
                 glass ? " (with a glass ball)" : "");
 
     const Pencil pencil = camera_pencil(s->unified.camera);
     PencilCounts by_lines, by_raster;
     const PencilMap lines = make_map(*s->carrier, pencil, PencilMode::LINES, &by_lines);
-    const PencilMap raster =
-        make_map(*s->carrier, pencil, PencilMode::RASTER, &by_raster);
+    const PencilMap raster = make_map(*s->carrier, pencil, PencilMode::RASTER, &by_raster);
     const MapComparison c = compare_maps(raster, lines, true);
 
     const Real edge = static_cast<Real>(c.tied + c.band) / static_cast<Real>(c.points);
-    std::printf(
-        "identity, raster against lines on the %d x %d lattice: %ld points; agree "
-        "%ld, tied %ld, band %ld, unexplained %ld; sides wrong %ld; worst relative "
-        "difference of the distances %.2e; share of tied + band %.3e\n",
-        width, height, c.points, c.agree, c.tied, c.band, c.unexplained, c.side_wrong,
-        c.worst_distance, edge);
+    std::printf("identity, raster against lines on the %d x %d lattice: %ld points; agree "
+                "%ld, tied %ld, band %ld, unexplained %ld; sides wrong %ld; worst relative "
+                "difference of the distances %.2e; share of tied + band %.3e\n",
+                width, height, c.points, c.agree, c.tied, c.band, c.unexplained, c.side_wrong, c.worst_distance, edge);
     long hits = 0, none = 0, absorbed = 0;
     for (const PencilHit& h : lines.hits[0]) {
         hits += h.kind == PencilHit::Kind::SURFACE ? 1 : 0;
         none += h.kind == PencilHit::Kind::NONE ? 1 : 0;
         absorbed += h.kind == PencilHit::Kind::ABSORBED ? 1 : 0;
     }
-    std::printf("what the lines met: surfaces %ld, absorbed %ld, nothing %ld\n", hits,
-                absorbed, none);
+    std::printf("what the lines met: surfaces %ld, absorbed %ld, nothing %ld\n", hits, absorbed, none);
     print_counts("of the camera's pencil", by_lines, by_raster);
 
     // The pictures.
@@ -89,8 +84,8 @@ static int program_main(int argc, char** argv) {
         grid[3 * k + 1] = col.y;
         grid[3 * k + 2] = col.z;
     }
-    const std::string stem = std::filesystem::path(name).stem().string() +
-                             (glass ? "_glass" : "") + args.text("tag", "");
+    const std::string stem =
+        std::filesystem::path(name).stem().string() + (glass ? "_glass" : "") + args.text("tag", "");
     write_panels(out_base("pencil_camera_" + stem + "_ids"), width, height,
                  {identity_panel(lines, 0), identity_panel(raster, 0), grid});
     const Real far = farthest(lines);

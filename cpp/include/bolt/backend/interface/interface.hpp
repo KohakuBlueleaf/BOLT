@@ -89,8 +89,7 @@ namespace bolt {
         // shared part, shared parts, shared parts scanned for a face's own, those subtracted, grid cells
         // intersected with an open support, cut lines.
         struct Counts {
-            long face_pairs = 0, shared = 0, shared_scanned = 0, subtractions = 0, grid_cells = 0,
-                 cut_lines = 0;
+            long face_pairs = 0, shared = 0, shared_scanned = 0, subtractions = 0, grid_cells = 0, cut_lines = 0;
         } counts;
         std::vector<std::vector<std::vector<int>>> grid;
 
@@ -111,9 +110,7 @@ namespace bolt {
         int entry(int piece, int side, int square) const {
             return piece_entry_start[piece] + side * squares_of(pieces[piece].cell) + square;
         }
-        int entry_count() const {
-            return piece_entry_start.empty() ? 0 : piece_entry_start.back();
-        }
+        int entry_count() const { return piece_entry_start.empty() ? 0 : piece_entry_start.back(); }
         int entry_piece(int e) const { return entry_piece_of[e]; }
         int entry_side(int e) const {
             const int p = entry_piece_of[e];
@@ -144,8 +141,8 @@ namespace bolt {
         Vec3 shift{0.0, 0.0, 0.0};
         bool identity() const {
             auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-            return same(axes[0], {1.0, 0.0, 0.0}) && same(axes[1], {0.0, 1.0, 0.0}) &&
-                   same(axes[2], {0.0, 0.0, 1.0}) && same(shift, {0.0, 0.0, 0.0});
+            return same(axes[0], {1.0, 0.0, 0.0}) && same(axes[1], {0.0, 1.0, 0.0}) && same(axes[2], {0.0, 0.0, 1.0}) &&
+                   same(shift, {0.0, 0.0, 0.0});
         }
         Vec3 direction(Vec3 d) const { return d.x * axes[0] + d.y * axes[1] + d.z * axes[2]; }
         Vec3 point(Vec3 p) const { return shift + direction(p); }
@@ -208,11 +205,9 @@ namespace bolt {
     // the open support, -1 outside it (blocked, dropped, outside the face) or for w in the
     // plane. `settled` (if given) is set when rounding left the point on no tile or on
     // several and the nearest tile was taken.
-    int find_entry(const Interface& itf, int cell, int face, Vec2 st, Vec3 w,
-                   bool* settled = nullptr);
+    int find_entry(const Interface& itf, int cell, int face, Vec2 st, Vec3 w, bool* settled = nullptr);
     // The same for a point in space on the face's plane.
-    int find_entry_at(const Interface& itf, int cell, int face, Vec3 x, Vec3 w,
-                      bool* settled = nullptr);
+    int find_entry_at(const Interface& itf, int cell, int face, Vec3 x, Vec3 w, bool* settled = nullptr);
 
     // A sparse matrix as triplets: value at (row, column).
     struct Triplets {
@@ -235,8 +230,8 @@ namespace bolt {
     // m x m lattice of midpoints in
     // each sending square. `on_boundary` (if given) counts the lattice points whose image
     // lies within 1e-12 of a square's boundary (settled by the half-open interval rule).
-    std::vector<Real> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b,
-                                            int m, long* on_boundary = nullptr);
+    std::vector<Real> direction_hand_over(const Interface& itf, const Part& part, bool a_to_b, int m,
+                                          long* on_boundary = nullptr);
 
     // (HAND) in entries: out-entry (piece i of c, square k) to in-entry (the twin j of the piece
     // on the other cell, square k'); the position part is the identity: the value is 1

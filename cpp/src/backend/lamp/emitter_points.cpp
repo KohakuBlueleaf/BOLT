@@ -73,8 +73,7 @@ namespace bolt {
 
     }  // namespace
 
-    EmitterPointReport refine_emitter_points(std::vector<UnifiedCell>& cells,
-                                             const EmitterPointCounts& counts) {
+    EmitterPointReport refine_emitter_points(std::vector<UnifiedCell>& cells, const EmitterPointCounts& counts) {
         EmitterPointReport report;
         bool any = false;
         for (const UnifiedCell& c : cells) {
@@ -104,8 +103,7 @@ namespace bolt {
                         out.push_back(cell.source.pencils[next]);
                     }
                     next = g.first + g.count;
-                    const int least = static_cast<int>(
-                        std::lround(std::sqrt(static_cast<Real>(g.count))));
+                    const int least = static_cast<int>(std::lround(std::sqrt(static_cast<Real>(g.count))));
                     // By default a piece is ONE bin of the lamp: one pencil at the piece's centroid (the
                     // read's map for the direct term of an area lamp; the lamp's light itself is the
                     // field form). Only the comparison setting refines the count by the pilot.
@@ -123,19 +121,18 @@ namespace bolt {
                         report.pilot_points += pc.lattice_points;
                         const Real blocker = nearest_blocker(map, pilot.axis, counts.plane_steps);
                         if (std::isfinite(blocker) && blocker > 0.0) {
-                            p = std::min(counts.max_points,
-                                         std::max(least, static_cast<int>(std::ceil(
-                                                             g.longest / (counts.join * blocker)))));
+                            p = std::min(
+                                counts.max_points,
+                                std::max(least, static_cast<int>(std::ceil(g.longest / (counts.join * blocker)))));
                         }
                     }
                     ++report.pieces;
                     report.points_before += static_cast<long>(g.count);
-                    std::vector<SourcePencil> points = p == least ? std::vector<SourcePencil>(
-                                                                        cell.source.pencils.begin() +
-                                                                            static_cast<std::ptrdiff_t>(g.first),
-                                                                        cell.source.pencils.begin() +
-                                                                            static_cast<std::ptrdiff_t>(g.first + g.count))
-                                                                  : g.points(p);
+                    std::vector<SourcePencil> points =
+                        p == least ? std::vector<SourcePencil>(
+                                         cell.source.pencils.begin() + static_cast<std::ptrdiff_t>(g.first),
+                                         cell.source.pencils.begin() + static_cast<std::ptrdiff_t>(g.first + g.count))
+                                   : g.points(p);
                     if (p != least) {
                         ++report.refined;
                     }

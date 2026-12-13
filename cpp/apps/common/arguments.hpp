@@ -39,11 +39,8 @@ namespace bolt::setup {
 
         ArgumentSpec(std::string usage_text, std::size_t most_positional, std::vector<std::string> key_names,
                      std::vector<std::string> own_options = {}, bool reads_numerics = true)
-            : usage(std::move(usage_text)),
-              most(most_positional),
-              keys(std::move(key_names)),
-              options(std::move(own_options)),
-              numerics(reads_numerics) {}
+            : usage(std::move(usage_text)), most(most_positional), keys(std::move(key_names)),
+              options(std::move(own_options)), numerics(reads_numerics) {}
     };
 
     struct Arguments {
@@ -57,7 +54,8 @@ namespace bolt::setup {
 
     // The exit codes, said in every usage text (docs/getting_started.md; entry.hpp gives 3 and 4).
     inline const char* exit_codes_text() {
-        return "exit codes: 0 ran; 2 an argument the program does not take; 3 refused (the scene or file is not legal or "
+        return "exit codes: 0 ran; 2 an argument the program does not take; 3 refused (the scene or file is not legal "
+               "or "
                "missing: `refused: ...`); 4 failed (`failed: ...`, out of memory included)";
     }
 
@@ -164,9 +162,10 @@ namespace bolt::setup {
                 const std::size_t eq = a.find('=');
                 const std::string name = a.substr(2, eq == std::string::npos ? std::string::npos : eq - 2);
                 if (name == "numerics" && spec.numerics) {
-                    refusal = "--numerics= is taken only as the first argument (after --dtype=), so that it is not "
-                              "ignored: " +
-                              corrected_line(stem, single, eq == std::string::npos ? "--numerics=FILE" : a, argc, argv, k);
+                    refusal =
+                        "--numerics= is taken only as the first argument (after --dtype=), so that it is not "
+                        "ignored: " +
+                        corrected_line(stem, single, eq == std::string::npos ? "--numerics=FILE" : a, argc, argv, k);
                 } else if (name == "dtype") {
                     refusal = "--dtype= is taken by the launcher, as the first argument: " +
                               corrected_line(stem, false, eq == std::string::npos ? "--dtype=fp32" : a, argc, argv, k);
@@ -177,7 +176,8 @@ namespace bolt::setup {
                         got.options[name] = a.substr(eq + 1);
                     }
                 } else {
-                    refusal = "an option this program does not take: " + a.substr(0, eq == std::string::npos ? std::string::npos : eq);
+                    refusal = "an option this program does not take: " +
+                              a.substr(0, eq == std::string::npos ? std::string::npos : eq);
                 }
             } else if (is_key(a, &key)) {
                 if (std::find(spec.keys.begin(), spec.keys.end(), key) == spec.keys.end()) {
@@ -196,7 +196,8 @@ namespace bolt::setup {
         }
         if (!refusal.empty()) {
             std::fprintf(stderr, "%s: %s\nusage: %s [--dtype=fp64|fp32]%s %s\n%s\n", stem.c_str(), refusal.c_str(),
-                         stem.c_str(), spec.numerics ? " [--numerics=FILE]" : "", spec.usage.c_str(), exit_codes_text());
+                         stem.c_str(), spec.numerics ? " [--numerics=FILE]" : "", spec.usage.c_str(),
+                         exit_codes_text());
             return false;
         }
         if (out != nullptr) {

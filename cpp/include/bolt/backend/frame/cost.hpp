@@ -50,8 +50,7 @@ namespace bolt {
     // builder, the channels, the stages before the loop, the loop, the stages after it),
     // each row's counts by unit, by matrix and by holder under it, the frame's totals by
     // class and, when given, the read and the totals with it.
-    void print_cost_table(std::FILE* out, const FrameResult& frame,
-                          const ReadCost* read = nullptr);
+    void print_cost_table(std::FILE* out, const FrameResult& frame, const ReadCost* read = nullptr);
 
     // Prints the cost of a frame by CLASS, each class in a column of its own (docs/implementation.md
     // 6, the cost table): raster cells, vector operations (the geometric units), events, drawn

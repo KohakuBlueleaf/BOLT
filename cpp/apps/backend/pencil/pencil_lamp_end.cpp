@@ -30,8 +30,7 @@ using namespace bolt;
 namespace {
 
     // The sum of the values of a map.
-    template <class Map>
-    Real sum_of(const Map& m) {
+    template <class Map> Real sum_of(const Map& m) {
         Real t = 0.0;
         for (const auto& entry : m) {
             t += entry.second;
@@ -44,16 +43,20 @@ namespace {
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]", 3, {"glass", "size", "tag", "light", "pos", "dir", "outer"}}, &taken)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv,
+            {"SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]",
+             3,
+             {"glass", "size", "tag", "light", "pos", "dir", "outer"}},
+            &taken)) {
         return 2;
     }
     const PencilArgs args(taken);
     if (args.positional.size() != 3) {
-        std::fprintf(
-            stderr,
-            "usage: %s SCENE WIDTH HEIGHT [light=point|spot|directional] [size=N] "
-            "[pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]\n",
-            argv[0]);
+        std::fprintf(stderr,
+                     "usage: %s SCENE WIDTH HEIGHT [light=point|spot|directional] [size=N] "
+                     "[pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]\n",
+                     argv[0]);
         return 2;
     }
     const std::string name = args.positional[0];
@@ -66,20 +69,18 @@ static int program_main(int argc, char** argv) {
     const Carrier& carrier = *s->carrier;
     std::printf("scene %s: %zu regions, %zu triangles, %d cells in the carrier%s; the "
                 "light: %s at (%.4g, %.4g, %.4g), lattice %d x %d\n",
-                s->scene->name.c_str(), s->scene->regions.size(),
-                s->scene->triangles.size(), carrier.count(),
-                glass ? " (with a glass ball)" : "", light.name(), light.position.x,
-                light.position.y, light.position.z, size, size);
+                s->scene->name.c_str(), s->scene->regions.size(), s->scene->triangles.size(), carrier.count(),
+                glass ? " (with a glass ball)" : "", light.name(), light.position.x, light.position.y, light.position.z,
+                size, size);
 
     const Pencil pencil = light.pencil(size);
     PencilCounts by_lines, by_raster;
     const PencilMap lines = make_map(carrier, pencil, PencilMode::LINES, &by_lines);
     const PencilMap raster = make_map(carrier, pencil, PencilMode::RASTER, &by_raster);
     const MapComparison c = compare_maps(raster, lines, true);
-    std::printf(
-        "identity of the map, raster against lines: %ld points; agree %ld, tied %ld, "
-        "band %ld, unexplained %ld\n",
-        c.points, c.agree, c.tied, c.band, c.unexplained);
+    std::printf("identity of the map, raster against lines: %ld points; agree %ld, tied %ld, "
+                "band %ld, unexplained %ld\n",
+                c.points, c.agree, c.tied, c.band, c.unexplained);
     print_counts("of the light's pencil", by_lines, by_raster);
 
     // The power a lattice point carries: intensity (or irradiance) 1 a channel.
@@ -95,8 +96,7 @@ static int program_main(int argc, char** argv) {
     for (std::size_t w = 0; w < pencil.views.size(); ++w) {
         for (int j = 0; j < pencil.views[w].height; ++j) {
             for (int i = 0; i < pencil.views[w].width; ++i) {
-                if (c.classes[w][static_cast<std::size_t>(j) * pencil.views[w].width +
-                                 i] != PencilAgreement::AGREE) {
+                if (c.classes[w][static_cast<std::size_t>(j) * pencil.views[w].width + i] != PencilAgreement::AGREE) {
                     differing += weight(w, i, j);
                 }
             }
@@ -130,52 +130,42 @@ static int program_main(int argc, char** argv) {
     } else if (light.kind == PencilLight::Kind::DIRECTIONAL) {
         expected = 4.0 * light.radius * light.radius;
     }
-    std::printf(
-        "power laid by the lattice (intensity or irradiance 1): by the map %.9g, by "
-        "lines %.9g%s\n",
-        by_map.total, by_line.total,
-        light.kind == PencilLight::Kind::SPOT ? "" : "; the source's own power");
+    std::printf("power laid by the lattice (intensity or irradiance 1): by the map %.9g, by "
+                "lines %.9g%s\n",
+                by_map.total, by_line.total, light.kind == PencilLight::Kind::SPOT ? "" : "; the source's own power");
     if (expected > 0.0) {
-        std::printf("  the source's power %.9g: lattice total over it %.3e\n", expected,
-                    by_map.total / expected - 1.0);
+        std::printf("  the source's power %.9g: lattice total over it %.3e\n", expected, by_map.total / expected - 1.0);
     }
     std::printf("  by the map : on %zu pieces %.9g, absorbed (the back of a one-sided "
                 "surface) %.9g, escaped %.9g, other %.3g\n",
-                by_map.on_piece.size(), sum_of(by_map.on_piece),
-                sum_of(by_map.absorbed), by_map.escaped, sum_of(by_map.other));
-    std::printf(
-        "  by lines   : on %zu pieces %.9g, absorbed %.9g, escaped %.9g, other %.3g\n",
-        by_line.on_piece.size(), sum_of(by_line.on_piece), sum_of(by_line.absorbed),
-        by_line.escaped, sum_of(by_line.other));
+                by_map.on_piece.size(), sum_of(by_map.on_piece), sum_of(by_map.absorbed), by_map.escaped,
+                sum_of(by_map.other));
+    std::printf("  by lines   : on %zu pieces %.9g, absorbed %.9g, escaped %.9g, other %.3g\n", by_line.on_piece.size(),
+                sum_of(by_line.on_piece), sum_of(by_line.absorbed), by_line.escaped, sum_of(by_line.other));
 
     // The largest pieces.
     std::vector<std::pair<Real, std::pair<int, std::uint64_t>>> order;
     for (const auto& [piece, p] : by_line.on_piece) {
         order.push_back({p, piece});
     }
-    std::sort(order.begin(), order.end(),
-              [](const auto& a, const auto& b) { return a.first > b.first; });
-    std::printf(
-        "  the eight pieces that take most (cell, key): power by lines, by the map\n");
+    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::printf("  the eight pieces that take most (cell, key): power by lines, by the map\n");
     for (std::size_t k = 0; k < std::min<std::size_t>(8, order.size()); ++k) {
         const auto it = by_map.on_piece.find(order[k].second);
         std::printf("    (%d, %llu): %.9g, %.9g\n", order[k].second.first,
-                    static_cast<unsigned long long>(order[k].second.second),
-                    order[k].first, it == by_map.on_piece.end() ? 0.0 : it->second);
+                    static_cast<unsigned long long>(order[k].second.second), order[k].first,
+                    it == by_map.on_piece.end() ? 0.0 : it->second);
     }
-    const bool bound =
-        diff <= 2.0 * differing + numerics().pencil_distance_round * by_map.total;
-    std::printf(
-        "the tables differ by %.6e (sum of the absolute differences over pieces); "
-        "the power of the lattice points whose hits differ is %.6e (its double is "
-        "the bound): %s; as a share of the total power %.3e\n",
-        diff, differing, bound ? "within" : "BEYOND", diff / by_map.total);
+    const bool bound = diff <= 2.0 * differing + numerics().pencil_distance_round * by_map.total;
+    std::printf("the tables differ by %.6e (sum of the absolute differences over pieces); "
+                "the power of the lattice points whose hits differ is %.6e (its double is "
+                "the bound): %s; as a share of the total power %.3e\n",
+                diff, differing, bound ? "within" : "BEYOND", diff / by_map.total);
     const Real total_error = std::abs(by_map.total - by_line.total) / by_line.total;
     std::printf("the two totals agree to %.2e\n", total_error);
 
-    const std::string stem = std::filesystem::path(name).stem().string() + "_" +
-                             light.name() + (glass ? "_glass" : "") +
-                             args.text("tag", "");
+    const std::string stem = std::filesystem::path(name).stem().string() + "_" + light.name() +
+                             (glass ? "_glass" : "") + args.text("tag", "");
     std::vector<Panel> ids;
     const std::size_t views = pencil.views.size();
     for (std::size_t w = 0; w < views; ++w) {
@@ -184,12 +174,8 @@ static int program_main(int argc, char** argv) {
     for (std::size_t w = 0; w < views; ++w) {
         ids.push_back(identity_panel(raster, w));
     }
-    write_panels(out_base("pencil_lamp_end_" + stem + "_ids"), size, size, ids,
-                 static_cast<int>(views));
-    return bound && c.unexplained == 0 &&
-                   total_error <= numerics().pencil_distance_round
-               ? 0
-               : 1;
+    write_panels(out_base("pencil_lamp_end_" + stem + "_ids"), size, size, ids, static_cast<int>(views));
+    return bound && c.unexplained == 0 && total_error <= numerics().pencil_distance_round ? 0 : 1;
 }
 
 int main(int argc, char** argv) {

@@ -40,14 +40,12 @@ namespace bolt {
     // The segment a kernel gives for a connection from `origin`: along the direction
     // (or to the point), its whole length, and the face and place where it leaves the
     // region.
-    LineSegment leaving_segment(const CellGeometry& geometry, Vec3 origin,
-                                const Toward& toward);
+    LineSegment leaving_segment(const CellGeometry& geometry, Vec3 origin, const Toward& toward);
 
     // A PASS from the point o (inside the region or on its boundary) along d with
     // weight w to where it leaves the region, at `distance` plus the way; ENDED if it
     // leaves by no face.
-    Answer pass_to_exit(const CellGeometry& geometry, Vec3 o, Vec3 d, Colour w,
-                        Real distance);
+    Answer pass_to_exit(const CellGeometry& geometry, Vec3 o, Vec3 d, Colour w, Real distance);
 
     // A point uniform in the convex polygon (face coordinates) from the number pair u:
     // a fan of triangles chosen by u.x against the cumulative area (u.x rescaled

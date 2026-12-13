@@ -38,8 +38,7 @@ namespace bolt {
     LawResponse rough_response(const Material& m, const Frame& side, Vec3 wo, Vec3 wi);
 
     // Draws wi by the mixture of 13.1: u_lobe chooses the technique, u the direction.
-    LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe,
-                           Vec2 u);
+    LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u);
 
     // The bound of the draw's weight at cos_o (13.1, "Drawing a direction"): no weight
     // of rough_sample from a viewer at cos_o exceeds it, in any channel. Each term of the

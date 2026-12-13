@@ -73,7 +73,6 @@ namespace bolt {
     // flux fraction of N independent lines; a stratified lattice has less); a
     // comparison involving sampled values is held to standard_errors times the root of
     // the sum of the variances, plus the rounding threshold times the values.
-    LegalReport legal(const UnifiedCell& cell, const CellEntries& entries,
-                      const LegalOptions& options);
+    LegalReport legal(const UnifiedCell& cell, const CellEntries& entries, const LegalOptions& options);
 
 }  // namespace bolt

@@ -41,13 +41,12 @@ namespace bolt {
 
     // The law: f = f_b (1 - k max(E_c(mu_o), E_c(mu_i))) + the coat's lobe, and the mixture's density (k / 2) p_c
     // + (1 - k / 2) p_b.
-    LawResponse coated_response(const Material& base, const Coat& coat, const Frame& side,
-                                Vec3 wo, Vec3 wi);
+    LawResponse coated_response(const Material& base, const Coat& coat, const Frame& side, Vec3 wo, Vec3 wi);
     // The law's own draw: the coat's lobe with probability k / 2 (u_technique below it), the
     // base's own draw otherwise (u_lobe and u its numbers); weight f cos / p. Bounded by
     // w_b / (1 - k / 2) + 2, w_b = f_b cos / p_b at the direction drawn (1 for a Lambert
     // base, the base's own weight otherwise).
-    LawSample coated_sample(const Material& base, const Coat& coat, const Frame& side,
-                            Vec3 wo, Real u_technique, Real u_lobe, Vec2 u);
+    LawSample coated_sample(const Material& base, const Coat& coat, const Frame& side, Vec3 wo, Real u_technique,
+                            Real u_lobe, Vec2 u);
 
 }  // namespace bolt

@@ -35,7 +35,8 @@ namespace bolt {
         void check_coefficients(const Block& b, std::size_t cell, std::size_t block) {
             const auto fail = [&](int row, int col, const char* what) {
                 throw std::invalid_argument("prepare_operators: " + where(cell) + " block " + std::to_string(block) +
-                    " nonfinite " + what + " row " + std::to_string(row) + " column " + std::to_string(col));
+                                            " nonfinite " + what + " row " + std::to_string(row) + " column " +
+                                            std::to_string(col));
             };
             const auto dense = [&](const std::vector<DenseGroup>& groups) {
                 for (const DenseGroup& g : groups) {
@@ -76,8 +77,7 @@ namespace bolt {
         // The structure of a part: which sets its blocks go between.
         void validate(const FieldPart& part, std::size_t cell) {
             const auto private_ok = [&](const SetId& s) {
-                return s.index >= 0 &&
-                       static_cast<std::size_t>(s.index) < part.sets.size();
+                return s.index >= 0 && static_cast<std::size_t>(s.index) < part.sets.size();
             };
             for (std::size_t k = 0; k < part.blocks.size(); ++k) {
                 const Block& b = part.blocks[k];
@@ -86,9 +86,8 @@ namespace bolt {
                     continue;
                 }
                 if (b.from.kind == SetKind::OUT || b.to.kind == SetKind::IN) {
-                    throw std::invalid_argument(
-                        "prepare_operators: " + where(cell) +
-                        ": a block goes from IN or PRIVATE to OUT or PRIVATE");
+                    throw std::invalid_argument("prepare_operators: " + where(cell) +
+                                                ": a block goes from IN or PRIVATE to OUT or PRIVATE");
                 }
                 if ((b.from.kind == SetKind::PRIVATE && !private_ok(b.from)) ||
                     (b.to.kind == SetKind::PRIVATE && !private_ok(b.to))) {
@@ -106,36 +105,34 @@ namespace bolt {
             for (const SourceVector& v : vectors) {
                 std::size_t want = 0;
                 switch (v.set.kind) {
-                case SetKind::IN:
-                    want = static_cast<std::size_t>(entries.in_count());
-                    break;
-                case SetKind::OUT:
-                    want = static_cast<std::size_t>(entries.out_count());
-                    break;
-                case SetKind::PRIVATE:
-                    if (v.set.index < 0 ||
-                        static_cast<std::size_t>(v.set.index) >= part.sets.size()) {
-                        throw std::invalid_argument(
-                            "prepare_operators: " + where(cell) + ": a source vector names a "
-                            "private set the cell does not declare");
-                    }
-                    want = static_cast<std::size_t>(
-                        part.sets[static_cast<std::size_t>(v.set.index)].count);
-                    break;
-                default:
-                    throw std::invalid_argument("prepare_operators: " + where(cell) +
-                                                ": a source vector is on IN, OUT or PRIVATE");
+                    case SetKind::IN:
+                        want = static_cast<std::size_t>(entries.in_count());
+                        break;
+                    case SetKind::OUT:
+                        want = static_cast<std::size_t>(entries.out_count());
+                        break;
+                    case SetKind::PRIVATE:
+                        if (v.set.index < 0 || static_cast<std::size_t>(v.set.index) >= part.sets.size()) {
+                            throw std::invalid_argument("prepare_operators: " + where(cell) +
+                                                        ": a source vector names a "
+                                                        "private set the cell does not declare");
+                        }
+                        want = static_cast<std::size_t>(part.sets[static_cast<std::size_t>(v.set.index)].count);
+                        break;
+                    default:
+                        throw std::invalid_argument("prepare_operators: " + where(cell) +
+                                                    ": a source vector is on IN, OUT or PRIVATE");
                 }
                 for (std::size_t i = 0; i < v.values.size(); ++i) {
                     if (!finite_rgb(v.values[i])) {
-                        throw std::invalid_argument("prepare_operators: " + where(cell) + " nonfinite source entry " + std::to_string(i));
+                        throw std::invalid_argument("prepare_operators: " + where(cell) + " nonfinite source entry " +
+                                                    std::to_string(i));
                     }
                 }
                 if (v.values.size() != want) {
-                    throw std::invalid_argument(
-                        "prepare_operators: " + where(cell) + ": a source vector has " +
-                        std::to_string(v.values.size()) + " values, its set " +
-                        std::to_string(want));
+                    throw std::invalid_argument("prepare_operators: " + where(cell) + ": a source vector has " +
+                                                std::to_string(v.values.size()) + " values, its set " +
+                                                std::to_string(want));
                 }
             }
         }
@@ -143,8 +140,7 @@ namespace bolt {
         // A KEPT block of a cell whose unmixed light goes by lines: the relation G is
         // applied in its place.
         bool is_replaced(const Block& b, bool chosen) {
-            return chosen && b.arrival == Arrival::KEPT && b.from.kind == SetKind::IN &&
-                   b.to.kind == SetKind::OUT;
+            return chosen && b.arrival == Arrival::KEPT && b.from.kind == SetKind::IN && b.to.kind == SetKind::OUT;
         }
 
         bool taken(const Block& b, unsigned formats, bool chosen) {
@@ -153,9 +149,8 @@ namespace bolt {
         }
 
         // y += the cell's blocks on x, all by the global unknowns.
-        void apply_cell(const FieldPart& part, const EntryNumbering& num, std::size_t u,
-                        const std::vector<Colour>& x, std::vector<Colour>& y,
-                        unsigned formats, bool chosen, const EntryRelation* scaled = nullptr) {
+        void apply_cell(const FieldPart& part, const EntryNumbering& num, std::size_t u, const std::vector<Colour>& x,
+                        std::vector<Colour>& y, unsigned formats, bool chosen, const EntryRelation* scaled = nullptr) {
             bool any = false;
             for (const Block& b : part.blocks) {
                 any = any || taken(b, formats, chosen);
@@ -175,8 +170,7 @@ namespace bolt {
             for (std::size_t k = 0; k < sets; ++k) {
                 const std::size_t first = static_cast<std::size_t>(num.private_first[u][k]);
                 const std::size_t count = static_cast<std::size_t>(part.sets[k].count);
-                x_set[k].assign(x.begin() + static_cast<long>(first),
-                                x.begin() + static_cast<long>(first + count));
+                x_set[k].assign(x.begin() + static_cast<long>(first), x.begin() + static_cast<long>(first + count));
                 y_set[k].assign(count, Colour{});
             }
             for (const Block& b : part.blocks) {
@@ -184,12 +178,9 @@ namespace bolt {
                     continue;
                 }
                 const std::vector<Colour>& from =
-                    b.from.kind == SetKind::IN
-                        ? x_in
-                        : x_set[static_cast<std::size_t>(b.from.index)];
-                std::vector<Colour>& to = b.to.kind == SetKind::OUT
-                                              ? y_out
-                                              : y_set[static_cast<std::size_t>(b.to.index)];
+                    b.from.kind == SetKind::IN ? x_in : x_set[static_cast<std::size_t>(b.from.index)];
+                std::vector<Colour>& to =
+                    b.to.kind == SetKind::OUT ? y_out : y_set[static_cast<std::size_t>(b.to.index)];
                 if (scaled != nullptr && !scaled->exit_scale.empty() && b.from.kind == SetKind::PRIVATE &&
                     b.to.kind == SetKind::OUT) {
                     // A chosen cell's exit of its private light: the share (1 - r) of it stays the field's
@@ -221,9 +212,7 @@ namespace bolt {
             const auto merge = [](std::vector<std::pair<std::string, long>>& to,
                                   const std::vector<std::pair<std::string, long>>& from) {
                 for (const auto& [name, count] : from) {
-                    const auto at = std::find_if(to.begin(), to.end(), [&](const auto& e) {
-                        return e.first == name;
-                    });
+                    const auto at = std::find_if(to.begin(), to.end(), [&](const auto& e) { return e.first == name; });
                     if (at == to.end()) {
                         to.emplace_back(name, count);
                     } else {
@@ -265,7 +254,7 @@ namespace bolt {
             scene.table.retained.assign(n, Real(1));
             for (std::size_t u = 0; u < cells.size(); ++u) {
                 const bool paired = ops.built[u] && cells[u].declaration.gives != Gives::FIELD_ONLY &&
-                    !cells[u].callbacks.express_source && cells[u].source.field.empty();
+                                    !cells[u].callbacks.express_source && cells[u].source.field.empty();
                 for (const int out : num.out_global[u]) {
                     const auto col = static_cast<std::size_t>(out);
                     if (!paired) {
@@ -431,8 +420,7 @@ namespace bolt {
         // What is done to a cell once its part is made: validated, kept as the cell's `field`,
         // converted to the storage mode (a part the builder's cache shares is converted once; a
         // part `express` made for its cell alone), and its source's field form expressed.
-        void finish_cell(UnifiedCell& cell, std::size_t u, const CellEntries& entries,
-                         Operators& ops,
+        void finish_cell(UnifiedCell& cell, std::size_t u, const CellEntries& entries, Operators& ops,
                          std::map<const FieldPart*, std::shared_ptr<const FieldPart>>& converted,
                          const StorageMode& mode) {
             validate(*ops.parts[u], u);
@@ -445,8 +433,7 @@ namespace bolt {
                 if (done != converted.end()) {
                     ops.parts[u] = done->second;
                 } else {
-                    auto made = std::make_shared<const FieldPart>(
-                        convert_field_part(*given, entries, mode));
+                    auto made = std::make_shared<const FieldPart>(convert_field_part(*given, entries, mode));
                     if (shared) {
                         converted.emplace(given, made);
                     }
@@ -478,8 +465,7 @@ namespace bolt {
         // landing rule has rescaled the hand-over's and the table's columns (the receivers of an
         // out-entry are averaged with the weights of the rescaled columns, and a column the landing
         // rule leaves with no field has no receivers).
-        void shares_and_spreads(Operators& ops, const AssembledScene& scene,
-                                ShareSetting setting, HandOn hand_on) {
+        void shares_and_spreads(Operators& ops, const AssembledScene& scene, ShareSetting setting, HandOn hand_on) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             ops.spread.assign(n, 0.0);
@@ -490,8 +476,7 @@ namespace bolt {
                     continue;
                 }
                 for (std::size_t e = 0; e < num.in_global[u].size(); ++e) {
-                    ops.spread_direct[static_cast<std::size_t>(num.in_global[u][e])] =
-                        ops.built[u]->in_spread[e];
+                    ops.spread_direct[static_cast<std::size_t>(num.in_global[u][e])] = ops.built[u]->in_spread[e];
                     const Real noise = ops.built[u]->in_spread_noise[e];
                     if (noise > 0.0 && (tolerance == 0.0 || noise < tolerance)) {
                         tolerance = noise;
@@ -538,8 +523,7 @@ namespace bolt {
             const auto receivers = [&](const std::vector<Real>& in) {
                 std::fill(recv.begin(), recv.end(), 0.0);
                 for (std::size_t k = 0; k < h.vals.size(); ++k) {
-                    recv[static_cast<std::size_t>(h.cols[k])] +=
-                        h.vals[k] * in[static_cast<std::size_t>(h.rows[k])];
+                    recv[static_cast<std::size_t>(h.cols[k])] += h.vals[k] * in[static_cast<std::size_t>(h.rows[k])];
                 }
                 for (std::size_t g = 0; g < n; ++g) {
                     if (weight[g] > 0.0) {
@@ -567,8 +551,8 @@ namespace bolt {
                         Real add = 0.0;
                         for (int k = b->hand_start[e]; k < b->hand_start[e + 1]; ++k) {
                             add += b->hand_value[static_cast<std::size_t>(k)] *
-                                   recv[static_cast<std::size_t>(
-                                       num.out_global[u][static_cast<std::size_t>(b->hand_out[static_cast<std::size_t>(k)])])];
+                                   recv[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(
+                                       b->hand_out[static_cast<std::size_t>(k)])])];
                         }
                         next[static_cast<std::size_t>(num.in_global[u][e])] += add;
                     }
@@ -585,9 +569,7 @@ namespace bolt {
                 for (const Real v : eff) {
                     largest = std::max(largest, std::abs(v));
                 }
-                const Real settled = tolerance > 0.0
-                                         ? tolerance
-                                         : std::numeric_limits<Real>::epsilon() * largest;
+                const Real settled = tolerance > 0.0 ? tolerance : std::numeric_limits<Real>::epsilon() * largest;
                 if (!(change > settled)) {
                     break;
                 }
@@ -618,9 +600,8 @@ namespace bolt {
 
     }  // namespace
 
-    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene,
-                                const FieldBuildCounts& counts, const StorageMode& mode,
-                                const Carrier* carrier, const Channels* channels) {
+    Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene, const FieldBuildCounts& counts,
+                                const StorageMode& mode, const Carrier* carrier, const Channels* channels) {
         if (cells.size() != scene.cell_entries.size()) {
             throw std::invalid_argument("prepare_operators: the cells of the assembly");
         }
@@ -656,10 +637,9 @@ namespace bolt {
                     ops.line_draws += built.total_line_draws;
                 }
             } else {
-                throw std::invalid_argument(
-                    "prepare_operators: " + where(u) +
-                    " has a region and neither `express` nor a ray part to build its "
-                    "field part from");
+                throw std::invalid_argument("prepare_operators: " + where(u) +
+                                            " has a region and neither `express` nor a ray part to build its "
+                                            "field part from");
             }
         }
         // The cells that express their part: the cells with the most in-entries one after another
@@ -674,13 +654,11 @@ namespace bolt {
             const long threads = std::max(1, omp_get_max_threads());
             std::vector<std::size_t> large, small;
             for (const std::size_t u : expressing) {
-                (static_cast<long>(scene.cell_entries[u].in_count()) * threads > total_in ? large : small)
-                    .push_back(u);
+                (static_cast<long>(scene.cell_entries[u].in_count()) * threads > total_in ? large : small).push_back(u);
             }
             const bool independent = mode.format == BlockFormat::SPARSE;
             const auto make_one = [&](std::size_t u) {
-                ops.parts[u] = std::make_shared<const FieldPart>(
-                    cells[u].callbacks.express(scene.cell_entries[u]));
+                ops.parts[u] = std::make_shared<const FieldPart>(cells[u].callbacks.express(scene.cell_entries[u]));
                 if (independent) {
                     finish_cell(cells[u], u, scene.cell_entries[u], ops, converted, mode);
                 }
@@ -743,8 +721,7 @@ namespace bolt {
             const std::vector<Real>& exit_fine = ops.exit_fine.size() > u ? ops.exit_fine[u] : no_fine;
             auto& made = shared_parts[std::make_tuple(built.get(), share, exit_fine)];
             if (!made) {
-                made = std::make_shared<const FieldPart>(
-                    make_field_part(*built, entries, share, exit_fine));
+                made = std::make_shared<const FieldPart>(make_field_part(*built, entries, share, exit_fine));
             }
             ops.parts[u] = made;
             finish_cell(cell, u, entries, ops, converted, mode);
@@ -755,13 +732,11 @@ namespace bolt {
         return ops;
     }
 
-    std::vector<Colour> apply_blocks(const Operators& ops, const AssembledScene& scene,
-                                     const std::vector<Colour>& x, unsigned formats,
-                                     const EntryRelation* relation) {
+    std::vector<Colour> apply_blocks(const Operators& ops, const AssembledScene& scene, const std::vector<Colour>& x,
+                                     unsigned formats, const EntryRelation* relation) {
         const EntryNumbering& num = scene.numbering;
         if (x.size() != static_cast<std::size_t>(num.unknown_count)) {
-            throw std::invalid_argument("apply: x has " + std::to_string(x.size()) +
-                                        " places, the scene has " +
+            throw std::invalid_argument("apply: x has " + std::to_string(x.size()) + " places, the scene has " +
                                         std::to_string(num.unknown_count) + " unknowns");
         }
         std::vector<Colour> y(x.size());
@@ -785,8 +760,7 @@ namespace bolt {
                 continue;
             }
             try {
-                apply_cell(*ops.parts[static_cast<std::size_t>(u)], num,
-                           static_cast<std::size_t>(u), x, y, formats,
+                apply_cell(*ops.parts[static_cast<std::size_t>(u)], num, static_cast<std::size_t>(u), x, y, formats,
                            relation && relation->chosen(static_cast<std::size_t>(u)),
                            relation && relation->chosen(static_cast<std::size_t>(u)) ? relation : nullptr);
             } catch (...) {
@@ -804,9 +778,8 @@ namespace bolt {
         return y;
     }
 
-    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene,
-                              const std::vector<Colour>& x, unsigned formats,
-                              const EntryRelation* relation) {
+    std::vector<Colour> apply(const Operators& ops, const AssembledScene& scene, const std::vector<Colour>& x,
+                              unsigned formats, const EntryRelation* relation) {
         std::vector<Colour> y = apply_blocks(ops, scene, x, formats, relation);
         if (relation && (formats & FORMAT_SPARSE)) {
             apply_relation(*relation, x, y);
@@ -815,9 +788,8 @@ namespace bolt {
     }
 
     void apply_from_cell(const Operators& ops, const AssembledScene& scene, std::size_t cell,
-                         const std::vector<Colour>& x, std::vector<Colour>& y,
-                         std::vector<int>& touched, unsigned formats,
-                         const EntryRelation* relation) {
+                         const std::vector<Colour>& x, std::vector<Colour>& y, std::vector<int>& touched,
+                         unsigned formats, const EntryRelation* relation) {
         const EntryNumbering& num = scene.numbering;
         if (x.size() != static_cast<std::size_t>(num.unknown_count) || y.size() != x.size() ||
             cell >= ops.parts.size()) {
@@ -828,8 +800,7 @@ namespace bolt {
         if (!ops.parts[cell]) {
             return;
         }
-        apply_cell(*ops.parts[cell], num, cell, x, y, formats,
-                   relation && relation->chosen(cell),
+        apply_cell(*ops.parts[cell], num, cell, x, y, formats, relation && relation->chosen(cell),
                    relation && relation->chosen(cell) ? relation : nullptr);
         for (const int e : num.out_global[cell]) {
             touched.push_back(e);
@@ -852,8 +823,7 @@ namespace bolt {
                 for (int k = relation->row_start[static_cast<std::size_t>(g)];
                      k < relation->row_start[static_cast<std::size_t>(g) + 1]; ++k) {
                     const std::size_t o = static_cast<std::size_t>(relation->row_out[static_cast<std::size_t>(k)]);
-                    y[o] = y[o] + relation->row_weight[static_cast<std::size_t>(k)] *
-                                      x[static_cast<std::size_t>(g)];
+                    y[o] = y[o] + relation->row_weight[static_cast<std::size_t>(k)] * x[static_cast<std::size_t>(g)];
                     touched.push_back(static_cast<int>(o));
                 }
             }
@@ -885,8 +855,7 @@ namespace bolt {
     }  // namespace
 
     long apply_count(const Operators& ops, const EntryRelation* relation) {
-        return applied_cost(ops, relation).multiply_adds +
-               (relation ? relation->multiply_adds() : 0);
+        return applied_cost(ops, relation).multiply_adds + (relation ? relation->multiply_adds() : 0);
     }
 
     long stored_count(const Operators& ops, const EntryRelation* relation) {

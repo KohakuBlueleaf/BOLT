@@ -45,10 +45,8 @@ namespace bolt {
         // inside that body, and the body's volume takes its weight along the whole of its path
         // in the cell (empty: none, a scene with no glass). Throws std::invalid_argument for a
         // count below 1.
-        TriangleRegion(std::shared_ptr<const Scene> scene, int region,
-                       const std::vector<Piece>& pieces, int n, int K,
-                       std::vector<ConvexSet> blocked, Real plane_tolerance,
-                       const Medium* medium = nullptr,
+        TriangleRegion(std::shared_ptr<const Scene> scene, int region, const std::vector<Piece>& pieces, int n, int K,
+                       std::vector<ConvexSet> blocked, Real plane_tolerance, const Medium* medium = nullptr,
                        std::vector<std::vector<BodySection>> bodies = {});
 
         // The unified cell. Its closures share the region's content with this object

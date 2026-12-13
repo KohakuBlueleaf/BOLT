@@ -9,7 +9,6 @@
 
 namespace bolt {
 
-    std::vector<std::unique_ptr<Cell>> make_cells(const Scene& scene,
-                                                  const Ownership& own);
+    std::vector<std::unique_ptr<Cell>> make_cells(const Scene& scene, const Ownership& own);
 
 }  // namespace bolt

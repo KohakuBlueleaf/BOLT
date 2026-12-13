@@ -37,21 +37,15 @@ namespace bolt {
             Frame frame;
             Vec3 normal;
             Box(CellGeometry g, CellEntries e, int surface_face)
-                : geometry(std::move(g)), entries(std::move(e)),
-                  locator(geometry, entries), face(surface_face),
-                  frame(surface_face >= 0
-                            ? geometry.faces[static_cast<std::size_t>(surface_face)]
-                                  .frame()
-                            : Frame{}),
+                : geometry(std::move(g)), entries(std::move(e)), locator(geometry, entries), face(surface_face),
+                  frame(surface_face >= 0 ? geometry.faces[static_cast<std::size_t>(surface_face)].frame() : Frame{}),
                   normal(frame.m) {}
             // Takes the assembly's entries: rows and the locator follow them.
             void rebind(const CellEntries& e) const {
                 entries = e;
                 locator = EntryLocator(geometry, entries);
             }
-            const FaceGeometry& surface() const {
-                return geometry.faces[static_cast<std::size_t>(face)];
-            }
+            const FaceGeometry& surface() const { return geometry.faces[static_cast<std::size_t>(face)]; }
         };
 
         // The hand of a handle: the point's face coordinates and the piece, packed.
@@ -84,8 +78,7 @@ namespace bolt {
             t.direction = line.direction;
             Vec3 o = line.origin;
             if (line.start == Line::Start::ENTER) {
-                o = b.geometry.faces[static_cast<std::size_t>(line.face)].point(
-                    line.st);
+                o = b.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st);
                 if (line.face == b.face) {
                     t.kind = Trace::Kind::FRONT;
                     t.face = line.face;
@@ -135,8 +128,7 @@ namespace bolt {
         // The id of a cell by its numbers, every one of them in the order given (a number
         // folded into another would give two different cells one id), then the box's own:
         // the face, K, the faces' lengths and grids.
-        inline std::uint64_t content_id(std::uint64_t tag, const Box& b,
-                                        std::initializer_list<Real> numbers) {
+        inline std::uint64_t content_id(std::uint64_t tag, const Box& b, std::initializer_list<Real> numbers) {
             std::uint64_t h = mix64(tag);
             for (const Real r : numbers) {
                 h = mix64(h ^ bits(r));
@@ -150,14 +142,12 @@ namespace bolt {
             return h;
         }
 
-        inline std::uint64_t content_id(std::uint64_t tag, const Box& b, Colour c,
-                                        Real extra) {
+        inline std::uint64_t content_id(std::uint64_t tag, const Box& b, Colour c, Real extra) {
             return content_id(tag, b, {c.x, c.y, c.z, extra});
         }
 
         // The box and its cell shell: geometry, the box's entries, ability flags.
-        inline HandmadeCell shell(Vec3 half, int n, int K, int face,
-                                  std::shared_ptr<const Box>* box) {
+        inline HandmadeCell shell(Vec3 half, int n, int K, int face, std::shared_ptr<const Box>* box) {
             if (face >= 6) {
                 throw std::invalid_argument("box: the face is out of range (0 to 5, or -1)");
             }
@@ -184,8 +174,7 @@ namespace bolt {
 
         // Two unit vectors completing m to a frame.
         inline Frame frame_about(Vec3 m) {
-            const Vec3 helper =
-                std::abs(m.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
+            const Vec3 helper = std::abs(m.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
             const Vec3 t1 = normalize(cross(helper, m));
             return {t1, cross(m, t1), m};
         }
@@ -196,10 +185,8 @@ namespace bolt {
             std::vector<Line> out;
             for (int e = 0; e < b.entries.in_count(); ++e) {
                 const EntryRef ref = b.entries.in_ref[static_cast<std::size_t>(e)];
-                const EntryPiece& pc =
-                    b.entries.pieces[static_cast<std::size_t>(ref.piece)];
-                const FaceGeometry& face =
-                    b.geometry.faces[static_cast<std::size_t>(pc.face)];
+                const EntryPiece& pc = b.entries.pieces[static_cast<std::size_t>(ref.piece)];
+                const FaceGeometry& face = b.geometry.faces[static_cast<std::size_t>(pc.face)];
                 Vec2 c{};
                 for (const Vec2& v : pc.polygons[0]) {
                     c = c + v;
@@ -211,10 +198,8 @@ namespace bolt {
                 l.face = pc.face;
                 l.st = c;
                 l.origin = face.point(c);
-                l.direction = face_square_direction(face.frame(),
-                                                    {Real((ref.square % K + 0.5) / K),
-                                                     Real((ref.square / K + 0.5) / K)},
-                                                    false);
+                l.direction = face_square_direction(
+                    face.frame(), {Real((ref.square % K + 0.5) / K), Real((ref.square / K + 0.5) / K)}, false);
                 out.push_back(l);
             }
             return out;
@@ -238,9 +223,7 @@ namespace bolt {
                 const Answer a = rays.answer(l, row);
                 if (a.kind == Answer::Kind::EVENT) {
                     for (int i = 0; i < a.lines; ++i) {
-                        size = std::max(
-                            size,
-                            largest_channel(rays.line(a.handle, i, {0.3, 0.7}).weight));
+                        size = std::max(size, largest_channel(rays.line(a.handle, i, {0.3, 0.7}).weight));
                     }
                 }
             }
@@ -259,8 +242,7 @@ namespace bolt {
             const Real d0 = dot(s.origin - f.origin, b.normal);
             const Real dn = dot(s.direction, b.normal);
             const Real inf = std::numeric_limits<Real>::infinity();
-            const Real d1 =
-                std::isinf(s.length) ? (dn > 0.0 ? inf : -inf) : d0 + s.length * dn;
+            const Real d1 = std::isinf(s.length) ? (dn > 0.0 ? inf : -inf) : d0 + s.length * dn;
             if (!(d0 * d1 < 0.0)) {
                 return false;
             }
@@ -319,8 +301,7 @@ namespace bolt {
         // event's point along the direction, its whole length (to the target point;
         // infinite for a direction), and where it leaves the cell (face and
         // coordinates; face -1 if it leaves by none).
-        inline LineSegment leaving_segment(const Box& b, Vec3 origin,
-                                           const Toward& to) {
+        inline LineSegment leaving_segment(const Box& b, Vec3 origin, const Toward& to) {
             LineSegment s;
             s.origin = origin;
             s.direction = to.is_point ? normalize(to.where - origin) : to.where;
@@ -337,8 +318,7 @@ namespace bolt {
 
         inline Vec3 line_origin(const Box& b, const Line& line) {
             return line.start == Line::Start::ENTER
-                       ? b.geometry.faces[static_cast<std::size_t>(line.face)].point(
-                             line.st)
+                       ? b.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
                        : line.origin;
         }
 

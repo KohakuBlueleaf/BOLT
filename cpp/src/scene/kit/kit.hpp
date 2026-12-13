@@ -60,8 +60,7 @@ namespace bolt {
             int diffuse(Rgb c) { return add({{c.r, c.g, c.b}, {}, false}); }
             int mirror(Rgb c) { return add({{c.r, c.g, c.b}, {}, true}); }
             int emissive(Rgb colour, Real strength) {
-                return add({{}, {strength * colour.r, strength * colour.g, strength * colour.b},
-                            false});
+                return add({{}, {strength * colour.r, strength * colour.g, strength * colour.b}, false});
             }
 
             // The texture t, and a diffuse surface of base colour `factor` x its texel.
@@ -104,26 +103,22 @@ namespace bolt {
             // The rectangle corner + a ea + b eb as two triangles looking along `front`;
             // uv: the texture coordinates of corner, corner + ea, corner + ea + eb,
             // corner + eb.
-            void quad(Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material, int mesh,
-                      std::array<Vec2, 4> uv = {}) {
+            void quad(Vec3 corner, Vec3 ea, Vec3 eb, Vec3 front, int material, int mesh, std::array<Vec2, 4> uv = {}) {
                 if (dot(cross(ea, eb), front) < 0.0) {
                     std::swap(ea, eb);
                     std::swap(uv[1], uv[3]);
                 }
-                const Vec3 p0 = corner, p1 = corner + ea, p2 = corner + ea + eb,
-                           p3 = corner + eb;
-                scene.triangles.push_back(
-                    {{p0, p1, p2}, material, false, mesh, {uv[0], uv[1], uv[2]}});
-                scene.triangles.push_back(
-                    {{p0, p2, p3}, material, false, mesh, {uv[0], uv[2], uv[3]}});
+                const Vec3 p0 = corner, p1 = corner + ea, p2 = corner + ea + eb, p3 = corner + eb;
+                scene.triangles.push_back({{p0, p1, p2}, material, false, mesh, {uv[0], uv[1], uv[2]}});
+                scene.triangles.push_back({{p0, p2, p3}, material, false, mesh, {uv[0], uv[2], uv[3]}});
             }
 
             // A closed box (outward normals) of the oriented box; no region.
             // With uv_per_metre > 0 (an axis-aligned box) a face's coordinates are its
             // own two axes' positions (axis (a + 1) % 3 for u, (a + 2) % 3 for v, from
             // `uv_origin`) times uv_per_metre.
-            void solid(Vec3 centre, std::array<Vec3, 3> axis, Vec3 half, int material,
-                       Real uv_per_metre = 0.0, Vec3 uv_origin = {}) {
+            void solid(Vec3 centre, std::array<Vec3, 3> axis, Vec3 half, int material, Real uv_per_metre = 0.0,
+                       Vec3 uv_origin = {}) {
                 const Region r{"", centre, axis, half};
                 const int mesh = meshes++;
                 for (int f = 0; f < Region::FACES; ++f) {
@@ -131,29 +126,24 @@ namespace bolt {
                     std::array<Vec2, 4> uv{};
                     if (uv_per_metre > 0.0) {
                         const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
-                        const Vec3 corner[4] = {face.origin, face.origin + face.eu,
-                                                face.origin + face.eu + face.ev,
+                        const Vec3 corner[4] = {face.origin, face.origin + face.eu, face.origin + face.eu + face.ev,
                                                 face.origin + face.ev};
                         for (int k = 0; k < 4; ++k) {
-                            uv[static_cast<std::size_t>(k)] = {
-                                (corner[k][b] - uv_origin[b]) * uv_per_metre,
-                                (corner[k][c] - uv_origin[c]) * uv_per_metre};
+                            uv[static_cast<std::size_t>(k)] = {(corner[k][b] - uv_origin[b]) * uv_per_metre,
+                                                               (corner[k][c] - uv_origin[c]) * uv_per_metre};
                         }
                     }
                     quad(face.origin, face.eu, face.ev, face.normal, material, mesh, uv);
                 }
             }
-            void solid(Vec3 lo, Vec3 hi, int material, Real uv_per_metre = 0.0,
-                       Vec3 uv_origin = {}) {
+            void solid(Vec3 lo, Vec3 hi, int material, Real uv_per_metre = 0.0, Vec3 uv_origin = {}) {
                 const std::size_t first = scene.triangles.size();
-                solid(0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo), material, uv_per_metre,
-                      uv_origin);
+                solid(0.5 * (lo + hi), {X, Y, Z}, 0.5 * (hi - lo), material, uv_per_metre, uv_origin);
                 written_.push_back({first, scene.triangles.size(), lo, hi});
             }
 
             // A slab: a closed box that is its own region.
-            void slab(const std::string& name, Vec3 lo, Vec3 hi, int material,
-                      Real uv_per_metre = 0.0) {
+            void slab(const std::string& name, Vec3 lo, Vec3 hi, int material, Real uv_per_metre = 0.0) {
                 solid(lo, hi, material, uv_per_metre);
                 region(name, lo, hi);
             }
@@ -212,10 +202,10 @@ namespace bolt {
                         add({bottom[a], top[b], top[a]}, {none, none, none}, out);
                     }
                 };
-                side(0, N, -1.0 * Z);              // j = 0
-                side(N - 1, N, Z);                 // j = n
-                side(0, 1, -1.0 * X);              // i = 0
-                side((N - 1) * N, 1, X);           // i = n
+                side(0, N, -1.0 * Z);     // j = 0
+                side(N - 1, N, Z);        // j = n
+                side(0, 1, -1.0 * X);     // i = 0
+                side((N - 1) * N, 1, X);  // i = n
             }
 
             // The tessellated ball (96 x 192), a closed mesh. A ball is a smooth surface: every
@@ -230,35 +220,28 @@ namespace bolt {
                 constexpr int n_lat = 96, n_lon = 192;
                 auto ring = [&](int i, int j) {
                     const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
-                    return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th),
-                                    -r * std::sin(th) * std::sin(ph)};
+                    return c +
+                           Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th), -r * std::sin(th) * std::sin(ph)};
                 };
                 const Vec3 top = c + Vec3{0.0, r, 0.0}, bottom = c - Vec3{0.0, r, 0.0};
                 // The coordinates of ring i at step j: the longitude runs the way z does.
                 auto at = [&](int i, int j) {
-                    return textured ? Vec2{static_cast<Real>(n_lon - j) / n_lon,
-                                           static_cast<Real>(i) / n_lat}
-                                    : Vec2{};
+                    return textured ? Vec2{static_cast<Real>(n_lon - j) / n_lon, static_cast<Real>(i) / n_lat} : Vec2{};
                 };
                 for (int j = 0; j < n_lon; ++j) {
-                    push({top, ring(1, j), ring(1, j + 1)}, material, mesh,
-                         {at(0, j), at(1, j), at(1, j + 1)});
-                    push({bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, material,
-                         mesh, {at(n_lat, j), at(n_lat - 1, j + 1), at(n_lat - 1, j)});
+                    push({top, ring(1, j), ring(1, j + 1)}, material, mesh, {at(0, j), at(1, j), at(1, j + 1)});
+                    push({bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, material, mesh,
+                         {at(n_lat, j), at(n_lat - 1, j + 1), at(n_lat - 1, j)});
                     for (int i = 1; i < n_lat - 1; ++i) {
-                        const Vec3 a = ring(i, j), b = ring(i, j + 1),
-                                   cc = ring(i + 1, j + 1), d = ring(i + 1, j);
-                        push({a, d, cc}, material, mesh,
-                             {at(i, j), at(i + 1, j), at(i + 1, j + 1)});
-                        push({a, cc, b}, material, mesh,
-                             {at(i, j), at(i + 1, j + 1), at(i, j + 1)});
+                        const Vec3 a = ring(i, j), b = ring(i, j + 1), cc = ring(i + 1, j + 1), d = ring(i + 1, j);
+                        push({a, d, cc}, material, mesh, {at(i, j), at(i + 1, j), at(i + 1, j + 1)});
+                        push({a, cc, b}, material, mesh, {at(i, j), at(i + 1, j + 1), at(i, j + 1)});
                     }
                 }
                 for (Triangle& t : scene.triangles) {
                     if (t.mesh == mesh) {
                         for (int k = 0; k < 3; ++k) {
-                            t.normal[static_cast<std::size_t>(k)] =
-                                normalize(t.p[static_cast<std::size_t>(k)] - c);
+                            t.normal[static_cast<std::size_t>(k)] = normalize(t.p[static_cast<std::size_t>(k)] - c);
                         }
                     }
                 }
@@ -270,26 +253,20 @@ namespace bolt {
             // last (both on the axis, r = 0) about the axis through (cx, cz), `segments`
             // steps, a closed mesh; outward is the right-hand normal (dy, -dr) of the
             // profile's direction of travel.
-            void lathe(Real cx, Real cz, const std::vector<Vec2>& profile, int segments,
-                       int material) {
+            void lathe(Real cx, Real cz, const std::vector<Vec2>& profile, int segments, int material) {
                 const int mesh = meshes++;
                 auto at = [&](std::size_t i, int j) {
                     const Real ph = 2.0 * PI * (j % segments) / segments;
-                    return Vec3{cx + profile[i].x * std::cos(ph), profile[i].y,
-                                cz - profile[i].x * std::sin(ph)};
+                    return Vec3{cx + profile[i].x * std::cos(ph), profile[i].y, cz - profile[i].x * std::sin(ph)};
                 };
                 for (std::size_t i = 0; i + 1 < profile.size(); ++i) {
-                    const Real dr = profile[i + 1].x - profile[i].x,
-                               dy = profile[i + 1].y - profile[i].y;
+                    const Real dr = profile[i + 1].x - profile[i].x, dy = profile[i + 1].y - profile[i].y;
                     for (int j = 0; j < segments; ++j) {
                         const Real ph = 2.0 * PI * (j + 0.5) / segments;
                         const Vec3 out{dy * std::cos(ph), -dr, -dy * std::sin(ph)};
-                        const std::array<Vec3, 4> q = {at(i, j), at(i, j + 1), at(i + 1, j + 1),
-                                                       at(i + 1, j)};
-                        for (const std::array<int, 3>& t :
-                             {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 3}}) {
-                            std::array<Vec3, 3> p{q[static_cast<std::size_t>(t[0])],
-                                                  q[static_cast<std::size_t>(t[1])],
+                        const std::array<Vec3, 4> q = {at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)};
+                        for (const std::array<int, 3>& t : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 3}}) {
+                            std::array<Vec3, 3> p{q[static_cast<std::size_t>(t[0])], q[static_cast<std::size_t>(t[1])],
                                                   q[static_cast<std::size_t>(t[2])]};
                             const Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
                             if (dot(n, n) == 0.0) {
@@ -308,8 +285,7 @@ namespace bolt {
             // (cx, cz), 96 segments, a closed mesh.
             // With `textured`: u the angle (the way z runs), v the distance along the
             // profile bottom centre, bottom rim, top rim, top centre, over its length.
-            void drum(Real cx, Real cz, Real r, Real y0, Real y1, int material,
-                      bool textured = false) {
+            void drum(Real cx, Real cz, Real r, Real y0, Real y1, int material, bool textured = false) {
                 const int mesh = meshes++;
                 constexpr int n = 96;
                 auto rim = [&](int j, Real y) {
@@ -318,14 +294,10 @@ namespace bolt {
                 };
                 const Vec3 bottom{cx, y0, cz}, top{cx, y1, cz};
                 const Real total = 2.0 * r + (y1 - y0), v1 = r / total, v2 = (r + y1 - y0) / total;
-                auto at = [&](int j, Real v) {
-                    return textured ? Vec2{static_cast<Real>(n - j) / n, v} : Vec2{};
-                };
+                auto at = [&](int j, Real v) { return textured ? Vec2{static_cast<Real>(n - j) / n, v} : Vec2{}; };
                 for (int j = 0; j < n; ++j) {
-                    push({top, rim(j, y1), rim(j + 1, y1)}, material, mesh,
-                         {at(j, 1.0), at(j, v2), at(j + 1, v2)});
-                    push({bottom, rim(j + 1, y0), rim(j, y0)}, material, mesh,
-                         {at(j, 0.0), at(j + 1, v1), at(j, v1)});
+                    push({top, rim(j, y1), rim(j + 1, y1)}, material, mesh, {at(j, 1.0), at(j, v2), at(j + 1, v2)});
+                    push({bottom, rim(j + 1, y0), rim(j, y0)}, material, mesh, {at(j, 0.0), at(j + 1, v1), at(j, v1)});
                     push({rim(j, y0), rim(j + 1, y1), rim(j, y1)}, material, mesh,
                          {at(j, v1), at(j + 1, v2), at(j, v2)});
                     push({rim(j, y0), rim(j + 1, y0), rim(j + 1, y1)}, material, mesh,
@@ -333,10 +305,11 @@ namespace bolt {
                 }
             }
 
-            // The region round the triangles from `first` on: the union of the boxes the scene wrote for them (a solid's
-            // lo and hi, a ball's c - r and c + r) and, for triangles no written box covers, the box of their vertices;
-            // grown by `margin` on every side, but the bottom when `standing`; where `edges` gives a bound, that number
-            // is the bound (no margin there): a face shared with another region (the rule at the head of this file).
+            // The region round the triangles from `first` on: the union of the boxes the scene wrote for them (a
+            // solid's lo and hi, a ball's c - r and c + r) and, for triangles no written box covers, the box of their
+            // vertices; grown by `margin` on every side, but the bottom when `standing`; where `edges` gives a bound,
+            // that number is the bound (no margin there): a face shared with another region (the rule at the head of
+            // this file).
             void object(const std::string& name, std::size_t first, bool standing, Real margin = MARGIN,
                         std::initializer_list<Edge> edges = {}) {
                 Vec3 lo{}, hi{};
@@ -372,12 +345,13 @@ namespace bolt {
             // A homogeneous medium filling the box lo..hi as a region of its own: its
             // extinction is `thickness` (the optical thickness across the box) over the
             // box's mean edge.
-            void fog(const std::string& name, Vec3 lo, Vec3 hi, Real thickness,
-                     Colour albedo, Real g) {
+            void fog(const std::string& name, Vec3 lo, Vec3 hi, Real thickness, Colour albedo, Real g) {
                 region(name, lo, hi);
                 const Vec3 e = hi - lo;
                 scene.media.push_back({static_cast<int>(scene.regions.size()) - 1,
-                                       Real(thickness / ((e.x + e.y + e.z) / 3.0)), albedo, g,
+                                       Real(thickness / ((e.x + e.y + e.z) / 3.0)),
+                                       albedo,
+                                       g,
                                        {}});
             }
             // Appends the scene `o` read from a glTF file written by the kit: its materials
@@ -422,8 +396,8 @@ namespace bolt {
             struct Opening {
                 Real a, b, y0, y1;
             };
-            void wall(const std::string& name, Vec3 lo, Vec3 hi, int along,
-                      std::vector<Opening> openings, int material, Real uv_per_metre = 0.0) {
+            void wall(const std::string& name, Vec3 lo, Vec3 hi, int along, std::vector<Opening> openings, int material,
+                      Real uv_per_metre = 0.0) {
                 std::sort(openings.begin(), openings.end(),
                           [](const Opening& p, const Opening& q) { return p.a < q.a; });
                 int piece = 0;
@@ -453,8 +427,7 @@ namespace bolt {
             void camera(Vec3 eye, Vec3 target, Real fov_y_degrees, int width, int height) {
                 Camera c = look_at(eye, target, 90.0, width, height);
                 c.tan_half_y = std::tan(0.5 * fov_y_degrees * PI / 180.0);
-                c.tan_half_x =
-                    c.tan_half_y * static_cast<Real>(width) / static_cast<Real>(height);
+                c.tan_half_x = c.tan_half_y * static_cast<Real>(width) / static_cast<Real>(height);
                 scene.camera = c;
             }
 
@@ -473,15 +446,13 @@ namespace bolt {
                 scene.materials.push_back(m);
                 return static_cast<int>(scene.materials.size()) - 1;
             }
-            void push(std::array<Vec3, 3> p, int material, int mesh,
-                      std::array<Vec2, 3> uv = {}) {
+            void push(std::array<Vec3, 3> p, int material, int mesh, std::array<Vec2, 3> uv = {}) {
                 scene.triangles.push_back({p, material, false, mesh, uv});
             }
         };
 
         // An sRGB 8-bit image of size x size, the linear colour at (u, v) from `colour`.
-        template <class F>
-        Texture image_of(int size, bool nearest, F colour) {
+        template <class F> Texture image_of(int size, bool nearest, F colour) {
             auto encode = [](Real linear) {
                 const Real v = std::min<Real>(1.0, std::max<Real>(0.0, linear));
                 const Real e = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
@@ -508,8 +479,7 @@ namespace bolt {
 
         // Value noise in [0, 1) at a lattice point, and its smooth fractal sum.
         inline Real hash01(int x, int y, int seed) {
-            std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u +
-                              static_cast<std::uint32_t>(y) * 668265263u +
+            std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u + static_cast<std::uint32_t>(y) * 668265263u +
                               static_cast<std::uint32_t>(seed) * 2246822519u;
             h = (h ^ (h >> 13)) * 1274126177u;
             h ^= h >> 16;

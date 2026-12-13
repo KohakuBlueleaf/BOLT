@@ -25,22 +25,25 @@ using namespace bolt;
 
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (!bolt::setup::take_arguments(argc, argv, {"WIDTH HEIGHT [table_only] [key=value ...]", 3, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"WIDTH HEIGHT [table_only] [key=value ...]",
+                                      3,
+                                      {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps",
+                                       "field_sources", "n", "K", "hm", "q", "s"}},
+                                     nullptr)) {
         return 2;
     }
     const chain_run::Options o = chain_run::parse(argc, argv);
     const bool table_only = o.positional.size() == 3 && o.positional[2] == "table_only";
     if (o.positional.size() != 2 && !table_only) {
-        std::fprintf(stderr, "usage: %s WIDTH HEIGHT [table_only] [key=value ...]\n",
-                     argv[0]);
+        std::fprintf(stderr, "usage: %s WIDTH HEIGHT [table_only] [key=value ...]\n", argv[0]);
         return 2;
     }
     const int width = std::atoi(o.positional[0].c_str());
     const int height = std::atoi(o.positional[1].c_str());
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
-    BoundArrangement original =
-        bind(make_arrangement("room", width, height, counts), counts);
+    BoundArrangement original = bind(make_arrangement("room", width, height, counts), counts);
     const CarryPicture truth = chain_run::truth_of(original, o);
     const CarryCamera camera = original.camera;
 
@@ -51,8 +54,7 @@ static int program_main(int argc, char** argv) {
     }
 
     std::printf("-- the room with its floor a table\n");
-    BoundArrangement b = table_check::bind_tabulated(
-        make_arrangement("room", width, height, counts), counts);
+    BoundArrangement b = table_check::bind_tabulated(make_arrangement("room", width, height, counts), counts);
     const FrameResult frame = chain_run::solve_chain(b, o);
     {
         // Where the solved light goes to the sink, by cell and face of the out-entry.
@@ -64,8 +66,8 @@ static int program_main(int argc, char** argv) {
             if (num.side_of[static_cast<std::size_t>(e)] != SIDE_OUT) {
                 continue;
             }
-            const Real x = frame.solution().u[static_cast<std::size_t>(e)].x *
-                           scene.table.sink[static_cast<std::size_t>(e)];
+            const Real x =
+                frame.solution().u[static_cast<std::size_t>(e)].x * scene.table.sink[static_cast<std::size_t>(e)];
             const int cell = num.cell_of[static_cast<std::size_t>(e)];
             const int local = num.local_of[static_cast<std::size_t>(e)];
             const CellEntries& ce = scene.cell_entries[static_cast<std::size_t>(cell)];

@@ -28,20 +28,16 @@ namespace bolt {
                 --k;
             }
             const Real width = cdf[k + 1] - cdf[k];
-            *rest = width > 0.0 ? std::clamp<Real>((t - cdf[k]) / width, 0.0, 1.0)
-                    : 0.0;
+            *rest = width > 0.0 ? std::clamp<Real>((t - cdf[k]) / width, 0.0, 1.0) : 0.0;
             return k;
         }
 
     }  // namespace
 
-    EnvironmentMap::EnvironmentMap(int width, int height, std::vector<Real> rgb)
-        : width_(width), height_(height) {
-        if (width < 1 || height < 1 ||
-            rgb.size() != static_cast<std::size_t>(3) * width * height) {
-            throw std::invalid_argument(
-                "environment map: width and height are counts of 1 or more and the "
-                "array holds 3 values a pixel");
+    EnvironmentMap::EnvironmentMap(int width, int height, std::vector<Real> rgb) : width_(width), height_(height) {
+        if (width < 1 || height < 1 || rgb.size() != static_cast<std::size_t>(3) * width * height) {
+            throw std::invalid_argument("environment map: width and height are counts of 1 or more and the "
+                                        "array holds 3 values a pixel");
         }
         pixel_.resize(static_cast<std::size_t>(width) * height);
         for (std::size_t p = 0; p < pixel_.size(); ++p) {
@@ -74,14 +70,12 @@ namespace bolt {
             row_cdf_[static_cast<std::size_t>(j) + 1] = run;
         }
         for (int j = 1; j <= height; ++j) {
-            row_cdf_[static_cast<std::size_t>(j)] =
-                run > 0.0 ? row_cdf_[static_cast<std::size_t>(j)] / run : Real(0.0);
+            row_cdf_[static_cast<std::size_t>(j)] = run > 0.0 ? row_cdf_[static_cast<std::size_t>(j)] / run : Real(0.0);
         }
     }
 
     Real EnvironmentMap::pixel_solid_angle(int row) const {
-        const Real a = std::cos(PI * row / height_), b = std::cos(PI * (row
-                + 1) / height_);
+        const Real a = std::cos(PI * row / height_), b = std::cos(PI * (row + 1) / height_);
         return (2.0 * PI / width_) * (a - b);
     }
 
@@ -97,9 +91,7 @@ namespace bolt {
     }
 
     Real EnvironmentMap::density(Vec3 d) const {
-        return luminance_integral_ > 0.0
-                   ? luminance(radiance(d)) / luminance_integral_
-                   : Real(0.0);
+        return luminance_integral_ > 0.0 ? luminance(radiance(d)) / luminance_integral_ : Real(0.0);
     }
 
     EnvironmentMap::Draw EnvironmentMap::draw(Vec2 u) const {
@@ -109,16 +101,12 @@ namespace bolt {
         }
         Real r1 = 0.0, r2 = 0.0;
         const int j = pick(row_cdf_.data(), height_, u.x, &r1);
-        const int i = pick(&column_cdf_[static_cast<std::size_t>(j) * (width_ + 1)],
-                           width_, u.y, &r2);
-        const Real top = std::cos(PI * j / height_), bottom = std::cos(PI * (j
-                + 1) / height_);
+        const int i = pick(&column_cdf_[static_cast<std::size_t>(j) * (width_ + 1)], width_, u.y, &r2);
+        const Real top = std::cos(PI * j / height_), bottom = std::cos(PI * (j + 1) / height_);
         const Real cos_theta = top - r1 * (top - bottom);
-        const Real sin_theta = std::sqrt(std::max<Real>(0.0, 1.0 - cos_theta
-                * cos_theta));
+        const Real sin_theta = std::sqrt(std::max<Real>(0.0, 1.0 - cos_theta * cos_theta));
         const Real phi = 2.0 * PI * (i + r2) / width_;
-        out.direction = {sin_theta * std::cos(phi), cos_theta, sin_theta * std::sin(
-                phi)};
+        out.direction = {sin_theta * std::cos(phi), cos_theta, sin_theta * std::sin(phi)};
         out.radiance = pixel_[static_cast<std::size_t>(j) * width_ + i];
         out.density = luminance(out.radiance) / luminance_integral_;
         return out;

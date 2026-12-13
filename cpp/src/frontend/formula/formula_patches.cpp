@@ -38,9 +38,7 @@ namespace bolt {
 
             struct UnionFind {
                 std::vector<int> parent;
-                explicit UnionFind(std::size_t n) : parent(n) {
-                    std::iota(parent.begin(), parent.end(), 0);
-                }
+                explicit UnionFind(std::size_t n) : parent(n) { std::iota(parent.begin(), parent.end(), 0); }
                 int find(int a) {
                     while (parent[static_cast<std::size_t>(a)] != a) {
                         parent[static_cast<std::size_t>(a)] =
@@ -139,12 +137,9 @@ namespace bolt {
             // With `dark` (by patch: 1 where no light can ever arrive, see fix_support) a support
             // holds only patches of its own kind, and never reaches through a patch of the other
             // kind: light is discontinuous at the border of what can be lit and what cannot.
-            void build_support_of(std::vector<Patch>& patches,
-                                  const std::vector<std::vector<int>>& adjacent,
+            void build_support_of(std::vector<Patch>& patches, const std::vector<std::vector<int>>& adjacent,
                                   const std::vector<char>* dark) {
-                const auto kind = [&](int q) {
-                    return dark != nullptr && (*dark)[static_cast<std::size_t>(q)] != 0;
-                };
+                const auto kind = [&](int q) { return dark != nullptr && (*dark)[static_cast<std::size_t>(q)] != 0; };
                 for (std::size_t q = 0; q < patches.size(); ++q) {
                     Patch& p = patches[q];
                     if (p.box) {
@@ -190,10 +185,8 @@ namespace bolt {
             }
 
             // The geometry of a formula cell from its pieces and entries alone (see PatchShape).
-            std::shared_ptr<const PatchShape> build_shape(const Scene&,
-                                                          const std::vector<Piece>& pieces,
-                                                          const CellGeometry& geometry,
-                                                          const CellEntries& entries,
+            std::shared_ptr<const PatchShape> build_shape(const Scene&, const std::vector<Piece>& pieces,
+                                                          const CellGeometry& geometry, const CellEntries& entries,
                                                           bool with_boxes, long& probes) {
                 auto shape = std::make_shared<PatchShape>();
                 PatchShape& S = *shape;
@@ -307,8 +300,7 @@ namespace bolt {
                 // A surface lying in a face: cut by the face's entry pieces.
                 std::vector<std::vector<int>> entry_pieces(geometry.faces.size());
                 for (std::size_t e = 0; e < entries.pieces.size(); ++e) {
-                    entry_pieces[static_cast<std::size_t>(entries.pieces[e].face)].push_back(
-                        static_cast<int>(e));
+                    entry_pieces[static_cast<std::size_t>(entries.pieces[e].face)].push_back(static_cast<int>(e));
                 }
                 for (std::size_t j = 0; j < pieces.size(); ++j) {
                     const Piece& pc = pieces[j];
@@ -361,10 +353,11 @@ namespace bolt {
                     const Fragment& f = S.fragments[i];
                     const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
                     for (const int side : {1, -1}) {
-                        // The back of a one-sided piece has no patch (a surface lying in a face is one-sided here: the back of a
-                        // two-sided scene surface is a piece of its own). A TWO-SIDED piece has both, a surface lying in a face
-                        // included: for a transmitting or partly covered surface the back is the inside of the body, met by the
-                        // cell's own lines, and without a patch there nothing arriving from the inside is held.
+                        // The back of a one-sided piece has no patch (a surface lying in a face is one-sided here: the
+                        // back of a two-sided scene surface is a piece of its own). A TWO-SIDED piece has both, a
+                        // surface lying in a face included: for a transmitting or partly covered surface the back is
+                        // the inside of the body, met by the cell's own lines, and without a patch there nothing
+                        // arriving from the inside is held.
                         if (side < 0 && !pc.two_sided) {
                             continue;
                         }
@@ -385,10 +378,8 @@ namespace bolt {
                         const Poly3& poly = S.fragments[static_cast<std::size_t>(members[m])].poly;
                         lo[m] = hi[m] = poly[0];
                         for (const Vec3& v : poly) {
-                            lo[m] = {std::min(lo[m].x, v.x), std::min(lo[m].y, v.y),
-                                     std::min(lo[m].z, v.z)};
-                            hi[m] = {std::max(hi[m].x, v.x), std::max(hi[m].y, v.y),
-                                     std::max(hi[m].z, v.z)};
+                            lo[m] = {std::min(lo[m].x, v.x), std::min(lo[m].y, v.y), std::min(lo[m].z, v.z)};
+                            hi[m] = {std::max(hi[m].x, v.x), std::max(hi[m].y, v.y), std::max(hi[m].z, v.z)};
                         }
                         longest = std::max(longest, poly_extent(poly));
                     }
@@ -407,8 +398,8 @@ namespace bolt {
                                 break;
                             }
                             const Fragment& fb = S.fragments[static_cast<std::size_t>(members[ib])];
-                            const Real reach = numerics().component_edge *
-                                               std::max(poly_extent(fa.poly), poly_extent(fb.poly));
+                            const Real reach =
+                                numerics().component_edge * std::max(poly_extent(fa.poly), poly_extent(fb.poly));
                             if (lo[ib].y > hi[ia].y + reach || hi[ib].y < lo[ia].y - reach ||
                                 lo[ib].z > hi[ia].z + reach || hi[ib].z < lo[ia].z - reach) {
                                 continue;
@@ -481,8 +472,8 @@ namespace bolt {
                                 break;
                             }
                             const Fragment& fb = S.fragments[static_cast<std::size_t>(members[ib].first)];
-                            const Real reach = numerics().component_edge *
-                                               std::max(poly_extent(fa.poly), poly_extent(fb.poly));
+                            const Real reach =
+                                numerics().component_edge * std::max(poly_extent(fa.poly), poly_extent(fb.poly));
                             if (lo[ib].y > hi[ia].y + reach || hi[ib].y < lo[ia].y - reach ||
                                 lo[ib].z > hi[ia].z + reach || hi[ib].z < lo[ia].z - reach) {
                                 continue;
@@ -571,7 +562,8 @@ namespace bolt {
                         }
                         if (best >= 0 && mass[static_cast<std::size_t>(rq)] <
                                              numerics().patch_sliver_share * mass[static_cast<std::size_t>(best)]) {
-                            const Real total = mass[static_cast<std::size_t>(rq)] + mass[static_cast<std::size_t>(best)];
+                            const Real total =
+                                mass[static_cast<std::size_t>(rq)] + mass[static_cast<std::size_t>(best)];
                             merged.join(rq, best);
                             mass[static_cast<std::size_t>(merged.find(rq))] = total;
                             absorbed[q] = 1;
@@ -609,7 +601,8 @@ namespace bolt {
                     for (std::size_t q = 0; q < n; ++q) {
                         for (const int a : S.adjacent[q]) {
                             if (new_of[q] != new_of[static_cast<std::size_t>(a)]) {
-                                adjacent[static_cast<std::size_t>(new_of[q])].push_back(new_of[static_cast<std::size_t>(a)]);
+                                adjacent[static_cast<std::size_t>(new_of[q])].push_back(
+                                    new_of[static_cast<std::size_t>(a)]);
                             }
                         }
                     }
@@ -638,8 +631,7 @@ namespace bolt {
                         }
                     }
                     const Fragment& first = S.fragments[static_cast<std::size_t>(p.fragments.front())];
-                    p.normal = length(mean) > 0.0 ? normalize(mean)
-                                                  : static_cast<Real>(p.side) * first.normal;
+                    p.normal = length(mean) > 0.0 ? normalize(mean) : static_cast<Real>(p.side) * first.normal;
                     const Piece& first_piece = pieces[static_cast<std::size_t>(first.piece)];
                     Vec3 t1 = first_piece.frame.t1 - dot(first_piece.frame.t1, p.normal) * p.normal;
                     if (!(length(t1) > 0.0)) {
@@ -705,8 +697,7 @@ namespace bolt {
                         std::sort(reach.begin(), reach.end());
                         reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
                         for (const int r : reach) {
-                            if (r != static_cast<int>(q) &&
-                                supports_meet(S.patches[static_cast<std::size_t>(r)], p)) {
+                            if (r != static_cast<int>(q) && supports_meet(S.patches[static_cast<std::size_t>(r)], p)) {
                                 p.row_neighbours.push_back(r);
                             }
                         }
@@ -715,11 +706,11 @@ namespace bolt {
 
                 // The medium's boxes: the cells of the lattice that hold FREE SPACE, found by a
                 // regular sample of the region (4 points a lattice cell along each axis) whose
-                // points inside a closed solid (opaque or transmitting: it displaces the medium) are left out, each box with its volume (the sample's
-                // count of its points times the volume one stands for), centroid and the disc that
-                // holds its samples. A point is inside a closed solid when the first surface of a
-                // closed mesh a ray from it meets, in any of six fixed directions, is met from behind
-                // (the inside of a closed mesh) and in none it is met from the front.
+                // points inside a closed solid (opaque or transmitting: it displaces the medium) are left out, each box
+                // with its volume (the sample's count of its points times the volume one stands for), centroid and the
+                // disc that holds its samples. A point is inside a closed solid when the first surface of a closed mesh
+                // a ray from it meets, in any of six fixed directions, is met from behind (the inside of a closed mesh)
+                // and in none it is met from the front.
                 S.first_box = static_cast<int>(S.patches.size());
                 if (with_boxes) {
                     Vec3 lo = geometry.faces[0].point(geometry.faces[0].polygon[0]), hi = lo;
@@ -838,8 +829,7 @@ namespace bolt {
                         Patch& p = S.patches[q];
                         p.neighbours.push_back(static_cast<int>(q));
                         for (std::size_t r = first_box; r < S.patches.size(); ++r) {
-                            if (r != q && length(S.patches[r].centroid - p.centroid) <
-                                              S.patches[r].radius + p.radius) {
+                            if (r != q && length(S.patches[r].centroid - p.centroid) < S.patches[r].radius + p.radius) {
                                 p.neighbours.push_back(static_cast<int>(r));
                             }
                         }
@@ -856,9 +846,8 @@ namespace bolt {
             // (build_field.hpp, FieldKey): the faces' origins and axes, their polygons, the pieces'
             // corners and frames, the entry pieces' polygons. A material is not in it but as the
             // pattern of equal ones.
-            FieldKey shape_key(const Scene& scene, const std::vector<Piece>& pieces,
-                               const CellGeometry& geometry, const CellEntries& entries,
-                               bool with_boxes) {
+            FieldKey shape_key(const Scene& scene, const std::vector<Piece>& pieces, const CellGeometry& geometry,
+                               const CellEntries& entries, bool with_boxes) {
                 FieldKey key;
                 const auto exact = [&](std::uint64_t w) { key.words.push_back(w); };
                 const auto exact_int = [&](int i) { key.words.push_back(static_cast<std::uint64_t>(i)); };
@@ -884,8 +873,8 @@ namespace bolt {
                 for (const FaceGeometry& f : geometry.faces) {
                     Vec2 lo, hi;
                     bounds(f.polygon, lo, hi);
-                    const Real extent = std::max({std::abs(lo.x), std::abs(lo.y), std::abs(hi.x),
-                                                  std::abs(hi.y), numerics().region_scale_floor});
+                    const Real extent = std::max({std::abs(lo.x), std::abs(lo.y), std::abs(hi.x), std::abs(hi.y),
+                                                  numerics().region_scale_floor});
                     face_scale.push_back(extent);
                     exact_int(f.hand);
                     exact_int(f.grid.nu);
@@ -925,11 +914,11 @@ namespace bolt {
                 for (const Piece& pc : pieces) {
                     exact_int(pc.face);
                     exact_int(pc.two_sided ? 1 : 0);
-                    exact_int(material_label.emplace(pc.material, static_cast<int>(material_label.size()))
-                                  .first->second);
-                    exact_int(pc.mesh < 0 ? -1
-                                          : mesh_label.emplace(pc.mesh, static_cast<int>(mesh_label.size()))
-                                                .first->second);
+                    exact_int(
+                        material_label.emplace(pc.material, static_cast<int>(material_label.size())).first->second);
+                    exact_int(pc.mesh < 0
+                                  ? -1
+                                  : mesh_label.emplace(pc.mesh, static_cast<int>(mesh_label.size())).first->second);
                     exact_int(pc.mesh >= 0 && opaque.at(pc.mesh) != 0 ? 1 : 0);
                     for (const Vec3& p : pc.p) {
                         length3(p, cell_scale);
@@ -952,8 +941,7 @@ namespace bolt {
             // uses any more is made again if asked for.
             class ShapeCache {
             public:
-                template <class Make>
-                std::shared_ptr<const PatchShape> get(const FieldKey& key, const Make& make) {
+                template <class Make> std::shared_ptr<const PatchShape> get(const FieldKey& key, const Make& make) {
                     std::shared_ptr<Entry> entry;
                     {
                         std::lock_guard<std::mutex> lock(mutex_);
@@ -987,8 +975,7 @@ namespace bolt {
                     std::weak_ptr<const PatchShape> shape;
                 };
                 std::mutex mutex_;
-                std::map<std::vector<std::uint64_t>,
-                         std::vector<std::pair<FieldKey, std::shared_ptr<Entry>>>>
+                std::map<std::vector<std::uint64_t>, std::vector<std::pair<FieldKey, std::shared_ptr<Entry>>>>
                     by_words_;
             };
 
@@ -1000,8 +987,8 @@ namespace bolt {
         }  // namespace
 
         PatchSet::PatchSet(const Scene& scene, const std::vector<Piece>& pieces, Vec3 world_origin,
-                           const CellGeometry& geometry, const CellEntries& entries,
-                           const Medium* medium, bool by_weights)
+                           const CellGeometry& geometry, const CellEntries& entries, const Medium* medium,
+                           bool by_weights)
             : pieces_(&pieces) {
             geometry_ = &geometry;
             K_ = geometry.K;
@@ -1032,8 +1019,8 @@ namespace bolt {
                                                f.centroid + world_origin);
                     rho = rho + f.area * base_colour(scene, pc.triangle, w);
                     const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
-                    p.uniform = p.uniform &&
-                                uniform_surface(scene, m, scene.triangles[static_cast<std::size_t>(pc.triangle)]);
+                    p.uniform =
+                        p.uniform && uniform_surface(scene, m, scene.triangles[static_cast<std::size_t>(pc.triangle)]);
                 }
                 p.material = pieces[static_cast<std::size_t>(
                                         shape_->fragments[static_cast<std::size_t>(p.fragments.front())].piece)]
@@ -1079,8 +1066,8 @@ namespace bolt {
                             const Real each = at / static_cast<Real>(a * a);
                             for (int v = 0; v < a; ++v) {
                                 for (int u = 0; u < a; ++u) {
-                                    const Vec3 x = triangle_map(f.poly[0], f.poly[i], f.poly[i + 1],
-                                                                (u + 0.5) / a, (v + 0.5) / a);
+                                    const Vec3 x =
+                                        triangle_map(f.poly[0], f.poly[i], f.poly[i + 1], (u + 0.5) / a, (v + 0.5) / a);
                                     row_reconstruction(q, x, &support);
                                     Real held = 0.0;
                                     for (const auto& [r, w] : support) {
@@ -1127,8 +1114,7 @@ namespace bolt {
                 static const Frame up{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
                 static const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
                 return first[static_cast<std::size_t>(p)] +
-                       (away.z >= 0.0 ? face_square_of(up, away, K_)
-                                      : K_ * K_ + face_square_of(down, away, K_));
+                       (away.z >= 0.0 ? face_square_of(up, away, K_) : K_ * K_ + face_square_of(down, away, K_));
             }
             if (!(dot(away, patch.frame.m) > 0.0)) {
                 // The squares are the hemisphere of the patch's MEAN frame; a fragment of a curved patch
@@ -1149,8 +1135,8 @@ namespace bolt {
         void PatchSet::tent(int p, Vec3 away, bool leaving, std::vector<std::pair<int, Real>>* out) const {
             out->clear();
             const Patch& patch = patches_[static_cast<std::size_t>(p)];
-            const int first = leaving ? leaving_first_[static_cast<std::size_t>(p)]
-                                      : arriving_first_[static_cast<std::size_t>(p)];
+            const int first =
+                leaving ? leaving_first_[static_cast<std::size_t>(p)] : arriving_first_[static_cast<std::size_t>(p)];
             if (patch.uniform) {
                 out->push_back({first, 1.0});
                 return;
@@ -1199,13 +1185,16 @@ namespace bolt {
 
         namespace {
             int owner_of(const std::vector<int>& first, int index) {
-                return static_cast<int>(std::upper_bound(first.begin(), first.end(), index) -
-                                        first.begin()) - 1;
+                return static_cast<int>(std::upper_bound(first.begin(), first.end(), index) - first.begin()) - 1;
             }
         }  // namespace
 
-        int PatchSet::patch_of_leaving(int l) const { return owner_of(leaving_first_, l); }
-        int PatchSet::patch_of_arriving(int a) const { return owner_of(arriving_first_, a); }
+        int PatchSet::patch_of_leaving(int l) const {
+            return owner_of(leaving_first_, l);
+        }
+        int PatchSet::patch_of_arriving(int a) const {
+            return owner_of(arriving_first_, a);
+        }
         int PatchSet::arriving_of(int l) const {
             const int p = patch_of_leaving(l);
             return arriving_first_[static_cast<std::size_t>(p)] + (l - leaving_first_[static_cast<std::size_t>(p)]);
@@ -1287,8 +1276,8 @@ namespace bolt {
         }
 
         bool PatchSet::uniform_surface(const Scene&, const Material& m, const Triangle& triangle) {
-            return !m.mirror && !m.gltf && !(m.transmission > 0.0) && !m.opacity.partial() &&
-                   !m.coat.present() && !m.normal.present() && !triangle.smooth();
+            return !m.mirror && !m.gltf && !(m.transmission > 0.0) && !m.opacity.partial() && !m.coat.present() &&
+                   !m.normal.present() && !triangle.smooth();
         }
 
         void PatchSet::in_face_polygons(int entry_piece, std::vector<Polygon>* out) const {
@@ -1421,8 +1410,7 @@ namespace bolt {
             dark_ = std::move(dark);
         }
 
-        void PatchSet::row_reconstruction(int p, Vec3 point,
-                                          std::vector<std::pair<int, Real>>* out) const {
+        void PatchSet::row_reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const {
             out->clear();
             Real total = 0.0;
             const std::vector<int>& support = patches_[static_cast<std::size_t>(p)].row_neighbours;
@@ -1444,8 +1432,7 @@ namespace bolt {
             }
         }
 
-        void PatchSet::reconstruction(int p, Vec3 point,
-                                      std::vector<std::pair<int, Real>>* out) const {
+        void PatchSet::reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const {
             out->clear();
             Real total = 0.0;
             for (const int r : patches_[static_cast<std::size_t>(p)].neighbours) {
@@ -1521,8 +1508,8 @@ namespace bolt {
                 const Real own_here[3] = {own.x, own.y, own.z};
                 Real lowest[3] = {own.x, own.y, own.z}, highest[3] = {own.x, own.y, own.z};
                 for (std::size_t k = 0; k < ids.size(); ++k) {
-                    const Colour value = arrival[static_cast<std::size_t>(
-                        arriving_first_[static_cast<std::size_t>(ids[k])])];
+                    const Colour value =
+                        arrival[static_cast<std::size_t>(arriving_first_[static_cast<std::size_t>(ids[k])])];
                     const Colour de = value - own;
                     g[0] = g[0] + coefficient[k][0] * de;
                     g[1] = g[1] + coefficient[k][1] * de;
@@ -1610,11 +1597,12 @@ namespace bolt {
                 const Vec2 st = geometry_->faces[static_cast<std::size_t>(pc.face)].coords(point);
                 const auto it = S.by_entry.find(entry_key(piece, entry_piece));
                 if (it == S.by_entry.end() || it->second.empty()) {
-                    // The entry piece looked up holds no fragment of this piece: a point on the border of two entry pieces
-                    // that the lookup settled into the one that holds only a dropped sliver of the piece (or no entry piece
-                    // was found). The surface has patches there: the point is held by the fragment of the piece, over every
-                    // entry piece, that holds its face coordinates, else the nearest by centroid. A side that has no patch
-                    // by construction (the back of a surface lying in a face is a piece of its own) stays -1 below.
+                    // The entry piece looked up holds no fragment of this piece: a point on the border of two entry
+                    // pieces that the lookup settled into the one that holds only a dropped sliver of the piece (or no
+                    // entry piece was found). The surface has patches there: the point is held by the fragment of the
+                    // piece, over every entry piece, that holds its face coordinates, else the nearest by centroid. A
+                    // side that has no patch by construction (the back of a surface lying in a face is a piece of its
+                    // own) stays -1 below.
                     for (const int f : S.piece_fragments[static_cast<std::size_t>(piece)]) {
                         if (holds_half_open(S.fragments[static_cast<std::size_t>(f)].st, st)) {
                             fragment = f;

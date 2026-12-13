@@ -14,8 +14,7 @@ namespace bolt {
     FieldSolution corrected_solution(const std::vector<UnifiedCell>& cells, const Operators& ops,
                                      const AssembledScene& scene, const std::vector<Colour>& S,
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
-                                     const EntryRelation* relation, FieldSolution first, int order,
-                                     StageCost* cost) {
+                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost) {
         const auto t0 = std::chrono::steady_clock::now();
         const EntryNumbering& num = scene.numbering;
         FieldSolution solution = std::move(first);
@@ -44,8 +43,7 @@ namespace bolt {
             // its first moments move between the in-entries, laid on them as an extra source. The
             // empty space's cell has no entries of its own and a callback sees only a cell's own
             // vectors, so this is the table's (the assembled scene's), not a cell's product.
-            if (!scene.table.M.empty() &&
-                solution.u.size() >= static_cast<std::size_t>(scene.faces.entry_count())) {
+            if (!scene.table.M.empty() && solution.u.size() >= static_cast<std::size_t>(scene.faces.entry_count())) {
                 const std::size_t ne = static_cast<std::size_t>(scene.faces.entry_count());
                 std::vector<std::array<Real, 3>> flux(ne);
                 for (std::size_t e = 0; e < ne; ++e) {
@@ -75,8 +73,7 @@ namespace bolt {
                     }
                 }
                 const auto priv = products.find(product::CORRECTION_PRIVATE);
-                if (priv != products.end() && c < num.private_first.size() &&
-                    !num.private_first[c].empty()) {
+                if (priv != products.end() && c < num.private_first.size() && !num.private_first[c].empty()) {
                     // The product is by the cell's first private set: never past the unknowns.
                     for (std::size_t l = 0; l < priv->second.size() &&
                                             static_cast<std::size_t>(num.private_first[c][0]) + l < source.size();
@@ -93,8 +90,8 @@ namespace bolt {
                     const bool split = relation && relation->chosen(c);
                     const auto n = out->second.size();
                     if (c >= num.out_global.size() || n != num.out_global[c].size() ||
-                        (split && (part == products.end() || other == products.end() ||
-                                   part->second.size() != n || other->second.size() != n))) {
+                        (split && (part == products.end() || other == products.end() || part->second.size() != n ||
+                                   other->second.size() != n))) {
                         throw std::invalid_argument("correction_out: inconsistent or missing exit components in cell " +
                                                     std::to_string(c));
                     }
@@ -133,8 +130,8 @@ namespace bolt {
                 laid_sum += extra;
                 laid_abs += std::abs(extra);
                 if (source[g].x != S[g].x || source[g].y != S[g].y || source[g].z != S[g].z ||
-                    (g < laid.size() && (laid[g].x != laid_in[g].x || laid[g].y != laid_in[g].y ||
-                                         laid[g].z != laid_in[g].z))) {
+                    (g < laid.size() &&
+                     (laid[g].x != laid_in[g].x || laid[g].y != laid_in[g].y || laid[g].z != laid_in[g].z))) {
                     dark_k[g] = 0;
                 }
             }
@@ -194,16 +191,20 @@ namespace bolt {
                            solution.blocks_multiply_adds, rounds, 0}};
         cost->stored = {{"correction sources (private unknowns and out-entries)", values}};
         char note[200];
-        std::snprintf(note, sizeof note, "%d/%d corrections accepted, %ld rounds including trials; rejected min %.5g; "
-                      "omitted exit moments L1 RGB %.4g %.4g %.4g", accepted, order, static_cast<long>(rounds),
-                      static_cast<double>(rejected_min), omitted_abs[0], omitted_abs[1], omitted_abs[2]);
+        std::snprintf(note, sizeof note,
+                      "%d/%d corrections accepted, %ld rounds including trials; rejected min %.5g; "
+                      "omitted exit moments L1 RGB %.4g %.4g %.4g",
+                      accepted, order, static_cast<long>(rounds), static_cast<double>(rejected_min), omitted_abs[0],
+                      omitted_abs[1], omitted_abs[2]);
         cost->note = note;
-        std::snprintf(note, sizeof note, "; omitted first-ray moments (attempts) RGB %.5g %.5g %.5g, IN L1 %.5g %.5g %.5g",
+        std::snprintf(note, sizeof note,
+                      "; omitted first-ray moments (attempts) RGB %.5g %.5g %.5g, IN L1 %.5g %.5g %.5g",
                       first_signed[0], first_signed[1], first_signed[2], first_abs[0], first_abs[1], first_abs[2]);
         cost->note += note;
         {
             char sums[320];
-            std::snprintf(sums, sizeof sums, "; attempted corrections, including rejected: target sum %.3e (absolute %.3e)",
+            std::snprintf(sums, sizeof sums,
+                          "; attempted corrections, including rejected: target sum %.3e (absolute %.3e)",
                           static_cast<double>(laid_sum), static_cast<double>(laid_abs));
             cost->note += sums;
         }

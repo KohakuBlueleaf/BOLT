@@ -12,8 +12,7 @@ namespace bolt {
 
         CellGeometry region_geometry(const Region& region, int n, int K) {
             if (n < 1 || K < 1) {
-                throw std::invalid_argument(
-                    "medium cell: n and K are counts of 1 or more");
+                throw std::invalid_argument("medium cell: n and K are counts of 1 or more");
             }
             CellGeometry g;
             g.K = K;
@@ -31,10 +30,8 @@ namespace bolt {
                 face.ev = rf.ev;
                 face.hand = dot(cross(rf.eu, rf.ev), rf.normal) >= 0.0 ? 1 : -1;
                 face.polygon = face_polygon_st(region, f);
-                face.grid.nu =
-                    std::max(1, static_cast<int>(std::lround(length(rf.eu) / side)));
-                face.grid.nv =
-                    std::max(1, static_cast<int>(std::lround(length(rf.ev) / side)));
+                face.grid.nu = std::max(1, static_cast<int>(std::lround(length(rf.eu) / side)));
+                face.grid.nv = std::max(1, static_cast<int>(std::lround(length(rf.ev) / side)));
                 g.faces.push_back(std::move(face));
             }
             return g;

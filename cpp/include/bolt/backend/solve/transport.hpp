@@ -50,8 +50,7 @@ namespace bolt {
 
     // y on the in-entries' places = H x_out (the out-entries' places of x), zero
     // elsewhere in y; y is resized to x's size. H in the transport's mode.
-    void apply_transport(const Transport& transport, const std::vector<Colour>& x,
-                         std::vector<Colour>& y);
+    void apply_transport(const Transport& transport, const std::vector<Colour>& x, std::vector<Colour>& y);
 
     // The values H stores in the transport's mode and the multiply-adds of one
     // application (cost_of of the converted block; the table's values for SPARSE).

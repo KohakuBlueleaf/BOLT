@@ -32,8 +32,7 @@ namespace bolt {
                 h.word[0] = pack_real(dot(q - p.p0, p.front.t1));
                 h.word[1] = pack_real(dot(q - p.p0, p.front.t2));
                 h.word[2] = pack_real(dot(wo, p.n));
-                h.word[3] = pack_real(std::atan2(dot(wo, p.front.t2),
-                                                 dot(wo, p.front.t1)));
+                h.word[3] = pack_real(std::atan2(dot(wo, p.front.t2), dot(wo, p.front.t1)));
                 return h;
             }
 
@@ -44,14 +43,11 @@ namespace bolt {
 
             Event unpack_event(const Plane& p, const Handle& h) {
                 Event e;
-                e.q = p.p0 + unpack_real(h.word[0]) * p.front.t1 +
-                      unpack_real(h.word[1]) * p.front.t2;
+                e.q = p.p0 + unpack_real(h.word[0]) * p.front.t1 + unpack_real(h.word[1]) * p.front.t2;
                 const Real c = unpack_real(h.word[2]);
                 const Real phi = unpack_real(h.word[3]);
                 const Real s = std::sqrt(std::max<Real>(0.0, 1.0 - c * c));
-                e.wo = (s * std::cos(phi)) * p.front.t1 + (s * std::sin(phi))
-                        * p.front.t2 +
-                       c * p.n;
+                e.wo = (s * std::cos(phi)) * p.front.t1 + (s * std::sin(phi)) * p.front.t2 + c * p.n;
                 e.front = c >= 0.0;
                 return e;
             }
@@ -62,8 +58,7 @@ namespace bolt {
 
             Vec3 start_of(const Plane& p, const Line& line) {
                 return line.start == Line::Start::ENTER
-                           ? p.geometry->faces[static_cast<std::size_t>(line.face)]
-                                 .point(line.st)
+                           ? p.geometry->faces[static_cast<std::size_t>(line.face)].point(line.st)
                            : line.origin;
             }
 
@@ -149,20 +144,17 @@ namespace bolt {
                 const Colour clear{1.0, 1.0, 1.0};
                 const Real d0 = dot(s.origin - p.p0, p.n), dn = dot(s.direction, p.n);
                 const Real inf = std::numeric_limits<Real>::infinity();
-                const Real d1 =
-                    std::isinf(s.length) ? (dn > 0.0 ? inf : -inf) : d0 + s.length * dn;
+                const Real d1 = std::isinf(s.length) ? (dn > 0.0 ? inf : -inf) : d0 + s.length * dn;
                 // A segment that starts on the plane (an event's connection) or ends on
                 // it does not cross it; "on" is a distance, relative to the region's
                 // scale.
-                if (std::abs(d0) <= p.on_plane || std::abs(d1) <= p.on_plane ||
-                    !(d0 * d1 < 0.0)) {
+                if (std::abs(d0) <= p.on_plane || std::abs(d1) <= p.on_plane || !(d0 * d1 < 0.0)) {
                     return clear;
                 }
                 const Vec3 x = s.origin + (-d0 / dn) * s.direction;
                 bool on = false;
                 if (p.in_face >= 0) {
-                    const FaceGeometry& f =
-                        p.geometry->faces[static_cast<std::size_t>(p.in_face)];
+                    const FaceGeometry& f = p.geometry->faces[static_cast<std::size_t>(p.in_face)];
                     on = inside_margin(f.polygon, f.coords(x)) >= 0.0;
                 } else {
                     on = inside_closed(*p.geometry, x);
@@ -172,12 +164,11 @@ namespace bolt {
 
         }  // namespace
 
-        RayPart plane_rays(SharedGeometry geometry, Vec3 p0, Vec3 n, int in_face,
-                           bool two_sided, const Material& material) {
-            auto p = std::make_shared<const Plane>(Plane{
-                geometry, p0, n, frame_about(n), in_face, two_sided, material,
-                law_of(material),
-                numerics().region_corner_distance * region_scale(*geometry)});
+        RayPart plane_rays(SharedGeometry geometry, Vec3 p0, Vec3 n, int in_face, bool two_sided,
+                           const Material& material) {
+            auto p = std::make_shared<const Plane>(Plane{geometry, p0, n, frame_about(n), in_face, two_sided, material,
+                                                         law_of(material),
+                                                         numerics().region_corner_distance * region_scale(*geometry)});
             RayPart r;
             r.answer = [p](const Line& line, Receiver&) { return answer(*p, line); };
             r.transmit = [p](const LineSegment& s) { return transmit(*p, s); };
@@ -186,15 +177,13 @@ namespace bolt {
             }
             r.line = [p](const Handle& h, int, Vec2 u) {
                 const Event e = unpack_event(*p, h);
-                return smooth_draw(p->material, p->kind, side_of(*p, e.front), e.wo,
-                                   e.q, u);
+                return smooth_draw(p->material, p->kind, side_of(*p, e.front), e.wo, e.q, u);
             };
             r.kernel = [p](const Handle& h, const Toward& to) {
                 const Event e = unpack_event(*p, h);
                 KernelValue k;
                 const Vec3 wi = to.is_point ? normalize(to.where - e.q) : to.where;
-                smooth_response(p->material, p->kind, side_of(*p, e.front), e.wo, wi,
-                                &k.value, &k.density);
+                smooth_response(p->material, p->kind, side_of(*p, e.front), e.wo, wi, &k.value, &k.density);
                 k.leaving = leaving_segment(*p->geometry, e.q, to);
                 return k;
             };

@@ -56,8 +56,7 @@ namespace bolt {
             // The faces of `among` (a list this piece's `square` made, in increasing order of
             // (cell, face)) that one direction `d` can meet: a superset by the same test with
             // the box of the one direction, for the landing of a node along `d`.
-            void direction_among(Vec3 d, const std::vector<FaceRef>& among,
-                                 std::vector<FaceRef>* out) const;
+            void direction_among(Vec3 d, const std::vector<FaceRef>& among, std::vector<FaceRef>* out) const;
 
         private:
             friend class BundleReach;

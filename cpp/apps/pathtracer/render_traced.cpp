@@ -39,8 +39,7 @@ static int run(int argc, char** argv) {
     const World world(scene, make_cells(scene, own_scene(scene)));
     guard::reset();
     const Rendering r = render(world, scene.camera, samples);
-    const Real secs =
-        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     Real mean = 0.0;
     for (Real v : r.mean) {
         mean += v;
@@ -48,15 +47,12 @@ static int run(int argc, char** argv) {
     mean /= static_cast<Real>(r.mean.size());
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_traced";
     write_picture(base, r.width, r.height, r.mean);
-    std::printf(
-        "traced %s %dx%d %d spp: mean pixel %.6f  cut weight per path %.3e  "
-        "ties %ld  %.1f s  -> %s.ppm\n",
-        scene.name.c_str(), r.width, r.height, samples, mean,
-        r.stats.cut / static_cast<Real>(r.stats.paths), world.ties(), secs,
-        base.c_str());
+    std::printf("traced %s %dx%d %d spp: mean pixel %.6f  cut weight per path %.3e  "
+                "ties %ld  %.1f s  -> %s.ppm\n",
+                scene.name.c_str(), r.width, r.height, samples, mean, r.stats.cut / static_cast<Real>(r.stats.paths),
+                world.ties(), secs, base.c_str());
     std::printf("content accesses from outside cells: %llu (inside: %llu)\n",
-                static_cast<unsigned long long>(guard::outside()),
-                static_cast<unsigned long long>(guard::inside()));
+                static_cast<unsigned long long>(guard::outside()), static_cast<unsigned long long>(guard::inside()));
     return guard::outside() == 0 ? 0 : 1;
 }
 

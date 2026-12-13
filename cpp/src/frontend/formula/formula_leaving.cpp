@@ -26,8 +26,7 @@ namespace bolt {
             // The point of a patch's support at the fraction s of its area (the fragments in
             // order, each fanned into triangles) with the second coordinate t of the triangle's
             // map; `piece` of the fragment it falls in.
-            Vec3 place_on_patch(const PatchSet& patches, const Patch& patch, Real s, Real t,
-                                int* piece) {
+            Vec3 place_on_patch(const PatchSet& patches, const Patch& patch, Real s, Real t, int* piece) {
                 Real total = 0.0;
                 for (const int fi : patch.fragments) {
                     total += patches.fragments()[static_cast<std::size_t>(fi)].area;
@@ -50,7 +49,8 @@ namespace bolt {
                     if (target < at || j + 2 == poly.size()) {
                         // (just below 1: the map's radial coordinate 1 is the fan's far edge, which the
                         // next fragment's stratum holds)
-                        const Real a = at > 0.0 ? std::min<Real>(std::max<Real>(target / at, 0.0), 0.999999) : Real(0.5);
+                        const Real a =
+                            at > 0.0 ? std::min<Real>(std::max<Real>(target / at, 0.0), 0.999999) : Real(0.5);
                         return triangle_map(poly[0], poly[j], poly[j + 1], a, t);
                     }
                     target -= at;
@@ -60,8 +60,8 @@ namespace bolt {
 
         }  // namespace
 
-        LeavingPlace leaving_place(const PatchSet& patches, const std::vector<Piece>& pieces, int l,
-                                   int i, int n, Vec2 u) {
+        LeavingPlace leaving_place(const PatchSet& patches, const std::vector<Piece>& pieces, int l, int i, int n,
+                                   Vec2 u) {
             LeavingPlace out;
             n = std::max(1, n);
             // The rank-one lattice rule: stratum i of n of the area, the second coordinate and the
@@ -94,8 +94,8 @@ namespace bolt {
                     static const Frame down{{1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, -1.0}};
                     const bool upper = square < K * K;
                     const int k = upper ? square : square - K * K;
-                    out.direction = face_square_direction(upper ? up : down,
-                                                          {(k % K + sx) / K, (k / K + sy) / K}, true);
+                    out.direction =
+                        face_square_direction(upper ? up : down, {(k % K + sx) / K, (k / K + sy) / K}, true);
                 }
                 return out;
             }
@@ -108,8 +108,8 @@ namespace bolt {
             const Piece& source = pieces[static_cast<std::size_t>(out.piece)];
             out.face = source.face;
             out.reach = 0.25 * std::sqrt(0.5 * length(cross(source.p[1] - source.p[0], source.p[2] - source.p[0])));
-            const Frame side = patch.side > 0 ? source.frame
-                                              : Frame{source.frame.t1, -1.0 * source.frame.t2, -1.0 * source.frame.m};
+            const Frame side =
+                patch.side > 0 ? source.frame : Frame{source.frame.t1, -1.0 * source.frame.t2, -1.0 * source.frame.m};
             out.normal = side.m;
             if (patch.uniform) {
                 // The cosine-weighted hemisphere about the fragment's own side: the squares of its
@@ -117,7 +117,8 @@ namespace bolt {
                 out.direction = face_square_direction(side, {sx, sy}, true);
             } else {
                 // The state's own direction square of the patch's frame.
-                out.direction = face_square_direction(patch.frame, {(square % K + sx) / K, (square / K + sy) / K}, true);
+                out.direction =
+                    face_square_direction(patch.frame, {(square % K + sx) / K, (square / K + sy) / K}, true);
                 if (!(dot(out.direction, side.m) > 0.0)) {
                     out.weight = 0.0;
                 }

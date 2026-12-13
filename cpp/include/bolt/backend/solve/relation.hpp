@@ -89,13 +89,11 @@ namespace bolt {
         // and by column, the two vectors by entry, and the rays' crossings) and the multiply-adds of
         // one application (a value, a channel).
         long stored() const {
-            return static_cast<long>(row_out.size() + col_in.size() + kept.size() + lost.size() +
-                                     cross_entry.size() + inc_in.size());
+            return static_cast<long>(row_out.size() + col_in.size() + kept.size() + lost.size() + cross_entry.size() +
+                                     inc_in.size());
         }
         long multiply_adds() const { return static_cast<long>(row_out.size()); }
-        bool chosen(std::size_t cell) const {
-            return cell < by_lines.size() && by_lines[cell] != 0;
-        }
+        bool chosen(std::size_t cell) const { return cell < by_lines.size() && by_lines[cell] != 0; }
     };
 
     // The relation of `values` (`in` any global unknown, `out` any global unknown, both below
@@ -105,32 +103,27 @@ namespace bolt {
     // `incident` (default none): the incident twin values, `out` a private unknown and `weight` the
     // incident light per unit of the source `in` (EntryRelation::inc_*).
     EntryRelation make_relation(int entries, int unknowns, const std::vector<RelationValue>& values,
-                                std::vector<Colour> kept, std::vector<Colour> lost,
-                                std::vector<char> by_lines, const RelationMaking& made,
-                                const std::vector<RelationValue>& incident = {});
+                                std::vector<Colour> kept, std::vector<Colour> lost, std::vector<char> by_lines,
+                                const RelationMaking& made, const std::vector<RelationValue>& incident = {});
 
     // y += (G, H) x by unknown: for every global unknown the sum over its source unknowns of
     // weight x[source]; x and y have at least `unknowns` places (x is the loop's whole vector). Parallel over
     // the unknowns (each y place is written by one thread).
-    void apply_relation(const EntryRelation& relation, const std::vector<Colour>& x,
-                        std::vector<Colour>& y);
+    void apply_relation(const EntryRelation& relation, const std::vector<Colour>& x, std::vector<Colour>& y);
 
     // y += G x on the private unknowns only (the unknowns from `entries` on): what G lands on the
     // cells' private unknowns from x; the other places of y are not written. Returns the number
     // of values applied.
-    long apply_relation_private(const EntryRelation& relation, const std::vector<Colour>& x,
-                                std::vector<Colour>& y);
+    long apply_relation_private(const EntryRelation& relation, const std::vector<Colour>& x, std::vector<Colour>& y);
 
     // y += the incident twin of G x on the private unknowns (the same x as apply_relation_private:
     // the in-field on the in-entries, the private solution on the private unknowns). Returns the
     // number of values applied.
-    long apply_relation_incident(const EntryRelation& relation, const std::vector<Colour>& x,
-                                 std::vector<Colour>& y);
+    long apply_relation_incident(const EntryRelation& relation, const std::vector<Colour>& x, std::vector<Colour>& y);
 
     // y += C x: the rays' crossings of the relation (by global entry) of the sources' flux x
     // (by unknown: the in-field on the in-entries, the private solution on the private ones).
-    void apply_crossings(const EntryRelation& relation, const std::vector<Colour>& x,
-                         std::vector<Colour>& y);
+    void apply_crossings(const EntryRelation& relation, const std::vector<Colour>& x, std::vector<Colour>& y);
 
     // The relation that holds exactly the chosen cells' own KEPT blocks: each column of a
     // chosen cell's KEPT blocks (IN -> OUT, any stored format) lands on the same cell's

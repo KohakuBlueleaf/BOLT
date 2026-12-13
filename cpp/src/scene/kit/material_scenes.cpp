@@ -48,8 +48,8 @@ namespace bolt {
             }
             for (int i = 0; i < n_lat; ++i) {
                 for (int j = 0; j < n_lon; ++j) {
-                    const unsigned a = static_cast<unsigned>(i * (n_lon + 1) + j), b = a + 1,
-                                   d = a + n_lon + 1, c = d + 1;
+                    const unsigned a = static_cast<unsigned>(i * (n_lon + 1) + j), b = a + 1, d = a + n_lon + 1,
+                                   c = d + 1;
                     index.insert(index.end(), {a, d, c, a, c, b});
                 }
             }
@@ -79,8 +79,8 @@ namespace bolt {
             // 0.99 until it does.
             const Rgb one{0.99, 0.99, 0.99};
             const int checker = k.texture(image_of(256, true, [](Real u, Real v) {
-                return (static_cast<int>(u * 8) + static_cast<int>(v * 8)) % 2 == 0
-                           ? Rgb{0.8, 0.8, 0.78} : Rgb{0.15, 0.15, 0.17};
+                return (static_cast<int>(u * 8) + static_cast<int>(v * 8)) % 2 == 0 ? Rgb{0.8, 0.8, 0.78}
+                                                                                    : Rgb{0.15, 0.15, 0.17};
             }));
             stage(k, true, true, k.diffuse_textured(one, checker));
             const int stripes = k.texture(image_of(256, false, [](Real, Real v) {
@@ -90,8 +90,7 @@ namespace bolt {
                 // Tiles: the four shifted copies of the noise blended across the cell.
                 const Real s = 6.0;
                 const Real n00 = fractal(u * s, v * s, 5, 3), n10 = fractal((u - 1) * s, v * s, 5, 3),
-                           n01 = fractal(u * s, (v - 1) * s, 5, 3),
-                           n11 = fractal((u - 1) * s, (v - 1) * s, 5, 3);
+                           n01 = fractal(u * s, (v - 1) * s, 5, 3), n11 = fractal((u - 1) * s, (v - 1) * s, 5, 3);
                 const Real n = (n00 * (1 - u) + n10 * u) * (1 - v) + (n01 * (1 - u) + n11 * u) * v;
                 return mix({0.1, 0.35, 0.1}, {0.85, 0.75, 0.5},
                            std::min<Real>(1.0, std::max<Real>(0.0, (n - 0.3) / 0.4)));
@@ -112,8 +111,7 @@ namespace bolt {
             k.object("noise_ball", first, true);
             first = k.mark();
             // The kit's drum is plastic of roughness 0.5 under the wood texture.
-            k.drum(SLOT_X[2], SLOT_Z, 0.25, 0.0, 0.7, k.rough({0.99, 0.99, 0.99}, 0.0, 0.5, wood),
-                   true);
+            k.drum(SLOT_X[2], SLOT_Z, 0.25, 0.0, 0.7, k.rough({0.99, 0.99, 0.99}, 0.0, 0.5, wood), true);
             k.object("wood_drum", first, true);
             stage_camera(k, w, h);
             return k.scene;
@@ -149,15 +147,13 @@ namespace bolt {
         Scene mat_rough_row(int w, int h) {
             Kit k("mat_rough_row");
             stage(k, true, true);
-            k.quad({-0.05, 2.47, 0.65}, 0.1 * X, 0.1 * Z, -1.0 * Y,
-                   k.emissive({1.0, 0.95, 0.88}, 400.0), -1);
+            k.quad({-0.05, 2.47, 0.65}, 0.1 * X, 0.1 * Z, -1.0 * Y, k.emissive({1.0, 0.95, 0.88}, 400.0), -1);
             k.region("small_lamp", {-0.06, 2.44, 0.64}, {0.06, 2.5, 0.76});
             // The row's balls touch: ball i holds x from edge(i) to edge(i + 1), each edge written once.
             const auto edge = [](int i) { return Real(-1.35 + 0.3 * i); };
             for (int i = 0; i < 9; ++i) {
                 slot_ball(k, "metal_row_" + std::to_string(i), -1.2 + 0.3 * i, 0.13,
-                          k.rough({0.9, 0.9, 0.9}, 1.0, 0.1 + 0.05 * i),
-                          {{0, false, edge(i)}, {0, true, edge(i + 1)}});
+                          k.rough({0.9, 0.9, 0.9}, 1.0, 0.1 + 0.05 * i), {{0, false, edge(i)}, {0, true, edge(i + 1)}});
             }
             k.camera({0.0, 0.8, 3.8}, {0.0, 0.3, 0.0}, 24.0, w, h);
             return k.scene;
@@ -178,8 +174,7 @@ namespace bolt {
             k.region("board", vec(-1.2, 0.0, -0.05) + board_at, vec(1.2, 1.2, 0.05) + board_at);
             (void)board;
             const Real d = 0.3;
-            const Colour sigma{Real(-std::log(0.3) / d), Real(-std::log(0.75) / d),
-                               Real(-std::log(0.5) / d)};
+            const Colour sigma{Real(-std::log(0.3) / d), Real(-std::log(0.75) / d), Real(-std::log(0.5) / d)};
             std::size_t first = k.mark();
             k.ball({SLOT_X[0], 0.33, SLOT_Z}, 0.33, k.glass({1.0, 1.0, 1.0}));
             k.object("glass_ball", first, true);
@@ -194,8 +189,8 @@ namespace bolt {
             return k.scene;
         }
 
-        // A leaf card of alphaMode MASK (cutoff .5; the base colour factor .99 as in tex_base): a 0.6 x 0.6 m card standing in front of
-        // a ball, its texture an ellipse of leaf green with a vein, alpha 255 inside and 0
+        // A leaf card of alphaMode MASK (cutoff .5; the base colour factor .99 as in tex_base): a 0.6 x 0.6 m card
+        // standing in front of a ball, its texture an ellipse of leaf green with a vein, alpha 255 inside and 0
         // outside.
         Scene opacity_leaf(int w, int h) {
             Kit k("opacity_leaf");
@@ -221,7 +216,8 @@ namespace bolt {
             KitGltf g;
             const int tex = g.texture(leaf, true);
             const int mat = g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.99,0.99,0.99,1],"
-                                       "\"baseColorTexture\":{\"index\":" + std::to_string(tex) +
+                                       "\"baseColorTexture\":{\"index\":" +
+                                       std::to_string(tex) +
                                        "},\"metallicFactor\":0,\"roughnessFactor\":1},"
                                        "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.5,\"doubleSided\":true");
             card(g, 0.3, 0.6, mat, vec(0.0, 0.05, 0.2));
@@ -268,22 +264,22 @@ namespace bolt {
                 }
             }
             const int tex = g.texture(checker, false);
-            const int red = g.material(
-                "\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.75,0.06,0.05,1],\"metallicFactor\":0,"
-                "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
-                "{\"clearcoatFactor\":1,\"clearcoatRoughnessFactor\":0.1}}");
-            const int blue = g.material(
-                "\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.15,0.25,0.65,1],\"metallicFactor\":0,"
-                "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
-                "{\"clearcoatFactor\":1,\"clearcoatTexture\":{\"index\":" + std::to_string(tex) +
-                "},\"clearcoatRoughnessFactor\":0.05}}");
+            const int red =
+                g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.75,0.06,0.05,1],\"metallicFactor\":0,"
+                           "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
+                           "{\"clearcoatFactor\":1,\"clearcoatRoughnessFactor\":0.1}}");
+            const int blue =
+                g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.15,0.25,0.65,1],\"metallicFactor\":0,"
+                           "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
+                           "{\"clearcoatFactor\":1,\"clearcoatTexture\":{\"index\":" +
+                           std::to_string(tex) + "},\"clearcoatRoughnessFactor\":0.05}}");
             ball_mesh(g, 0.33, red, vec(SLOT_X[0], 0.33, SLOT_Z));
             ball_mesh(g, 0.33, blue, vec(SLOT_X[2], 0.33, SLOT_Z));
             for (const Real x : {SLOT_X[0], SLOT_X[2]}) {
                 std::ostringstream line;
                 line.precision(17);
-                line << "box coated_" << (x < 0 ? "red" : "blue") << ' ' << x - 0.35 << " 0 "
-                     << SLOT_Z - 0.35 << ' ' << x + 0.35 << " 0.68 " << SLOT_Z + 0.35;
+                line << "box coated_" << (x < 0 ? "red" : "blue") << ' ' << x - 0.35 << " 0 " << SLOT_Z - 0.35 << ' '
+                     << x + 0.35 << " 0.68 " << SLOT_Z + 0.35;
                 g.region_line(line.str());
             }
             g.region_line("camera 0 1.3 4.6 0 1 0 34");  // the loader needs one; the stage's is used
@@ -316,8 +312,8 @@ namespace bolt {
             const int tex = g.texture(tiles, false);
             const int mat = g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.7,0.7,0.7,1],"
                                        "\"metallicFactor\":0,\"roughnessFactor\":1},"
-                                       "\"normalTexture\":{\"index\":" + std::to_string(tex) +
-                                       ",\"scale\":1},\"doubleSided\":true");
+                                       "\"normalTexture\":{\"index\":" +
+                                       std::to_string(tex) + ",\"scale\":1},\"doubleSided\":true");
             const std::vector<Vec3> p = {vec(-0.4, 0.0, 0.0), vec(0.4, 0.0, 0.0), vec(0.4, 0.8, 0.0),
                                          vec(-0.4, 0.8, 0.0)};
             const std::vector<Vec2> uv = {{0.0, 1.0}, {1.0, 1.0}, {1.0, 0.0}, {0.0, 0.0}};
@@ -332,11 +328,11 @@ namespace bolt {
             return k.scene;
         }
 
-        // The scenes of the formula kind's certificate of a diffuse surface point (Ability::DIFFUSE_SURFACE_POINT): each
-        // holds the surfaces one class of the certificate's account names.
+        // The scenes of the formula kind's certificate of a diffuse surface point (Ability::DIFFUSE_SURFACE_POINT):
+        // each holds the surfaces one class of the certificate's account names.
         //
-        // cert_mixed: no certificate anywhere but the walls: a textured box, a coated ball (Lambert base under a coat of
-        // factor 1, roughness .1), a pane of glass and the stage's ceiling panel (an emitter).
+        // cert_mixed: no certificate anywhere but the walls: a textured box, a coated ball (Lambert base under a coat
+        // of factor 1, roughness .1), a pane of glass and the stage's ceiling panel (an emitter).
         Scene cert_mixed(int w, int h) {
             Kit k("cert_mixed");
             stage(k, true, true);
@@ -351,15 +347,15 @@ namespace bolt {
             k.solid(vec(-0.4, 0.0, 0.5), vec(0.4, 0.7, 0.53), k.glass({1.0, 1.0, 1.0}));
             k.object("glass_pane", first, true);
             KitGltf g;
-            const int coated = g.material(
-                "\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.75,0.06,0.05,1],\"metallicFactor\":0,"
-                "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
-                "{\"clearcoatFactor\":1,\"clearcoatRoughnessFactor\":0.1}}");
+            const int coated =
+                g.material("\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.75,0.06,0.05,1],\"metallicFactor\":0,"
+                           "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
+                           "{\"clearcoatFactor\":1,\"clearcoatRoughnessFactor\":0.1}}");
             ball_mesh(g, 0.33, coated, vec(SLOT_X[2], 0.33, SLOT_Z));
             std::ostringstream line;
             line.precision(17);
-            line << "box coated_ball " << SLOT_X[2] - 0.35 << " 0 " << SLOT_Z - 0.35 << ' ' << SLOT_X[2] + 0.35 << " 0.68 "
-                 << SLOT_Z + 0.35;
+            line << "box coated_ball " << SLOT_X[2] - 0.35 << " 0 " << SLOT_Z - 0.35 << ' ' << SLOT_X[2] + 0.35
+                 << " 0.68 " << SLOT_Z + 0.35;
             g.region_line(line.str());
             g.region_line("camera 0 1.3 4.6 0 1 0 34");  // the loader needs one; the stage's is used
             k.append(g.load("cert_mixed", w, h).scene);
@@ -395,8 +391,8 @@ namespace bolt {
             return k.scene;
         }
 
-        // cert_close: in ONE cell two drums (curved surfaces of flat facets) 2 cm apart and a thin wall (3 cm): separate
-        // surfaces, and the wall's two faces are two surfaces too.
+        // cert_close: in ONE cell two drums (curved surfaces of flat facets) 2 cm apart and a thin wall (3 cm):
+        // separate surfaces, and the wall's two faces are two surfaces too.
         Scene cert_close(int w, int h) {
             Kit k("cert_close");
             stage(k, true, true);

@@ -66,9 +66,7 @@ namespace bolt {
         // (its own two axes and its outward normal) and its bounding rectangle in its
         // own axes.
         bool is_box() const { return planes.empty(); }
-        int face_count() const {
-            return is_box() ? FACES : static_cast<int>(planes.size());
-        }
+        int face_count() const { return is_box() ? FACES : static_cast<int>(planes.size()); }
         struct Plane {
             Vec3 normal, point;
         };
@@ -89,8 +87,7 @@ namespace bolt {
         const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3;
         const Real sign = (f % 2 == 1) ? 1.0 : -1.0;
         const Vec3 n = sign * axis[a];
-        const Vec3 origin =
-            centre + (sign * half[a]) * axis[a] - half[b] * axis[b] - half[c] * axis[c];
+        const Vec3 origin = centre + (sign * half[a]) * axis[a] - half[b] * axis[b] - half[c] * axis[c];
         return {origin, (2.0 * half[b]) * axis[b], (2.0 * half[c]) * axis[c], n};
     }
 
@@ -106,8 +103,7 @@ namespace bolt {
     inline std::vector<Vec3> Region::polygon(int f) const {
         if (is_box()) {
             const RegionFace rf = face(f);
-            return {rf.origin, rf.origin + rf.eu, rf.origin + rf.eu + rf.ev,
-                    rf.origin + rf.ev};
+            return {rf.origin, rf.origin + rf.eu, rf.origin + rf.eu + rf.ev, rf.origin + rf.ev};
         }
         return polygons[static_cast<std::size_t>(f)];
     }

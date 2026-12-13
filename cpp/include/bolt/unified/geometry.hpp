@@ -18,18 +18,13 @@ namespace bolt {
     struct Placement {
         // The cell frame's three axes in the world: orthonormal and right-handed (a
         // rotation; no reflection).
-        std::array<Vec3, 3> axis{Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0},
-                                 Vec3{0.0, 0.0, 1.0}};
+        std::array<Vec3, 3> axis{Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, Vec3{0.0, 0.0, 1.0}};
         // The world point of the cell frame's origin.
         Vec3 origin{};
 
         // A direction (or any vector) of the cell's frame, in the world, and back.
-        Vec3 to_world_direction(Vec3 d) const {
-            return d.x * axis[0] + d.y * axis[1] + d.z * axis[2];
-        }
-        Vec3 to_local_direction(Vec3 d) const {
-            return {dot(d, axis[0]), dot(d, axis[1]), dot(d, axis[2])};
-        }
+        Vec3 to_world_direction(Vec3 d) const { return d.x * axis[0] + d.y * axis[1] + d.z * axis[2]; }
+        Vec3 to_local_direction(Vec3 d) const { return {dot(d, axis[0]), dot(d, axis[1]), dot(d, axis[2])}; }
         // A point of the cell's frame, in the world, and back.
         Vec3 to_world(Vec3 p) const { return origin + to_world_direction(p); }
         Vec3 to_local(Vec3 p) const { return to_local_direction(p - origin); }
@@ -71,9 +66,7 @@ namespace bolt {
 
         // The outward unit normal, and the face's frame (the unit vectors of eu and ev
         // and the normal): the frame of its direction squares.
-        Vec3 normal() const {
-            return static_cast<Real>(hand) * normalize(cross(eu, ev));
-        }
+        Vec3 normal() const { return static_cast<Real>(hand) * normalize(cross(eu, ev)); }
         Frame frame() const { return {normalize(eu), normalize(ev), normal()}; }
         // The area of one unit of (s, t): |eu| |ev|.
         Real scale() const { return length(eu) * length(ev); }

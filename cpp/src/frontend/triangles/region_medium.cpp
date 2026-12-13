@@ -38,8 +38,7 @@ namespace bolt {
             }
 
             Vec3 along_of(const Handle& h) {
-                Real u = dequantise(h.word[0] & MASK31),
-                     v = dequantise((h.word[0] >> 31) & MASK31);
+                Real u = dequantise(h.word[0] & MASK31), v = dequantise((h.word[0] >> 31) & MASK31);
                 const Real z = 1.0 - std::abs(u) - std::abs(v);
                 if (z < 0.0) {
                     const Real ou = u;
@@ -53,8 +52,8 @@ namespace bolt {
             // lines given one key (a probe's) still draw their own flights.
             std::uint64_t line_key(const Line& line, Vec3 origin) {
                 std::uint64_t h = mix64(line.key);
-                for (const Real r : {origin.x, origin.y, origin.z, line.direction.x,
-                                     line.direction.y, line.direction.z}) {
+                for (const Real r :
+                     {origin.x, origin.y, origin.z, line.direction.x, line.direction.y, line.direction.z}) {
                     h = mix64(h ^ bits(r));
                 }
                 return h;
@@ -68,8 +67,7 @@ namespace bolt {
             law.g = medium.g;
             law.albedo = medium.albedo;
             law.emitted = medium.emitted;
-            law.sharp = phase_half_power_solid_angle(medium.g) <
-                        2.0 * PI / static_cast<Real>(K) / static_cast<Real>(K);
+            law.sharp = phase_half_power_solid_angle(medium.g) < 2.0 * PI / static_cast<Real>(K) / static_cast<Real>(K);
             return law;
         }
 
@@ -105,8 +103,7 @@ namespace bolt {
             if (!(law.sigma > 0.0)) {
                 return std::numeric_limits<Real>::infinity();
             }
-            return flight_distance(keyed_uniform(line_key(line, origin), 0, 0, PURPOSE_FLIGHT),
-                                   law.sigma);
+            return flight_distance(keyed_uniform(line_key(line, origin), 0, 0, PURPOSE_FLIGHT), law.sigma);
         }
 
         LineDraw scatter_line(const MediumLaw& law, const Handle& h, int i, Vec2 u) {
@@ -125,8 +122,8 @@ namespace bolt {
             return d;
         }
 
-        KernelValue scatter_kernel(const MediumLaw& law, const RegionContent& content,
-                                   const Handle& h, const Toward& to) {
+        KernelValue scatter_kernel(const MediumLaw& law, const RegionContent& content, const Handle& h,
+                                   const Toward& to) {
             const Vec3 along = along_of(h), point = scatter_point(h);
             const Vec3 w = to.is_point ? normalize(to.where - point) : to.where;
             const Real p = phase(dot(along, w), law.g);
@@ -139,8 +136,7 @@ namespace bolt {
                 k.leaving.length = length(to.where - point);
             }
             RayExit exit;
-            if (ray_exit(content.geometry(), point, w, exit) &&
-                !(k.leaving.length < exit.distance)) {
+            if (ray_exit(content.geometry(), point, w, exit) && !(k.leaving.length < exit.distance)) {
                 k.leaving.face = exit.face;
                 k.leaving.st = exit.st;
             }

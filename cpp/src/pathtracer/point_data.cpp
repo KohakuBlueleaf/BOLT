@@ -46,16 +46,19 @@ namespace bolt {
             const Real fx = x - 0.5, fy = y - 0.5;
             const long i = static_cast<long>(std::floor(fx)), j = static_cast<long>(std::floor(fy));
             const Real ax = fx - static_cast<Real>(i), ay = fy - static_cast<Real>(j);
-            const std::array<Real, 4> a = texel_bytes(t, i, j), b = texel_bytes(t, i + 1, j), c = texel_bytes(t, i, j + 1), d = texel_bytes(t, i + 1, j + 1);
+            const std::array<Real, 4> a = texel_bytes(t, i, j), b = texel_bytes(t, i + 1, j),
+                                      c = texel_bytes(t, i, j + 1), d = texel_bytes(t, i + 1, j + 1);
             std::array<Real, 4> out{};
             for (std::size_t k = 0; k < 4; ++k) {
-                out[k] = ((1.0 - ay) * (1.0 - ax)) * a[k] + ((1.0 - ay) * ax) * b[k] + (ay * (1.0 - ax)) * c[k] + (ay * ax) * d[k];
+                out[k] = ((1.0 - ay) * (1.0 - ax)) * a[k] + ((1.0 - ay) * ax) * b[k] + (ay * (1.0 - ax)) * c[k] +
+                         (ay * ax) * d[k];
             }
             return out;
         }
 
         Vec2 uv_at(const Triangle& t, Vec3 w) {
-            return {w.x * t.uv[0].x + w.y * t.uv[1].x + w.z * t.uv[2].x, w.x * t.uv[0].y + w.y * t.uv[1].y + w.z * t.uv[2].y};
+            return {w.x * t.uv[0].x + w.y * t.uv[1].x + w.z * t.uv[2].x,
+                    w.x * t.uv[0].y + w.y * t.uv[1].y + w.z * t.uv[2].y};
         }
 
         const Texture& texture_of(const Scene& s, int index) {
@@ -70,7 +73,8 @@ namespace bolt {
         if (!law.partial()) {
             return 1.0;
         }
-        const Real texture_alpha = law.texture < 0 ? Real(1.0) : texture_bytes(texture_of(scene, law.texture), uv_at(t, w))[3];
+        const Real texture_alpha =
+            law.texture < 0 ? Real(1.0) : texture_bytes(texture_of(scene, law.texture), uv_at(t, w))[3];
         return coverage(law, surface_alpha(law, texture_alpha));
     }
 

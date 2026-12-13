@@ -19,7 +19,8 @@ namespace bolt {
         long long primary_walks = 0, outgoing_walks = 0, bare_walks = 0;
         long long bin_visibility = 0, medium_probes = 0, area_draws = 0;
         long long read_launches() const {
-            return primary_walks + outgoing_walks + bare_walks + connections + map_unsure + bin_visibility + medium_probes;
+            return primary_walks + outgoing_walks + bare_walks + connections + map_unsure + bin_visibility +
+                   medium_probes;
         }
         // Reads of an in-entry (a line stopped there); candidates refused by the
         // boundary rule (the line went on as a ray); candidates with no in-entry that
@@ -82,7 +83,7 @@ namespace bolt {
         // patch with no look-up (wholly lit, wholly in shadow), those with a change across the
         // patch (looked up), and the look-ups the lists' own making cost (a patch's probes, once).
         long patch_lit = 0, patch_shadow = 0, patch_mixed = 0, patch_probes = 0;
-        long patch_unsure = 0; // map-only classification, not a fallback dispatch
+        long patch_unsure = 0;  // map-only classification, not a fallback dispatch
         // The not sure look-ups by reason (the order of Unsure in pencil/lookup.hpp).
         std::vector<long> map_reasons;
         // The gather (7.1): raster cells made (nodes x cells), fragments kept, fragment answers
@@ -90,8 +91,8 @@ namespace bolt {
         // gathered at, look-ups a node made at those events, lines the gather took by lines (a
         // line that lands on a marked fragment, or on nothing), and events whose cell could not
         // say its density (taken by lines).
-        long gather_raster_cells = 0, gather_fragments = 0, gather_answers = 0, gather_marked = 0,
-             gather_events = 0, gather_lookups = 0, gather_fallback_lines = 0, gather_unknown = 0;
+        long gather_raster_cells = 0, gather_fragments = 0, gather_answers = 0, gather_marked = 0, gather_events = 0,
+             gather_lookups = 0, gather_fallback_lines = 0, gather_unknown = 0;
         // The gather at nodes on the visible patches (ReadOptions::nodes): nodes made (SPACE: each holds
         // the light of the next fragment along every direction of the lattice), the look-ups of the
         // fragments made for them, the pixels' events that took their gather by interpolation between the
@@ -113,8 +114,7 @@ namespace bolt {
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
 
-        template <class T>
-        static void add_to(std::vector<T>& a, const std::vector<T>& b) {
+        template <class T> static void add_to(std::vector<T>& a, const std::vector<T>& b) {
             a.resize(std::max(a.size(), b.size()), 0);
             for (std::size_t k = 0; k < b.size(); ++k) {
                 a[k] += b[k];

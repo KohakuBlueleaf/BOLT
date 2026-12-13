@@ -25,8 +25,7 @@ namespace bolt {
 
     }  // namespace
 
-    Scene transform_scene(const Scene& scene, Real scale, Vec3 axis, Real angle_degrees,
-                          Vec3 shift) {
+    Scene transform_scene(const Scene& scene, Real scale, Vec3 axis, Real angle_degrees, Vec3 shift) {
         const Vec3 k = normalize(axis);
         const Real a = angle_degrees * PI / 180.0, c = std::cos(a), sn = std::sin(a);
         auto point = [&](Vec3 p) { return rotate(scale * p, k, c, sn) + shift; };

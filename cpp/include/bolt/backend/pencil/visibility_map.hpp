@@ -68,8 +68,7 @@ namespace bolt {
         // origin, outside the lattice, edge-on), the lattice points tested (inside the
         // bounding boxes of the triangles' projections) and covered (inside a triangle:
         // the sum over triangles).
-        long triangles_submitted = 0, triangles_set_aside = 0, points_tested = 0,
-             points_covered = 0;
+        long triangles_submitted = 0, triangles_set_aside = 0, points_tested = 0, points_covered = 0;
         // BY RASTER: lines tested against non-lending cells (including misses),
         // and the answers actually asked of those cells.
         long merged_lines = 0, merged_answers = 0;
@@ -98,15 +97,12 @@ namespace bolt {
     struct PencilTriangleId {
         int cell = -1;
         std::uint64_t key = 0;
-        bool operator==(const PencilTriangleId& o) const {
-            return cell == o.cell && key == o.key;
-        }
+        bool operator==(const PencilTriangleId& o) const { return cell == o.cell && key == o.key; }
     };
     struct PencilTriangleIdHash {
         std::size_t operator()(const PencilTriangleId& t) const {
-            return static_cast<std::size_t>(
-                (static_cast<std::uint64_t>(t.cell) + 1) * 0x9e3779b97f4a7c15ULL ^
-                (t.key * 0xbf58476d1ce4e5b9ULL + (t.key >> 29)));
+            return static_cast<std::size_t>((static_cast<std::uint64_t>(t.cell) + 1) * 0x9e3779b97f4a7c15ULL ^
+                                            (t.key * 0xbf58476d1ce4e5b9ULL + (t.key >> 29)));
         }
     };
 
@@ -244,9 +240,8 @@ namespace bolt {
 
         const PencilHit& at(std::size_t view, int i, int j) const {
             const PencilView& v = pencil.views[view];
-            return hits[view][static_cast<std::size_t>(j) *
-                                  static_cast<std::size_t>(v.width) +
-                              static_cast<std::size_t>(i)];
+            return hits[view]
+                       [static_cast<std::size_t>(j) * static_cast<std::size_t>(v.width) + static_cast<std::size_t>(i)];
         }
     };
 
@@ -280,9 +275,8 @@ namespace bolt {
         struct Impl;
         std::unique_ptr<Impl> impl;
     };
-    PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode,
-                       PencilCounts* counts, bool lamp_end = false, const PencilClip* clip = nullptr,
-                       PencilWork* work = nullptr);
+    PencilMap make_map(const Carrier& carrier, const Pencil& pencil, PencilMode mode, PencilCounts* counts,
+                       bool lamp_end = false, const PencilClip* clip = nullptr, PencilWork* work = nullptr);
 
     // Whether the first meetings of two lattice cells of one view are NOT one continuous
     // surface: one meets nothing and the other something; or both meet a surface and the meeting
@@ -290,17 +284,15 @@ namespace bolt {
     // lattice cell's own size at that distance (across the lines for a PARALLEL view, in angle for
     // a PERSPECTIVE one); where a normal is not known, another cell met. A shadow's edge on a
     // surface, a silhouette and a crease are such changes, whichever cell they belong to.
-    bool surface_changes(const PencilView& v, const PencilHit& a, int ax, int ay, const PencilHit& b,
-                         int bx, int by);
+    bool surface_changes(const PencilView& v, const PencilHit& a, int ax, int ay, const PencilHit& b, int bx, int by);
 
     // The first meeting of one world line (start o, unit direction d) by lines: the
     // carrier's walk through the cells, from the cell `start_cell` that holds o (-1:
     // the empty space) to the first event, end, turn or emitter. `key` keys the choice
     // at a point shared by cells.
     // `crossings`, when given, gets the faces the walk entered and left on the way.
-    PencilHit meet_by_lines(const Carrier& carrier, Vec3 o, Vec3 d, int start_cell,
-                            std::uint64_t key, PencilCounts* counts,
-                            std::vector<PencilCrossing>* crossings = nullptr,
+    PencilHit meet_by_lines(const Carrier& carrier, Vec3 o, Vec3 d, int start_cell, std::uint64_t key,
+                            PencilCounts* counts, std::vector<PencilCrossing>* crossings = nullptr,
                             bool faces_meet = false);
 
     // The meeting of the line with ONE cell alone: the cell's answer to the line from
@@ -309,9 +301,8 @@ namespace bolt {
     // through it. `inside` says that o lies in the cell's region.
     // `key` keys the cell's answer (the line's own key, so the answer is the one the walk's would
     // be); `counts` may be null.
-    PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d,
-                           bool inside, PencilCounts* counts, bool faces_meet = false,
-                           std::uint64_t key = 0);
+    PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d, bool inside, PencilCounts* counts,
+                           bool faces_meet = false, std::uint64_t key = 0);
 
     // Whether a cell lends its triangles (the raster takes them) and whether it holds
     // content that has to be answered by lines (a region and no loan).

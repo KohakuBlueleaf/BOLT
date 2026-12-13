@@ -172,8 +172,8 @@ namespace bolt {
 
         }  // namespace
 
-        TriangleTree::TriangleTree(const std::vector<std::array<Vec3, 3>>& triangles,
-                                   const std::vector<int>& plane, std::vector<int> members)
+        TriangleTree::TriangleTree(const std::vector<std::array<Vec3, 3>>& triangles, const std::vector<int>& plane,
+                                   std::vector<int> members)
             : triangles_(&triangles), plane_(&plane), members_(std::move(members)) {
             if (!members_.empty()) {
                 build(0, static_cast<int>(members_.size()));
@@ -207,8 +207,7 @@ namespace bolt {
                 return lo_of(t)[axis] + hi_of(t)[axis];
             };
             const int mid = begin + (end - begin) / 2;
-            std::nth_element(members_.begin() + begin, members_.begin() + mid,
-                             members_.begin() + end,
+            std::nth_element(members_.begin() + begin, members_.begin() + mid, members_.begin() + end,
                              [&](int a, int b) { return centre(a) < centre(b); });
             const int left = build(begin, mid);
             const int right = build(mid, end);
@@ -223,8 +222,7 @@ namespace bolt {
                 return -1;
             }
             const Real inf = std::numeric_limits<Real>::infinity();
-            const Vec3 inv{Real(d.x == 0.0 ? inf : Real(1.0) / d.x),
-                           Real(d.y == 0.0 ? inf : Real(1.0) / d.y),
+            const Vec3 inv{Real(d.x == 0.0 ? inf : Real(1.0) / d.x), Real(d.y == 0.0 ? inf : Real(1.0) / d.y),
                            Real(d.z == 0.0 ? inf : Real(1.0) / d.z)};
             int best = -1;
             Real best_t = *t;
@@ -239,8 +237,7 @@ namespace bolt {
                 if (node.count > 0) {
                     for (int k = node.first; k < node.first + node.count; ++k) {
                         const int m = members_[static_cast<std::size_t>(k)];
-                        if (skip_plane >= 0 &&
-                            (*plane_)[static_cast<std::size_t>(m)] == skip_plane) {
+                        if (skip_plane >= 0 && (*plane_)[static_cast<std::size_t>(m)] == skip_plane) {
                             continue;
                         }
                         Real h = 0.0;
@@ -261,15 +258,13 @@ namespace bolt {
             return best;
         }
 
-        void TriangleTree::all_hits(Vec3 o, Vec3 d, Real tmax,
-                                    std::vector<std::pair<Real, int>>* out) const {
+        void TriangleTree::all_hits(Vec3 o, Vec3 d, Real tmax, std::vector<std::pair<Real, int>>* out) const {
             out->clear();
             if (nodes_.empty()) {
                 return;
             }
             const Real inf = std::numeric_limits<Real>::infinity();
-            const Vec3 inv{Real(d.x == 0.0 ? inf : Real(1.0) / d.x),
-                           Real(d.y == 0.0 ? inf : Real(1.0) / d.y),
+            const Vec3 inv{Real(d.x == 0.0 ? inf : Real(1.0) / d.x), Real(d.y == 0.0 ? inf : Real(1.0) / d.y),
                            Real(d.z == 0.0 ? inf : Real(1.0) / d.z)};
             int stack[128];
             int top = 0;
@@ -283,8 +278,7 @@ namespace bolt {
                     for (int k = node.first; k < node.first + node.count; ++k) {
                         const int m = members_[static_cast<std::size_t>(k)];
                         Real h = 0.0;
-                        if (ray_triangle(o, d, (*triangles_)[static_cast<std::size_t>(m)], h) &&
-                            h < tmax) {
+                        if (ray_triangle(o, d, (*triangles_)[static_cast<std::size_t>(m)], h) && h < tmax) {
                             out->push_back({h, m});
                         }
                     }

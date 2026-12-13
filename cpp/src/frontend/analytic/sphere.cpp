@@ -51,15 +51,13 @@ namespace bolt {
                 e.c = c;
                 const Frame f = frame_about(e.n);
                 const Real s = std::sqrt(std::max<Real>(0.0, 1.0 - c * c));
-                e.d = (-c) * e.n + (s * std::cos(psi)) * f.t1 + (s * std::sin(psi))
-                        * f.t2;
+                e.d = (-c) * e.n + (s * std::cos(psi)) * f.t1 + (s * std::sin(psi)) * f.t2;
                 return e;
             }
 
             Vec3 start_of(const Sphere& s, const Line& line) {
                 return line.start == Line::Start::ENTER
-                           ? s.geometry->faces[static_cast<std::size_t>(line.face)]
-                                 .point(line.st)
+                           ? s.geometry->faces[static_cast<std::size_t>(line.face)].point(line.st)
                            : line.origin;
             }
 
@@ -119,49 +117,42 @@ namespace bolt {
 
             Colour transmit(const Sphere& s, const LineSegment& seg) {
                 const Vec3 rel = seg.origin - s.centre;
-                const Real b = dot(rel, seg.direction),
-                           c = dot(rel, rel) - s.radius * s.radius;
+                const Real b = dot(rel, seg.direction), c = dot(rel, rel) - s.radius * s.radius;
                 const Real disc = b * b - c;
                 if (!(disc > 0.0)) {
                     return {1.0, 1.0, 1.0};
                 }
                 const Real root = std::sqrt(disc);
-                const Real from = std::max<Real>(-b - root, 0.0),
-                           to = std::min(-b + root, seg.length);
+                const Real from = std::max<Real>(-b - root, 0.0), to = std::min(-b + root, seg.length);
                 return to - from > s.touch ? Colour{} : Colour{1.0, 1.0, 1.0};
             }
 
             RayPart common(const std::shared_ptr<const Sphere>& s) {
                 RayPart r;
-                r.answer = [s](const Line& line,
-                               Receiver&) { return answer(*s, line); };
+                r.answer = [s](const Line& line, Receiver&) { return answer(*s, line); };
                 r.transmit = [s](const LineSegment& seg) { return transmit(*s, seg); };
                 return r;
             }
 
         }  // namespace
 
-        RayPart sphere_rays(SharedGeometry geometry, Vec3 centre, Real radius,
-                            const Material& material) {
-            const auto s = std::make_shared<const Sphere>(
-                Sphere{geometry, centre, radius, material, law_of(material), 0.0,
-                       numerics().region_corner_distance * radius});
+        RayPart sphere_rays(SharedGeometry geometry, Vec3 centre, Real radius, const Material& material) {
+            const auto s = std::make_shared<const Sphere>(Sphere{geometry, centre, radius, material, law_of(material),
+                                                                 0.0, numerics().region_corner_distance * radius});
             RayPart r = common(s);
             if (s->kind == LawKind::MIRROR) {
                 return r;
             }
             r.line = [s](const Handle& h, int, Vec2 u) {
                 const Event e = unpack_event(h);
-                return smooth_draw(s->material, s->kind, frame_about(e.n), -1.0 * e.d,
-                                   s->centre + s->radius * e.n, u);
+                return smooth_draw(s->material, s->kind, frame_about(e.n), -1.0 * e.d, s->centre + s->radius * e.n, u);
             };
             r.kernel = [s](const Handle& h, const Toward& to) {
                 const Event e = unpack_event(h);
                 const Vec3 q = s->centre + s->radius * e.n;
                 KernelValue k;
                 const Vec3 wi = to.is_point ? normalize(to.where - q) : to.where;
-                smooth_response(s->material, s->kind, frame_about(e.n), -1.0 * e.d, wi,
-                                &k.value, &k.density);
+                smooth_response(s->material, s->kind, frame_about(e.n), -1.0 * e.d, wi, &k.value, &k.density);
                 k.leaving = leaving_segment(*s->geometry, q, to);
                 return k;
             };
@@ -169,9 +160,8 @@ namespace bolt {
         }
 
         RayPart glass_rays(SharedGeometry geometry, Vec3 centre, Real radius, Real nu) {
-            const auto s = std::make_shared<const Sphere>(Sphere{
-                geometry, centre, radius, Material{}, LawKind::LAMBERT, nu,
-                numerics().region_corner_distance * radius});
+            const auto s = std::make_shared<const Sphere>(Sphere{geometry, centre, radius, Material{}, LawKind::LAMBERT,
+                                                                 nu, numerics().region_corner_distance * radius});
             RayPart r = common(s);
             // An event with two ray lines and no row: i = 0 the reflected line (weight
             // F), i = 1 the line that leaves after the refractions (the exit h drawn by
@@ -195,8 +185,7 @@ namespace bolt {
                 int exit_h = 1;
                 if (F > 0.0) {
                     const Real arg = 1.0 - u.x * (1.0 - std::pow(F, Real(H)));
-                    exit_h = std::clamp(
-                        static_cast<int>(std::ceil(std::log(arg) / std::log(F))), 1, H);
+                    exit_h = std::clamp(static_cast<int>(std::ceil(std::log(arg) / std::log(F))), 1, H);
                 }
                 Vec3 p, w;
                 chain_exit(s->radius * e.n, e.d, e.n, s->radius, s->nu, exit_h, &p, &w);
@@ -209,8 +198,7 @@ namespace bolt {
             r.kernel = [s](const Handle& h, const Toward& to) {
                 const Event e = unpack_event(h);
                 KernelValue k;
-                k.leaving = leaving_segment(*s->geometry, s->centre + s->radius * e.n,
-                                            to);
+                k.leaving = leaving_segment(*s->geometry, s->centre + s->radius * e.n, to);
                 return k;
             };
             return r;

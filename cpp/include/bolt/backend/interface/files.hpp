@@ -11,8 +11,7 @@ namespace bolt {
 
     // Write the interface and its hand-over (direction part by an m x m lattice) into the
     // folder `dir` (created).
-    void write_interface(const Interface& itf, const std::string& scene_name, int m,
-                         const std::string& dir);
+    void write_interface(const Interface& itf, const std::string& scene_name, int m, const std::string& dir);
     // Read an interface written by write_interface.
     Interface read_interface(const std::string& dir);
 

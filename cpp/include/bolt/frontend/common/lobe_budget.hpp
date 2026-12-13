@@ -28,7 +28,7 @@ namespace bolt {
     // `reference`, when not null and `fine` above 0 (the program's key `bfine`): the law's integral of the lobe by
     // a fine quadrature of `fine` points along each axis (a diagnostic of the accounts, made for a few
     // arrivals of each material and lobe; slow), or a negative value where the callback does not make one.
-    using LobeBudgetFn = std::function<bool(const Handle& handle, int line, const std::vector<Vec2>& us,
-                                            Colour* budget, std::vector<Colour>* raw, Colour* reference, int fine)>;
+    using LobeBudgetFn = std::function<bool(const Handle& handle, int line, const std::vector<Vec2>& us, Colour* budget,
+                                            std::vector<Colour>* raw, Colour* reference, int fine)>;
 
 }  // namespace bolt

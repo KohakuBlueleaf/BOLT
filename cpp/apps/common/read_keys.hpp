@@ -29,11 +29,16 @@ namespace bolt::setup {
         std::string doc;
     };
 
-    inline std::string text_of(long v) { return std::to_string(v); }
+    inline std::string text_of(long v) {
+        return std::to_string(v);
+    }
 
     // The word of a gather form (the key gform), in the order of the enumeration.
     inline const char* gather_form_name(GatherForm f) {
-        return f == GatherForm::SHARE ? "share" : f == GatherForm::LEVELS ? "levels" : f == GatherForm::LINES ? "lines" : "point";
+        return f == GatherForm::SHARE    ? "share"
+               : f == GatherForm::LEVELS ? "levels"
+               : f == GatherForm::LINES  ? "lines"
+                                         : "point";
     }
 
     inline std::string text_of_real(Real v) {
@@ -54,56 +59,96 @@ namespace bolt::setup {
             {"out", 'w', BOLT_OUT_DIR, "where the files go"},
             {"tag", 'w', "", "added to the file names"},
             {"read", 'w', "lookup", "lookup | lines: the read"},
-            {"arrival", 'w', reader.arrival == ArrivalMode::MAP ? "map" : "connect", "map | connect: how a pushed event takes the sources (read=lookup)"},
+            {"arrival", 'w', reader.arrival == ArrivalMode::MAP ? "map" : "connect",
+             "map | connect: how a pushed event takes the sources (read=lookup)"},
             {"push", 'i', lookup_read ? text_of(reader.push) : "0",
-             "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
+             "the read's expansion count: the pixel's weight goes through K integrating events before a solved value "
+             "is read (read=lookup; 0 the row of the camera's own event)"},
             {"gather", 'w', "raster",
-             "raster | lines | rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines)"},
+             "raster | lines | rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x "
+             "g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines)"},
             {"gform", 'w', gather_form_name(reader.gather_form),
-             "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0)"},
-            {"gdetect", 'w', reader.gather_detect == GatherDetect::VALUE ? "value" : "map", "map | value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum)"},
+             "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node "
+             "stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle "
+             "on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; "
+             "lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point "
+             "(nodes=0)"},
+            {"gdetect", 'w', reader.gather_detect == GatherDetect::VALUE ? "value" : "map",
+             "map | value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the "
+             "point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more "
+             "than e times the gathered sum)"},
             {"gm", 'i', text_of(reader.gather_m), "the form lines: gm x gm regular lines inside a cut node"},
-            {"dform", 'w', direct_form_name(reader.direct.form), "point | ramp | share | march | lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup)"},
-            {"dm", 'i', text_of(DirectOptions{}.lines), "the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms)"},
-            {"gk", 'i', text_of(reader.gather_k), "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
+            {"dform", 'w', direct_form_name(reader.direct.form),
+             "point | ramp | share | march | lines: the form of an area lamp's direct term at a pushed event (point: "
+             "each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's "
+             "position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) "
+             "(read=lookup)"},
+            {"dm", 'i', text_of(DirectOptions{}.lines),
+             "the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms)"},
+            {"gk", 'i', text_of(reader.gather_k),
+             "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
             {"nodes", 'i', "0",
-             "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels"},
+             "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a "
+             "visible patch interpolated to the pixels"},
             {"patch", 'i', "16", "the split of a visible patch's per-patch list (0: none)"},
             {"edge", 'i', "1", "0 | 1: the reader's edge handling of the patches"},
             {"recon", 'i', "1",
-             "the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison)"},
+             "the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value "
+             "an entry, 2 with the edge held (for comparison)"},
             {"lat", 'i', "1", "lines a pixel side: N x N regular lines a pixel (read=lookup)"},
             {"reps", 'i', "4", "repetitions of the parts made by lines with a random number (read=lookup)"},
             {"cammap", 'w', "raster", "raster | lines: the realisation of the camera's map (read=lookup)"},
             {"arrangement", 'i', "0", "1: SCENE is a hand-written arrangement (room_product, room_field_only, ...)"},
             {"compare", 'i', "0", "1: also the camera's map by lines and the identity against it (read=lookup)"},
-            {"e", 'r', text_of_real(reader.e), "the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells)"},
+            {"e", 'r', text_of_real(reader.e),
+             "the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells)"},
             {"g", 'i', text_of(reader.g), "the lines read's lattice at an event"},
             {"gd", 'i', text_of(reader.g_direct), "the lattice of points a source"},
             {"samples", 'i', "16", "samples a pixel (read=lines)"},
-            {"kind", 'w', "formula", "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
-            {"share", 'w', "needed", "needed | field | rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells)"},
-            {"batch", 'i', "0", "the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines)"},
+            {"kind", 'w', "formula",
+             "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
+            {"share", 'w', "needed",
+             "needed | field | rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path "
+             "tracing by the cells)"},
+            {"batch", 'i', "0",
+             "the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of "
+             "squares for read_combine, read=lines)"},
             {"ref", 'w', "", "a reference picture BASE.npy and BASE_error.npy of the same size"},
-            {"cam", 'w', "", "ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical)"},
-            {"skyd", 'i', text_of(kind.sky_d), "the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines)"},
+            {"cam", 'w', "",
+             "ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, "
+             "horizontal or with v vertical)"},
+            {"skyd", 'i', text_of(kind.sky_d),
+             "the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines)"},
             {"lp", 'i', text_of(build.l_p), "the builder's and the formula kind's regular lines a side"},
             {"ld", 'i', text_of(build.l_d), "the builder's and the formula kind's directions a side"},
             {"lu", 'i', text_of(kind.lattice.l_u), "the formula kind's law's lattice"},
-            {"ep", 'i', text_of(kind.lattice.emitter_points), "the kind's emitters are P x P cone pencils a piece (0: lines)"},
-            {"breport", 'i', "0", "1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part)"},
-            {"bsweeps", 'i', text_of(kind.lattice.balance_sweeps), "the most sweeps of the formula kind's balance of its tables"},
-            {"certify", 'i', "1", "1: a formula cell certifies its plain diffuse surface points (Ability::DIFFUSE_SURFACE_POINT); 0: no certificate, the cell as it was"},
-            {"bfine", 'i', "0", "with breport: the points along the polar angle of the fine quadrature of the law's integral printed beside each lobe's budget (0: none; 512: about a second an arrival)"},
+            {"ep", 'i', text_of(kind.lattice.emitter_points),
+             "the kind's emitters are P x P cone pencils a piece (0: lines)"},
+            {"breport", 'i', "0",
+             "1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part)"},
+            {"bsweeps", 'i', text_of(kind.lattice.balance_sweeps),
+             "the most sweeps of the formula kind's balance of its tables"},
+            {"certify", 'i', "1",
+             "1: a formula cell certifies its plain diffuse surface points (Ability::DIFFUSE_SURFACE_POINT); 0: no "
+             "certificate, the cell as it was"},
+            {"bfine", 'i', "0",
+             "with breport: the points along the polar angle of the fine quadrature of the law's integral printed "
+             "beside each lobe's budget (0: none; 512: about a second an arrival)"},
             {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
             {"handon", 'w', "none",
-             "none | bound | point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law)"},
+             "none | bound | point: what the exits' hand-on weight is multiplied by, in the builder and the solve "
+             "(none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation "
+             "law)"},
             {"deposit", 'w', "footprint",
-             "footprint | hit | weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison)"},
+             "footprint | hit | weights: how the formula kind spreads a line's light over the patches (footprint: by "
+             "the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; "
+             "weights: the reconstruction's weights, a second basis kept for comparison)"},
             {"sources", 'w', "split",
-             "split | rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot)"},
+             "split | rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: "
+             "the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined "
+             "by their pilot)"},
             {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
             {"K", 'i', "4", "the bins a face side (as render_scene)"},
             {"hm", 'i', text_of(8), "the hand-over's lattice m"},
@@ -115,8 +160,10 @@ namespace bolt::setup {
             {"stream", 'i', "11", "the run's random stream"},
             {"eshare", 'r', "0", "the lamp end's ray share of an event with a row"},
             {"edepth", 'i', "1", "the events of one line the lamp end's ray share is taken at"},
-            {"ejoin", 'i', text_of(static_cast<long>(emitter.join * 100.0 + 0.5)), "the emitter points' join, in hundredths (acts only with sources=rays)"},
-            {"emax", 'i', text_of(frame.emitter.max_points), "the most points an emitting piece has a side (acts only with sources=rays)"},
+            {"ejoin", 'i', text_of(static_cast<long>(emitter.join * 100.0 + 0.5)),
+             "the emitter points' join, in hundredths (acts only with sources=rays)"},
+            {"emax", 'i', text_of(frame.emitter.max_points),
+             "the most points an emitting piece has a side (acts only with sources=rays)"},
             {"diag", 'i', "0", "1: print where the relation G lands on private unknowns"},
             {"cost", 'i', "0", "1: print the stage table of the frame as well as the class table"},
         };
@@ -164,19 +211,23 @@ namespace bolt::setup {
         return true;
     }
 
-    inline void print_usage(std::FILE* out, const char* program, const char* arguments, const std::vector<KeyInfo>& table) {
-        std::fprintf(out, "usage: %s [--dtype=fp64|fp32] [--numerics=FILE] %s [key=value ...]\n%s\nkeys (default as parsed):\n", program, arguments, exit_codes_text());
+    inline void print_usage(std::FILE* out, const char* program, const char* arguments,
+                            const std::vector<KeyInfo>& table) {
+        std::fprintf(
+            out, "usage: %s [--dtype=fp64|fp32] [--numerics=FILE] %s [key=value ...]\n%s\nkeys (default as parsed):\n",
+            program, arguments, exit_codes_text());
         for (const KeyInfo& k : table) {
             std::fprintf(out, "  %s=%s  %s\n", k.name.c_str(), k.value.c_str(), k.doc.c_str());
         }
     }
 
     // The keys that have no effect with read=lines, and the one with read=lookup.
-    inline const char* const DEAD_WITH_LINES[] = {"push", "arrival", "recon", "lat", "reps", "cammap", "compare", "gather", "gform", "gdetect", "gm", "dform", "dm", "gk", "gr", "nodes"};
+    inline const char* const DEAD_WITH_LINES[] = {"push",    "arrival", "recon", "lat",     "reps", "cammap",
+                                                  "compare", "gather",  "gform", "gdetect", "gm",   "dform",
+                                                  "dm",      "gk",      "gr",    "nodes"};
     inline const char* const DEAD_WITH_LOOKUP[] = {"samples"};
 
     // (the scene by name is bolt::load_scene, scene/named_scenes.hpp: one function for every program)
-
 
 
     // The keys of a run: the given ones with the table that gives the rest their defaults.
@@ -210,8 +261,10 @@ namespace bolt::setup {
                     continue;
                 }
                 std::string v = keys.count(k.name) ? keys.at(k.name) : k.value;
-                v = k.name == "events" ? std::to_string(events) : k.name == "steps" ? std::to_string(steps)
-                    : k.name == "stream" ? std::to_string(stream) : v;
+                v = k.name == "events"   ? std::to_string(events)
+                    : k.name == "steps"  ? std::to_string(steps)
+                    : k.name == "stream" ? std::to_string(stream)
+                                         : v;
                 if (v.empty()) {
                     continue;
                 }
@@ -252,10 +305,11 @@ namespace bolt::setup {
     // frame. Every other key of the table is a read's, and can differ between two reads of one frame (a key a
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
-        static const char* const names[] = {"out", "tag", "ref", "cam", "kind", "skyd", "lp", "ld", "lu", "ep", "sources", "handon", "deposit", "breport", "bsweeps", "bfine", "certify",
-                                            "order", "tent", "n", "K", "hm", "lamp", "lampd", "rounds",
-                                            "events", "steps", "stream", "eshare", "edepth", "ejoin", "emax", "arrangement",
-                                            "share", "batch", "diag", "cost", "compare"};
+        static const char* const names[] = {
+            "out",     "tag",    "ref",         "cam",     "kind",    "skyd",   "lp",      "ld",     "lu",     "ep",
+            "sources", "handon", "deposit",     "breport", "bsweeps", "bfine",  "certify", "order",  "tent",   "n",
+            "K",       "hm",     "lamp",        "lampd",   "rounds",  "events", "steps",   "stream", "eshare", "edepth",
+            "ejoin",   "emax",   "arrangement", "share",   "batch",   "diag",   "cost",    "compare"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
     }
 
@@ -300,10 +354,8 @@ namespace bolt::setup {
             std::fprintf(err, "nodes is 0 (every pixel's own point) or M >= 2 (an M x M lattice on each patch)\n");
             return false;
         }
-        if ((read != "lookup" && read != "lines") ||
-            (arrival != "map" && arrival != "connect") ||
-            (cammap != "raster" && cammap != "lines") ||
-            (share != "rays" && share != "field" && share != "needed")) {
+        if ((read != "lookup" && read != "lines") || (arrival != "map" && arrival != "connect") ||
+            (cammap != "raster" && cammap != "lines") || (share != "rays" && share != "field" && share != "needed")) {
             std::fprintf(err, "read is lookup or lines; arrival map or connect; cammap "
                               "raster or lines; share needed, field or rays\n");
             return false;
@@ -329,14 +381,44 @@ namespace bolt::setup {
             const char* name;
             long least, most;
         };
-        static const Range ranges[] = {
-            {"gk", 1, 1000000}, {"gr", 0, 1000000}, {"push", 0, 1000}, {"nodes", 0, 1000000}, {"patch", 0, 1000000},
-            {"edge", 0, 1}, {"recon", 0, 2}, {"lat", 1, 1000}, {"reps", 1, 1000000}, {"arrangement", 0, 1},
-            {"compare", 0, 1}, {"g", 1, 1000}, {"gd", 1, 1000}, {"samples", 1, 1000000000}, {"skyd", 0, 1000000},
-            {"lp", 1, 1000}, {"ld", 1, 1000}, {"lu", 1, 1000}, {"ep", 0, 1000}, {"breport", 0, 1}, {"bsweeps", 0, 1000000}, {"bfine", 0, 100000}, {"certify", 0, 1}, {"order", 0, 100}, {"tent", 0, 1},
-            {"n", 1, 1000}, {"K", 1, 1000}, {"hm", 1, 1000}, {"lamp", 0, 1000000000000}, {"lampd", 1, 1000000},
-            {"rounds", 1, 1000000}, {"events", 0, 1000000}, {"steps", 0, 100000000}, {"edepth", 0, 1000},
-            {"ejoin", 0, 10000}, {"emax", 1, 1000}, {"diag", 0, 1}, {"cost", 0, 1}};
+        static const Range ranges[] = {{"gk", 1, 1000000},
+                                       {"gr", 0, 1000000},
+                                       {"push", 0, 1000},
+                                       {"nodes", 0, 1000000},
+                                       {"patch", 0, 1000000},
+                                       {"edge", 0, 1},
+                                       {"recon", 0, 2},
+                                       {"lat", 1, 1000},
+                                       {"reps", 1, 1000000},
+                                       {"arrangement", 0, 1},
+                                       {"compare", 0, 1},
+                                       {"g", 1, 1000},
+                                       {"gd", 1, 1000},
+                                       {"samples", 1, 1000000000},
+                                       {"skyd", 0, 1000000},
+                                       {"lp", 1, 1000},
+                                       {"ld", 1, 1000},
+                                       {"lu", 1, 1000},
+                                       {"ep", 0, 1000},
+                                       {"breport", 0, 1},
+                                       {"bsweeps", 0, 1000000},
+                                       {"bfine", 0, 100000},
+                                       {"certify", 0, 1},
+                                       {"order", 0, 100},
+                                       {"tent", 0, 1},
+                                       {"n", 1, 1000},
+                                       {"K", 1, 1000},
+                                       {"hm", 1, 1000},
+                                       {"lamp", 0, 1000000000000},
+                                       {"lampd", 1, 1000000},
+                                       {"rounds", 1, 1000000},
+                                       {"events", 0, 1000000},
+                                       {"steps", 0, 100000000},
+                                       {"edepth", 0, 1000},
+                                       {"ejoin", 0, 10000},
+                                       {"emax", 1, 1000},
+                                       {"diag", 0, 1},
+                                       {"cost", 0, 1}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {
@@ -357,7 +439,9 @@ namespace bolt::setup {
             // The classical lines read connects every source at an event and lets its lines read the field
             // in flight; with the lamp as the solve's initial value the field holds the sources' own light,
             // which would be counted twice. It is defined with the sources as rays.
-            std::fprintf(err, "read=lines with e > 0 (the classical rule) needs sources=rays; e=0 is path tracing by the cells\n");
+            std::fprintf(
+                err,
+                "read=lines with e > 0 (the classical rule) needs sources=rays; e=0 is path tracing by the cells\n");
             return false;
         }
         if (rk.word("kind") != "formula" && rk.word("kind") != "lines") {
@@ -366,8 +450,9 @@ namespace bolt::setup {
         }
         // A key with no effect in the chosen read is refused, not accepted and ignored.
         const bool lookup = read == "lookup";
-        for (const char* dead : lookup ? std::vector<const char*>(std::begin(DEAD_WITH_LOOKUP), std::end(DEAD_WITH_LOOKUP))
-                                       : std::vector<const char*>(std::begin(DEAD_WITH_LINES), std::end(DEAD_WITH_LINES))) {
+        for (const char* dead :
+             lookup ? std::vector<const char*>(std::begin(DEAD_WITH_LOOKUP), std::end(DEAD_WITH_LOOKUP))
+                    : std::vector<const char*>(std::begin(DEAD_WITH_LINES), std::end(DEAD_WITH_LINES))) {
             if (rk.given(dead)) {
                 std::fprintf(err, "the key %s has no effect with read=%s\n", dead, read.c_str());
                 return false;

@@ -39,8 +39,8 @@ namespace bolt {
     // triangle then lies in the plane, a solid angle 0) or behind it.
     // *direction, when asked, is the unit direction from x to the point as the map made
     // it (better conditioned near x than the point's own coordinates).
-    bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point,
-                             Real* omega, Vec3* direction = nullptr);
+    bool triangle_point_seen(const std::array<Vec3, 3>& p, Vec3 x, Vec2 u, Vec3* point, Real* omega,
+                             Vec3* direction = nullptr);
 
     // The point of the triangle at the square point (u, v), uniform in area.
     Vec3 triangle_point(const std::array<Vec3, 3>& p, Real u, Real v);

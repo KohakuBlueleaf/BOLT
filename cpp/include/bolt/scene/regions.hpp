@@ -29,13 +29,11 @@ namespace bolt {
     // The prism over the convex polygon `base` (counter-clockwise about `up`, in a
     // plane across up) to the height `height` along up: the bottom face, the top face,
     // one face an edge (u along the edge).
-    Region prism_region(const std::string& name, const std::vector<Vec3>& base, Vec3 up,
-                        Real height);
+    Region prism_region(const std::string& name, const std::vector<Vec3>& base, Vec3 up, Real height);
 
     // The box with planes cut off it: each cut a plane (outward unit normal, a point);
     // its u is the box's axis least along the normal, made orthogonal to it. With no
     // cut, the box's six faces as a general region.
-    Region cut_box_region(const Region& box,
-                          const std::vector<std::pair<Vec3, Vec3>>& cuts);
+    Region cut_box_region(const Region& box, const std::vector<std::pair<Vec3, Vec3>>& cuts);
 
 }  // namespace bolt

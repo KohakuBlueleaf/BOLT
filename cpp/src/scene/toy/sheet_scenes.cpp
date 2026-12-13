@@ -57,7 +57,8 @@ namespace bolt {
             lamp_down(k, "lamp", 0.0, 0.0, SHEET_LAMP_H, SHEET_LAMP_HALF, SHEET_LAMP_HALF, SHEET_LAMP_L);
             horizontal_sheet(k, "sheet_a", SHEET_Y_A, 1.5, sheet_material(k, SHEET_COVER_A));
             horizontal_sheet(k, "sheet_b", SHEET_Y_B, 1.5, sheet_material(k, SHEET_COVER_B));
-            k.camera({1.0, 0.4, 1.0}, {0.0, 0.05, 0.0}, 50.0, w, h);  // below the sheets: P is seen with nothing between
+            k.camera({1.0, 0.4, 1.0}, {0.0, 0.05, 0.0}, 50.0, w,
+                     h);  // below the sheets: P is seen with nothing between
             return k.scene;
         }
 

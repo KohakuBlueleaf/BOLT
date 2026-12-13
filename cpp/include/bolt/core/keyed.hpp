@@ -21,8 +21,7 @@ namespace bolt {
     // The uniform number in [0, 1) of the key (stream, sample, event, purpose): the top
     // bits of the hash, as many as Real's mantissa holds, so the value is exact and
     // below 1.
-    inline Real keyed_uniform(std::uint64_t stream, std::uint64_t sample,
-                              std::uint64_t event, std::uint64_t purpose) {
+    inline Real keyed_uniform(std::uint64_t stream, std::uint64_t sample, std::uint64_t event, std::uint64_t purpose) {
         std::uint64_t h = mix64(stream);
         h = mix64(h ^ sample);
         h = mix64(h ^ event);

@@ -43,24 +43,19 @@ static int run(int argc, char** argv) {
     const World world(scene, make_cells(scene, own_scene(scene)));
     guard::reset();
     const Rendering r = render(world, scene.camera, samples);
-    const Real secs =
-        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     Real mean = 0.0, var = 0.0;
     for (std::size_t k = 0; k < r.mean.size(); ++k) {
         mean += r.mean[k];
         var += r.error[k] * r.error[k];
     }
     const Real N = static_cast<Real>(r.mean.size());
-    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name +
-                             "_reference_" + std::to_string(samples);
-    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height),
-                                         static_cast<std::size_t>(r.width), 3};
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_reference_" + std::to_string(samples);
+    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3};
     write_picture(base, r.width, r.height, r.mean);
     write_npy(base + "_error.npy", r.error, shape);
-    std::printf(
-        "reference %s %dx%d %d spp: mean pixel %.6f +- %.6f; %.1f s -> %s.npy\n",
-        scene.name.c_str(), r.width, r.height, samples, mean / N, std::sqrt(var) / N,
-        secs, base.c_str());
+    std::printf("reference %s %dx%d %d spp: mean pixel %.6f +- %.6f; %.1f s -> %s.npy\n", scene.name.c_str(), r.width,
+                r.height, samples, mean / N, std::sqrt(var) / N, secs, base.c_str());
     return guard::outside() == 0 ? 0 : 1;
 }
 

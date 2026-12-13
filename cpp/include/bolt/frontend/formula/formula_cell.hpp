@@ -115,8 +115,7 @@ namespace bolt {
     // Why the formula kind does not take this region's content ("" when it does): only a
     // medium that emits (9.5 gives the scattering and the passage, not an emission). `pieces`
     // are the region's pieces (ownership) in the world; `medium` the region's medium or null.
-    std::string formula_refusal(const Scene& scene, const std::vector<Piece>& pieces,
-                                const Medium* medium);
+    std::string formula_refusal(const Scene& scene, const std::vector<Piece>& pieces, const Medium* medium);
 
     // The formula cell of a region: `lines` is the line-built cell of the same region (the
     // triangle kind's `unified_cell()`), `pieces` the pieces it owns in the world, `scene` the
@@ -128,14 +127,13 @@ namespace bolt {
     // must then be the triangle kind's cell made WITHOUT the medium (the surfaces only); the
     // cell adds the medium by (VOL) (formulation 9.5). `name` is the region's name, which the
     // cell says when it declares a balance with no solution or refuses a table that is not finite.
-    UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
-                             const std::vector<Piece>& pieces, const FormulaCounts& counts,
-                             const Medium* medium = nullptr, const std::string& name = "",
+    UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene, const std::vector<Piece>& pieces,
+                             const FormulaCounts& counts, const Medium* medium = nullptr, const std::string& name = "",
                              LobeBudgetFn lobe = {}, EventPlaceFn place = {});
 
     // What the formula cells have computed so far in this process (the cost table's builder row
-    // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried through the whole cell:
-    // its crossings of the content), the segments (gaps in free space) they made, the lines'
+    // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried
+    // through the whole cell: its crossings of the content), the segments (gaps in free space) they made, the lines'
     // ends that no state holds, the tables' non-zeros, the values stored, the seconds the cells
     // took, and the largest and the summed relative difference of the quadrature's measure
     // nu_hat from the entries' own measure (the quadrature's error).

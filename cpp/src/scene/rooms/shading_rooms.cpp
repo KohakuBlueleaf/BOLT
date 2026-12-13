@@ -25,8 +25,8 @@ namespace bolt {
         // A closed cylinder (a mesh of its own, in its tight region) standing on `bottom`, the
         // axis along y, `sides` sides; with `smooth` its side has vertex normals (13.4), its
         // caps stay flat.
-        void add_cylinder(Scene& s, const std::string& name, Vec3 bottom, Real radius,
-                          Real height, int m, int sides, bool smooth) {
+        void add_cylinder(Scene& s, const std::string& name, Vec3 bottom, Real radius, Real height, int m, int sides,
+                          bool smooth) {
             const int mesh = static_cast<int>(s.regions.size());
             const Vec3 up{0.0, height, 0.0};
             const Vec3 top_centre = bottom + up;
@@ -37,14 +37,10 @@ namespace bolt {
             };
             const std::size_t first = s.triangles.size();
             for (int j = 0; j < sides; ++j) {
-                s.triangles.push_back({{ring(j, false), ring(j + 1, true), ring(j + 1, false)},
-                                       m, false, mesh});
-                s.triangles.push_back({{ring(j, false), ring(j, true), ring(j + 1, true)}, m,
-                                       false, mesh});
-                s.triangles.push_back({{top_centre, ring(j + 1, true), ring(j, true)}, m,
-                                       false, mesh});
-                s.triangles.push_back({{bottom, ring(j, false), ring(j + 1, false)}, m, false,
-                                       mesh});
+                s.triangles.push_back({{ring(j, false), ring(j + 1, true), ring(j + 1, false)}, m, false, mesh});
+                s.triangles.push_back({{ring(j, false), ring(j, true), ring(j + 1, true)}, m, false, mesh});
+                s.triangles.push_back({{top_centre, ring(j + 1, true), ring(j, true)}, m, false, mesh});
+                s.triangles.push_back({{bottom, ring(j, false), ring(j + 1, false)}, m, false, mesh});
             }
             if (smooth) {
                 smooth_shade(s, mesh, 60.0);
@@ -73,8 +69,7 @@ namespace bolt {
         c.back = c.front = c.floor = c.ceiling = base;
         add_room(s, -1.5, 1.5, 2.4, -1.5, 1.5, c, {lamp_at(0.0, 0.0, 0.9, 0.9, 6.0)});
         s.materials.push_back(ball);
-        add_ball_of(s, "ball", {0.0, 0.6, 0.0}, 0.5, static_cast<int>(s.materials.size()) - 1,
-                    n_lat, n_lon);
+        add_ball_of(s, "ball", {0.0, 0.6, 0.0}, 0.5, static_cast<int>(s.materials.size()) - 1, n_lat, n_lon);
         s.camera = look_at_vertical({0.0, 1.2, 1.4}, {0.0, 0.9, 0.0}, 50.0, width, height);
         return s;
     }
@@ -90,25 +85,20 @@ namespace bolt {
         c.right = OCHRE;
         c.back = c.front = c.floor = c.ceiling = base;
         add_room(s, -2.0, 2.0, 2.4, -1.4, 2.4, c, {lamp_at(0.0, 0.2, 0.5, 0.4, 9.0)});
-        add_ball_of(s, "lambert", {-1.0, 0.0, 0.1}, 0.45, add_material(s, {0.7, 0.35, 0.1}), 12, 24,
-                    smooth);
-        add_cylinder(s, "cylinder", {0.0, 0.0, -0.3}, 0.4, 0.9, add_material(s, {0.2, 0.55, 0.65}),
-                     24, smooth);
-        add_ball_of(s, "rough", {1.0, 0.0, 0.1}, 0.45, add_rough(s, {0.8, 0.12, 0.08}, 0.0, 0.3), 12,
-                    24, smooth);
-        s.camera =
-            look_at_vertical({0.0, 1.3, 2.4}, {0.0, 0.35, -0.1}, 48.0, width, height);
+        add_ball_of(s, "lambert", {-1.0, 0.0, 0.1}, 0.45, add_material(s, {0.7, 0.35, 0.1}), 12, 24, smooth);
+        add_cylinder(s, "cylinder", {0.0, 0.0, -0.3}, 0.4, 0.9, add_material(s, {0.2, 0.55, 0.65}), 24, smooth);
+        add_ball_of(s, "rough", {1.0, 0.0, 0.1}, 0.45, add_rough(s, {0.8, 0.12, 0.08}, 0.0, 0.3), 12, 24, smooth);
+        s.camera = look_at_vertical({0.0, 1.3, 2.4}, {0.0, 0.35, -0.1}, 48.0, width, height);
         return s;
     }
 
-    Scene scene_shaded_furnace(int width, int height, FurnaceBall kind, int n_lat, int n_lon,
-                               bool smooth) {
+    Scene scene_shaded_furnace(int width, int height, FurnaceBall kind, int n_lat, int n_lon, bool smooth) {
         // The furnace room (every surface emits 1, none reflects) and a ball of radius 0.8
         // on its floor: a Lambert one of albedo 0.6, a mirror of weight 0.8 or a clear glass
         // of base colour 0.9.
         Scene s = scene_furnace(width, height, {1.0, 1.0, 1.0}, {0.0, 0.0, 0.0});
         s.name = "shaded_furnace";
-        const int m = kind == FurnaceBall::LAMBERT ? add_material(s, {0.6, 0.6, 0.6})
+        const int m = kind == FurnaceBall::LAMBERT  ? add_material(s, {0.6, 0.6, 0.6})
                       : kind == FurnaceBall::MIRROR ? add_mirror(s, {0.8, 0.8, 0.8})
                                                     : add_glass(s, {0.9, 0.9, 0.9}, 1.5, {});
         add_ball_of(s, "ball", {2.0, 0.0, 2.2}, 0.8, m, n_lat, n_lon, smooth);

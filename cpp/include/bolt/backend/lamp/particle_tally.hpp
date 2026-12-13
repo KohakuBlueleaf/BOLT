@@ -1,8 +1,8 @@
 // The truth of the lamp side by particles (docs/implementation.md 8, 6.5): light
 // particles from the same sources, followed by the WHOLE ray form (of every event one
 // line, drawn among all its lines, the field-law line included, and carrying their sum:
-// the rays-only walk carrying light), counted where they cross faces. It is independent of the lamp side's rows and of the solve: the
-// truth of S here and of the solved u and xu later.
+// the rays-only walk carrying light), counted where they cross faces. It is independent of the lamp side's rows and of
+// the solve: the truth of S here and of the solved u and xu later.
 //
 // What is counted, by global entry (the assembly's one numbering of in-entries and
 // out-entries), in the flux the particles carry across the entry's face (6.6):
@@ -68,7 +68,7 @@ namespace bolt {
         TallyFlux before, after, first_exit;
         // INSIDE and local LEAVE launches: first world IN or home OUT, regardless of label.
         TallyFlux physical, block_physical;
-        Colour world{}, miss{}, unmapped{}; // batch sums, like ledger
+        Colour world{}, miss{}, unmapped{};  // batch sums, like ledger
         // The flux by the STATE of the particles (the cells chosen by TallyCounts::by_lines):
         // a particle starts RAY; when it leaves a cell it is FIELD if it took a field-law
         // line there during this visit; else, if the cell is chosen (its unmixed light is
@@ -106,9 +106,7 @@ namespace bolt {
     // std::invalid_argument for a count below 1 (batches below 2) and for an entry out
     // of range. The lines find their next cell by the channels (the frame's; given none,
     // made here).
-    ParticleTally particle_tally(const Carrier& carrier, const AssembledScene& scene,
-                                 const TallyCounts& counts,
-                                 const std::vector<std::vector<int>>& blocks = {},
-                                 const Channels* channels = nullptr);
+    ParticleTally particle_tally(const Carrier& carrier, const AssembledScene& scene, const TallyCounts& counts,
+                                 const std::vector<std::vector<int>>& blocks = {}, const Channels* channels = nullptr);
 
 }  // namespace bolt

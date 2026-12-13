@@ -20,17 +20,14 @@ namespace bolt {
     }
 
     EntryTally::EntryTally(const Interface& itf)
-        : itf_(itf),
-          n_(static_cast<std::size_t>(itf.entry_count())),
-          threads_(omp_get_max_threads()) {
+        : itf_(itf), n_(static_cast<std::size_t>(itf.entry_count())), threads_(omp_get_max_threads()) {
         sum_.assign(Q, std::vector<std::vector<Colour>>(1, std::vector<Colour>(n_)));
         sq_ = sum_;
         totals_.resize(Q);
     }
 
     void EntryTally::begin_batch() {
-        local_.assign(static_cast<std::size_t>(threads_),
-                      std::vector<std::vector<Colour>>(Q, std::vector<Colour>(n_)));
+        local_.assign(static_cast<std::size_t>(threads_), std::vector<std::vector<Colour>>(Q, std::vector<Colour>(n_)));
         exited_.assign(static_cast<std::size_t>(threads_), 0);
         lost_.assign(static_cast<std::size_t>(threads_), 0.0);
     }
@@ -79,8 +76,7 @@ namespace bolt {
 #pragma omp parallel num_threads(threads_)
         {
             const int t = omp_get_thread_num();
-            for (std::size_t i = start[static_cast<std::size_t>(t)];
-                 i < start[static_cast<std::size_t>(t) + 1]; ++i) {
+            for (std::size_t i = start[static_cast<std::size_t>(t)]; i < start[static_cast<std::size_t>(t) + 1]; ++i) {
                 add(t, c[i]);
             }
         }
@@ -125,10 +121,8 @@ namespace bolt {
                 const Colour m = (1.0 / B) * sum_[static_cast<std::size_t>(k)][0][e];
                 Colour se{};
                 for (int ch = 0; ch < 3; ++ch) {
-                    const Real var =
-                        std::max(Real(0), sq_[static_cast<std::size_t>(k)][0][e][ch] / B -
-                                          m[ch] * m[ch]) *
-                        B / (B - 1.0);
+                    const Real var = std::max(Real(0), sq_[static_cast<std::size_t>(k)][0][e][ch] / B - m[ch] * m[ch]) *
+                                     B / (B - 1.0);
                     (ch == 0 ? se.x : ch == 1 ? se.y : se.z) = std::sqrt(var / B);
                 }
                 (*means[k])[e] = m;
@@ -138,43 +132,37 @@ namespace bolt {
         return c;
     }
 
-    ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch,
-                                   int batches, int first_batch, Particles source) {
+    ParticleCounts count_particles(const Scene& scene, const Interface& itf, long per_batch, int batches,
+                                   int first_batch, Particles source) {
         EntryTally tally(itf);
         for (int b = 0; b < batches; ++b) {
             tally.begin_batch();
             const auto on = [&](int t, const Crossing& c) { tally.add(t, c); };
             const long first = static_cast<long>(first_batch + b) * per_batch;
-            const ParticleLedger led =
-                source == Particles::LAMPS
-                    ? trace_particles(scene, per_batch, first, on)
-                    : trace_environment_particles(scene, per_batch, first, on);
-            tally.end_batch(led.emitted.x + led.emitted.y + led.emitted.z + led.entered.x +
-                            led.entered.y + led.entered.z);
+            const ParticleLedger led = source == Particles::LAMPS
+                                           ? trace_particles(scene, per_batch, first, on)
+                                           : trace_environment_particles(scene, per_batch, first, on);
+            tally.end_batch(led.emitted.x + led.emitted.y + led.emitted.z + led.entered.x + led.entered.y +
+                            led.entered.z);
         }
         return tally.finish(per_batch);
     }
 
-    ParticleCounts count_particles_from_store(const ReferenceReader& store,
-                                              const Interface& itf, Particles source) {
-        const std::uint32_t kind =
-            source == Particles::LAMPS ? REFERENCE_LAMPS : REFERENCE_ENVIRONMENT;
+    ParticleCounts count_particles_from_store(const ReferenceReader& store, const Interface& itf, Particles source) {
+        const std::uint32_t kind = source == Particles::LAMPS ? REFERENCE_LAMPS : REFERENCE_ENVIRONMENT;
         if (!store.has(kind)) {
-            throw std::invalid_argument(
-                std::string("the reference store holds no particles of the ") +
-                (source == Particles::LAMPS ? "lamps" : "environment") +
-                ": make it again with reference_store");
+            throw std::invalid_argument(std::string("the reference store holds no particles of the ") +
+                                        (source == Particles::LAMPS ? "lamps" : "environment") +
+                                        ": make it again with reference_store");
         }
         EntryTally tally(itf);
         long per_batch = 0;
         store.read(
-            kind,
-            [&](const StoredBatch&) { tally.begin_batch(); },
+            kind, [&](const StoredBatch&) { tally.begin_batch(); },
             [&](const Crossing* c, std::size_t n) { tally.add_chunk(c, n); },
             [&](const StoredBatch& b) {
                 per_batch = static_cast<long>(b.particles);
-                tally.end_batch(b.emitted.x + b.emitted.y + b.emitted.z + b.entered.x +
-                                b.entered.y + b.entered.z);
+                tally.end_batch(b.emitted.x + b.emitted.y + b.emitted.z + b.entered.x + b.entered.y + b.entered.z);
             });
         return tally.finish(per_batch);
     }

@@ -1,6 +1,6 @@
-// The normals a surface point with a shading normal (vertex normals or a normal map) gives its lobes (docs/implementation.md
-// 13.4), as pure functions of the geometric normal, the interpolated normal and the
-// viewer's direction.
+// The normals a surface point with a shading normal (vertex normals or a normal map) gives its lobes
+// (docs/implementation.md 13.4), as pure functions of the geometric normal, the interpolated normal and the viewer's
+// direction.
 #pragma once
 
 #include "bolt/core/frame.hpp"

@@ -20,13 +20,13 @@ namespace bolt {
     // counts given by the run, with no default. `table_c` is the table's tolerance c (relative to
     // the receiving piece, empty_table): its default is named, not hidden.
     constexpr Real EMPTY_TABLE_C_DEFAULT = 0.5;
-    AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m,
-                            int table_s, Real table_c = EMPTY_TABLE_C_DEFAULT);
+    AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s,
+                            Real table_c = EMPTY_TABLE_C_DEFAULT);
 
     // The same from cells already in the assembly's own input form (the scene's regions
     // through cells/scene_cells.hpp); every cell has a region.
-    AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m,
-                            int table_s, Real table_c = EMPTY_TABLE_C_DEFAULT);
+    AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m, int table_s,
+                            Real table_c = EMPTY_TABLE_C_DEFAULT);
 
     // The unified cell in the assembly's own input form: its region carried as faces
     // with their own frames, its placement, its grid counts and leaves, its blocked

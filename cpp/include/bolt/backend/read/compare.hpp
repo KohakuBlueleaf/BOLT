@@ -32,7 +32,6 @@ namespace bolt {
     // mean of the channels' errors (an upper bound); a block's difference is held to
     // the root of the sum of the errors' squares; a block with no noise at all agrees to
     // numerics().check_read_exact of its size.
-    PictureComparison compare_pictures(const PictureData& a, const PictureData& b,
-                                       int block);
+    PictureComparison compare_pictures(const PictureData& a, const PictureData& b, int block);
 
 }  // namespace bolt

@@ -19,7 +19,9 @@ namespace bolt {
         return 0.5 * s;
     }
 
-    Real area(const Polygon& p) { return std::fabs(signed_area(p)); }
+    Real area(const Polygon& p) {
+        return std::fabs(signed_area(p));
+    }
 
     Real area(const ConvexSet& s) {
         Real a = 0.0;
@@ -82,9 +84,7 @@ namespace bolt {
             return {};
         }
         const Real tol = numerics().polygon_vertex_merge * extent(p);
-        auto close = [tol](Vec2 a, Vec2 b) {
-            return std::fabs(a.x - b.x) <= tol && std::fabs(a.y - b.y) <= tol;
-        };
+        auto close = [tol](Vec2 a, Vec2 b) { return std::fabs(a.x - b.x) <= tol && std::fabs(a.y - b.y) <= tol; };
         Polygon out;
         out.reserve(p.size());
         for (const Vec2 v : p) {
@@ -132,8 +132,8 @@ namespace bolt {
         // A shared edge can leave a rounding sliver. Measure it against the
         // smaller polygon: an entire small contact inside a large face is not
         // a sliver, or the contact and its complement would overlap.
-        if (!boxes_overlap(a, b) || area(intersect_convex(a, b)) <=
-                                        numerics().convex_touch_overlap * std::min(area(a), area(b))) {
+        if (!boxes_overlap(a, b) ||
+            area(intersect_convex(a, b)) <= numerics().convex_touch_overlap * std::min(area(a), area(b))) {
             pieces.push_back(a);
             return pieces;
         }
@@ -229,8 +229,7 @@ namespace bolt {
                 const Real y0 = at(s, x0), y1 = at(s, x1);
                 cuts.push_back({y0, y1, Real(0.5 * (y0 + y1)), s.b.x > s.a.x ? 1 : -1});
             }
-            std::sort(cuts.begin(), cuts.end(),
-                      [](const Cut& p, const Cut& q) { return p.ym < q.ym; });
+            std::sort(cuts.begin(), cuts.end(), [](const Cut& p, const Cut& q) { return p.ym < q.ym; });
             int winding = 0;
             for (size_t i = 0; i + 1 < cuts.size(); ++i) {
                 winding += cuts[i].dir;
@@ -301,8 +300,7 @@ namespace bolt {
                 const Real tol = numerics().canonical_vertex_merge * extent(p);
                 Polygon q;
                 for (const Vec2 v : p) {
-                    if (q.empty() || std::fabs(q.back().x - v.x) > tol ||
-                        std::fabs(q.back().y - v.y) > tol) {
+                    if (q.empty() || std::fabs(q.back().x - v.x) > tol || std::fabs(q.back().y - v.y) > tol) {
                         q.push_back(v);
                     }
                 }
@@ -323,8 +321,8 @@ namespace bolt {
                     // neighbours are one point: v is then a spur).
                     const Vec2 ab = b - a;
                     const Real base = std::sqrt(dot(ab, ab));
-                    const Real distance = base > 0.0 ? std::fabs(cross(ab, v - a)) / base
-                                                     : std::sqrt(dot(v - a, v - a));
+                    const Real distance =
+                        base > 0.0 ? std::fabs(cross(ab, v - a)) / base : std::sqrt(dot(v - a, v - a));
                     if (distance <= numerics().canonical_collinear * extent(p)) {
                         p.erase(p.begin() + static_cast<long>(i));
                         changed = true;
@@ -346,9 +344,8 @@ namespace bolt {
         }
         // The polygons ordered by their centroids: two polygons that share their first vertex
         // (a cell cut by a line through a corner) are told apart by what is not rounding.
-        std::stable_sort(out.begin(), out.end(), [](const Polygon& a, const Polygon& b) {
-            return centroid_key({a}) < centroid_key({b});
-        });
+        std::stable_sort(out.begin(), out.end(),
+                         [](const Polygon& a, const Polygon& b) { return centroid_key({a}) < centroid_key({b}); });
         return out;
     }
 

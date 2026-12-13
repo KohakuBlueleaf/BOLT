@@ -10,12 +10,13 @@ namespace bolt {
 
     namespace kit_complex_detail {
 
-    using namespace kit_detail;
+        using namespace kit_detail;
 
         // The textures: this repository's own patterns, the kit's colours and scales.
         Tex noise_texture(Kit& k, int size, Real scale, Rgb a, Rgb b, int seed) {
             return make_texture(k, size, [=](Real u, Real v) {
-                const Real n00 = fractal(u * scale, v * scale, 5, seed), n10 = fractal((u - 1) * scale, v * scale, 5, seed),
+                const Real n00 = fractal(u * scale, v * scale, 5, seed),
+                           n10 = fractal((u - 1) * scale, v * scale, 5, seed),
                            n01 = fractal(u * scale, (v - 1) * scale, 5, seed),
                            n11 = fractal((u - 1) * scale, (v - 1) * scale, 5, seed);
                 const Real n = (n00 * (1 - u) + n10 * u) * (1 - v) + (n01 * (1 - u) + n11 * u) * v;
@@ -34,8 +35,8 @@ namespace bolt {
 
         // A sky map of W x H pixels: a gradient from the horizon to the zenith, the ground
         // below it, a glow of radius `radius` about `toward_sun`, everything times `scale`.
-        void sky_map(Scene& s, int W, int H, Rgb zenith, Rgb horizon, Rgb ground, Vec3 toward_sun,
-                     Real radius, Rgb glow, Real scale) {
+        void sky_map(Scene& s, int W, int H, Rgb zenith, Rgb horizon, Rgb ground, Vec3 toward_sun, Real radius,
+                     Rgb glow, Real scale) {
             const Vec3 sun = normalize(toward_sun);
             s.sky.width = W;
             s.sky.height = H;

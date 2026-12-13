@@ -27,8 +27,7 @@ namespace bolt {
 
     int walk_cut(Real rho_max, Real weight) {
         if (!(rho_max >= 0.0 && rho_max < 1.0)) {
-            throw std::invalid_argument("walk_cut: an albedo must lie in [0, 1), not " +
-                                        std::to_string(rho_max));
+            throw std::invalid_argument("walk_cut: an albedo must lie in [0, 1), not " + std::to_string(rho_max));
         }
         int n = 1;
         for (Real w = rho_max; w > weight; w *= rho_max) {

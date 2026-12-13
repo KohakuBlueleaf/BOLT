@@ -47,47 +47,35 @@ static int program_main(int argc, char** argv) {
     walk.stream = 7;
 
     const auto t0 = std::chrono::steady_clock::now();
-    const BoundArrangement arrangement =
-        bind(make_arrangement(name, width, height, counts), counts);
+    const BoundArrangement arrangement = bind(make_arrangement(name, width, height, counts), counts);
     const Carrier carrier(arrangement.pointers());
     const CarryPicture r = carry_render(carrier, arrangement.camera, samples, walk);
-    const Real secs =
-        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     Real mean = 0.0, var = 0.0;
     for (std::size_t k = 0; k < r.mean.size(); ++k) {
         mean += r.mean[k];
         var += r.error[k] * r.error[k];
     }
     const Real N = static_cast<Real>(r.mean.size());
-    const std::string base =
-        std::string(BOLT_OUT_DIR) + "/" + name + "_handmade_" +
-        std::to_string(samples) +
-        (argc == 7 ? "_n" + std::to_string(counts.n) + "_K" + std::to_string(counts.K)
-                   : "");
-    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height),
-                                         static_cast<std::size_t>(r.width), 3};
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_handmade_" + std::to_string(samples) +
+                             (argc == 7 ? "_n" + std::to_string(counts.n) + "_K" + std::to_string(counts.K) : "");
+    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3};
     write_picture(base, r.width, r.height, r.mean);
     write_npy(base + "_error.npy", r.error, shape);
     const Ledger& l = r.ledger;
-    std::printf(
-        "carried %s %dx%d %d spp: mean pixel %.6f +- %.6f; %.1f s -> %s.npy\n",
-        name.c_str(), r.width, r.height, samples, mean / N, std::sqrt(var) / N, secs,
-        base.c_str());
-    std::printf(
-        "ledger (weight per path, mean of the channels): in %.9f = absorbed %.9f + "
-        "emitted %.9f + cut %.3e + left %.3e + unresolved %.3e\n",
-        (l.in.x + l.in.y + l.in.z) / (3.0 * l.paths),
-        (l.absorbed.x + l.absorbed.y + l.absorbed.z) / (3.0 * l.paths),
-        (l.emitted.x + l.emitted.y + l.emitted.z) / (3.0 * l.paths),
-        (l.cut.x + l.cut.y + l.cut.z) / (3.0 * l.paths),
-        (l.left.x + l.left.y + l.left.z) / (3.0 * l.paths),
-        (l.unresolved.x + l.unresolved.y + l.unresolved.z) / (3.0 * l.paths));
-    std::printf(
-        "paths %ld, events %ld, steps %ld, connections %ld (blocked %ld), cut by "
-        "weight %ld, by count %ld, unresolved (a cell's work budget) %ld lines, %.3e weight per path\n",
-        l.paths, l.events, l.steps, l.connections, l.blocked, l.cut_by_weight,
-        l.cut_by_count, l.unresolved_lines,
-        (l.unresolved.x + l.unresolved.y + l.unresolved.z) / (3.0 * l.paths));
+    std::printf("carried %s %dx%d %d spp: mean pixel %.6f +- %.6f; %.1f s -> %s.npy\n", name.c_str(), r.width, r.height,
+                samples, mean / N, std::sqrt(var) / N, secs, base.c_str());
+    std::printf("ledger (weight per path, mean of the channels): in %.9f = absorbed %.9f + "
+                "emitted %.9f + cut %.3e + left %.3e + unresolved %.3e\n",
+                (l.in.x + l.in.y + l.in.z) / (3.0 * l.paths),
+                (l.absorbed.x + l.absorbed.y + l.absorbed.z) / (3.0 * l.paths),
+                (l.emitted.x + l.emitted.y + l.emitted.z) / (3.0 * l.paths),
+                (l.cut.x + l.cut.y + l.cut.z) / (3.0 * l.paths), (l.left.x + l.left.y + l.left.z) / (3.0 * l.paths),
+                (l.unresolved.x + l.unresolved.y + l.unresolved.z) / (3.0 * l.paths));
+    std::printf("paths %ld, events %ld, steps %ld, connections %ld (blocked %ld), cut by "
+                "weight %ld, by count %ld, unresolved (a cell's work budget) %ld lines, %.3e weight per path\n",
+                l.paths, l.events, l.steps, l.connections, l.blocked, l.cut_by_weight, l.cut_by_count,
+                l.unresolved_lines, (l.unresolved.x + l.unresolved.y + l.unresolved.z) / (3.0 * l.paths));
     return 0;
 }
 

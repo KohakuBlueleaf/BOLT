@@ -23,8 +23,7 @@ namespace bolt {
         // `face` at the face point `st` (the world point and the unit world direction, the
         // line's key for the step's own tie rule); -1 where it lands on no entry (the sink, the
         // empty space, a point no piece holds).
-        int in_entry(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
-                     std::uint64_t key) const;
+        int in_entry(int cell, int face, Vec2 st, Vec3 point, Vec3 direction, std::uint64_t key) const;
 
     private:
         const Carrier* carrier_;

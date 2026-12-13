@@ -42,8 +42,7 @@ static int program_main(int argc, char** argv) {
     for (std::size_t c = 0; c < arrangement.cells.size(); ++c) {
         const HandmadeCell& h = arrangement.cells[c];
         if (!h.cell.geometry.has_region()) {
-            std::printf(
-                "cell %zu: the empty space (no region, no entries): not asked\n", c);
+            std::printf("cell %zu: the empty space (no region, no entries): not asked\n", c);
             continue;
         }
         LegalOptions options;
@@ -51,17 +50,15 @@ static int program_main(int argc, char** argv) {
         options.build = build;
         options.standard_errors = standard_errors;
         const LegalReport report = legal(h.cell, h.entries, options);
-        std::printf("cell %zu (%d entries in, %d out): %s\n", c, h.entries.in_count(),
-                    h.entries.out_count(), report.ok() ? "legal" : "NOT LEGAL");
+        std::printf("cell %zu (%d entries in, %d out): %s\n", c, h.entries.in_count(), h.entries.out_count(),
+                    report.ok() ? "legal" : "NOT LEGAL");
         for (const LegalRow& row : report.rows) {
-            std::printf("    %-20s %-6s worst %-10.4g bound %-10.4g %s\n",
-                        row.name.c_str(), row.ok ? "ok" : "FAILS", row.worst,
-                        row.bound, row.note.c_str());
+            std::printf("    %-20s %-6s worst %-10.4g bound %-10.4g %s\n", row.name.c_str(), row.ok ? "ok" : "FAILS",
+                        row.worst, row.bound, row.note.c_str());
         }
         failing += report.ok() ? 0 : 1;
     }
-    std::printf("%s: %zu cells, %d not legal\n", argv[1], arrangement.cells.size(),
-                failing);
+    std::printf("%s: %zu cells, %d not legal\n", argv[1], arrangement.cells.size(), failing);
     return failing;
 }
 

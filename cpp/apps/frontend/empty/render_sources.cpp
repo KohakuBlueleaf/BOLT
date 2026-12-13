@@ -22,13 +22,17 @@ using namespace bolt;
 
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (!bolt::setup::take_arguments(argc, argv, {"LAYOUT SOURCES WIDTH HEIGHT [key=value ...]", 4, {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps", "field_sources", "n", "K", "hm", "q", "s"}}, nullptr)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"LAYOUT SOURCES WIDTH HEIGHT [key=value ...]",
+                                      4,
+                                      {"e", "g", "gd", "samples", "truth", "lines", "d", "events", "steps",
+                                       "field_sources", "n", "K", "hm", "q", "s"}},
+                                     nullptr)) {
         return 2;
     }
     const chain_run::Options o = chain_run::parse(argc, argv);
     if (o.positional.size() != 4) {
-        std::fprintf(stderr, "usage: %s LAYOUT SOURCES WIDTH HEIGHT [key=value ...]\n",
-                     argv[0]);
+        std::fprintf(stderr, "usage: %s LAYOUT SOURCES WIDTH HEIGHT [key=value ...]\n", argv[0]);
         return 2;
     }
     const std::string layout = o.positional[0], sources = o.positional[1];
@@ -37,13 +41,9 @@ static int program_main(int argc, char** argv) {
     chain_run::print_counts(o);
     const ArrangementCounts counts = chain_run::counts_of(o);
     const EmptySpace space = empty_check::make_sources(sources);
-    BoundArrangement b =
-        bind(empty_check::make_layout(layout, space, width, height, counts, 0.5),
-             counts);
-    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n",
-                b.cells.size(),
-                b.scene.numbering.entry_count, b.operators.builds,
-                        b.operators.expressed);
+    BoundArrangement b = bind(empty_check::make_layout(layout, space, width, height, counts, 0.5), counts);
+    std::printf("bound %zu cells: %d entries, %ld built, %ld expressed\n", b.cells.size(),
+                b.scene.numbering.entry_count, b.operators.builds, b.operators.expressed);
     const CarryPicture truth = chain_run::truth_of(b, o);
     const CarryCamera camera = b.camera;
     const FrameResult frame = chain_run::solve_chain(b, o);

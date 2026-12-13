@@ -79,7 +79,9 @@ namespace bolt {
             const Real u = upper ? (1.0 - t) / (1.0 + t) : t;
             const Real u2 = u * u;
             const Real series =
-                u * (1.0 + u2 * (-1.0 / 3 + u2 * (1.0 / 5 + u2 * (-1.0 / 7 + u2 * (1.0 / 9 + u2 * (-1.0 / 11 + u2 * (1.0 / 13)))))));
+                u *
+                (1.0 + u2 * (-1.0 / 3 +
+                             u2 * (1.0 / 5 + u2 * (-1.0 / 7 + u2 * (1.0 / 9 + u2 * (-1.0 / 11 + u2 * (1.0 / 13)))))));
             return upper ? PI / 4.0 - series : series;
         }
 

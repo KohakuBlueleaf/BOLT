@@ -279,9 +279,8 @@ namespace bolt {
         // Check interface_bookkeeping: the hand-over of two faces cut alike is 1
         // (absolute).
         Real check_handover_identity;
-        // Checks interface_rigid_motion, interface_box_by_planes, interface_leaves, empty_table: two builds of one thing
-        // (moved, a box by planes, twice the count) agree (relative or absolute as
-        // printed).
+        // Checks interface_rigid_motion, interface_box_by_planes, interface_leaves, empty_table: two builds of one
+        // thing (moved, a box by planes, twice the count) agree (relative or absolute as printed).
         Real check_same_values;
         // Check interface_bookkeeping: a point within this of a face's edge is on
         // the part's boundary (in (s, t)) and not compared.
@@ -472,8 +471,7 @@ namespace bolt {
     // skipped); members it does not name keep base's values. An unknown name, a line
     // with no '=' or a value that is not a number is refused (std::invalid_argument, in
     // words).
-    Numerics read_numerics(const std::string& path,
-                           const Numerics& base = default_numerics());
+    Numerics read_numerics(const std::string& path, const Numerics& base = default_numerics());
 
     // The values as lines `name = value` (the loader's own format), for a product's
     // header.

@@ -26,8 +26,7 @@ namespace bolt {
         HandmadeCell h = shell(half, n, K, -1, &box);
         h.cell.declaration.content = content_id(8, *box, albedo, sigma);
         h.cell.declaration.gives = Gives::RAYS_ONLY;
-        h.cell.declaration.premise =
-            "the framework builds the field part from the lines";
+        h.cell.declaration.premise = "the framework builds the field part from the lines";
         RayPart& r = h.cell.rays;
         r.answer = [box, sigma](const Line& line, Receiver&) {
             const Box& b = *box;
@@ -50,8 +49,7 @@ namespace bolt {
             const Real p[3] = {a.point.x, a.point.y, a.point.z};
             for (int i = 0; i < 3; ++i) {
                 Real v = p[i];
-                std::memcpy(&a.handle.word[static_cast<std::size_t>(i)], &v,
-                            sizeof(Real));
+                std::memcpy(&a.handle.word[static_cast<std::size_t>(i)], &v, sizeof(Real));
             }
             a.lines = 0;
             a.visibility = {a.point, {}, {}, 1, 0};

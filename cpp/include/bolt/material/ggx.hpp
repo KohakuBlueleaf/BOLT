@@ -53,16 +53,13 @@ namespace bolt::ggx {
     inline Vec3 visible_normal(Real alpha, Vec3 v, Vec2 u) {
         const Vec3 vh = normalize(Vec3{alpha * v.x, alpha * v.y, v.z});
         const Real len2 = vh.x * vh.x + vh.y * vh.y;
-        const Vec3 a = len2 > 0.0 ? (1.0 / std::sqrt(len2)) * Vec3{-vh.y, vh.x, 0.0}
-                                  : Vec3{1.0, 0.0, 0.0};
+        const Vec3 a = len2 > 0.0 ? (1.0 / std::sqrt(len2)) * Vec3{-vh.y, vh.x, 0.0} : Vec3{1.0, 0.0, 0.0};
         const Vec3 b = cross(vh, a);
         const Real r = std::sqrt(u.x), phi = 2.0 * PI * u.y;
         const Real t1 = r * std::cos(phi);
         const Real s = 0.5 * (1.0 + vh.z);
-        const Real t2 = (1.0 - s) * std::sqrt(std::max<Real>(0.0, 1.0 - t1 * t1)) +
-                        s * r * std::sin(phi);
-        const Vec3 nh = t1 * a + t2 * b +
-                        std::sqrt(std::max<Real>(0.0, 1.0 - t1 * t1 - t2 * t2)) * vh;
+        const Real t2 = (1.0 - s) * std::sqrt(std::max<Real>(0.0, 1.0 - t1 * t1)) + s * r * std::sin(phi);
+        const Vec3 nh = t1 * a + t2 * b + std::sqrt(std::max<Real>(0.0, 1.0 - t1 * t1 - t2 * t2)) * vh;
         return normalize(Vec3{alpha * nh.x, alpha * nh.y, std::max<Real>(0.0, nh.z)});
     }
 

@@ -71,9 +71,8 @@ namespace bolt {
     // Both makers exclude FIELD_ONLY cells from `by_lines`, even with framework table rays.
     // Any other chosen cell must have a region and a ray part. `ledger` may be null.
     // The lines find their next cell by the channels (the frame's; given none, made here).
-    EntryRelation kept_relation(const Carrier& carrier, const AssembledScene& scene,
-                                const std::vector<char>& by_lines, const KeptCounts& counts,
-                                KeptLedger* ledger, const Channels* channels = nullptr);
+    EntryRelation kept_relation(const Carrier& carrier, const AssembledScene& scene, const std::vector<char>& by_lines,
+                                const KeptCounts& counts, KeptLedger* ledger, const Channels* channels = nullptr);
 
     // The relation by ONE walk (docs/implementation.md 6.6, 6.7): the builder walked every
     // line of an in-entry through its own cell once (`ops.built`); each of its exits is
@@ -93,9 +92,8 @@ namespace bolt {
     // through out-entry o goes on with the share r_o of its weight (ray_share, by a pilot pass of
     // the same lines for the beam) through the cells until its first event with a row, and (1 - r_o)
     // stays the field's: EntryRelation::exit_scale holds it. share=field: no H, no scale.
-    EntryRelation exit_relation(const Carrier& carrier, const AssembledScene& scene,
-                                const Operators& ops, const std::vector<char>& by_lines,
-                                const KeptCounts& counts, KeptLedger* ledger,
+    EntryRelation exit_relation(const Carrier& carrier, const AssembledScene& scene, const Operators& ops,
+                                const std::vector<char>& by_lines, const KeptCounts& counts, KeptLedger* ledger,
                                 const Channels* channels = nullptr);
 
 }  // namespace bolt

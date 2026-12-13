@@ -16,8 +16,7 @@ namespace bolt {
         int width = 0, height = 0, channels = 0;
         std::vector<std::uint8_t> bytes;
         std::uint8_t at(int x, int y, int c) const {
-            return bytes[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
-                          static_cast<std::size_t>(x)) *
+            return bytes[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) *
                              static_cast<std::size_t>(channels) +
                          static_cast<std::size_t>(c)];
         }

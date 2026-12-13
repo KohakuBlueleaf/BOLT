@@ -33,7 +33,7 @@ namespace bolt {
         void require_unit(Vec3 d, const char* what) {
             if (!(std::abs(length(d) - 1.0) <= numerics().region_unit_length)) {
                 throw std::invalid_argument(std::string(what) + " is not a unit "
-                        "vector");
+                                                                "vector");
             }
         }
 
@@ -43,8 +43,7 @@ namespace bolt {
 
     }  // namespace
 
-    EmptySpace::EmptySpace(Vec3 centre, Real radius) : state_(std::make_shared<State>(
-            )) {
+    EmptySpace::EmptySpace(Vec3 centre, Real radius) : state_(std::make_shared<State>()) {
         if (!(radius > 0.0)) {
             throw std::invalid_argument("empty space: the bounding sphere's radius");
         }
@@ -64,10 +63,8 @@ namespace bolt {
             throw std::invalid_argument("spot source: a negative intensity");
         }
         require_unit(s.axis, "spot source: the axis");
-        if (!(s.inner_angle >= 0.0 && s.inner_angle <= s.outer_angle &&
-              s.outer_angle <= PI)) {
-            throw std::invalid_argument(
-                "spot source: the angles must satisfy 0 <= inner <= outer <= pi");
+        if (!(s.inner_angle >= 0.0 && s.inner_angle <= s.outer_angle && s.outer_angle <= PI)) {
+            throw std::invalid_argument("spot source: the angles must satisfy 0 <= inner <= outer <= pi");
         }
         state_->items.push_back(empty_detail::make_item(s, state_->scene));
         return *this;
@@ -79,8 +76,7 @@ namespace bolt {
         }
         require_unit(s.direction, "directional source: the direction");
         if (!(s.half_angle >= 0.0 && s.half_angle < 0.5 * PI)) {
-            throw std::invalid_argument(
-                "directional source: the angular size must lie in [0, pi / 2)");
+            throw std::invalid_argument("directional source: the angular size must lie in [0, pi / 2)");
         }
         state_->items.push_back(empty_detail::make_item(s, state_->scene));
         return *this;
@@ -134,10 +130,8 @@ namespace bolt {
                 sink.push_back(item);
             }
         }
-        c.source.bounds.box_lo = scene.centre - Vec3{scene.radius, scene.radius,
-                scene.radius};
-        c.source.bounds.box_hi = scene.centre + Vec3{scene.radius, scene.radius,
-                scene.radius};
+        c.source.bounds.box_lo = scene.centre - Vec3{scene.radius, scene.radius, scene.radius};
+        c.source.bounds.box_hi = scene.centre + Vec3{scene.radius, scene.radius, scene.radius};
         c.source.bounds.cone_cosine = -1.0;
         c.source.bounds.power = power;
 
@@ -217,21 +211,16 @@ namespace bolt {
             for (Real& x : cum) {
                 x = all > 0.0 ? x / all : Real(0.0);
             }
-            return std::function<Line(int, int, Vec2, Vec2)>(
-                [list, cum, all](int, int of, Vec2 u, Vec2 v) {
-                    const auto above = std::upper_bound(cum.begin(), cum.end(), u.x);
-                    const std::size_t s = std::min<std::size_t>(
-                        list.size() - 1,
-                        static_cast<std::size_t>(
-                            std::max<std::ptrdiff_t>(0, above - cum.begin() - 1)));
-                    const Real width = cum[s + 1] - cum[s];
-                    const Real rest = width > 0.0
-                                          ? std::clamp<Real>((u.x - cum[s]) / width, 0.0, 1.0)
-                                          : Real(0.0);
-                    Line l = list[s]->emit(Vec2{rest, u.y}, v);
-                    l.weight = (all / static_cast<Real>(of)) * l.weight;
-                    return l;
-                });
+            return std::function<Line(int, int, Vec2, Vec2)>([list, cum, all](int, int of, Vec2 u, Vec2 v) {
+                const auto above = std::upper_bound(cum.begin(), cum.end(), u.x);
+                const std::size_t s = std::min<std::size_t>(
+                    list.size() - 1, static_cast<std::size_t>(std::max<std::ptrdiff_t>(0, above - cum.begin() - 1)));
+                const Real width = cum[s + 1] - cum[s];
+                const Real rest = width > 0.0 ? std::clamp<Real>((u.x - cum[s]) / width, 0.0, 1.0) : Real(0.0);
+                Line l = list[s]->emit(Vec2{rest, u.y}, v);
+                l.weight = (all / static_cast<Real>(of)) * l.weight;
+                return l;
+            });
         };
         c.source.emit = emit_of(items);
         // The sources whose lines are a pencil, declared; the lines of the others alone.
@@ -262,10 +251,9 @@ namespace bolt {
         // The connection: one source with equal probability, u.x rescaled inside it.
         const Real m = static_cast<Real>(items.size());
         c.source.toward = [items, m](Vec3 x, Vec2 u) {
-            const std::size_t s = std::min<std::size_t>(
-                items.size() - 1, static_cast<std::size_t>(std::floor(u.x * m)));
-            SourceToward t = items[s]->toward(x, Vec2{Real(u.x * m - static_cast<Real>(
-                    s)), u.y});
+            const std::size_t s =
+                std::min<std::size_t>(items.size() - 1, static_cast<std::size_t>(std::floor(u.x * m)));
+            SourceToward t = items[s]->toward(x, Vec2{Real(u.x * m - static_cast<Real>(s)), u.y});
             t.density = t.density / m;
             return t;
         };
@@ -283,8 +271,8 @@ namespace bolt {
             c.source.emit_rays = emit_of(narrow);
             const Real n = static_cast<Real>(narrow.size());
             c.source.toward_rays = [narrow, n](Vec3 x, Vec2 u) {
-                const std::size_t s = std::min<std::size_t>(
-                    narrow.size() - 1, static_cast<std::size_t>(std::floor(u.x * n)));
+                const std::size_t s =
+                    std::min<std::size_t>(narrow.size() - 1, static_cast<std::size_t>(std::floor(u.x * n)));
                 SourceToward t = narrow[s]->toward(x, Vec2{Real(u.x * n - static_cast<Real>(s)), u.y});
                 t.density = t.density / n;
                 return t;

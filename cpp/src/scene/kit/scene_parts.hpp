@@ -20,7 +20,7 @@ namespace bolt {
 
     namespace kit_scene_detail {
 
-    using namespace kit_detail;
+        using namespace kit_detail;
 
         // The colours of a room's six walls.
         struct RoomColours {
@@ -30,17 +30,15 @@ namespace bolt {
         // The room of interior [x0, x1] x [0, height] x [z0, z1], each wall a slab of
         // thickness t outside it; the front wall (at z1) is left out when `front` is
         // false.
-        void room(Kit& k, Real x0, Real x1, Real height, Real z0, Real z1,
-                  const RoomColours& c, bool front = true, Real t = 0.1);
+        void room(Kit& k, Real x0, Real x1, Real height, Real z0, Real z1, const RoomColours& c, bool front = true,
+                  Real t = 0.1);
 
         // A rectangle facing down 2 mm under the ceiling at y, centre (cx, cz), half
         // sides hx, hz, of radiance `radiance` (white), in a cell 2 cm deep touching the
         // ceiling.
-        void ceiling_lamp(Kit& k, const std::string& name, Real cx, Real cz, Real y,
-                          Real hx, Real hz, Real radiance);
+        void ceiling_lamp(Kit& k, const std::string& name, Real cx, Real cz, Real y, Real hx, Real hz, Real radiance);
 
-        void block(Kit& k, const std::string& name, Vec3 lo, Vec3 hi, Rgb colour,
-                   Real margin = MARGIN);
+        void block(Kit& k, const std::string& name, Vec3 lo, Vec3 hi, Rgb colour, Real margin = MARGIN);
 
         void ball(Kit& k, const std::string& name, Vec3 c, Real r, int material);
 
@@ -71,9 +69,9 @@ namespace bolt {
         // of roughness .05, .3, .7.
         Scene mat_plastic(int w, int h);
 
-        // The scenes of the formula kind's certificate of a diffuse surface point: one holding no certificate (a textured
-        // box, a coated ball, a pane of glass, the panel), a thin two-sided diffuse sheet, a wall whose base colour has a
-        // zero channel, two close drums with a thin wall in one cell.
+        // The scenes of the formula kind's certificate of a diffuse surface point: one holding no certificate (a
+        // textured box, a coated ball, a pane of glass, the panel), a thin two-sided diffuse sheet, a wall whose base
+        // colour has a zero channel, two close drums with a thin wall in one cell.
         Scene cert_mixed(int w, int h);
         Scene cert_sheet(int w, int h);
         Scene cert_zero(int w, int h);
@@ -173,8 +171,8 @@ namespace bolt {
         // top edge.
         void card(KitGltf& g, Real half_width, Real height, int material, Vec3 at);
 
-        // A leaf card of alphaMode MASK (cutoff .5; the base colour factor .99 as in tex_base): a 0.6 x 0.6 m card standing in front of
-        // a ball, its texture an ellipse of leaf green with a vein, alpha 255 inside and 0
+        // A leaf card of alphaMode MASK (cutoff .5; the base colour factor .99 as in tex_base): a 0.6 x 0.6 m card
+        // standing in front of a ball, its texture an ellipse of leaf green with a vein, alpha 255 inside and 0
         // outside.
         Scene opacity_leaf(int w, int h);
 

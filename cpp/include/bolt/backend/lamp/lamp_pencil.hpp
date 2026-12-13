@@ -83,7 +83,6 @@ namespace bolt {
     // cell inside the disc, so the lattice's power is the disc's to rounding, and none outside).
     // Throws std::invalid_argument for a size below 1 or a cone that is not below pi / 2.
     Pencil make_pencil(const PencilDescription& description);
-    Colour pencil_point_power(const PencilDescription& description, const PencilView& view,
-                              int i, int j);
+    Colour pencil_point_power(const PencilDescription& description, const PencilView& view, int i, int j);
 
 }  // namespace bolt

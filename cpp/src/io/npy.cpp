@@ -19,13 +19,11 @@ namespace bolt {
             if (size == 4) {
                 return "<f4";
             }
-            throw std::invalid_argument("write_npy: no numpy type for a real of " +
-                                        std::to_string(size) + " bytes");
+            throw std::invalid_argument("write_npy: no numpy type for a real of " + std::to_string(size) + " bytes");
         }
 
-        void write_bytes(const std::string& path, const void* data,
-                         std::size_t elements, std::size_t size, const char* descr,
-                         const std::vector<std::size_t>& shape) {
+        void write_bytes(const std::string& path, const void* data, std::size_t elements, std::size_t size,
+                         const char* descr, const std::vector<std::size_t>& shape) {
             std::size_t count = 1;
             std::string dims;
             for (std::size_t n : shape) {
@@ -40,9 +38,8 @@ namespace bolt {
             } else {
                 dims.resize(dims.size() - 2);
             }
-            std::string header = std::string("{'descr': '") + descr +
-                                 "', 'fortran_order': False, 'shape': (" + dims +
-                                 "), }";
+            std::string header =
+                std::string("{'descr': '") + descr + "', 'fortran_order': False, 'shape': (" + dims + "), }";
             // Magic (6) + version (2) + length (2) + header + newline: a multiple
             // of 64.
             const std::size_t total = 10 + header.size() + 1;
@@ -55,12 +52,10 @@ namespace bolt {
             const char magic[8] = {'\x93', 'N', 'U', 'M', 'P', 'Y', 1, 0};
             out.write(magic, 8);
             const std::uint16_t len = static_cast<std::uint16_t>(header.size());
-            const char len_bytes[2] = {static_cast<char>(len & 0xff),
-                                       static_cast<char>(len >> 8)};
+            const char len_bytes[2] = {static_cast<char>(len & 0xff), static_cast<char>(len >> 8)};
             out.write(len_bytes, 2);
             out.write(header.data(), static_cast<std::streamsize>(header.size()));
-            out.write(static_cast<const char*>(data),
-                      static_cast<std::streamsize>(elements * size));
+            out.write(static_cast<const char*>(data), static_cast<std::streamsize>(elements * size));
             if (!out) {
                 throw std::runtime_error("write_npy: cannot write " + path);
             }
@@ -70,8 +65,7 @@ namespace bolt {
 
     namespace {
 
-        template <class T>
-        std::vector<T> read_any(const std::string& path, const char* descr) {
+        template <class T> std::vector<T> read_any(const std::string& path, const char* descr) {
             std::ifstream in(path, std::ios::binary);
             if (!in) {
                 throw std::runtime_error("read_npy: cannot open " + path);
@@ -100,8 +94,7 @@ namespace bolt {
                 pos = next + 1;
             }
             std::vector<T> data(count);
-            in.read(reinterpret_cast<char*>(data.data()),
-                    static_cast<std::streamsize>(data.size() * sizeof(T)));
+            in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size() * sizeof(T)));
             if (!in) {
                 throw std::runtime_error("read_npy: " + path + " is short");
             }
@@ -118,18 +111,14 @@ namespace bolt {
         return read_any<std::int32_t>(path, "<i4");
     }
 
-    void write_picture(const std::string& base, int width, int height,
-                       const std::vector<Real>& rgb) {
-        write_npy(
-            base + ".npy", rgb,
-            {static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3});
+    void write_picture(const std::string& base, int width, int height, const std::vector<Real>& rgb) {
+        write_npy(base + ".npy", rgb, {static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3});
         // The header: the numerical thresholds in force (docs/implementation.md 0.1),
         // in the loader's own format.
         std::ofstream header(base + ".numerics");
         header << "dtype = " << real_type_name() << "\n" << numerics_text();
         if (!header) {
-            throw std::runtime_error("write_picture: cannot write " + base +
-                                     ".numerics");
+            throw std::runtime_error("write_picture: cannot write " + base + ".numerics");
         }
         std::ofstream out(base + ".ppm", std::ios::binary);
         if (!out) {

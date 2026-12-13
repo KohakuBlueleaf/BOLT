@@ -28,8 +28,7 @@ namespace bolt {
         // `skip_unreachable` a point of the source that no line can reach (a point light, a
         // spot, a directional light: the sources whose lines are a pencil) is not connected
         // to: its light is the light map's (lights.hpp).
-        Colour connection(int e, const Answer& a, Vec3 xw, Colour weight,
-                          std::uint64_t key, std::size_t k, Vec2 u,
+        Colour connection(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k, Vec2 u,
                           ReadStats* stats, bool skip_unreachable = false) const;
 
     private:

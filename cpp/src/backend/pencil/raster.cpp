@@ -139,8 +139,7 @@ namespace bolt {
                     s.ex[k] = dot(c, v.ax);
                     s.ey[k] = dot(c, v.ay);
                 } else {
-                    const Vec3 edge =
-                        p[static_cast<std::size_t>(m)] - p[static_cast<std::size_t>(k)];
+                    const Vec3 edge = p[static_cast<std::size_t>(m)] - p[static_cast<std::size_t>(k)];
                     const Vec3 across = cross(v.forward, edge);
                     s.e0[k] = dot(v.forward, cross(rel[k], rel[m]));
                     s.ex[k] = dot(v.ax, across);
@@ -167,8 +166,7 @@ namespace bolt {
                     s.j1 = v.height - 1;
                 } else {
                     const Real xx = dot(v.ax, v.ax), yy = dot(v.ay, v.ay);
-                    Real alo = std::numeric_limits<Real>::infinity(), ahi = -alo,
-                         blo = alo, bhi = -alo;
+                    Real alo = std::numeric_limits<Real>::infinity(), ahi = -alo, blo = alo, bhi = -alo;
                     for (int k = 0; k < 3; ++k) {
                         const Real a = dot(rel[k], v.ax) / (lambda[k] * xx);
                         const Real b = dot(rel[k], v.ay) / (lambda[k] * yy);
@@ -182,8 +180,7 @@ namespace bolt {
                 }
             } else {
                 const Real xx = dot(v.ax, v.ax), yy = dot(v.ay, v.ay);
-                Real alo = std::numeric_limits<Real>::infinity(), ahi = -alo, blo = alo,
-                     bhi = -alo;
+                Real alo = std::numeric_limits<Real>::infinity(), ahi = -alo, blo = alo, bhi = -alo;
                 for (int k = 0; k < 3; ++k) {
                     const Real a = dot(rel[k], v.ax) / xx, b = dot(rel[k], v.ay) / yy;
                     alo = std::min(alo, a);
@@ -257,8 +254,8 @@ namespace bolt {
         // Bounds on the distance along the lines through the cell (a +- half_a, b +-
         // half_b) at which they meet the triangle's plane: never narrower than the
         // truth. Where the plane is not met ahead by every corner line, (0, infinity).
-        void cell_bounds(const PencilView& v, const Setup& s, Real a, Real b,
-                         Real half_a, Real half_b, Real* nearest, Real* farthest) {
+        void cell_bounds(const PencilView& v, const Setup& s, Real a, Real b, Real half_a, Real half_b, Real* nearest,
+                         Real* farthest) {
             constexpr Real inf = std::numeric_limits<Real>::infinity();
             *nearest = 0.0;
             *farthest = inf;
@@ -306,8 +303,7 @@ namespace bolt {
                 const Vec3& p = x[c];
                 const Vec3 d = x[(c + 1) % 4] - p;
                 const Real dd = dot(d, d);
-                const Real t =
-                    dd > 0.0 ? std::clamp<Real>(-dot(p, d) / dd, 0.0, 1.0) : 0.0;
+                const Real t = dd > 0.0 ? std::clamp<Real>(-dot(p, d) / dd, 0.0, 1.0) : 0.0;
                 lo = std::min(lo, length(p + t * d));
             }
             *nearest = lo;
@@ -381,11 +377,9 @@ namespace bolt {
             return i0 <= i1 && j0 <= j1;
         }
 
-        void rasterise_view(const PencilView& v, const std::vector<Flat>& flat,
-                            const std::vector<char>& active,
-                            const Adjacency& adjacency, std::vector<PencilHit>* hits,
-                            PencilCells* cells, std::vector<int>* component,
-                            PencilCounts* counts) {
+        void rasterise_view(const PencilView& v, const std::vector<Flat>& flat, const std::vector<char>& active,
+                            const Adjacency& adjacency, std::vector<PencilHit>* hits, PencilCells* cells,
+                            std::vector<int>* component, PencilCounts* counts) {
             const bool perspective = v.kind == PencilKind::PERSPECTIVE;
             std::vector<Setup> setups(flat.size());
 #pragma omp parallel for schedule(static)
@@ -433,8 +427,7 @@ namespace bolt {
             counts->triangles_submitted += submitted;
             counts->triangles_set_aside += set_aside;
 
-            std::vector<Real> A(static_cast<std::size_t>(v.width)),
-                B(static_cast<std::size_t>(v.height));
+            std::vector<Real> A(static_cast<std::size_t>(v.width)), B(static_cast<std::size_t>(v.height));
             for (int i = 0; i < v.width; ++i) {
                 A[static_cast<std::size_t>(i)] = v.coord_a(i);
             }
@@ -448,8 +441,7 @@ namespace bolt {
             long tested = 0, covered = 0;
 #pragma omp parallel for schedule(dynamic, 1) reduction(+ : tested, covered)
             for (int band = 0; band < bands; ++band) {
-                const int row_lo = band * BAND_ROWS,
-                          row_hi = std::min(v.height, row_lo + BAND_ROWS) - 1;
+                const int row_lo = band * BAND_ROWS, row_hi = std::min(v.height, row_lo + BAND_ROWS) - 1;
                 // The band's records are made by the thread that fills them, and only when a
                 // triangle reaches the band.
                 if (!binned[static_cast<std::size_t>(band)].empty()) {
@@ -457,8 +449,7 @@ namespace bolt {
                 }
                 for (const int index : binned[static_cast<std::size_t>(band)]) {
                     const Setup& s = setups[static_cast<std::size_t>(index)];
-                    const int j_lo = std::max(s.j0, row_lo),
-                              j_hi = std::min(s.j1, row_hi);
+                    const int j_lo = std::max(s.j0, row_lo), j_hi = std::min(s.j1, row_hi);
                     for (int j = j_lo; j <= j_hi; ++j) {
                         const Real b = B[static_cast<std::size_t>(j)];
                         for (int i = s.i0; i <= s.i1; ++i) {
@@ -471,13 +462,9 @@ namespace bolt {
                             bool overlaps = true, covers = true;
                             for (int k = 0; k < 3; ++k) {
                                 e[k] = s.e0[k] + a * s.ex[k] + b * s.ey[k];
-                                reach[k] = std::abs(s.ex[k]) * half_a +
-                                           std::abs(s.ey[k]) * half_b;
-                                slack[k] =
-                                    round * (std::abs(s.e0[k]) + std::abs(s.ex[k]) +
-                                             std::abs(s.ey[k]));
-                                overlaps = overlaps &&
-                                           s.sign * e[k] + reach[k] + slack[k] >= 0.0;
+                                reach[k] = std::abs(s.ex[k]) * half_a + std::abs(s.ey[k]) * half_b;
+                                slack[k] = round * (std::abs(s.e0[k]) + std::abs(s.ex[k]) + std::abs(s.ey[k]));
+                                overlaps = overlaps && s.sign * e[k] + reach[k] + slack[k] >= 0.0;
                                 covers = covers && s.sign * e[k] - reach[k] > slack[k];
                             }
                             PencilCell::Group* group = nullptr;
@@ -491,17 +478,14 @@ namespace bolt {
                                     // plane through the origin passes within the cell's
                                     // reach.
                                     for (int k = 0; k < 3; ++k) {
-                                        if (((s.cut >> k) & 1u) != 0 &&
-                                            std::abs(e[k]) <= reach[k] + slack[k]) {
+                                        if (((s.cut >> k) & 1u) != 0 && std::abs(e[k]) <= reach[k] + slack[k]) {
                                             group->open = true;
                                         }
                                     }
                                     Real nearest, farthest;
-                                    cell_bounds(v, s, a, b, half_a, half_b, &nearest,
-                                                &farthest);
+                                    cell_bounds(v, s, a, b, half_a, half_b, &nearest, &farthest);
                                     group->nearest = std::min(group->nearest, nearest);
-                                    group->farthest =
-                                        std::max(group->farthest, farthest);
+                                    group->farthest = std::max(group->farthest, farthest);
                                 }
                             }
                             bool inside = true;
@@ -517,12 +501,10 @@ namespace bolt {
                                 if (!(s.sign * denominator > 0.0)) {
                                     continue;
                                 }
-                                distance = std::sqrt(1.0 + a * a * xx + b * b * yy) *
-                                           (s.n0 / denominator);
+                                distance = std::sqrt(1.0 + a * a * xx + b * b * yy) * (s.n0 / denominator);
                             } else {
                                 denominator = s.s0;
-                                const Real t =
-                                    (s.n0 - a * s.nx - b * s.ny) / denominator;
+                                const Real t = (s.n0 - a * s.nx - b * s.ny) / denominator;
                                 if (!(t > 0.0)) {
                                     continue;
                                 }
@@ -532,10 +514,8 @@ namespace bolt {
                             if (group != nullptr && group->sheets < 2) {
                                 group->sheets += 1;
                             }
-                            PencilHit& best =
-                                (*hits)[static_cast<std::size_t>(j) *
-                                            static_cast<std::size_t>(v.width) +
-                                        static_cast<std::size_t>(i)];
+                            PencilHit& best = (*hits)[static_cast<std::size_t>(j) * static_cast<std::size_t>(v.width) +
+                                                      static_cast<std::size_t>(i)];
                             // The line runs against the normal (denominator below 0):
                             // the front side is met.
                             const bool front = denominator < 0.0;
@@ -543,9 +523,7 @@ namespace bolt {
                                 continue;
                             }
                             const Vec3 n = (1.0 / length(s.normal)) * s.normal;
-                            best.kind = front || s.two_sided
-                                            ? PencilHit::Kind::SURFACE
-                                            : PencilHit::Kind::ABSORBED;
+                            best.kind = front || s.two_sided ? PencilHit::Kind::SURFACE : PencilHit::Kind::ABSORBED;
                             best.cell = s.cell;
                             best.key_known = true;
                             best.key = s.key;
@@ -575,8 +553,8 @@ namespace bolt {
         // triangles rasterised into the lattice by the same edge functions as the lent triangles
         // (one tie rule, the distance exact), every lattice point a triangle covers a crossing
         // ahead of the origin, whichever way it is crossed.
-        void faces_of_view(const Carrier& carrier, const PencilView& v, std::size_t w,
-                           PencilMap* map, PencilCounts* counts) {
+        void faces_of_view(const Carrier& carrier, const PencilView& v, std::size_t w, PencilMap* map,
+                           PencilCounts* counts) {
             // Only the cells a line crosses unasked: those that are no meeting at their face.
             struct FaceTriangle {
                 Flat flat;
@@ -586,8 +564,7 @@ namespace bolt {
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
                 if (!cell.geometry.has_region() || !cell.rays.present() ||
-                    cell.declaration.gives == Gives::FIELD_ONLY || meets_at_face(cell) ||
-                    !region_meets_view(cell, v)) {
+                    cell.declaration.gives == Gives::FIELD_ONLY || meets_at_face(cell) || !region_meets_view(cell, v)) {
                     continue;
                 }
                 for (std::size_t f = 0; f < cell.geometry.faces.size(); ++f) {
@@ -603,8 +580,7 @@ namespace bolt {
                         t.flat.w = {cell.placement.to_world(fg.point(fg.polygon[0])),
                                     cell.placement.to_world(fg.point(fg.polygon[k])),
                                     cell.placement.to_world(fg.point(fg.polygon[k + 1]))};
-                        t.flip = dot(cross(t.flat.w[1] - t.flat.w[0], t.flat.w[2] - t.flat.w[0]),
-                                     outward) < 0.0;
+                        t.flip = dot(cross(t.flat.w[1] - t.flat.w[0], t.flat.w[2] - t.flat.w[0]), outward) < 0.0;
                         faces.push_back(t);
                     }
                 }
@@ -649,8 +625,7 @@ namespace bolt {
                                 if (!(s.sign * denominator > 0.0)) {
                                     continue;
                                 }
-                                distance = std::sqrt(1.0 + a * a * xx + b * b * yy) *
-                                           (s.n0 / denominator);
+                                distance = std::sqrt(1.0 + a * a * xx + b * b * yy) * (s.n0 / denominator);
                             } else {
                                 denominator = s.s0;
                                 const Real tt = (s.n0 - a * s.nx - b * s.ny) / denominator;
@@ -681,18 +656,16 @@ namespace bolt {
             }
             counts->face_points_tested += tested;
             counts->face_points_covered += covered;
-            std::sort(found.begin(), found.end(),
-                      [](const TaggedCrossing& p, const TaggedCrossing& q) {
-                          if (p.point != q.point) {
-                              return p.point < q.point;
-                          }
-                          if (p.crossing.distance != q.crossing.distance) {
-                              return p.crossing.distance < q.crossing.distance;
-                          }
-                          return p.crossing.cell < q.crossing.cell ||
-                                 (p.crossing.cell == q.crossing.cell &&
-                                  p.crossing.face < q.crossing.face);
-                      });
+            std::sort(found.begin(), found.end(), [](const TaggedCrossing& p, const TaggedCrossing& q) {
+                if (p.point != q.point) {
+                    return p.point < q.point;
+                }
+                if (p.crossing.distance != q.crossing.distance) {
+                    return p.crossing.distance < q.crossing.distance;
+                }
+                return p.crossing.cell < q.crossing.cell ||
+                       (p.crossing.cell == q.crossing.cell && p.crossing.face < q.crossing.face);
+            });
             const int n = v.width * v.height;
             std::vector<int> first(static_cast<std::size_t>(n) + 1, 0);
             std::vector<PencilCrossing> list;
@@ -727,11 +700,12 @@ namespace bolt {
         std::shared_ptr<const Shared> shared[2];
     };
 
-    PencilWork::PencilWork() : impl(std::make_unique<Impl>()) {}
+    PencilWork::PencilWork() : impl(std::make_unique<Impl>()) {
+    }
     PencilWork::~PencilWork() = default;
 
-    PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil,
-                            PencilCounts* counts, bool lamp_end, const PencilClip* clip, PencilWork* work) {
+    PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil, PencilCounts* counts, bool lamp_end,
+                            const PencilClip* clip, PencilWork* work) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::RASTER;
@@ -757,8 +731,7 @@ namespace bolt {
                 if (lamp_end ? meets_at_face(cell) : holds_unlent_content(cell)) {
                     unlent.push_back(c);
                 }
-                if (!lends_triangles(cell) || !cell.geometry.has_region() ||
-                    (lamp_end && meets_at_face(cell))) {
+                if (!lends_triangles(cell) || !cell.geometry.has_region() || (lamp_end && meets_at_face(cell))) {
                     continue;
                 }
                 for (const LentTriangle& lt : cell.abilities.triangles) {
@@ -774,8 +747,8 @@ namespace bolt {
                     if (clip != nullptr) {
                         bool beyond = false;
                         for (std::size_t k = 0; k < 3; ++k) {
-                            beyond = beyond || dot(f.w[k] - clip->point, clip->normal) >
-                                                   1e-9 * (1.0 + length(clip->point));
+                            beyond =
+                                beyond || dot(f.w[k] - clip->point, clip->normal) > 1e-9 * (1.0 + length(clip->point));
                         }
                         if (!beyond) {
                             continue;
@@ -807,10 +780,8 @@ namespace bolt {
 
         for (std::size_t w = 0; w < pencil.views.size(); ++w) {
             const PencilView& v = pencil.views[w];
-            map.origin_cell.push_back(
-                v.kind == PencilKind::PERSPECTIVE ? carrier.inside(v.origin) : -1);
-            map.hits.emplace_back(static_cast<std::size_t>(v.width) *
-                                  static_cast<std::size_t>(v.height));
+            map.origin_cell.push_back(v.kind == PencilKind::PERSPECTIVE ? carrier.inside(v.origin) : -1);
+            map.hits.emplace_back(static_cast<std::size_t>(v.width) * static_cast<std::size_t>(v.height));
             map.cells.emplace_back();
             map.cells.back().init(v.width, v.height);
             map.component.emplace_back();
@@ -819,8 +790,7 @@ namespace bolt {
                 active[static_cast<std::size_t>(c)] =
                     carrier.cell(c).geometry.has_region() && region_meets_view(carrier.cell(c), v);
             }
-            rasterise_view(v, flat, active, adjacency, &map.hits[w], &map.cells[w],
-                           &map.component[w], &total);
+            rasterise_view(v, flat, active, adjacency, &map.hits[w], &map.cells[w], &map.component[w], &total);
             if (lamp_end) {
                 map.crossing_first.emplace_back();
                 map.crossing_list.emplace_back();
@@ -841,18 +811,14 @@ namespace bolt {
                 for (int p = 0; p < n; ++p) {
                     const int i = p % v.width, j = p / v.width;
                     const Vec3 o = v.start(i, j), d = v.direction(i, j);
-                    const int holder = v.kind == PencilKind::PERSPECTIVE
-                                           ? map.origin_cell[w]
-                                           : carrier.inside(o);
+                    const int holder = v.kind == PencilKind::PERSPECTIVE ? map.origin_cell[w] : carrier.inside(o);
                     // Even a miss through all unlent cells was dispatched.
                     ++local.merged_lines;
                     PencilHit& best = map.hits[w][static_cast<std::size_t>(p)];
                     for (const int c : unlent) {
-                        const PencilHit h =
-                            meet_in_cell(carrier, c, o, d, c == holder, &local, lamp_end,
-                                         mix64(static_cast<std::uint64_t>(p) ^ mix64(w + 1)));
-                        if (h.kind != PencilHit::Kind::NONE &&
-                            h.distance < best.distance) {
+                        const PencilHit h = meet_in_cell(carrier, c, o, d, c == holder, &local, lamp_end,
+                                                         mix64(static_cast<std::uint64_t>(p) ^ mix64(w + 1)));
+                        if (h.kind != PencilHit::Kind::NONE && h.distance < best.distance) {
                             best = h;
                         }
                     }

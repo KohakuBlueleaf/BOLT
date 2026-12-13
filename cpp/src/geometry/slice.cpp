@@ -20,8 +20,8 @@ namespace bolt {
         }
     }  // namespace
 
-    std::vector<Segment> slice_mesh(const std::vector<Triangle>& triangles, int mesh,
-                                    const PlaneCoords& plane, int side) {
+    std::vector<Segment> slice_mesh(const std::vector<Triangle>& triangles, int mesh, const PlaneCoords& plane,
+                                    int side) {
         const Vec3 n = plane.unit_normal();
         const Real tol = numerics().slice_on_plane * std::max(length(plane.eu), length(plane.ev));
         auto distance = [&](Vec3 p) {
@@ -123,8 +123,7 @@ namespace bolt {
             // every vertex there: no section at +0 or -0.
             Real lo = INFINITY, hi = -INFINITY;
             for (int c = 0; c < 8; ++c) {
-                const Vec3 p{(c & 1) ? index.hi[k].x : index.lo[k].x,
-                             (c & 2) ? index.hi[k].y : index.lo[k].y,
+                const Vec3 p{(c & 1) ? index.hi[k].x : index.lo[k].x, (c & 2) ? index.hi[k].y : index.lo[k].y,
                              (c & 4) ? index.hi[k].z : index.lo[k].z};
                 const Real d = dot(p - plane.origin, n);
                 lo = std::min(lo, d);

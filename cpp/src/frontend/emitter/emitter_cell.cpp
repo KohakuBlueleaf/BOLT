@@ -25,9 +25,8 @@ namespace bolt {
                 Block block;
                 block.from = {SetKind::IN, 0};
                 block.to = {SetKind::OUT, 0};
-                block.payload = make_sparse_block(
-                    {}, {}, {},
-                    std::vector<int>(static_cast<std::size_t>(e.in_count()), 0), 1);
+                block.payload =
+                    make_sparse_block({}, {}, {}, std::vector<int>(static_cast<std::size_t>(e.in_count()), 0), 1);
                 part.blocks.push_back(std::move(block));
                 return part;
             };
@@ -42,8 +41,7 @@ namespace bolt {
 
         // The point of a face at the face coordinates, as 3D vertices of a polygon
         // counter-clockwise about the face's normal.
-        std::vector<Vec3> vertices_about_normal(const FaceGeometry& f,
-                                                const Polygon& p) {
+        std::vector<Vec3> vertices_about_normal(const FaceGeometry& f, const Polygon& p) {
             std::vector<Vec3> v;
             for (std::size_t i = 0; i < p.size(); ++i) {
                 v.push_back(f.point(p[f.hand > 0 ? i : p.size() - 1 - i]));
@@ -54,17 +52,14 @@ namespace bolt {
         void box_of(const std::vector<Vec3>& v, Vec3* lo, Vec3* hi) {
             *lo = *hi = v[0];
             for (const Vec3& p : v) {
-                *lo = {std::min(lo->x, p.x), std::min(lo->y, p.y),
-                       std::min(lo->z, p.z)};
-                *hi = {std::max(hi->x, p.x), std::max(hi->y, p.y),
-                       std::max(hi->z, p.z)};
+                *lo = {std::min(lo->x, p.x), std::min(lo->y, p.y), std::min(lo->z, p.z)};
+                *hi = {std::max(hi->x, p.x), std::max(hi->y, p.y), std::max(hi->z, p.z)};
             }
         }
 
     }  // namespace
 
-    EmitterCell EmitterCell::face(const Region& region, int n, int K, int face,
-                                  const Polygon& part_in, Colour Le) {
+    EmitterCell EmitterCell::face(const Region& region, int n, int K, int face, const Polygon& part_in, Colour Le) {
         const RegionCell rc = region_cell(region, n, K);
         if (face < 0 || face >= static_cast<int>(rc.geometry.faces.size())) {
             throw std::invalid_argument("emitter: the face is out of range");
@@ -73,9 +68,7 @@ namespace bolt {
             throw std::invalid_argument("emitter: a negative radiance");
         }
         const FaceGeometry& fg = rc.geometry.faces[static_cast<std::size_t>(face)];
-        Polygon part = part_in.empty() ? fg.polygon
-                                       : intersect_convex(counter_clockwise(part_in),
-                                                          fg.polygon);
+        Polygon part = part_in.empty() ? fg.polygon : intersect_convex(counter_clockwise(part_in), fg.polygon);
         const Real A = area(part) * fg.scale();
         if (!(A > 0.0)) {
             throw std::invalid_argument("emitter: the emitting part has no area in the "
@@ -103,11 +96,9 @@ namespace bolt {
 
         // Rays: a line that enters the face at a point of the part meets the emission
         // (the body is black: every other line ends).
-        c.rays.answer = [geometry, face, part, Le, A, normal](const Line& line,
-                                                              Receiver&) {
+        c.rays.answer = [geometry, face, part, Le, A, normal](const Line& line, Receiver&) {
             const FaceGeometry& f = geometry->faces[static_cast<std::size_t>(face)];
-            if (line.start == Line::Start::ENTER && line.face == face &&
-                inside_margin(part, line.st) >= 0.0) {
+            if (line.start == Line::Start::ENTER && line.face == face && inside_margin(part, line.st) >= 0.0) {
                 Answer a;
                 a.kind = Answer::Kind::EMIT;
                 a.distance = 0.0;
@@ -124,8 +115,7 @@ namespace bolt {
         c.rays.transmit = [geometry](const LineSegment& s) {
             return crosses_interior(*geometry, s) ? Colour{} : Colour{1.0, 1.0, 1.0};
         };
-        c.source.emit = [geometry, face, part, frame, power](int, int of, Vec2 u,
-                                                              Vec2 v) {
+        c.source.emit = [geometry, face, part, frame, power](int, int of, Vec2 u, Vec2 v) {
             const FaceGeometry& f = geometry->faces[static_cast<std::size_t>(face)];
             Line l;
             l.start = Line::Start::INSIDE;
@@ -172,8 +162,7 @@ namespace bolt {
                 }
                 covered *= f.scale();
                 for (int k = 0; k < e.out_group[p].count; ++k) {
-                    v.values[static_cast<std::size_t>(e.out_group[p].first + k)] =
-                        (covered * mu) * Le;
+                    v.values[static_cast<std::size_t>(e.out_group[p].first + k)] = (covered * mu) * Le;
                 }
             }
             return std::vector<SourceVector>{v};
@@ -185,8 +174,7 @@ namespace bolt {
         return out;
     }
 
-    EmitterCell EmitterCell::volume(const Region& region, int n, int K, Colour j,
-                                    int form_side) {
+    EmitterCell EmitterCell::volume(const Region& region, int n, int K, Colour j, int form_side) {
         if (form_side < 1) {
             throw std::invalid_argument("emitter: the field form's lattice is a count "
                                         "of 1 or more");
@@ -224,10 +212,8 @@ namespace bolt {
         centre = (1.0 / static_cast<Real>(all.size())) * centre;
         for (const FaceGeometry& f : geometry->faces) {
             for (std::size_t k = 1; k + 1 < f.polygon.size(); ++k) {
-                const Tetra t{centre, f.point(f.polygon[0]), f.point(f.polygon[k]),
-                              f.point(f.polygon[k + 1])};
-                const Real v = std::abs(dot(t.b - t.a,
-                                            cross(t.c - t.a, t.d - t.a))) / 6.0;
+                const Tetra t{centre, f.point(f.polygon[0]), f.point(f.polygon[k]), f.point(f.polygon[k + 1])};
+                const Real v = std::abs(dot(t.b - t.a, cross(t.c - t.a, t.d - t.a))) / 6.0;
                 tetras.push_back(t);
                 cumulative.push_back(cumulative.back() + v);
             }
@@ -252,8 +238,7 @@ namespace bolt {
             }
             // Light of other sources that enters is absorbed; the lines of the cell's
             // own emission (they start inside, carrying light) pass out untouched.
-            if (line.start == Line::Start::INSIDE
-                && line.carries == Line::Carries::LIGHT) {
+            if (line.start == Line::Start::INSIDE && line.carries == Line::Carries::LIGHT) {
                 return pass_to_exit(*geometry, o, line.direction, line.weight, 0.0);
             }
             RayExit x;
@@ -266,9 +251,7 @@ namespace bolt {
             a.point = o;
             a.radiance = (std::max<Real>(0.0, x.distance)) * (line.weight * j);
             a.cosine = line.start == Line::Start::ENTER
-                           ? -dot(line.direction,
-                                  geometry->faces[static_cast<std::size_t>(line.face)]
-                                      .normal())
+                           ? -dot(line.direction, geometry->faces[static_cast<std::size_t>(line.face)].normal())
                            : 1.0;
             a.density = 1.0 / surface;
             return a;
@@ -281,16 +264,12 @@ namespace bolt {
         // rescaled u.x and u.y; the third from a hash of the pair numbers, which the
         // type's two pairs cannot place), the direction uniform on the sphere.
         c.source.emit = [tetras, cumulative, V, power](int, int of, Vec2 u, Vec2 v) {
-            const auto above = std::upper_bound(cumulative.begin(), cumulative.end(),
-                                                Real(u.x * V));
+            const auto above = std::upper_bound(cumulative.begin(), cumulative.end(), Real(u.x * V));
             const std::size_t k = std::min<std::size_t>(
                 tetras.size() - 1,
-                static_cast<std::size_t>(
-                    std::max<std::ptrdiff_t>(0, above - cumulative.begin() - 1)));
+                static_cast<std::size_t>(std::max<std::ptrdiff_t>(0, above - cumulative.begin() - 1)));
             const Real width = cumulative[k + 1] - cumulative[k];
-            Real s = width > 0.0
-                    ? std::clamp<Real>((u.x * V - cumulative[k]) / width, 0.0, 1.0)
-                                 : Real(0.0);
+            Real s = width > 0.0 ? std::clamp<Real>((u.x * V - cumulative[k]) / width, 0.0, 1.0) : Real(0.0);
             Real t = u.y;
             Real w = keyed_uniform(pack_real(u.x), pack_real(u.y), pack_real(v.x), 3);
             // Folding of the unit cube onto the tetrahedron.
@@ -337,8 +316,7 @@ namespace bolt {
                 }
                 before += face_area[f];
             }
-            const Real r = std::clamp<Real>((target - before) / face_area[pick], 0.0,
-                                            1.0);
+            const Real r = std::clamp<Real>((target - before) / face_area[pick], 0.0, 1.0);
             const FaceGeometry& g = geometry->faces[pick];
             const Vec3 y = g.point(sample_polygon(g.polygon, {r, u.y}));
             t.point = y;
@@ -367,26 +345,21 @@ namespace bolt {
             v.arrival_class = 0;
             v.values.assign(static_cast<std::size_t>(e.out_count()), Colour{});
             for (std::size_t p = 0; p < e.pieces.size(); ++p) {
-                const FaceGeometry& f =
-                    geometry->faces[static_cast<std::size_t>(e.pieces[p].face)];
+                const FaceGeometry& f = geometry->faces[static_cast<std::size_t>(e.pieces[p].face)];
                 const Frame frame = f.frame();
                 for (const Polygon& poly : e.pieces[p].polygons) {
-                    const Real weight = area(poly)
-                            * f.scale() / static_cast<Real>(m * m);
+                    const Real weight = area(poly) * f.scale() / static_cast<Real>(m * m);
                     for (int a = 0; a < m; ++a) {
                         for (int b = 0; b < m; ++b) {
-                            const Vec2 st = sample_polygon(
-                                poly, {Real((a + 0.5) / m), Real((b + 0.5) / m)});
+                            const Vec2 st = sample_polygon(poly, {Real((a + 0.5) / m), Real((b + 0.5) / m)});
                             const Vec3 y = f.point(st);
                             for (int k = 0; k < e.out_group[p].count; ++k) {
                                 Real chords = 0.0;
                                 for (int c = 0; c < m; ++c) {
                                     for (int d = 0; d < m; ++d) {
-                                        const Vec2 sq{
-                                            Real((k % K + (c + 0.5) / m) / K),
-                                            Real((k / K + (d + 0.5) / m) / K)};
-                                        const Vec3 w = face_square_direction(frame, sq,
-                                                true);
+                                        const Vec2 sq{Real((k % K + (c + 0.5) / m) / K),
+                                                      Real((k / K + (d + 0.5) / m) / K)};
+                                        const Vec3 w = face_square_direction(frame, sq, true);
                                         RayExit x;
                                         if (ray_exit(*geometry, y, -1.0 * w, x)) {
                                             chords += std::max<Real>(0.0, x.distance);
@@ -394,10 +367,8 @@ namespace bolt {
                                     }
                                 }
                                 const Real mu = PI / static_cast<Real>(K * K);
-                                Colour& out = v.values[static_cast<std::size_t>(
-                                    e.out_group[p].first + k)];
-                                out = out + (weight * mu
-                                             * chords / static_cast<Real>(m * m)) * j;
+                                Colour& out = v.values[static_cast<std::size_t>(e.out_group[p].first + k)];
+                                out = out + (weight * mu * chords / static_cast<Real>(m * m)) * j;
                             }
                         }
                     }

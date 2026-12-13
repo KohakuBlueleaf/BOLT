@@ -85,12 +85,12 @@ namespace bolt {
 
     // One camera sample: the pixel (i, j)'s estimate of its radiance (sample s); the
     // ledger gets the weight's fate.
-    Colour carry_sample(const Carrier& carrier, const CarryCamera& camera, int i, int j,
-                        int s, const WalkOptions& options, Ledger* ledger);
+    Colour carry_sample(const Carrier& carrier, const CarryCamera& camera, int i, int j, int s,
+                        const WalkOptions& options, Ledger* ledger);
 
     // The picture: `samples` samples a pixel through the centre of each, parallel over
     // pixels.
-    CarryPicture carry_render(const Carrier& carrier, const CarryCamera& camera,
-                              int samples, const WalkOptions& options);
+    CarryPicture carry_render(const Carrier& carrier, const CarryCamera& camera, int samples,
+                              const WalkOptions& options);
 
 }  // namespace bolt

@@ -25,16 +25,13 @@ namespace bolt {
             Real running = 0.0;
             for (std::size_t i = 0; i < pieces.size(); ++i) {
                 const Material& m = scene.materials[static_cast<std::size_t>(pieces[i].material)];
-                if (!(channel_sum(m.emitted) > 0.0) ||
-                    surface_kind(m) != SurfaceKind::LAMBERT) {
+                if (!(channel_sum(m.emitted) > 0.0) || surface_kind(m) != SurfaceKind::LAMBERT) {
                     continue;
                 }
                 Emitter e;
                 e.piece = static_cast<int>(i);
                 if (m.opacity.partial()) {
-                    e.cover = [fn = content.cover_function(), pc = pieces[i]](Vec3 p) {
-                        return fn(pc, p);
-                    };
+                    e.cover = [fn = content.cover_function(), pc = pieces[i]](Vec3 p) { return fn(pc, p); };
                 }
                 e.pc = pieces[i];
                 e.radiance = m.emitted;
@@ -47,8 +44,7 @@ namespace bolt {
                 // A two-sided triangle emits from both sides (a surface in a face looks out
                 // of its region on one side only: the back belongs to the cell across).
                 const bool both = pieces[i].triangle >= 0 &&
-                                  scene.triangles[static_cast<std::size_t>(pieces[i].triangle)]
-                                      .two_sided &&
+                                  scene.triangles[static_cast<std::size_t>(pieces[i].triangle)].two_sided &&
                                   pieces[i].face < 0;
                 if (both) {
                     Emitter b = e;
@@ -67,11 +63,9 @@ namespace bolt {
         }
 
         int EmitterSet::pick(Real x, Real* within) const {
-            const std::size_t i = static_cast<std::size_t>(
-                std::min<std::ptrdiff_t>(
-                    std::upper_bound(cumulative_.begin(), cumulative_.end(), x) -
-                        cumulative_.begin(),
-                    static_cast<std::ptrdiff_t>(list_.size()) - 1));
+            const std::size_t i = static_cast<std::size_t>(std::min<std::ptrdiff_t>(
+                std::upper_bound(cumulative_.begin(), cumulative_.end(), x) - cumulative_.begin(),
+                static_cast<std::ptrdiff_t>(list_.size()) - 1));
             const Real lo = i == 0 ? Real(0.0) : cumulative_[i - 1];
             *within = (x - lo) / (cumulative_[i] - lo);
             return static_cast<int>(i);

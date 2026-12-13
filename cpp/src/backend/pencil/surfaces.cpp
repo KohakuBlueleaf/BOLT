@@ -33,8 +33,8 @@ namespace bolt {
 
         int find(std::vector<int>& parent, int x) {
             while (parent[static_cast<std::size_t>(x)] != x) {
-                parent[static_cast<std::size_t>(x)] = parent[static_cast<std::size_t>(
-                    parent[static_cast<std::size_t>(x)])];
+                parent[static_cast<std::size_t>(x)] =
+                    parent[static_cast<std::size_t>(parent[static_cast<std::size_t>(x)])];
                 x = parent[static_cast<std::size_t>(x)];
             }
             return x;
@@ -68,17 +68,14 @@ namespace bolt {
         std::size_t i = 0;
         while (i < edges.size()) {
             std::size_t j = i + 1;
-            while (j < edges.size() && same(edges[j].lo, edges[i].lo) &&
-                   same(edges[j].hi, edges[i].hi)) {
+            while (j < edges.size() && same(edges[j].lo, edges[i].lo) && same(edges[j].hi, edges[i].hi)) {
                 ++j;
             }
             if (j - i == 2 && edges[i].forward != edges[i + 1].forward) {
                 const DirectedEdge& p = edges[i];
                 const DirectedEdge& q = edges[i + 1];
-                out.neighbour[static_cast<std::size_t>(p.triangle)]
-                             [static_cast<std::size_t>(p.edge)] = q.triangle;
-                out.neighbour[static_cast<std::size_t>(q.triangle)]
-                             [static_cast<std::size_t>(q.edge)] = p.triangle;
+                out.neighbour[static_cast<std::size_t>(p.triangle)][static_cast<std::size_t>(p.edge)] = q.triangle;
+                out.neighbour[static_cast<std::size_t>(q.triangle)][static_cast<std::size_t>(q.edge)] = p.triangle;
                 out.shared += 2;
             }
             i = j;
@@ -86,8 +83,7 @@ namespace bolt {
         return out;
     }
 
-    std::vector<int> components(const Adjacency& adjacency,
-                                const std::vector<signed char>& facing,
+    std::vector<int> components(const Adjacency& adjacency, const std::vector<signed char>& facing,
                                 std::vector<std::uint8_t>* cut, long* count) {
         const std::size_t n = adjacency.neighbour.size();
         std::vector<int> parent(n);
@@ -98,8 +94,7 @@ namespace bolt {
         for (std::size_t t = 0; t < n; ++t) {
             for (int k = 0; k < 3; ++k) {
                 const int m = adjacency.neighbour[t][static_cast<std::size_t>(k)];
-                const bool smooth = facing[t] != 0 && m >= 0 &&
-                                    facing[static_cast<std::size_t>(m)] == facing[t];
+                const bool smooth = facing[t] != 0 && m >= 0 && facing[static_cast<std::size_t>(m)] == facing[t];
                 if (!smooth) {
                     (*cut)[t] = static_cast<std::uint8_t>((*cut)[t] | (1u << k));
                 } else if (static_cast<std::size_t>(m) > t) {
@@ -107,8 +102,7 @@ namespace bolt {
                     // component is its least triangle.
                     int a = find(parent, static_cast<int>(t)), b = find(parent, m);
                     if (a != b) {
-                        parent[static_cast<std::size_t>(std::max(a, b))] =
-                            std::min(a, b);
+                        parent[static_cast<std::size_t>(std::max(a, b))] = std::min(a, b);
                     }
                 }
             }

@@ -6,9 +6,9 @@
 //        std::domain_error, std::runtime_error or one of their kin: a scene that is not legal, a file that is missing);
 //     4  `PROGRAM: failed: <what>`: another std::exception (a logic error that is not an argument's, any other
 //        exception), and a std::bad_alloc as "out of memory under the memory limit".
-// An exception that leaves an OpenMP region cannot be caught outside it and reaches std::terminate: the entry's terminate
-// handler says the same sentence and returns the same code. The sentence names the stage the program was in (the last `begin:` line of progress.hpp) if it said one. Nothing
-// else catches an exception. Header only.
+// An exception that leaves an OpenMP region cannot be caught outside it and reaches std::terminate: the entry's
+// terminate handler says the same sentence and returns the same code. The sentence names the stage the program was in
+// (the last `begin:` line of progress.hpp) if it said one. Nothing else catches an exception. Header only.
 #pragma once
 
 #include <cstdio>

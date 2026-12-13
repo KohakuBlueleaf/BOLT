@@ -33,8 +33,7 @@ namespace bolt {
         c.right = normalize(side);
         c.up = cross(c.right, c.forward);
         c.tan_half_x = std::tan(0.5 * fov_x_degrees * PI / 180.0);
-        c.tan_half_y =
-            c.tan_half_x * static_cast<Real>(height) / static_cast<Real>(width);
+        c.tan_half_y = c.tan_half_x * static_cast<Real>(height) / static_cast<Real>(width);
         c.width = width;
         c.height = height;
         return c;
@@ -63,17 +62,14 @@ namespace bolt {
         // Rings 1 .. n_lat - 1 of latitude, the poles apart, exactly at c -+ r y.
         auto ring = [&](int i, int j) {
             const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
-            return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th),
-                            -r * std::sin(th) * std::sin(ph)};
+            return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th), -r * std::sin(th) * std::sin(ph)};
         };
         const Vec3 top = c + Vec3{0.0, r, 0.0}, bottom = c - Vec3{0.0, r, 0.0};
         for (int j = 0; j < n_lon; ++j) {
             s.triangles.push_back({{top, ring(1, j), ring(1, j + 1)}, m, false, 0});
-            s.triangles.push_back(
-                {{bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, m, false, 0});
+            s.triangles.push_back({{bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, m, false, 0});
             for (int i = 1; i < n_lat - 1; ++i) {
-                const Vec3 a = ring(i, j), b = ring(i, j + 1), cc = ring(i + 1, j + 1),
-                           d = ring(i + 1, j);
+                const Vec3 a = ring(i, j), b = ring(i, j + 1), cc = ring(i + 1, j + 1), d = ring(i + 1, j);
                 s.triangles.push_back({{a, d, cc}, m, false, 0});
                 s.triangles.push_back({{a, cc, b}, m, false, 0});
             }
@@ -104,8 +100,7 @@ namespace bolt {
         add_room_slabs(s, W, H, d);
         s.regions.push_back(box_region("mid_left", {0.0, 0.0, zw}, {door_x0, H, zw1}));
         s.regions.push_back(box_region("mid_right", {door_x1, 0.0, zw}, {W, H, zw1}));
-        s.regions.push_back(
-            box_region("mid_lintel", {door_x0, door_h, zw}, {door_x1, H, zw1}));
+        s.regions.push_back(box_region("mid_lintel", {door_x0, door_h, zw}, {door_x1, H, zw1}));
         add_floor_and_walls(s, W, H, d, m);
         add_ceiling(s, W, H, d, m.ceiling, 1.5, 2.5, 1.5, 2.5);
         add_panel(s, H, 1.5, 2.5, 1.5, 2.5);
@@ -113,14 +108,12 @@ namespace bolt {
         for (const auto& [z, front] : {std::pair{zw, -1.0 * Z}, std::pair{zw1, Z}}) {
             add_quad(s, {0.0, 0.0, z}, door_x0 * X, H * Y, front, wall);
             add_quad(s, {door_x1, 0.0, z}, (W - door_x1) * X, H * Y, front, wall);
-            add_quad(s, {door_x0, door_h, z}, (door_x1 - door_x0) * X, (H - door_h) * Y,
-                     front, wall);
+            add_quad(s, {door_x0, door_h, z}, (door_x1 - door_x0) * X, (H - door_h) * Y, front, wall);
         }
         // The door's jambs and the lintel's underside.
         add_quad(s, {door_x0, 0.0, zw}, door_h * Y, T * Z, X, wall);
         add_quad(s, {door_x1, 0.0, zw}, door_h * Y, T * Z, -1.0 * X, wall);
-        add_quad(s, {door_x0, door_h, zw}, (door_x1 - door_x0) * X, T * Z, -1.0 * Y,
-                 wall);
+        add_quad(s, {door_x0, door_h, zw}, (door_x1 - door_x0) * X, T * Z, -1.0 * Y, wall);
         s.camera = look_at({2.6, 1.5, 8.05}, {1.8, 1.0, 0.0}, 70.0, width, height);
         return s;
     }
@@ -140,8 +133,7 @@ namespace bolt {
         s.regions.push_back(box_region("wall_b", {2.1, lo.y, lo.z}, hi));
         const Real a = 30.0 * PI / 180.0;
         const Vec3 u{std::cos(a), 0.0, -std::sin(a)}, w{std::sin(a), 0.0, std::cos(a)};
-        add_box(s, "turned_box", {2.6, 0.45, 1.6}, {u, Y, w}, {0.45, 0.45, 0.45}, box,
-                1);
+        add_box(s, "turned_box", {2.6, 0.45, 1.6}, {u, Y, w}, {0.45, 0.45, 0.45}, box, 1);
         s.camera = look_at({2.0, 1.9, 4.85}, {2.0, 0.6, 1.0}, 70.0, width, height);
         return s;
     }

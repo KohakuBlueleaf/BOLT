@@ -69,8 +69,7 @@ namespace bolt {
     // True for a tracer that holds surfaces of the glTF model: it answers scatter,
     // respond and light_pdf (the control; the cells' contract does not yet).
     template <class Tracer>
-    constexpr bool has_law = requires(const Tracer& t, const PathEvent& e, Vec3 v,
-                                      ScatterKey k) {
+    constexpr bool has_law = requires(const Tracer& t, const PathEvent& e, Vec3 v, ScatterKey k) {
         t.scatter(e, v, k);
         t.respond(e, v, v);
         t.light_pdf(e, v);
@@ -79,8 +78,8 @@ namespace bolt {
     // True for a tracer whose lines take the branch of a smooth dielectric by a keyed
     // number (13.2): trace_from(event, d, depth, branch). The control does.
     template <class Tracer>
-    constexpr bool has_branch = requires(const Tracer& t, const PathEvent& e, Vec3 v,
-                                         Real r) { t.trace_from(e, v, r, r); };
+    constexpr bool has_branch =
+        requires(const Tracer& t, const PathEvent& e, Vec3 v, Real r) { t.trace_from(e, v, r, r); };
 
     // True for a tracer that reads the lamps with no geometry and the sky map
     // (docs/implementation.md 1.3): lamps() gives their connections and what a line that
@@ -157,12 +156,10 @@ namespace bolt {
     // the optical depth -ln(1 - u) keyed by its event and the purpose flight
     // (docs/implementation.md 13); a shadow line carries the transmittance it met.
     template <class Tracer>
-    Colour estimate_path(const Tracer& tr, const Camera& cam, int i, int j, int s,
-                         PathStats& stats, Direct direct = Direct::NEXT_EVENT,
-                         int cut_events = 0, Count count = Count::ALL) {
+    Colour estimate_path(const Tracer& tr, const Camera& cam, int i, int j, int s, PathStats& stats,
+                         Direct direct = Direct::NEXT_EVENT, int cut_events = 0, Count count = Count::ALL) {
         const std::uint64_t stream =
-            static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) +
-            static_cast<std::uint64_t>(i);
+            static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) + static_cast<std::uint64_t>(i);
         const std::uint64_t sample = static_cast<std::uint64_t>(s);
         auto u = [&](int event, Purpose p) {
             return keyed_uniform(stream, sample, static_cast<std::uint64_t>(event), p);
@@ -204,9 +201,7 @@ namespace bolt {
         };
         const Real area = tr.total_light_area();
         const int cut = cut_events > 0 ? cut_events : tr.cut();
-        auto flight = [&](int event) {
-            return flight_depth(u(event, PURPOSE_FLIGHT));
-        };
+        auto flight = [&](int event) { return flight_depth(u(event, PURPOSE_FLIGHT)); };
         // The line leaving `from` along d for event number `event`: its keyed numbers
         // are the flight's and, for a tracer that has them, the branch's.
         auto follow = [&](const PathEvent& from, Vec3 d, int event) {
@@ -265,8 +260,7 @@ namespace bolt {
             // surface since the last smoothing event, or in the walk's own form.
             const bool family =
                 k == 1 && ps.sharp > 0 &&
-                (count == Count::WITHOUT_FAMILY ||
-                 (count == Count::WITHOUT_FAMILY_DIRECT && camera_sharp == 0));
+                (count == Count::WITHOUT_FAMILY || (count == Count::WITHOUT_FAMILY_DIRECT && camera_sharp == 0));
             if ((k == 0 || ps.sharp > 0 || direct == Direct::WALK) && !family) {
                 L = L + weight * at.emitted;
             } else if (combined && ps.sharp == 0) {
@@ -279,9 +273,8 @@ namespace bolt {
             if (direct != Direct::WALK && area > 0.0) {
                 // A point uniform in the solid angle its emitter subtends at the event:
                 // it carries Le cos solid angle / P(emitter), bounded however near (7).
-                const LightPoint lp = tr.light(
-                    u(k, PURPOSE_EMITTER),
-                    {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)}, at.point);
+                const LightPoint lp =
+                    tr.light(u(k, PURPOSE_EMITTER), {u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)}, at.point);
                 if (lp.weight > 0.0) {
                     const Vec3 wn = lp.direction;
                     // Lambert: pi times the event's density toward wn (a surface's
@@ -307,17 +300,14 @@ namespace bolt {
                         }();
                         if (tr.is(shadow, lp)) {
                             if (lambert) {
-                                L = L + (cos_p * lp.weight / PI * weight) *
-                                            (at.rho * lp.emitted) * shadow.passage.weight;
+                                L = L +
+                                    (cos_p * lp.weight / PI * weight) * (at.rho * lp.emitted) * shadow.passage.weight;
                             } else {
                                 // With the walk's line combined by the power heuristic
                                 // (13.1).
                                 const Real pl = 1.0 / lp.weight;
-                                const Real w = direct == Direct::NEXT_EVENT
-                                                   ? pl * pl / (pl * pl + r.pdf * r.pdf)
-                                                   : 1.0;
-                                L = L + (cos_p * lp.weight * w * weight) *
-                                            (r.f * lp.emitted) * shadow.passage.weight;
+                                const Real w = direct == Direct::NEXT_EVENT ? pl * pl / (pl * pl + r.pdf * r.pdf) : 1.0;
+                                L = L + (cos_p * lp.weight * w * weight) * (r.f * lp.emitted) * shadow.passage.weight;
                             }
                         }
                     }
@@ -332,8 +322,11 @@ namespace bolt {
                     if (!delta && direct == Direct::WALK) {
                         continue;
                     }
-                    const std::uint64_t slot = (static_cast<std::uint64_t>(l + 1) << 32) | static_cast<std::uint64_t>(k);
-                    const auto ld = lamps.toward(l, at.point, Vec2{keyed_uniform(stream, sample, slot, PURPOSE_EMITTER_U), keyed_uniform(stream, sample, slot, PURPOSE_EMITTER_V)});
+                    const std::uint64_t slot =
+                        (static_cast<std::uint64_t>(l + 1) << 32) | static_cast<std::uint64_t>(k);
+                    const auto ld = lamps.toward(l, at.point,
+                                                 Vec2{keyed_uniform(stream, sample, slot, PURPOSE_EMITTER_U),
+                                                      keyed_uniform(stream, sample, slot, PURPOSE_EMITTER_V)});
                     if (!(ld.value.x > 0.0 || ld.value.y > 0.0 || ld.value.z > 0.0)) {
                         continue;
                     }
@@ -356,7 +349,9 @@ namespace bolt {
                     if (lambert) {
                         L = L + (cos_p / PI * weight) * (at.rho * ld.value) * seen;
                     } else {
-                        const Real w = !delta && direct == Direct::NEXT_EVENT ? ld.pdf * ld.pdf / (ld.pdf * ld.pdf + r.pdf * r.pdf) : Real(1.0);
+                        const Real w = !delta && direct == Direct::NEXT_EVENT
+                                           ? ld.pdf * ld.pdf / (ld.pdf * ld.pdf + r.pdf * r.pdf)
+                                           : Real(1.0);
                         L = L + (cos_p * w * weight) * (r.f * ld.value) * seen;
                     }
                 }
@@ -370,17 +365,14 @@ namespace bolt {
                     stats.cut += std::max({weight.x, weight.y, weight.z});
                     return L;
                 }
-                const Vec3 d =
-                    tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
+                const Vec3 d = tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
                 combined = false;
                 ev = follow(ev, d, k + 1);
                 continue;
             }
             if constexpr (has_law<Tracer>) {
-                const Scatter sc = tr.scatter(
-                    ev, wo,
-                    {u(k, PURPOSE_LOBE),
-                     {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)}});
+                const Scatter sc =
+                    tr.scatter(ev, wo, {u(k, PURPOSE_LOBE), {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)}});
                 if (!(sc.pdf > 0.0)) {
                     return L;
                 }
@@ -400,8 +392,7 @@ namespace bolt {
                     if (combined) {
                         const PathEvent last = follow(ev, sc.direction, k + 1);
                         if (last.kind == PathEvent::SURFACE && last.passage.sharp == 0) {
-                            L = L + (combined_weight(last) * weight) *
-                                        last.surface.emitted;
+                            L = L + (combined_weight(last) * weight) * last.surface.emitted;
                         }
                         if constexpr (has_lamps<Tracer>) {
                             // The same for the sky and the discs the line finds (1.3).
@@ -412,7 +403,8 @@ namespace bolt {
                                         continue;
                                     }
                                     const Real pl = lamps.pdf(l, last.along);
-                                    L = L + (walk_pdf * walk_pdf / (walk_pdf * walk_pdf + pl * pl) * weight) * lamps.radiance(l, last.along);
+                                    L = L + (walk_pdf * walk_pdf / (walk_pdf * walk_pdf + pl * pl) * weight) *
+                                                lamps.radiance(l, last.along);
                                 }
                             }
                         }
@@ -438,9 +430,8 @@ namespace bolt {
     // samples' keys are first_sample .. first_sample + samples - 1): batches of one picture
     // with other first samples are independent and add up.
     template <class Tracer>
-    Rendering render(const Tracer& tr, const Camera& cam, int samples,
-                     Direct direct = Direct::NEXT_EVENT, int cut_events = 0,
-                     Count count = Count::ALL, std::atomic<long>* pixels_done = nullptr,
+    Rendering render(const Tracer& tr, const Camera& cam, int samples, Direct direct = Direct::NEXT_EVENT,
+                     int cut_events = 0, Count count = Count::ALL, std::atomic<long>* pixels_done = nullptr,
                      int first_sample = 0) {
         Rendering out;
         out.width = cam.width;
@@ -457,20 +448,16 @@ namespace bolt {
                 const int i = p % cam.width, j = p / cam.width;
                 Colour sum{}, sq{};
                 for (int s = 0; s < samples; ++s) {
-                    const Colour c = estimate_path(tr, cam, i, j, first_sample + s, local, direct,
-                                                   cut_events, count);
+                    const Colour c = estimate_path(tr, cam, i, j, first_sample + s, local, direct, cut_events, count);
                     sum = sum + c;
                     sq = sq + c * c;
                 }
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;
                     const Real var =
-                        samples > 1 ? std::max<Real>(0.0, (sq[ch] / samples - m * m)) *
-                                          samples / (samples - 1)
-                                    : 0.0;
+                        samples > 1 ? std::max<Real>(0.0, (sq[ch] / samples - m * m)) * samples / (samples - 1) : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
-                    out.error[static_cast<std::size_t>(3 * p + ch)] =
-                        std::sqrt(var / samples);
+                    out.error[static_cast<std::size_t>(3 * p + ch)] = std::sqrt(var / samples);
                 }
                 if (pixels_done != nullptr) {
                     pixels_done->fetch_add(1, std::memory_order_relaxed);

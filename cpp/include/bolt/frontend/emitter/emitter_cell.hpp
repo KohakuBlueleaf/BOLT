@@ -30,8 +30,7 @@ namespace bolt {
         // emitter: power pi L A, the cosine law); everything else of the cell is black.
         // Throws std::invalid_argument for a face out of range, a part with no area
         // inside the face or a negative radiance.
-        static EmitterCell face(const Region& region, int n, int K, int face,
-                                const Polygon& part, Colour radiance);
+        static EmitterCell face(const Region& region, int n, int K, int face, const Polygon& part, Colour radiance);
 
         // A volume emitter: a black body that emits uniformly in its volume, j (power
         // per volume, per steradian; a channel each) at every point, isotropically. The
@@ -42,8 +41,7 @@ namespace bolt {
         // form_side: the lattice of the field form's integral, form_side^2 points of a
         // piece by form_side^2 directions of a square (a count of 1 or more, no
         // default).
-        static EmitterCell volume(const Region& region, int n, int K, Colour j,
-                                  int form_side);
+        static EmitterCell volume(const Region& region, int n, int K, Colour j, int form_side);
 
         // The unified cell: the region, ability SOURCE_ONLY (and ANALYTIC_SOURCE for
         // the surface emitter), the ray part (EMIT, black transmit), the source, a zero

@@ -29,36 +29,33 @@ int main(int argc, char** argv) {
             for (int j = 1; j < argc; ++j) {
                 line += j == k || (j == 1 && first == 2) ? "" : std::string(" ") + argv[j];
             }
-            std::fprintf(stderr, "%s: --dtype= is taken only as the first argument, so that it is not "
-                                 "ignored: %s\n",
+            std::fprintf(stderr,
+                         "%s: --dtype= is taken only as the first argument, so that it is not "
+                         "ignored: %s\n",
                          BOLT_APP_NAME, line.c_str());
             return 2;
         }
         rest.push_back(argv[k]);
     }
     if (dtype != "fp64" && dtype != "fp32") {
-        std::fprintf(stderr, "%s: --dtype=%s is not a type; the types are fp64 and fp32\n",
-                     BOLT_APP_NAME, dtype.c_str());
+        std::fprintf(stderr, "%s: --dtype=%s is not a type; the types are fp64 and fp32\n", BOLT_APP_NAME,
+                     dtype.c_str());
         return 2;
     }
     std::error_code ec;
     const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", ec);
     if (ec) {
-        std::fprintf(stderr, "%s: cannot find its own path: %s\n", BOLT_APP_NAME,
-                     ec.message().c_str());
+        std::fprintf(stderr, "%s: cannot find its own path: %s\n", BOLT_APP_NAME, ec.message().c_str());
         return 2;
     }
-    const std::string sibling =
-        (self.parent_path() / (std::string(BOLT_APP_NAME) + "." + dtype)).string();
+    const std::string sibling = (self.parent_path() / (std::string(BOLT_APP_NAME) + "." + dtype)).string();
     if (!std::filesystem::exists(sibling)) {
-        std::fprintf(stderr, "%s: there is no %s build of this program (yet)\n",
-                     BOLT_APP_NAME, dtype.c_str());
+        std::fprintf(stderr, "%s: there is no %s build of this program (yet)\n", BOLT_APP_NAME, dtype.c_str());
         return 2;
     }
     rest[0] = const_cast<char*>(sibling.c_str());
     rest.push_back(nullptr);
     execv(sibling.c_str(), rest.data());
-    std::fprintf(stderr, "%s: cannot run %s: %s\n", BOLT_APP_NAME, sibling.c_str(),
-                 std::strerror(errno));
+    std::fprintf(stderr, "%s: cannot run %s: %s\n", BOLT_APP_NAME, sibling.c_str(), std::strerror(errno));
     return 2;
 }

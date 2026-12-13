@@ -153,8 +153,7 @@ namespace bolt {
     // (empty: none), by exit (BuiltFieldPart::exits), the fine content of the in-entry the exit's
     // line lands on one step after it: the line goes on whole by that share, so that the share of
     // the exit is f + (1 - f) r (the landing rule, 5.2).
-    FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries,
-                              const std::vector<Real>& share,
+    FieldPart make_field_part(const BuiltFieldPart& built, const CellEntries& entries, const std::vector<Real>& share,
                               const std::vector<Real>& exit_fine = {});
 
     // The field part of a cell with a ray part, by lines. Throws std::invalid_argument
@@ -162,8 +161,8 @@ namespace bolt {
     // from several threads at once and must be const.
     // `with_part` false: the exits, beams and hand-on lists only, `part` empty (the framework's
     // cache: it makes the blocks with the shares of the neighbours, make_field_part).
-    BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries,
-                                    const FieldBuildCounts& counts, bool with_part = true);
+    BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts,
+                                    bool with_part = true);
 
     // What decides that two cells have the same field part: the words of their content
     // id (Declaration::content; a cell with content 0 is its own, by its address), the
@@ -184,15 +183,13 @@ namespace bolt {
         std::vector<Real> values, tolerances;
         bool operator==(const FieldKey& other) const;
     };
-    FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries,
-                       const FieldBuildCounts& counts);
+    FieldKey field_key(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts);
 
     // Builds once per key: a second cell with the same key gets the first one's
     // product, without its blocks (`part` is empty: make_field_part makes them with the shares).
     class FieldCache {
     public:
-        std::shared_ptr<const BuiltFieldPart> get(const UnifiedCell& cell,
-                                                  const CellEntries& entries,
+        std::shared_ptr<const BuiltFieldPart> get(const UnifiedCell& cell, const CellEntries& entries,
                                                   const FieldBuildCounts& counts);
         long hits = 0, misses = 0;
         // The lines, answers, events and line draws of the builds the cache made (its misses).
@@ -203,9 +200,7 @@ namespace bolt {
         std::mutex mutex_;
         // By the key's exact words; the keys that share them are compared within the
         // allowance.
-        std::map<
-            std::vector<std::uint64_t>,
-            std::vector<std::pair<FieldKey, std::shared_ptr<const BuiltFieldPart>>>>
+        std::map<std::vector<std::uint64_t>, std::vector<std::pair<FieldKey, std::shared_ptr<const BuiltFieldPart>>>>
             built_;
     };
 

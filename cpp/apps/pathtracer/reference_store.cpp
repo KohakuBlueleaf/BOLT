@@ -9,15 +9,14 @@
 //           batch, 0: another value is an independent run), max_bytes (the bound of the
 //           file's size) and budget (seconds of the run): with either, a probe of some
 //           thousand particles (runs of 500, 1 and 2000) measures the crossings and the
-//           seconds a particle and a batch's set-up, and the particles are the fewest of `particles` x batches, what fits
-//           max_bytes (40 bytes a crossing) and what fits budget, each at 0.8 of what the
-//           probe says, in `batches` batches; the probe and the count chosen are printed
-//           and the count is in the file's block headers; read=1 reads the store OUT of the
-//           scene through once instead (checks it is the scene's, prints the particles,
-//           the crossings and the seconds the read took, the chunks converted and summed).
+//           seconds a particle and a batch's set-up, and the particles are the fewest of `particles` x batches, what
+//           fits max_bytes (40 bytes a crossing) and what fits budget, each at 0.8 of what the probe says, in `batches`
+//           batches; the probe and the count chosen are printed and the count is in the file's block headers; read=1
+//           reads the store OUT of the scene through once instead (checks it is the scene's, prints the particles, the
+//           crossings and the seconds the read took, the chunks converted and summed).
 // The lamps' particles are made if the scene has an emitter, a point lamp or a spot, the
-// environment's if it has an environment, a sky map or a directional lamp; each source gets `batches` batches of `particles`. Prints, a source at a
-// time, the particles a second, the crossings and the file's size.
+// environment's if it has an environment, a sky map or a directional lamp; each source gets `batches` batches of
+// `particles`. Prints, a source at a time, the particles a second, the crossings and the file's size.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -43,7 +42,11 @@ using namespace bolt;
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
     bolt::setup::Arguments taken;
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE OUT [particles=N] [batches=B] [first=F] [key=value ...]", 2, {"batches", "budget", "first", "max_bytes", "particles", "read"}}, &taken)) {
+    if (!bolt::setup::take_arguments(argc, argv,
+                                     {"SCENE OUT [particles=N] [batches=B] [first=F] [key=value ...]",
+                                      2,
+                                      {"batches", "budget", "first", "max_bytes", "particles", "read"}},
+                                     &taken)) {
         return 2;
     }
     std::vector<std::string> positional = taken.positional;
@@ -75,8 +78,10 @@ static int run(int argc, char** argv) {
     if (key("read", 0) == 0) {
         const std::string unread = unread_by_control(scene);
         if (!unread.empty()) {
-            std::fprintf(stderr, "no store is made: the control path tracer cannot follow the "
-                                 "scene: %s\n", unread.c_str());
+            std::fprintf(stderr,
+                         "no store is made: the control path tracer cannot follow the "
+                         "scene: %s\n",
+                         unread.c_str());
             return 2;
         }
     }
@@ -104,8 +109,7 @@ static int run(int argc, char** argv) {
                     "(flux sum %.6g)\n",
                     path.c_str(), static_cast<unsigned long long>(particles),
                     static_cast<unsigned long long>(crossings),
-                    std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count(),
-                    flux);
+                    std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count(), flux);
         return 0;
     }
     bool lamps = false;
@@ -117,13 +121,14 @@ static int run(int argc, char** argv) {
     // emitters, the point and spot lamps) and those beyond it (the constant environment or the
     // sky map, the directional lamps).
     lamps = lamps || !scene.points.empty() || !scene.spots.empty();
-    const bool environment = scene.environment.x + scene.environment.y + scene.environment.z > 0.0 || !scene.sky.empty() || !scene.directionals.empty();
+    const bool environment = scene.environment.x + scene.environment.y + scene.environment.z > 0.0 ||
+                             !scene.sky.empty() || !scene.directionals.empty();
     std::printf("reference of %s -> %s: %zu regions, %zu triangles, %s%s%s; %d batches of %ld "
                 "particles from batch %ld; %d threads\n",
-                name.c_str(), path.c_str(), scene.regions.size(), scene.triangles.size(),
-                lamps ? "lamps" : "", lamps && environment ? " and " : "",
-                environment ? "environment" : (lamps ? "" : "no emitter and no environment"),
-                batches, per_batch, first, omp_get_max_threads());
+                name.c_str(), path.c_str(), scene.regions.size(), scene.triangles.size(), lamps ? "lamps" : "",
+                lamps && environment ? " and " : "",
+                environment ? "environment" : (lamps ? "" : "no emitter and no environment"), batches, per_batch, first,
+                omp_get_max_threads());
     std::fflush(stdout);
     if (budget > 0.0 || max_bytes > 0.0) {
         // The probe: runs of the particles of each source that is made (500, then 1, then
@@ -177,16 +182,13 @@ static int run(int argc, char** argv) {
         Real fits = static_cast<Real>(per_batch) * batches;
         const Real by_bytes = max_bytes > 0.0 ? margin * max_bytes / (40.0 * crossings_each) : fits;
         const Real by_time =
-            budget > 0.0 ? std::max<Real>(0.0, margin * budget - batches * setup_each) / seconds_each
-                         : fits;
+            budget > 0.0 ? std::max<Real>(0.0, margin * budget - batches * setup_each) / seconds_each : fits;
         std::printf("  probe: %.1f crossings a particle, %.4g particles/s, a batch's set-up %.1f s; "
                     "asked %.0f particles; fit to %.4g bytes: %.0f; fit to %.0f s: %.0f\n",
-                    crossings_each, 1.0 / seconds_each, setup_each, fits, max_bytes, by_bytes,
-                    budget, by_time);
+                    crossings_each, 1.0 / seconds_each, setup_each, fits, max_bytes, by_bytes, budget, by_time);
         fits = std::min(fits, std::min(by_bytes, by_time));
         per_batch = std::max<long>(static_cast<long>(fits / batches), 500);
-        std::printf("  taken: %d batches of %ld particles = %ld\n", batches, per_batch,
-                    per_batch * batches);
+        std::printf("  taken: %d batches of %ld particles = %ld\n", batches, per_batch, per_batch * batches);
     }
     ReferenceWriter writer(path, name, scene);
     for (const std::uint32_t source : {REFERENCE_LAMPS, REFERENCE_ENVIRONMENT}) {
@@ -197,8 +199,7 @@ static int run(int argc, char** argv) {
         const std::uint64_t before = writer.crossings();
         Colour emitted;
         for (int b = 0; b < batches; ++b) {
-            writer.begin_batch(source, static_cast<std::uint64_t>(first + b),
-                               static_cast<std::uint64_t>(per_batch));
+            writer.begin_batch(source, static_cast<std::uint64_t>(first + b), static_cast<std::uint64_t>(per_batch));
             const auto on = [&](int t, const Crossing& c) { writer.add(t, c); };
             const long at = (first + b) * per_batch;
             const ParticleLedger led = source == REFERENCE_LAMPS
@@ -207,20 +208,16 @@ static int run(int argc, char** argv) {
             writer.end_batch(led);
             emitted = emitted + led.emitted + led.entered;
         }
-        const Real seconds =
-            std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+        const Real seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         const std::uint64_t made = writer.crossings() - before;
         std::printf("  %s: %ld particles in %.1f s = %.4g particles/s; %llu crossings (%.1f a "
                     "particle); emitted power %.6g a batch\n",
-                    source == REFERENCE_LAMPS ? "lamps" : "environment",
-                    per_batch * batches, seconds,
-                    static_cast<Real>(per_batch) * batches / seconds,
-                    static_cast<unsigned long long>(made),
+                    source == REFERENCE_LAMPS ? "lamps" : "environment", per_batch * batches, seconds,
+                    static_cast<Real>(per_batch) * batches / seconds, static_cast<unsigned long long>(made),
                     static_cast<Real>(made) / (static_cast<Real>(per_batch) * batches),
                     (emitted.x + emitted.y + emitted.z) / batches);
     }
-    std::printf("  file %s: %.4g MB (%llu bytes)\n", path.c_str(),
-                static_cast<Real>(writer.bytes()) / 1.0e6,
+    std::printf("  file %s: %.4g MB (%llu bytes)\n", path.c_str(), static_cast<Real>(writer.bytes()) / 1.0e6,
                 static_cast<unsigned long long>(writer.bytes()));
     return 0;
 }

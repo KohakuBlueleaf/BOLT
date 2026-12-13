@@ -62,23 +62,13 @@ namespace bolt {
         // What the count of the emitting pieces' points came to (emitter_points.hpp).
         EmitterPointReport emitter_report;
 
-        std::vector<UnifiedCell>& cells() {
-            return products.get<std::vector<UnifiedCell>>(product::CELLS);
-        }
-        const std::vector<UnifiedCell>& cells() const {
-            return products.get<std::vector<UnifiedCell>>(product::CELLS);
-        }
-        const AssembledScene& scene() const {
-            return products.get<AssembledScene>(product::SCENE);
-        }
-        const Operators& operators() const {
-            return products.get<Operators>(product::OPERATORS);
-        }
+        std::vector<UnifiedCell>& cells() { return products.get<std::vector<UnifiedCell>>(product::CELLS); }
+        const std::vector<UnifiedCell>& cells() const { return products.get<std::vector<UnifiedCell>>(product::CELLS); }
+        const AssembledScene& scene() const { return products.get<AssembledScene>(product::SCENE); }
+        const Operators& operators() const { return products.get<Operators>(product::OPERATORS); }
         const Carrier& carrier() const { return products.get<Carrier>(product::CARRIER); }
         FieldSolution& solution() { return products.get<FieldSolution>(product::SOLUTION); }
-        const FieldSolution& solution() const {
-            return products.get<FieldSolution>(product::SOLUTION);
-        }
+        const FieldSolution& solution() const { return products.get<FieldSolution>(product::SOLUTION); }
     };
 
     // The order the stages run in: indices into the list, the stages before the loop and
@@ -99,17 +89,15 @@ namespace bolt {
     // The frame from unified cells: assemble, bind, the carrier, the stages, the loop,
     // the stages. `cells` are bound (to one assembly's entries) and moved into the result.
     // Counts below 1 for the lattices throw std::invalid_argument.
-    FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts,
-                          const std::vector<Stage>& stages);
+    FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts, const std::vector<Stage>& stages);
 
     // The same from cells already bound (the arrangements' bind(), a host that assembles
     // itself): the scene and the operators are taken as they are (the cells must be the
     // ones they were made from, bound to their entries, with the ray parts they are to
     // have), and only the carrier, the stages and the loop run. The assembly's and the
     // builder's rows of the cost table carry the counts of what was given, with no time.
-    FrameResult run_frame_bound(std::vector<UnifiedCell> cells, AssembledScene scene,
-                                Operators operators, const FrameCounts& counts,
-                                const std::vector<Stage>& stages);
+    FrameResult run_frame_bound(std::vector<UnifiedCell> cells, AssembledScene scene, Operators operators,
+                                const FrameCounts& counts, const std::vector<Stage>& stages);
 
     // The standard stages: the lamp end and the differences, in the order they run.
     std::vector<Stage> standard_stages(const LampCounts& lamp);

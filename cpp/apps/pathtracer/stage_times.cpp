@@ -36,15 +36,12 @@ namespace {
             ++segments;
             return w.trace_camera(o, d, depth);
         }
-        PathEvent trace_from(const PathEvent& from, Vec3 d,
-                             Real depth = TRANSMITTANCE) const {
+        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE) const {
             ++segments;
             return w.trace_from(from, d, depth);
         }
         Vec3 sample(const PathEvent& at, Vec2 u) const { return w.sample(at, u); }
-        Real response(const PathEvent& at, Vec3 toward) const {
-            return w.response(at, toward);
-        }
+        Real response(const PathEvent& at, Vec3 toward) const { return w.response(at, toward); }
         LightPoint light(Real u, Vec2 uv, Vec3 x) const { return w.light(u, uv, x); }
         int cut() const { return w.cut(); }
         Real total_light_area() const { return w.total_light_area(); }
@@ -70,8 +67,8 @@ static int run(int argc, char** argv) {
     if (!camera_key.empty()) {
         apply_camera_key(scene, camera_key, std::atoi(argv[2]), std::atoi(argv[3]));
     }
-    std::printf("read the scene   %8.2f s  (%zu triangles, %zu regions)\n", since(t),
-                scene.triangles.size(), scene.regions.size());
+    std::printf("read the scene   %8.2f s  (%zu triangles, %zu regions)\n", since(t), scene.triangles.size(),
+                scene.regions.size());
     t = Clock::now();
     const Ownership own = own_scene(scene);
     std::printf("own_scene        %8.2f s\n", since(t));
@@ -91,8 +88,7 @@ static int run(int argc, char** argv) {
     const Real tests = static_cast<Real>(guard::inside() + guard::outside());
     std::printf("walk             %8.2f s  %.0f segments, %.0f segments/s, %.1f primitive "
                 "tests a segment (%.0f in cells)\n",
-                secs, segments, segments / secs, tests / segments,
-                static_cast<Real>(guard::inside()));
+                secs, segments, segments / secs, tests / segments, static_cast<Real>(guard::inside()));
     return r.width > 0 ? 0 : 1;
 }
 

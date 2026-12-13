@@ -76,8 +76,7 @@ namespace bolt::setup {
     };
 
     // Builds the frame of the keys (docs/implementation.md 7): the one frame every read of a run is made on.
-    inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height,
-                                 const ReadKeys& rk) {
+    inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk) {
         const std::map<std::string, std::string>& keys = rk.keys;
         const auto key = [&](const char* k) { return rk.key(k); };
         const auto real = [&](const char* k) { return rk.real(k); };
@@ -96,8 +95,9 @@ namespace bolt::setup {
         // sources=rays: the comparison setting (the lamp side's SOURCES_RAYS, the empty space's sources as rays, the
         // emitter points refined by their pilot).
         const bool rays = word("sources") == "rays";
-        const ShareSetting share = share_name == "rays" ? ShareSetting::ALL_RAYS
-                                    : share_name == "needed" ? ShareSetting::NEEDED : ShareSetting::ALL_FIELD;
+        const ShareSetting share = share_name == "rays"     ? ShareSetting::ALL_RAYS
+                                   : share_name == "needed" ? ShareSetting::NEEDED
+                                                            : ShareSetting::ALL_FIELD;
         // The cells: a scene of the kit or of scenes.hpp cut by the front end, or (arrangement=1)
         // a hand-written arrangement of the unified cells (handmade/arrangements.hpp: a cell with a
         // row on a product, a cell that gives the field only, ...).
@@ -166,9 +166,8 @@ namespace bolt::setup {
         std::printf("counts: %s\n", effective.c_str());
         if (scene) {
             print_toy_expected(name);
-            std::printf("scene %s: %zu regions, %zu triangles, %zu materials, loaded %.1f s\n",
-                        scene->name.c_str(), scene->regions.size(), scene->triangles.size(),
-                        scene->materials.size(), seconds_since(t0));
+            std::printf("scene %s: %zu regions, %zu triangles, %zu materials, loaded %.1f s\n", scene->name.c_str(),
+                        scene->regions.size(), scene->triangles.size(), scene->materials.size(), seconds_since(t0));
         } else {
             std::printf("arrangement %s: %zu cells, %.1f s\n", name.c_str(), cells.size(), seconds_since(t0));
         }
@@ -203,7 +202,9 @@ namespace bolt::setup {
             fc.builder.share = share;
             // The hand-on of the exits, one setting for the builder and the solve (the solve reads the builder's).
             const std::string handon = word("handon");
-            fc.builder.hand_on = handon == "bound" ? HandOn::BOUND : handon == "point" ? HandOn::POINT_READER : HandOn::NONE;
+            fc.builder.hand_on = handon == "bound"   ? HandOn::BOUND
+                                 : handon == "point" ? HandOn::POINT_READER
+                                                     : HandOn::NONE;
             fc.on_begin = [](const std::string& stage) { say_begin(("the frame's stage " + stage).c_str()); };
             fc.solve.max_rounds = rounds;
             fc.order = static_cast<int>(key("order"));
@@ -214,7 +215,8 @@ namespace bolt::setup {
             std::vector<Stage> stages = standard_stages(lamp);
             frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
             if (frame->emitter_report.pieces > 0) {
-                std::printf("emitter points: %ld pieces, %ld refined by their pilot, points %ld -> %ld, pilot lattice points %ld; by count p:",
+                std::printf("emitter points: %ld pieces, %ld refined by their pilot, points %ld -> %ld, pilot lattice "
+                            "points %ld; by count p:",
                             frame->emitter_report.pieces, frame->emitter_report.refined,
                             frame->emitter_report.points_before, frame->emitter_report.points_after,
                             frame->emitter_report.pilot_points);
@@ -231,7 +233,7 @@ namespace bolt::setup {
             // frame does (a cell with a region and no ray part, or that gives the field part only, has the
             // framework's table ray part on its entries); no builder runs: nothing is made to be thrown away.
             say_begin("e = 0: assembly and binding (no builder, no solve)");
-        assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
+            assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 UnifiedCell& cell = cells[c];
                 if (cell.geometry.has_region() &&
@@ -258,7 +260,6 @@ namespace bolt::setup {
         rf.stream = stream;
         rf.effective = effective;
         rf.frame_seconds = seconds_since(t0);
-
     }
 
     // The read's inputs on the frame: the solved field, the lamps' maps and the carriers of the sources, and the
@@ -278,8 +279,9 @@ namespace bolt::setup {
                      rf.frame->products.get<std::vector<LampSide::LightMap>>(product::LIGHT_MAPS)) {
                     inputs.light_maps.push_back({l.cell, &l.map});
                     if (print) {
-                        std::printf("light map of cell %d: by %s, %zu view(s) of %d x %d, %zu lattice cells kept\n", l.cell,
-                                    l.map.mode == PencilMode::RASTER ? "raster" : "lines", l.map.pencil.views.size(),
+                        std::printf("light map of cell %d: by %s, %zu view(s) of %d x %d, %zu lattice cells kept\n",
+                                    l.cell, l.map.mode == PencilMode::RASTER ? "raster" : "lines",
+                                    l.map.pencil.views.size(),
                                     l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].width,
                                     l.map.pencil.views.empty() ? 0 : l.map.pencil.views[0].height,
                                     l.map.cells.empty() ? std::size_t(0)

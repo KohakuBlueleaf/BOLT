@@ -17,8 +17,7 @@ namespace bolt::interface_build {
     void grids(Interface& itf, const std::vector<AssemblyCell>& cells);
 
     // A face's polygon in its (s, t): the cell's own, or the region's.
-    Polygon face_polygon(const Interface& itf, const std::vector<AssemblyCell>& cells,
-                         int cell, int face);
+    Polygon face_polygon(const Interface& itf, const std::vector<AssemblyCell>& cells, int cell, int face);
     // 3. Shared parts: coplanar faces of opposite normals, their polygons intersected.
     void shared_parts(Interface& itf, const std::vector<AssemblyCell>& cells);
     // 4. Exposed parts: each face minus its shared parts.

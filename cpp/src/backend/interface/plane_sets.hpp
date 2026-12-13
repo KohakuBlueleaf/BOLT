@@ -22,7 +22,9 @@ namespace bolt {
     void set_bounds(const ConvexSet& s, Vec2& lo, Vec2& hi);
 
     // The area of one unit of a face's (s, t): |eu| |ev|.
-    inline Real face_scale(const PlaneCoords& pc) { return length(pc.eu) * length(pc.ev); }
+    inline Real face_scale(const PlaneCoords& pc) {
+        return length(pc.eu) * length(pc.ev);
+    }
 
     inline bool boxes_overlap(Vec2 alo, Vec2 ahi, Vec2 blo, Vec2 bhi) {
         return alo.x <= bhi.x && blo.x <= ahi.x && alo.y <= bhi.y && blo.y <= ahi.y;

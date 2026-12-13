@@ -18,7 +18,7 @@ namespace bolt {
 
     namespace toy_detail {
 
-    using namespace kit_detail;
+        using namespace kit_detail;
 
         // A Lambert surface of albedo rho that emits `emitted` (a channel each).
         int lambert(Kit& k, Colour rho, Colour emitted = {});
@@ -87,11 +87,12 @@ namespace bolt {
         // would have none. The layer is shadowed from the sun by the wall, so it has an emission of its own, blue
         // (0, 0, 0.4), that no light of the scene changes: a read of the wrong layer is told by its colour. THIS
         // FIRST-BOUNCE VALUE CANNOT TEST THE MULTIPLY-REFLECTED CORNER MODE (the light that goes wall - floor -
-        // wall ...): it is the first bounce and a bound on the rest, nothing more. THE REST OF THE BOUNCES has a bound: a point of the wall sees the floor in at most
-        // half its hemisphere, a point of the floor the wall in at most half, so the wall's radiance is at most
-        // L_B1 / (1 - rho_B rho_F / 4) (L_B <= L_B1 + rho_B / 2 max L_F, max L_F <= rho_F / 2 max L_B), and the
-        // floor's radiance lies between the first bounce and the first bounce over (1 - rho_B rho_F / 4): 1.163
-        // of it in red, 1.018 in green and blue. Both ends are printed: the comparison's tolerance is that band.
+        // wall ...): it is the first bounce and a bound on the rest, nothing more. THE REST OF THE BOUNCES has a bound:
+        // a point of the wall sees the floor in at most half its hemisphere, a point of the floor the wall in at most
+        // half, so the wall's radiance is at most L_B1 / (1 - rho_B rho_F / 4) (L_B <= L_B1 + rho_B / 2 max L_F, max
+        // L_F <= rho_F / 2 max L_B), and the floor's radiance lies between the first bounce and the first bounce over
+        // (1 - rho_B rho_F / 4): 1.163 of it in red, 1.018 in green and blue. Both ends are printed: the comparison's
+        // tolerance is that band.
         constexpr Real CORNER_E = 3.0, CORNER_H = 4.0;
 
         constexpr Real CORNER_FLOOR = 0.7, CORNER_B[3] = {0.8, 0.1, 0.1};
@@ -110,12 +111,12 @@ namespace bolt {
         // scene but the floor (albedo 0.5, nothing above the lamp): the light that reaches P is the lamp's through
         // both sheets, 0.375 E0, and nothing else. The floor's own light goes up and is absorbed by the sheets in
         // part, the rest leaves; none of it comes back. So the pixel holds EXACTLY the direct light, radiance
-        // rho_f 0.375 E0 / pi, and the line "direct irradiance at P" is the same quantity as the picture's pi L / rho_f.
-        // (The first version had sheets of base colour 0.3: the cell-free path tracer then gave 0.0919 at depth 1,
-        // the closed form's value to 0.1 %, and 0.0956 at all depths: the sheets' and the floor's interreflection
-        // is +4.1 % on that scene, which the expected value, called "direct", did not hold.)
-        // The floor albedo of the lamp scenes (two_sheets, two_sheets_mirror, occluders): the measured
-        // irradiance of a floor point is pi L / FLOOR_RHO.
+        // rho_f 0.375 E0 / pi, and the line "direct irradiance at P" is the same quantity as the picture's pi L /
+        // rho_f. (The first version had sheets of base colour 0.3: the cell-free path tracer then gave 0.0919 at depth
+        // 1, the closed form's value to 0.1 %, and 0.0956 at all depths: the sheets' and the floor's interreflection is
+        // +4.1 % on that scene, which the expected value, called "direct", did not hold.) The floor albedo of the lamp
+        // scenes (two_sheets, two_sheets_mirror, occluders): the measured irradiance of a floor point is pi L /
+        // FLOOR_RHO.
         constexpr Real FLOOR_RHO = 0.5;
 
         constexpr Real SHEET_LAMP_L = 4.0, SHEET_LAMP_H = 2.0, SHEET_LAMP_HALF = 0.25, SHEET_COVER_A = 0.25,
@@ -144,10 +145,10 @@ namespace bolt {
         //   E_1(x) = rho_m L int_lamp K(z, x) T(z, x) dA_z,   K(y, x) = 16 / (16 + |x - y|^2)^2
         //             (the mirror's image is 4 away: cos cos / r^2 = 16 / r^4),
         //   E_{k+1}(x) = (rho_f rho_m / pi) int_floor E_k(y) K(y, x) T(y, x) dA_y,   E(P) = sum_k E_k(P),
-        // which gives 0.0025188 for the first term (the small-lamp formula with the constant c^2: 0.0025225), 0.000133 for the second,
-        // 0.0000113 the third, ... and 0.002665 in all, 5.8 % over the first. (A first version of this scene had
-        // sheets of glTF material with base colour 0; the pixel then held 0.0032 (+20 %) at depth 2 because the
-        // glTF dielectric's specular lobe reflected the lamp's image in the sheets to P: with a sheet only a the
+        // which gives 0.0025188 for the first term (the small-lamp formula with the constant c^2: 0.0025225), 0.000133
+        // for the second, 0.0000113 the third, ... and 0.002665 in all, 5.8 % over the first. (A first version of this
+        // scene had sheets of glTF material with base colour 0; the pixel then held 0.0032 (+20 %) at depth 2 because
+        // the glTF dielectric's specular lobe reflected the lamp's image in the sheets to P: with a sheet only a the
         // excess was 7 %, with b only 14 %, with none 2 % (noise); the sheets are now plain black Lambert surfaces.)
         constexpr Real MIRROR_RHO = 0.9, MIRROR_LAMP_HALF = 0.15;
 
@@ -319,14 +320,15 @@ namespace bolt {
                 if (why) {
                     char text[200];
                     if (wide > 0) {
-                        std::snprintf(text, sizeof text,
-                                      "the %ld pixels that reach the window are wider than it (footprint up to %.3g x %.3g "
-                                      "against the window %.3g x %.3g)",
-                                      wide, static_cast<Real>(widest_u), static_cast<Real>(widest_v),
-                                      static_cast<Real>(2.0 * wu), static_cast<Real>(2.0 * wv));
+                        std::snprintf(
+                            text, sizeof text,
+                            "the %ld pixels that reach the window are wider than it (footprint up to %.3g x %.3g "
+                            "against the window %.3g x %.3g)",
+                            wide, static_cast<Real>(widest_u), static_cast<Real>(widest_v), static_cast<Real>(2.0 * wu),
+                            static_cast<Real>(2.0 * wv));
                     } else {
-                        std::snprintf(text, sizeof text, "no pixel lying wholly on the face reaches the window (%ld did)",
-                                      reaching);
+                        std::snprintf(text, sizeof text,
+                                      "no pixel lying wholly on the face reaches the window (%ld did)", reaching);
                     }
                     *why = text;
                 }

@@ -15,8 +15,7 @@ namespace bolt {
         // Where the world line from o along the unit d meets the region of the cell: the
         // distance at which it enters and the face, by the region's planes; false if it does
         // not meet it ahead (the line starts inside when t_in <= 0).
-        bool region_entry(const UnifiedCell& c, Vec3 o, Vec3 d, Real* t_in_out, int* face_out,
-                          Real* t_out_out) {
+        bool region_entry(const UnifiedCell& c, Vec3 o, Vec3 d, Real* t_in_out, int* face_out, Real* t_out_out) {
             const Vec3 ol = c.placement.to_local(o), dl = c.placement.to_local_direction(d);
             Real t_in = -INF, t_out = INF;
             int f_in = -1;
@@ -46,9 +45,8 @@ namespace bolt {
         }
 
         // The first meeting of the line of lattice point `p` of the camera's map.
-        FirstMeeting meeting_of(const Reader& reader, const Carrier& carrier,
-                                const PencilMap& map, const std::vector<int>& field_only,
-                                int p, Vec3 o, Vec3 d) {
+        FirstMeeting meeting_of(const Reader& reader, const Carrier& carrier, const PencilMap& map,
+                                const std::vector<int>& field_only, int p, Vec3 o, Vec3 d) {
             FirstMeeting m;
             m.origin = o;
             m.direction = d;
@@ -61,8 +59,7 @@ namespace bolt {
             for (const int c : field_only) {
                 Real t_in, t_out;
                 int face;
-                if (region_entry(carrier.cell(c), o, d, &t_in, &face, &t_out) && t_in > 0.0 &&
-                    t_in < best) {
+                if (region_entry(carrier.cell(c), o, d, &t_in, &face, &t_out) && t_in > 0.0 && t_in < best) {
                     best = t_in;
                     cell = c;
                 }
@@ -82,8 +79,7 @@ namespace bolt {
                     m.face = face;
                     m.distance = t_in;
                     m.point = o + t_in * d;
-                    m.st = cc.geometry.faces[static_cast<std::size_t>(face)].coords(
-                        cc.placement.to_local(m.point));
+                    m.st = cc.geometry.faces[static_cast<std::size_t>(face)].coords(cc.placement.to_local(m.point));
                 }
                 return m;
             }
@@ -108,9 +104,8 @@ namespace bolt {
 
     }  // namespace
 
-    LookupPicture lookup_render(const Reader& reader, const Carrier& carrier,
-                                const CarryCamera& camera, int lattice, int reps,
-                                PencilMode mode) {
+    LookupPicture lookup_render(const Reader& reader, const Carrier& carrier, const CarryCamera& camera, int lattice,
+                                int reps, PencilMode mode) {
         LookupPicture out;
         out.width = camera.width;
         out.height = camera.height;
@@ -150,18 +145,16 @@ namespace bolt {
                 std::vector<Colour> by_rep(static_cast<std::size_t>(reps), Colour{});
                 Colour delta{}, span{}, value{}, carried{}, row_sum{};
                 bool random = false;
-                const long lookups = local.lookup_events, fallbacks = local.fallback_events,
-                           faces = local.table_reads, walked = local.walked_from_camera;
+                const long lookups = local.lookup_events, fallbacks = local.fallback_events, faces = local.table_reads,
+                           walked = local.walked_from_camera;
                 for (int b = 0; b < lattice; ++b) {
                     for (int a = 0; a < lattice; ++a) {
                         const int I = i * lattice + a, J = j * lattice + b;
                         const int q = J * fine.width + I;
                         const Vec3 d = fine.direction(I, J);
-                        const FirstMeeting m =
-                            meeting_of(reader, carrier, out.map, field_only, q, fine.position, d);
+                        const FirstMeeting m = meeting_of(reader, carrier, out.map, field_only, q, fine.position, d);
                         LookupTally t0;
-                        const Colour v0 =
-                            reader.sample_meeting(m, static_cast<std::uint64_t>(q), 0, &local, &t0);
+                        const Colour v0 = reader.sample_meeting(m, static_cast<std::uint64_t>(q), 0, &local, &t0);
                         lines += 1;
                         if (a == 0 && b == 0) {
                             out.cell[static_cast<std::size_t>(p)] = m.cell;
@@ -184,13 +177,11 @@ namespace bolt {
                                 LookupTally tr;
                                 by_rep[static_cast<std::size_t>(r)] =
                                     by_rep[static_cast<std::size_t>(r)] +
-                                    reader.sample_meeting(m, static_cast<std::uint64_t>(q), r,
-                                                          &repeated, &tr);
+                                    reader.sample_meeting(m, static_cast<std::uint64_t>(q), r, &repeated, &tr);
                                 record(tr);
                                 repeats += 1;
                             } else {
-                                by_rep[static_cast<std::size_t>(r)] =
-                                    by_rep[static_cast<std::size_t>(r)] + v0;
+                                by_rep[static_cast<std::size_t>(r)] = by_rep[static_cast<std::size_t>(r)] + v0;
                             }
                         }
                     }

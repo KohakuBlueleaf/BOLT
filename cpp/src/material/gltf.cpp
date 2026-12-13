@@ -50,15 +50,13 @@ namespace bolt {
         Real mean_over_cos(const std::array<Real, NODES * NODES>& a, int j) {
             Real sum = 0.0;
             for (int i = 0; i + 1 < NODES; ++i) {
-                const Real x0 = static_cast<Real>(i) / (NODES - 1),
-                           x1 = static_cast<Real>(i + 1) / (NODES - 1);
+                const Real x0 = static_cast<Real>(i) / (NODES - 1), x1 = static_cast<Real>(i + 1) / (NODES - 1);
                 const Real m0 = x0 * x0, m1 = x1 * x1;
                 const Real a0 = a[static_cast<std::size_t>(j * NODES + i)],
                            a1 = a[static_cast<std::size_t>(j * NODES + i + 1)];
                 const Real slope = (a1 - a0) / (m1 - m0);
                 sum += a0 * (m1 * m1 - m0 * m0) / 2.0 +
-                       slope * ((m1 * m1 * m1 - m0 * m0 * m0) / 3.0 -
-                                m0 * (m1 * m1 - m0 * m0) / 2.0);
+                       slope * ((m1 * m1 * m1 - m0 * m0 * m0) / 3.0 - m0 * (m1 * m1 - m0 * m0) / 2.0);
             }
             return 2.0 * sum;
         }
@@ -68,8 +66,7 @@ namespace bolt {
 #pragma omp parallel for schedule(dynamic, 1)
             for (int n = 0; n < NODES * NODES; ++n) {
                 const int j = n / NODES, i = n % NODES;
-                const Real x = static_cast<Real>(i) / (NODES - 1),
-                           y = static_cast<Real>(j) / (NODES - 1);
+                const Real x = static_cast<Real>(i) / (NODES - 1), y = static_cast<Real>(j) / (NODES - 1);
                 const Real co = x * x, rough = y * y;
                 const Real alpha = alpha_of(rough), a2 = alpha * alpha;
                 const Vec3 wo{std::sqrt(std::max<Real>(0.0, 1.0 - co * co)), 0.0, co};
@@ -77,9 +74,8 @@ namespace bolt {
                 Real s1 = 0.0, s5 = 0.0;
                 for (int p = 0; p < QUADRATURE; ++p) {
                     for (int q = 0; q < QUADRATURE; ++q) {
-                        const Vec3 h = visible_normal(
-                            alpha, wo,
-                            {Real((p + 0.5) / QUADRATURE), Real((q + 0.5) / QUADRATURE)});
+                        const Vec3 h =
+                            visible_normal(alpha, wo, {Real((p + 0.5) / QUADRATURE), Real((q + 0.5) / QUADRATURE)});
                         const Real oh = dot(wo, h);
                         const Vec3 wi = (2.0 * oh) * h - wo;
                         if (!(wi.z > 0.0)) {
@@ -101,8 +97,7 @@ namespace bolt {
                 Real sum = 0.0;
                 t.cumulative[static_cast<std::size_t>(j * NODES)] = 0.0;
                 for (int i = 0; i + 1 < NODES; ++i) {
-                    const Real s0 = static_cast<Real>(i) / (NODES - 1),
-                               s1 = static_cast<Real>(i + 1) / (NODES - 1);
+                    const Real s0 = static_cast<Real>(i) / (NODES - 1), s1 = static_cast<Real>(i + 1) / (NODES - 1);
                     const Real g0 = 1.0 - t.a1[static_cast<std::size_t>(j * NODES + i)],
                                g1 = 1.0 - t.a1[static_cast<std::size_t>(j * NODES + i + 1)];
                     const Real q = (g1 - g0) / (s1 - s0), p = g0 - q * s0;
@@ -137,8 +132,7 @@ namespace bolt {
         Real linear(const std::array<Real, NODES>& t, Real y) {
             const int j = std::min(NODES - 2, static_cast<int>(y));
             const Real fy = y - j;
-            return (1.0 - fy) * t[static_cast<std::size_t>(j)] +
-                   fy * t[static_cast<std::size_t>(j + 1)];
+            return (1.0 - fy) * t[static_cast<std::size_t>(j)] + fy * t[static_cast<std::size_t>(j + 1)];
         }
 
         // The material's constants of the law (13.1).
@@ -154,9 +148,7 @@ namespace bolt {
         };
 
         Colour multiple_scattering_weight(Colour f, Real e1_avg) {
-            auto one = [&](Real v) -> Real {
-                return v * v * e1_avg / (1.0 - v * (1.0 - e1_avg));
-            };
+            auto one = [&](Real v) -> Real { return v * v * e1_avg / (1.0 - v * (1.0 - e1_avg)); };
             return {one(f.x), one(f.y), one(f.z)};
         }
 
@@ -171,19 +163,16 @@ namespace bolt {
             l.a2 = alpha * alpha;
             l.mean = layer_mean(m.roughness);
             const Colour one{1.0, 1.0, 1.0};
-            l.fms_metal =
-                multiple_scattering_weight(m.rho + (1.0 / 21.0) * (one - m.rho),
-                                           l.mean.a1);
-            l.fms_dielectric = multiple_scattering_weight(
-                l.f0_dielectric + (1.0 / 21.0) * (one - l.f0_dielectric), l.mean.a1);
+            l.fms_metal = multiple_scattering_weight(m.rho + (1.0 / 21.0) * (one - m.rho), l.mean.a1);
+            l.fms_dielectric =
+                multiple_scattering_weight(l.f0_dielectric + (1.0 / 21.0) * (one - l.f0_dielectric), l.mean.a1);
             return l;
         }
 
         // The dielectric layer's albedo E at the cosine, multiple scattering included,
         // from the tables' values there (13.1).
         Colour layer_e(const Layers& l, LayerAlbedo a) {
-            return (a.a1 - a.a5) * l.f0_dielectric + Colour{a.a5, a.a5, a.a5} +
-                   (1.0 - a.a1) * l.fms_dielectric;
+            return (a.a1 - a.a5) * l.f0_dielectric + Colour{a.a5, a.a5, a.a5} + (1.0 - a.a1) * l.fms_dielectric;
         }
 
         // The albedo of each of the law's three terms at cos_o, as a colour: the single-
@@ -195,13 +184,11 @@ namespace bolt {
         TermAlbedos term_albedos(const Layers& l, LayerAlbedo a) {
             const Colour e = layer_e(l, a);
             const Colour metal_ss = (a.a1 - a.a5) * l.base + Colour{a.a5, a.a5, a.a5};
-            const Colour dielectric_ss =
-                (a.a1 - a.a5) * l.f0_dielectric + Colour{a.a5, a.a5, a.a5};
+            const Colour dielectric_ss = (a.a1 - a.a5) * l.f0_dielectric + Colour{a.a5, a.a5, a.a5};
             const Colour one{1.0, 1.0, 1.0};
             TermAlbedos t;
             t.specular = l.metallic * metal_ss + (1.0 - l.metallic) * dielectric_ss;
-            t.scatter = (1.0 - a.a1) * (l.metallic * l.fms_metal +
-                                        (1.0 - l.metallic) * l.fms_dielectric);
+            t.scatter = (1.0 - a.a1) * (l.metallic * l.fms_metal + (1.0 - l.metallic) * l.fms_dielectric);
             t.diffuse = (1.0 - l.metallic) * (l.base * (one - e));
             return t;
         }
@@ -224,8 +211,7 @@ namespace bolt {
         Shares shares_of(const Layers& l, Real co) {
             const TermAlbedos t = term_albedos(l, layer_albedo(co, l.roughness));
             const bool scatters = l.mean.a1 < 1.0 && scatter_total(l.roughness) > 0.0;
-            const Real s = mean(t.specular), m = scatters ? mean(t.scatter) : Real(0.0),
-                       d = mean(t.diffuse);
+            const Real s = mean(t.specular), m = scatters ? mean(t.scatter) : Real(0.0), d = mean(t.diffuse);
             Shares out;
             if (s + m + d > 0.0) {
                 out.specular = s / (s + m + d);
@@ -266,8 +252,7 @@ namespace bolt {
                 const int mid = (lo + hi) / 2;
                 (blend(t.cumulative, mid) <= target ? lo : hi) = mid;
             }
-            const Real s0 = static_cast<Real>(lo) / (NODES - 1),
-                       s1 = static_cast<Real>(lo + 1) / (NODES - 1);
+            const Real s0 = static_cast<Real>(lo) / (NODES - 1), s1 = static_cast<Real>(lo + 1) / (NODES - 1);
             const Real g0 = 1.0 - blend(t.a1, lo), g1 = 1.0 - blend(t.a1, lo + 1);
             const Real q = (g1 - g0) / (s1 - s0), p = g0 - q * s0;
             const Real rest = target - blend(t.cumulative, lo);
@@ -395,7 +380,8 @@ namespace bolt {
                 std::array<Real, NODES> s1{}, s5{};
                 for (int p = 0; p < QUADRATURE; ++p) {
                     for (int q = 0; q < QUADRATURE; ++q) {
-                        const Vec3 h = visible_normal(alpha, wo, {Real((p + 0.5) / QUADRATURE), Real((q + 0.5) / QUADRATURE)});
+                        const Vec3 h =
+                            visible_normal(alpha, wo, {Real((p + 0.5) / QUADRATURE), Real((q + 0.5) / QUADRATURE)});
                         const Real oh = dot(wo, h);
                         const Vec3 wi = (2.0 * oh) * h - wo;
                         if (!(wi.z > 0.0)) {
@@ -427,7 +413,8 @@ namespace bolt {
             std::vector<std::array<Real, NODES>> rows(NODES);
             for (int j = 0; j < NODES; ++j) {
                 for (int i = 0; i < NODES; ++i) {
-                    rows[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] = ec[static_cast<std::size_t>(j * NODES + i)];
+                    rows[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)] =
+                        ec[static_cast<std::size_t>(j * NODES + i)];
                 }
             }
 #pragma omp parallel for schedule(dynamic, 1)
@@ -449,15 +436,21 @@ namespace bolt {
                     for (int i = 0; i < NODES; ++i) {
                         const Real eo = ec[static_cast<std::size_t>(jc * NODES + i)];
                         const std::size_t at = static_cast<std::size_t>((jc * NODES + jr) * NODES + i);
-                        t.scatter[at] = whole_scatter > 0.0 ? max_moment(rows[static_cast<std::size_t>(jc)], &w_scatter, eo) / whole_scatter : eo;
-                        t.diffuse[at] = whole_diffuse > 0.0 ? max_moment(rows[static_cast<std::size_t>(jc)], &w_diffuse, eo) / whole_diffuse : eo;
+                        t.scatter[at] =
+                            whole_scatter > 0.0
+                                ? max_moment(rows[static_cast<std::size_t>(jc)], &w_scatter, eo) / whole_scatter
+                                : eo;
+                        t.diffuse[at] =
+                            whole_diffuse > 0.0
+                                ? max_moment(rows[static_cast<std::size_t>(jc)], &w_diffuse, eo) / whole_diffuse
+                                : eo;
                     }
                 }
             }
             for (int jc = 0; jc < NODES; ++jc) {
                 for (int i = 0; i < NODES; ++i) {
-                    t.lambert[static_cast<std::size_t>(jc * NODES + i)] =
-                        max_moment(rows[static_cast<std::size_t>(jc)], nullptr, ec[static_cast<std::size_t>(jc * NODES + i)]);
+                    t.lambert[static_cast<std::size_t>(jc * NODES + i)] = max_moment(
+                        rows[static_cast<std::size_t>(jc)], nullptr, ec[static_cast<std::size_t>(jc * NODES + i)]);
                 }
             }
             return t;
@@ -473,9 +466,7 @@ namespace bolt {
             const int j = std::min(NODES - 2, static_cast<int>(y));
             const int k = std::min(NODES - 2, static_cast<int>(z));
             const Real fx = x - i, fy = y - j, fz = z - k;
-            auto at = [&](int a, int b, int c) {
-                return t[static_cast<std::size_t>((c * NODES + b) * NODES + a)];
-            };
+            auto at = [&](int a, int b, int c) { return t[static_cast<std::size_t>((c * NODES + b) * NODES + a)]; };
             Real v = 0.0;
             for (int c = 0; c < 2; ++c) {
                 const Real wc = c == 0 ? 1.0 - fz : fz;
@@ -513,39 +504,30 @@ namespace bolt {
         const Real D = ggx_d(ch, l.a2), V = smith_v(co, ci, l.a2);
         // The reflections: the metal's and the dielectric layer's, by their Fresnel
         // terms at o.h, with their multiple scattering.
-        const Colour fresnel = l.metallic * schlick(l.base, oh) +
-                               (1.0 - l.metallic) * schlick(l.f0_dielectric, oh);
-        const LayerAlbedo ao = layer_albedo(co, l.roughness),
-                          ai = layer_albedo(ci, l.roughness);
+        const Colour fresnel = l.metallic * schlick(l.base, oh) + (1.0 - l.metallic) * schlick(l.f0_dielectric, oh);
+        const LayerAlbedo ao = layer_albedo(co, l.roughness), ai = layer_albedo(ci, l.roughness);
         const Real denominator = 1.0 - l.mean.a1;
-        const Real k = denominator > 0.0
-                           ? (1.0 - ao.a1) * (1.0 - ai.a1) / (PI * denominator)
-                           : 0.0;
-        const Colour ms =
-            k * (l.metallic * l.fms_metal + (1.0 - l.metallic) * l.fms_dielectric);
+        const Real k = denominator > 0.0 ? (1.0 - ao.a1) * (1.0 - ai.a1) / (PI * denominator) : 0.0;
+        const Colour ms = k * (l.metallic * l.fms_metal + (1.0 - l.metallic) * l.fms_dielectric);
         // The diffuse base under the layer (the coupling).
         const Colour eo = layer_e(l, ao), ei = layer_e(l, ai);
         const Colour e_mean = layer_e(l, l.mean);
         auto base_of = [&](Real c, Real o, Real i, Real mean_e) -> Real {
             const Real den = 1.0 - mean_e;
-            return den > 0.0 ? (1.0 - l.metallic) * c * (1.0 - o) * (1.0 - i) / (PI * den)
-                             : Real(0.0);
+            return den > 0.0 ? (1.0 - l.metallic) * c * (1.0 - o) * (1.0 - i) / (PI * den) : Real(0.0);
         };
-        const Colour diffuse{base_of(l.base.x, eo.x, ei.x, e_mean.x),
-                             base_of(l.base.y, eo.y, ei.y, e_mean.y),
+        const Colour diffuse{base_of(l.base.x, eo.x, ei.x, e_mean.x), base_of(l.base.y, eo.y, ei.y, e_mean.y),
                              base_of(l.base.z, eo.z, ei.z, e_mean.z)};
         r.reflected = (D * V) * fresnel + ms;
         r.diffuse = diffuse;
         r.f = r.reflected + r.diffuse;
         const Shares share = shares_of(l, co);
         r.pdf = share.specular * smith_g1(co, l.a2) * D / (4.0 * co) +
-                share.scatter * scatter_density(l.roughness, ci) +
-                share.diffuse * ci / PI;
+                share.scatter * scatter_density(l.roughness, ci) + share.diffuse * ci / PI;
         return r;
     }
 
-    LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe,
-                           Vec2 u) {
+    LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
         LawSample out;
         const Real co = dot(side.m, wo);
         if (!(co > 0.0)) {
@@ -555,17 +537,14 @@ namespace bolt {
         const Shares share = shares_of(l, co);
         Vec3 wi;
         if (u_lobe < share.specular) {
-            const Vec3 h = to_world(
-                side, visible_normal(alpha_of(m.roughness), to_local(side, wo), u));
+            const Vec3 h = to_world(side, visible_normal(alpha_of(m.roughness), to_local(side, wo), u));
             wi = (2.0 * dot(wo, h)) * h - wo;
         } else {
             // The scatter technique's cosine by inversion, the cosine technique's by the
             // square; the azimuth uniform in both.
             const bool scatter = u_lobe < share.specular + share.scatter;
-            const Real z = scatter ? scatter_cosine(l.roughness, u.x)
-                                   : std::sqrt(std::max<Real>(0.0, 1.0 - u.x));
-            const Real r = std::sqrt(std::max<Real>(0.0, 1.0 - z * z)),
-                       phi = 2.0 * PI * u.y;
+            const Real z = scatter ? scatter_cosine(l.roughness, u.x) : std::sqrt(std::max<Real>(0.0, 1.0 - u.x));
+            const Real r = std::sqrt(std::max<Real>(0.0, 1.0 - z * z)), phi = 2.0 * PI * u.y;
             wi = to_world(side, Vec3{r * std::cos(phi), r * std::sin(phi), z});
         }
         out.direction = wi;
@@ -612,9 +591,9 @@ namespace bolt {
         const Real diffuse_kept = 1.0 - k * trilinear(ct.diffuse, x, y, z);
         RoughBudgets out{specular + scatter_kept * t.scatter, diffuse_kept * t.diffuse};
         // The law passes at most all it receives: the coat's lobe k E_c and the base's two budgets add to at most 1 in
-        // every channel. The tables' interpolation can put the sum above 1 (by 4e-5 at most, where the base albedo is 1:
-        // a white metal under a full coat at a grazing arrival), so the base's budgets are capped by that bound there:
-        // the one place a budget is the table's estimate capped, not the integral.
+        // every channel. The tables' interpolation can put the sum above 1 (by 4e-5 at most, where the base albedo is
+        // 1: a white metal under a full coat at a grazing arrival), so the base's budgets are capped by that bound
+        // there: the one place a budget is the table's estimate capped, not the integral.
         const Real coat = k * coat_lobe_albedo(rc, cos_o);
         Real* r[3] = {&out.reflected.x, &out.reflected.y, &out.reflected.z};
         Real* d[3] = {&out.diffuse.x, &out.diffuse.y, &out.diffuse.z};
@@ -664,8 +643,7 @@ namespace bolt {
             // has no diffuse term.
             const Colour e_mean = layer_e(l, l.mean);
             Real b = 0.0;
-            const Real d[3] = {t.diffuse.x, t.diffuse.y, t.diffuse.z},
-                       e[3] = {e_mean.x, e_mean.y, e_mean.z};
+            const Real d[3] = {t.diffuse.x, t.diffuse.y, t.diffuse.z}, e[3] = {e_mean.x, e_mean.y, e_mean.z};
             for (int ch = 0; ch < 3; ++ch) {
                 if (e[ch] < 1.0) {
                     b = std::max<Real>(b, d[ch] / (1.0 - e[ch]));

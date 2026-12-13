@@ -37,15 +37,15 @@ namespace bolt {
         // Equal for cells whose operators are the same in their own frames.
         std::uint64_t content_id(const Content& c) {
             std::uint64_t h = mix64(0x6d656469756dULL);
-            for (const Real r : {c.sigma, c.albedo.x, c.albedo.y, c.albedo.z, c.emitted.x,
-                                 c.emitted.y, c.emitted.z, c.g}) {
+            for (const Real r :
+                 {c.sigma, c.albedo.x, c.albedo.y, c.albedo.z, c.emitted.x, c.emitted.y, c.emitted.z, c.g}) {
                 h = mix64(h ^ bits(r));
             }
             h = mix64(h ^ static_cast<std::uint64_t>(c.sharp));
             h = mix64(h ^ static_cast<std::uint64_t>(c.geometry.K));
             for (const FaceGeometry& f : c.geometry.faces) {
-                for (const Real r : {f.origin.x, f.origin.y, f.origin.z, f.eu.x, f.eu.y,
-                                     f.eu.z, f.ev.x, f.ev.y, f.ev.z}) {
+                for (const Real r :
+                     {f.origin.x, f.origin.y, f.origin.z, f.eu.x, f.eu.y, f.eu.z, f.ev.x, f.ev.y, f.ev.z}) {
                     h = mix64(h ^ bits(r));
                 }
                 h = mix64(h ^ static_cast<std::uint64_t>(f.grid.nu * 4099 + f.grid.nv));
@@ -62,8 +62,7 @@ namespace bolt {
 
         Vec3 line_origin(const Content& c, const Line& line) {
             return line.start == Line::Start::ENTER
-                       ? c.geometry.faces[static_cast<std::size_t>(line.face)].point(
-                             line.st)
+                       ? c.geometry.faces[static_cast<std::size_t>(line.face)].point(line.st)
                        : line.origin;
         }
 
@@ -71,8 +70,7 @@ namespace bolt {
         // that lines given one key (a probe's) still draw their own flights.
         std::uint64_t line_key(const Line& line, Vec3 origin) {
             std::uint64_t h = mix64(line.key);
-            for (const Real r : {origin.x, origin.y, origin.z, line.direction.x,
-                                 line.direction.y, line.direction.z}) {
+            for (const Real r : {origin.x, origin.y, origin.z, line.direction.x, line.direction.y, line.direction.z}) {
                 h = mix64(h ^ bits(r));
             }
             return h;
@@ -88,11 +86,9 @@ namespace bolt {
                 return ended(0.0);
             }
             const Real way = std::max<Real>(0.0, x.distance);
-            const Real flight =
-                c.sigma > 0.0
-                    ? flight_distance(keyed_uniform(line_key(line, o), 0, 0, PURPOSE_FLIGHT),
-                                      c.sigma)
-                    : std::numeric_limits<Real>::infinity();
+            const Real flight = c.sigma > 0.0
+                                    ? flight_distance(keyed_uniform(line_key(line, o), 0, 0, PURPOSE_FLIGHT), c.sigma)
+                                    : std::numeric_limits<Real>::infinity();
             Answer a;
             if (!(flight < way)) {
                 a.kind = Answer::Kind::PASS;
@@ -162,8 +158,7 @@ namespace bolt {
 
     }  // namespace
 
-    MediumCell::MediumCell(const Region& region, const Medium& medium)
-        : region_(region), medium_(medium) {
+    MediumCell::MediumCell(const Region& region, const Medium& medium) : region_(region), medium_(medium) {
         Scene check;
         check.regions.push_back(region);
         Medium m = medium;
@@ -173,14 +168,12 @@ namespace bolt {
     }
 
     bool MediumCell::lobe_is_sharp(int K) const {
-        return phase_half_power_solid_angle(medium_.g) <
-               2.0 * PI / static_cast<Real>(K) / static_cast<Real>(K);
+        return phase_half_power_solid_angle(medium_.g) < 2.0 * PI / static_cast<Real>(K) / static_cast<Real>(K);
     }
 
     UnifiedCell MediumCell::unified(int n, int K) const {
-        auto c = std::make_shared<const Content>(
-            Content{region_geometry(region_, n, K), medium_.extinction, medium_.albedo,
-                    medium_.emitted, medium_.g, lobe_is_sharp(K)});
+        auto c = std::make_shared<const Content>(Content{region_geometry(region_, n, K), medium_.extinction,
+                                                         medium_.albedo, medium_.emitted, medium_.g, lobe_is_sharp(K)});
         UnifiedCell cell;
         cell.placement.origin = region_.centre;
         cell.geometry = c->geometry;
@@ -189,9 +182,7 @@ namespace bolt {
         r.line = [c](const Handle& h, int i, Vec2 u) { return line_of(*c, h, i, u); };
         // A sharp lobe is followed by lines and no connection draws it.
         if (!c->sharp) {
-            r.kernel = [c](const Handle& h, const Toward& to) {
-                return kernel_of(*c, h, to);
-            };
+            r.kernel = [c](const Handle& h, const Toward& to) { return kernel_of(*c, h, to); };
         }
         // The segment is the whole connection: only the part inside the region
         // attenuates.

@@ -38,8 +38,7 @@ namespace bolt {
     std::string encode_png(const Image& im) {
         static const int colour_type[5] = {-1, 0, 4, 2, 6};
         if (im.channels < 1 || im.channels > 4 || im.width < 1 || im.height < 1 ||
-            im.bytes.size() != static_cast<std::size_t>(im.width) *
-                                   static_cast<std::size_t>(im.height) *
+            im.bytes.size() != static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height) *
                                    static_cast<std::size_t>(im.channels)) {
             throw std::invalid_argument("encode_png: a picture of 1 to 4 channels whose array fits");
         }
@@ -73,8 +72,7 @@ namespace bolt {
         header += static_cast<char>(8);
         header += static_cast<char>(colour_type[im.channels]);
         header += std::string(3, '\0');
-        return std::string("\x89PNG\r\n\x1a\n", 8) + chunk("IHDR", header) + chunk("IDAT", z) +
-               chunk("IEND", "");
+        return std::string("\x89PNG\r\n\x1a\n", 8) + chunk("IHDR", header) + chunk("IDAT", z) + chunk("IEND", "");
     }
 
 }  // namespace bolt

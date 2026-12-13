@@ -135,9 +135,7 @@ namespace bolt::interface_build {
                 {
                     const Part& p = itf.parts[pid];
                     const ConvexSet open =
-                        (p.cell_a == c && p.face_a == f)
-                            ? p.open
-                            : carry(p.open, itf.plane(p.cell_a, p.face_a), pc);
+                        (p.cell_a == c && p.face_a == f) ? p.open : carry(p.open, itf.plane(p.cell_a, p.face_a), pc);
                     Vec2 lo, hi;
                     set_bounds(open, lo, hi);
                     // The contact classes of the part's open support, in this face's (s, t)
@@ -183,144 +181,141 @@ namespace bolt::interface_build {
                     const int v0 = interval_of(lo.y, nv), v1 = interval_of(hi.y, nv);
                     for (int iv = v0; iv <= v1; ++iv) {
                         for (int iu = u0; iu <= u1; ++iu) {
-                          {
-                            const Real x0 = static_cast<Real>(iu) / nu, x1 = static_cast<Real>(iu + 1) / nu;
-                            const Real y0 = static_cast<Real>(iv) / nv, y1 = static_cast<Real>(iv + 1) / nv;
-                            const Real cell_st = 1.0 / static_cast<Real>(nu * nv);
-                            const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
-                            res.grid_cells += 1;
-                            // The share and the other cell's grid cell it lies in (M3): the
-                            // whole share when one grid cell of the other cell covers it, else
-                            // its part in each grid cell that meets it; a contact class at a
-                            // time (M1).
-                            struct Sub {
-                                ConvexSet set;
-                                const OtherCell* other = nullptr;
-                            };
-                            std::vector<Sub> subs;
-                            for (const ConvexSet& klass : classes) {
-                            const ConvexSet in = intersect(klass, ConvexSet{cell});
-                            if (classes.size() > 1 && !(area(in) > 0.0)) {
-                                continue;
-                            }
-                            if (others.empty()) {
-                                subs.push_back({in, nullptr});
-                            } else {
-                                const Real whole = area(in);
-                                std::vector<Sub> parts;
-                                std::vector<Real> part_area;
-                                for (const OtherCell& o : others) {
-                                    if (!boxes_overlap({x0, y0}, {x1, y1}, o.lo, o.hi)) {
+                            {
+                                const Real x0 = static_cast<Real>(iu) / nu, x1 = static_cast<Real>(iu + 1) / nu;
+                                const Real y0 = static_cast<Real>(iv) / nv, y1 = static_cast<Real>(iv + 1) / nv;
+                                const Real cell_st = 1.0 / static_cast<Real>(nu * nv);
+                                const Polygon cell = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+                                res.grid_cells += 1;
+                                // The share and the other cell's grid cell it lies in (M3): the
+                                // whole share when one grid cell of the other cell covers it, else
+                                // its part in each grid cell that meets it; a contact class at a
+                                // time (M1).
+                                struct Sub {
+                                    ConvexSet set;
+                                    const OtherCell* other = nullptr;
+                                };
+                                std::vector<Sub> subs;
+                                for (const ConvexSet& klass : classes) {
+                                    const ConvexSet in = intersect(klass, ConvexSet{cell});
+                                    if (classes.size() > 1 && !(area(in) > 0.0)) {
                                         continue;
                                     }
-                                    ConvexSet part = intersect(in, ConvexSet{o.square});
-                                    const Real a = area(part);
-                                    if (a > 0.0) {
-                                        parts.push_back({std::move(part), &o});
-                                        part_area.push_back(a);
-                                    }
-                                }
-                                if (parts.size() == 1 &&
-                                    part_area[0] >= whole - numerics().piece_sliver * cell_st) {
-                                    subs.push_back({in, parts[0].other});
-                                } else {
-                                    for (std::size_t q = 0; q < parts.size(); ++q) {
-                                        subs.push_back(std::move(parts[q]));
-                                    }
-                                }
-                            }
-                            }
-                            std::vector<PositionPiece> found;
-                            for (const Sub& sub : subs) {
-                            // The share divided by the whole of every cut line whose stretch
-                            // meets this grid cell (and, with common pieces, the other cell's
-                            // lines whose stretch meets the other cell's grid cell): groups by
-                            // side; components in each group.
-                            std::vector<ConvexSet> groups{sub.set};
-                            const auto cut_by = [&](const FaceCut& l) {
-                                std::vector<ConvexSet> next;
-                                for (const ConvexSet& gset : groups) {
-                                    ConvexSet plus, minus_side;
-                                    for (const Polygon& poly : gset) {
-                                        Polygon a1 = clip(poly, l.line);
-                                        Polygon a2 = clip(poly, l.line.flipped());
-                                        if (signed_area(a1) > 0.0) {
-                                            plus.push_back(std::move(a1));
+                                    if (others.empty()) {
+                                        subs.push_back({in, nullptr});
+                                    } else {
+                                        const Real whole = area(in);
+                                        std::vector<Sub> parts;
+                                        std::vector<Real> part_area;
+                                        for (const OtherCell& o : others) {
+                                            if (!boxes_overlap({x0, y0}, {x1, y1}, o.lo, o.hi)) {
+                                                continue;
+                                            }
+                                            ConvexSet part = intersect(in, ConvexSet{o.square});
+                                            const Real a = area(part);
+                                            if (a > 0.0) {
+                                                parts.push_back({std::move(part), &o});
+                                                part_area.push_back(a);
+                                            }
                                         }
-                                        if (signed_area(a2) > 0.0) {
-                                            minus_side.push_back(std::move(a2));
+                                        if (parts.size() == 1 &&
+                                            part_area[0] >= whole - numerics().piece_sliver * cell_st) {
+                                            subs.push_back({in, parts[0].other});
+                                        } else {
+                                            for (std::size_t q = 0; q < parts.size(); ++q) {
+                                                subs.push_back(std::move(parts[q]));
+                                            }
                                         }
                                     }
-                                    if (!plus.empty()) {
-                                        next.push_back(std::move(plus));
+                                }
+                                std::vector<PositionPiece> found;
+                                for (const Sub& sub : subs) {
+                                    // The share divided by the whole of every cut line whose stretch
+                                    // meets this grid cell (and, with common pieces, the other cell's
+                                    // lines whose stretch meets the other cell's grid cell): groups by
+                                    // side; components in each group.
+                                    std::vector<ConvexSet> groups{sub.set};
+                                    const auto cut_by = [&](const FaceCut& l) {
+                                        std::vector<ConvexSet> next;
+                                        for (const ConvexSet& gset : groups) {
+                                            ConvexSet plus, minus_side;
+                                            for (const Polygon& poly : gset) {
+                                                Polygon a1 = clip(poly, l.line);
+                                                Polygon a2 = clip(poly, l.line.flipped());
+                                                if (signed_area(a1) > 0.0) {
+                                                    plus.push_back(std::move(a1));
+                                                }
+                                                if (signed_area(a2) > 0.0) {
+                                                    minus_side.push_back(std::move(a2));
+                                                }
+                                            }
+                                            if (!plus.empty()) {
+                                                next.push_back(std::move(plus));
+                                            }
+                                            if (!minus_side.empty()) {
+                                                next.push_back(std::move(minus_side));
+                                            }
+                                        }
+                                        groups = std::move(next);
+                                    };
+                                    for (const FaceCut& l : cuts[fi]) {
+                                        if (segment_meets(l.a, l.b, x0, x1, y0, y1)) {
+                                            cut_by(l);
+                                        }
                                     }
-                                    if (!minus_side.empty()) {
-                                        next.push_back(std::move(minus_side));
+                                    if (sub.other != nullptr) {
+                                        const Real side = std::max(sub.other->hi.x - sub.other->lo.x,
+                                                                   sub.other->hi.y - sub.other->lo.y);
+                                        for (const FaceCut& l : other_cuts) {
+                                            if (length_inside(l.a, l.b, sub.other->square) >
+                                                numerics().cut_meets_leaf * side) {
+                                                cut_by(l);
+                                            }
+                                        }
+                                    }
+                                    std::vector<ConvexSet> comps;
+                                    for (const ConvexSet& gset : groups) {
+                                        for (ConvexSet& cs : components(gset)) {
+                                            comps.push_back(std::move(cs));
+                                        }
+                                    }
+                                    // A piece is one connected component of the share; the
+                                    // components of one grid cell ordered by their canonical key.
+                                    // Both sides must use the smaller leaf's area, even when
+                                    // one side required no clipping. Coverage is asymmetric.
+                                    const Real cell_world = cell_st * face_scale(pc);
+                                    const Real floor_world =
+                                        sub.other != nullptr
+                                            ? numerics().piece_sliver * std::min(cell_world, sub.other->world_area)
+                                            : numerics().piece_sliver * cell_world;
+                                    for (const ConvexSet& part : comps) {
+                                        const Real a = area(part);
+                                        if (a <= 0.0) {
+                                            continue;
+                                        }
+                                        if (a * face_scale(pc) < floor_world) {
+                                            res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
+                                            continue;
+                                        }
+                                        // Its polygons in the canonical form; a polygon under 1e-12
+                                        // of the piece left out keeps its area in the piece's area.
+                                        ConvexSet poly = canonical(part, numerics().piece_polygon_sliver * a);
+                                        if (poly.empty()) {
+                                            res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
+                                            continue;
+                                        }
+                                        found.push_back({c, f, pid, iu, iv, std::move(poly), a * face_scale(pc)});
                                     }
                                 }
-                                groups = std::move(next);
-                            };
-                            for (const FaceCut& l : cuts[fi]) {
-                                if (segment_meets(l.a, l.b, x0, x1, y0, y1)) {
-                                    cut_by(l);
+                                std::sort(found.begin(), found.end(),
+                                          [](const PositionPiece& x, const PositionPiece& y) {
+                                              return centroid_key(x.polygons) < centroid_key(y.polygons);
+                                          });
+                                for (PositionPiece& piece : found) {
+                                    res.cells.push_back(iu + nu * iv);
+                                    res.pieces.push_back(std::move(piece));
                                 }
                             }
-                            if (sub.other != nullptr) {
-                                const Real side = std::max(sub.other->hi.x - sub.other->lo.x,
-                                                           sub.other->hi.y - sub.other->lo.y);
-                                for (const FaceCut& l : other_cuts) {
-                                    if (length_inside(l.a, l.b, sub.other->square) >
-                                        numerics().cut_meets_leaf * side) {
-                                        cut_by(l);
-                                    }
-                                }
-                            }
-                            std::vector<ConvexSet> comps;
-                            for (const ConvexSet& gset : groups) {
-                                for (ConvexSet& cs : components(gset)) {
-                                    comps.push_back(std::move(cs));
-                                }
-                            }
-                            // A piece is one connected component of the share; the
-                            // components of one grid cell ordered by their canonical key.
-                            // Both sides must use the smaller leaf's area, even when
-                            // one side required no clipping. Coverage is asymmetric.
-                            const Real cell_world = cell_st * face_scale(pc);
-                            const Real floor_world =
-                                sub.other != nullptr
-                                    ? numerics().piece_sliver *
-                                          std::min(cell_world, sub.other->world_area)
-                                    : numerics().piece_sliver * cell_world;
-                            for (const ConvexSet& part : comps) {
-                                const Real a = area(part);
-                                if (a <= 0.0) {
-                                    continue;
-                                }
-                                if (a * face_scale(pc) < floor_world) {
-                                    res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
-                                    continue;
-                                }
-                                // Its polygons in the canonical form; a polygon under 1e-12
-                                // of the piece left out keeps its area in the piece's area.
-                                ConvexSet poly = canonical(part, numerics().piece_polygon_sliver * a);
-                                if (poly.empty()) {
-                                    res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
-                                    continue;
-                                }
-                                found.push_back({c, f, pid, iu, iv, std::move(poly),
-                                                 a * face_scale(pc)});
-                            }
-                            }
-                            std::sort(found.begin(), found.end(),
-                                      [](const PositionPiece& x, const PositionPiece& y) {
-                                          return centroid_key(x.polygons) <
-                                                 centroid_key(y.polygons);
-                                      });
-                            for (PositionPiece& piece : found) {
-                                res.cells.push_back(iu + nu * iv);
-                                res.pieces.push_back(std::move(piece));
-                            }
-                          }
                         }
                     }
                 }
@@ -336,8 +331,7 @@ namespace bolt::interface_build {
         }
         for (long t = 0; t < task_count; ++t) {
             Result& res = results[static_cast<std::size_t>(t)];
-            const int fi = itf.face_index(tasks[static_cast<std::size_t>(t)].c,
-                                          tasks[static_cast<std::size_t>(t)].f);
+            const int fi = itf.face_index(tasks[static_cast<std::size_t>(t)].c, tasks[static_cast<std::size_t>(t)].f);
             itf.counts.grid_cells += res.grid_cells;
             for (const DroppedPiece& d : res.dropped) {
                 itf.dropped.push_back(d);
@@ -382,16 +376,15 @@ namespace bolt::interface_build {
                         continue;
                     }
                     const int j = side_b[jj];
-                    const Real common =
-                        area(intersect(itf.pieces[i].polygons, b_in_a[jj])) * face_scale(pa);
+                    const Real common = area(intersect(itf.pieces[i].polygons, b_in_a[jj])) * face_scale(pa);
                     // Two pieces are the same piece or share no area (touching along an
                     // edge): half of the smaller one's area separates the two cases.
                     if (common < TWIN_SHARE * std::min(itf.pieces[i].area, itf.pieces[j].area)) {
                         continue;
                     }
                     if (itf.twin[i] >= 0 || itf.twin[j] >= 0) {
-                        throw std::logic_error("common pieces: a piece of part " +
-                                               std::to_string(pid) + " has two twins");
+                        throw std::logic_error("common pieces: a piece of part " + std::to_string(pid) +
+                                               " has two twins");
                     }
                     itf.twin[i] = j;
                     itf.twin[j] = i;
@@ -399,8 +392,8 @@ namespace bolt::interface_build {
             }
             for (const int i : by_part[pid]) {
                 if (itf.twin[i] < 0) {
-                    throw std::logic_error("common pieces: piece " + std::to_string(i) +
-                                           " of part " + std::to_string(pid) + " has no twin");
+                    throw std::logic_error("common pieces: piece " + std::to_string(i) + " of part " +
+                                           std::to_string(pid) + " has no twin");
                 }
             }
             for (const int i : side_a) {

@@ -9,8 +9,7 @@
 namespace bolt {
 
     Real spot_attenuation(const SpotSource& spot, Real cosine) {
-        const Real inner = std::cos(spot.inner_angle), outer = std::cos(
-                spot.outer_angle);
+        const Real inner = std::cos(spot.inner_angle), outer = std::cos(spot.outer_angle);
         if (cosine >= inner) {
             return 1.0;
         }
@@ -43,8 +42,7 @@ namespace bolt {
 
             // Two unit vectors completing m to a frame.
             Frame frame_about(Vec3 m) {
-                const Vec3 helper =
-                    std::abs(m.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
+                const Vec3 helper = std::abs(m.x) < 0.5 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0};
                 const Vec3 t1 = normalize(cross(helper, m));
                 return {t1, cross(m, t1), m};
             }
@@ -74,8 +72,7 @@ namespace bolt {
 
             // A source with a place and an intensity in power per steradian: the
             // connection's radiance is the irradiance on a unit surface facing it.
-            SourceToward delta_toward(Vec3 position, Vec3 x,
-                    Colour irradiance_at_unit) {
+            SourceToward delta_toward(Vec3 position, Vec3 x, Colour irradiance_at_unit) {
                 SourceToward t;
                 const Vec3 d = position - x;
                 const Real r = length(d);
@@ -103,8 +100,7 @@ namespace bolt {
                 }
                 SourceToward toward(Vec3 x, Vec2) const override {
                     const Vec3 d = s_.position - x;
-                    return delta_toward(s_.position, x, (1.0 / dot(d, d))
-                            * s_.intensity);
+                    return delta_toward(s_.position, x, (1.0 / dot(d, d)) * s_.intensity);
                 }
                 bool pencil(SourcePencil* out) const override {
                     out->shape = SourcePencil::Shape::SPHERE;
@@ -121,8 +117,8 @@ namespace bolt {
             class Spot final : public Item {
             public:
                 Spot(const SpotSource& s)
-                    : s_(s), cos_inner_(std::cos(s.inner_angle)),
-                      cos_outer_(std::cos(s.outer_angle)), frame_(frame_about(s.axis)) {
+                    : s_(s), cos_inner_(std::cos(s.inner_angle)), cos_outer_(std::cos(s.outer_angle)),
+                      frame_(frame_about(s.axis)) {
                     // The integral of the law over the sphere: the flat core, and the
                     // ramp (a = s^2, s linear in the cosine, whose mean is 1 / 3).
                     ramp_ = (cos_inner_ - cos_outer_) / 3.0;
@@ -136,8 +132,7 @@ namespace bolt {
                     const Real p_ramp = ramp_ / (ramp_ + flat_);
                     Real c;
                     if (v.x < p_ramp) {
-                        c = cos_outer_ + (cos_inner_ - cos_outer_) *
-                                             std::cbrt(v.x / p_ramp);
+                        c = cos_outer_ + (cos_inner_ - cos_outer_) * std::cbrt(v.x / p_ramp);
                     } else {
                         const Real r = (v.x - p_ramp) / (1.0 - p_ramp);
                         c = cos_inner_ + (1.0 - cos_inner_) * r;
@@ -148,8 +143,8 @@ namespace bolt {
                     l.start = Line::Start::INSIDE;
                     l.carries = Line::Carries::LIGHT;
                     l.origin = s_.position;
-                    l.direction = c * frame_.m + (sin_t * std::cos(phi)) * frame_.t1 +
-                                  (sin_t * std::sin(phi)) * frame_.t2;
+                    l.direction =
+                        c * frame_.m + (sin_t * std::cos(phi)) * frame_.t1 + (sin_t * std::sin(phi)) * frame_.t2;
                     l.weight = share_of(power());
                     return l;
                 }
@@ -157,9 +152,7 @@ namespace bolt {
                     const Vec3 d = s_.position - x;
                     const Real r2 = dot(d, d);
                     const Real cosine = dot(s_.axis, (-1.0 / std::sqrt(r2)) * d);
-                    return delta_toward(s_.position, x,
-                                        (spot_attenuation(s_, cosine) / r2)
-                                                * s_.intensity);
+                    return delta_toward(s_.position, x, (spot_attenuation(s_, cosine) / r2) * s_.intensity);
                 }
                 // A cone of half angle below pi / 2 is a pencil; a wider spot is lines.
                 bool pencil(SourcePencil* out) const override {
@@ -187,12 +180,9 @@ namespace bolt {
             class Directional final : public Item {
             public:
                 Directional(const DirectionalSource& s, const Sphere& scene)
-                    : s_(s), scene_(scene), frame_(frame_about(-1.0 * s.direction)),
-                      cos_half_(std::cos(s.half_angle)),
+                    : s_(s), scene_(scene), frame_(frame_about(-1.0 * s.direction)), cos_half_(std::cos(s.half_angle)),
                       solid_(2.0 * PI * (1.0 - std::cos(s.half_angle))) {}
-                Colour power() const override {
-                    return (PI * scene_.radius * scene_.radius) * s_.irradiance;
-                }
+                Colour power() const override { return (PI * scene_.radius * scene_.radius) * s_.irradiance; }
                 // A direction of the sky the light comes from: the sun's own (a delta), or
                 // uniform in the cap about it from the number pair v (density 1 / Omega).
                 Vec3 look(Vec2 v) const {
@@ -202,8 +192,7 @@ namespace bolt {
                     const Real c = 1.0 - v.x * (1.0 - cos_half_);
                     const Real sin_t = std::sqrt(std::max<Real>(0.0, 1.0 - c * c));
                     const Real phi = 2.0 * PI * v.y;
-                    return c * frame_.m + (sin_t * std::cos(phi)) * frame_.t1 +
-                           (sin_t * std::sin(phi)) * frame_.t2;
+                    return c * frame_.m + (sin_t * std::cos(phi)) * frame_.t1 + (sin_t * std::sin(phi)) * frame_.t2;
                 }
                 Line emit(Vec2 u, Vec2 v) const override {
                     Line l = boundary_line(scene_, look(v), u);
@@ -229,12 +218,8 @@ namespace bolt {
                 }
                 // A line that leaves the scene along d finds the disc when d lies in its
                 // cap.
-                Colour seen(Vec3 d) const override {
-                    return in_cap(d) ? (1.0 / solid_) * s_.irradiance : Colour{};
-                }
-                Real density(Vec3 d) const override {
-                    return in_cap(d) ? 1.0 / solid_ : 0.0;
-                }
+                Colour seen(Vec3 d) const override { return in_cap(d) ? (1.0 / solid_) * s_.irradiance : Colour{}; }
+                Real density(Vec3 d) const override { return in_cap(d) ? 1.0 / solid_ : 0.0; }
                 bool at_sink() const override { return disc(); }
                 // A delta in direction is one direction, a pencil; a disc is lines.
                 bool pencil(SourcePencil* out) const override {
@@ -252,9 +237,7 @@ namespace bolt {
 
             private:
                 bool disc() const { return s_.half_angle > 0.0; }
-                bool in_cap(Vec3 d) const {
-                    return disc() && dot(d, frame_.m) >= cos_half_;
-                }
+                bool in_cap(Vec3 d) const { return disc() && dot(d, frame_.m) >= cos_half_; }
                 DirectionalSource s_;
                 Sphere scene_;
                 Frame frame_;
@@ -285,7 +268,8 @@ namespace bolt {
                 const Real omega = 2.0 * PI / static_cast<Real>(d * d);
                 // The integral of sqrt(1 - z^2) from 0 to z, |z| <= 1.
                 const auto chord = [](Real z) {
-                    return 0.5 * (z * std::sqrt(std::max<Real>(0.0, 1.0 - z * z)) + std::asin(std::clamp<Real>(z, -1.0, 1.0)));
+                    return 0.5 * (z * std::sqrt(std::max<Real>(0.0, 1.0 - z * z)) +
+                                  std::asin(std::clamp<Real>(z, -1.0, 1.0)));
                 };
                 for (int i = 0; i < d; ++i) {
                     const Real z_top = 1.0 - 2.0 * i / d, z_bottom = 1.0 - 2.0 * (i + 1) / d;
@@ -303,9 +287,9 @@ namespace bolt {
                         }
                         mean = (1.0 / static_cast<Real>(SUB * SUB)) * mean;
                         // The exact moment of the node's domain.
-                        const Vec3 moment{band * (std::sin(phi1) - std::sin(phi0)),
-                                          band * (std::cos(phi0) - std::cos(phi1)),
-                                          (phi1 - phi0) * static_cast<Real>(0.5) * (z_top * z_top - z_bottom * z_bottom)};
+                        const Vec3 moment{
+                            band * (std::sin(phi1) - std::sin(phi0)), band * (std::cos(phi0) - std::cos(phi1)),
+                            (phi1 - phi0) * static_cast<Real>(0.5) * (z_top * z_top - z_bottom * z_bottom)};
                         const Real size = length(moment);
                         SourcePencil p;
                         p.shape = SourcePencil::Shape::PARALLEL;
@@ -322,12 +306,8 @@ namespace bolt {
 
             class Constant final : public Item {
             public:
-                Constant(const ConstantEnvironment& s, const Sphere& scene)
-                    : s_(s), scene_(scene) {}
-                Colour power() const override {
-                    return (4.0 * PI * PI * scene_.radius * scene_.radius)
-                            * s_.radiance;
-                }
+                Constant(const ConstantEnvironment& s, const Sphere& scene) : s_(s), scene_(scene) {}
+                Colour power() const override { return (4.0 * PI * PI * scene_.radius * scene_.radius) * s_.radiance; }
                 Line emit(Vec2 u, Vec2 v) const override {
                     Line l = boundary_line(scene_, uniform_sphere(v), u);
                     l.weight = share_of(power());
@@ -363,11 +343,8 @@ namespace bolt {
 
             class Mapped final : public Item {
             public:
-                Mapped(const EnvironmentMap& s, const Sphere& scene)
-                    : map_(s), scene_(scene) {}
-                Colour power() const override {
-                    return (PI * scene_.radius * scene_.radius) * map_.integral();
-                }
+                Mapped(const EnvironmentMap& s, const Sphere& scene) : map_(s), scene_(scene) {}
+                Colour power() const override { return (PI * scene_.radius * scene_.radius) * map_.integral(); }
                 Line emit(Vec2 u, Vec2 v) const override {
                     const EnvironmentMap::Draw d = map_.draw(v);
                     Line l = boundary_line(scene_, d.direction, u);
@@ -414,12 +391,10 @@ namespace bolt {
         std::unique_ptr<Item> make_item(const SpotSource& s, const Sphere&) {
             return std::make_unique<Spot>(s);
         }
-        std::unique_ptr<Item> make_item(const DirectionalSource& s,
-                const Sphere& scene) {
+        std::unique_ptr<Item> make_item(const DirectionalSource& s, const Sphere& scene) {
             return std::make_unique<Directional>(s, scene);
         }
-        std::unique_ptr<Item> make_item(const ConstantEnvironment& s,
-                const Sphere& scene) {
+        std::unique_ptr<Item> make_item(const ConstantEnvironment& s, const Sphere& scene) {
             return std::make_unique<Constant>(s, scene);
         }
         std::unique_ptr<Item> make_item(const EnvironmentMap& s, const Sphere& scene) {

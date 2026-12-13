@@ -7,11 +7,9 @@
 // geometry of their own, each in its ray form (emit, toward, the sink's EMIT; no source
 // has
 // a field form, except the environments: when every source is an environment the cell also
-// declares `source.sky`, whose field form is the table's sink). Everything is given in the cell's frame, the world's (identity
-// placement),
-// with the scene's bounding sphere (centre, radius) that holds every region. What each
-// source does for the lamp side and the read, and whether a line can reach it, is the
-// table of 5.3.
+// declares `source.sky`, whose field form is the table's sink). Everything is given in the cell's frame, the world's
+// (identity placement), with the scene's bounding sphere (centre, radius) that holds every region. What each source
+// does for the lamp side and the read, and whether a line can reach it, is the table of 5.3.
 #pragma once
 
 #include <memory>

@@ -6,16 +6,14 @@ namespace bolt {
 
     namespace {
 
-        SparseRows csr(int rows, const std::vector<int>& r, const std::vector<int>& c,
-                       const std::vector<Real>& v) {
+        SparseRows csr(int rows, const std::vector<int>& r, const std::vector<int>& c, const std::vector<Real>& v) {
             SparseRows a;
             a.start.assign(static_cast<std::size_t>(rows) + 1, 0);
             for (const int row : r) {
                 a.start[static_cast<std::size_t>(row) + 1] += 1;
             }
             for (int i = 0; i < rows; ++i) {
-                a.start[static_cast<std::size_t>(i) + 1] +=
-                    a.start[static_cast<std::size_t>(i)];
+                a.start[static_cast<std::size_t>(i) + 1] += a.start[static_cast<std::size_t>(i)];
             }
             a.cols.resize(r.size());
             a.vals.resize(r.size());
@@ -67,8 +65,7 @@ namespace bolt {
         const int pieces = static_cast<int>(faces.pieces.size());
         CellEntries groups;
         groups.pieces.resize(static_cast<std::size_t>(pieces));
-        std::vector<int> column_of(static_cast<std::size_t>(n), -1),
-            row_of(static_cast<std::size_t>(n), -1);
+        std::vector<int> column_of(static_cast<std::size_t>(n), -1), row_of(static_cast<std::size_t>(n), -1);
         for (int p = 0; p < pieces; ++p) {
             const int squares = faces.squares_of(faces.pieces[static_cast<std::size_t>(p)].cell);
             groups.in_group.push_back({groups.in_count(), squares});
@@ -100,8 +97,7 @@ namespace bolt {
         return t;
     }
 
-    void apply_transport(const Transport& transport, const std::vector<Colour>& x,
-                         std::vector<Colour>& y) {
+    void apply_transport(const Transport& transport, const std::vector<Colour>& x, std::vector<Colour>& y) {
         y.assign(x.size(), Colour{});
         if (transport.mode.format != BlockFormat::SPARSE) {
             // The converted block on the compact numbering: gather, apply, scatter.
@@ -121,8 +117,7 @@ namespace bolt {
 #pragma omp parallel for schedule(static) if (h.vals.size() > 500000)
         for (int i = 0; i < rows; ++i) {
             Colour s{};
-            for (int k = h.start[static_cast<std::size_t>(i)];
-                 k < h.start[static_cast<std::size_t>(i) + 1]; ++k) {
+            for (int k = h.start[static_cast<std::size_t>(i)]; k < h.start[static_cast<std::size_t>(i) + 1]; ++k) {
                 s = s + h.vals[static_cast<std::size_t>(k)] *
                             x[static_cast<std::size_t>(h.cols[static_cast<std::size_t>(k)])];
             }
@@ -143,8 +138,7 @@ namespace bolt {
         std::vector<int> r, c;
         std::vector<Real> v;
         for (int i = 0; i < a.rows(); ++i) {
-            for (int k = a.start[static_cast<std::size_t>(i)];
-                 k < a.start[static_cast<std::size_t>(i) + 1]; ++k) {
+            for (int k = a.start[static_cast<std::size_t>(i)]; k < a.start[static_cast<std::size_t>(i) + 1]; ++k) {
                 r.push_back(a.cols[static_cast<std::size_t>(k)]);
                 c.push_back(i);
                 v.push_back(a.vals[static_cast<std::size_t>(k)]);

@@ -19,8 +19,8 @@ namespace bolt {
         }
 
         long long segments_of(const ReadStats& s) {
-            return static_cast<long long>(s.steps) + s.bare_steps + s.empty_stretches + s.connections +
-                   s.map_unsure + s.bin_visibility;
+            return static_cast<long long>(s.steps) + s.bare_steps + s.empty_stretches + s.connections + s.map_unsure +
+                   s.bin_visibility;
         }
 
         // The field's look-ups of a read (an in-entry's, a table's, a row's, a lamp map's answer): ONE
@@ -50,9 +50,8 @@ namespace bolt {
         row.matrices.push_back({"rows' entries", 0, 0, static_cast<OpCount>(s.row_entries)});
         row.seconds = read.seconds;
         row.note = "primary lines " + std::to_string(read.primary_lines) + ", lattice lines " +
-                   std::to_string(s.lattice_lines) + ", connections " +
-                   std::to_string(s.connections) + " (blocked " + std::to_string(s.blocked) +
-                   "), refused " + std::to_string(s.refused) + ", look-ups of the field " +
+                   std::to_string(s.lattice_lines) + ", connections " + std::to_string(s.connections) + " (blocked " +
+                   std::to_string(s.blocked) + "), refused " + std::to_string(s.refused) + ", look-ups of the field " +
                    std::to_string(lookups_of(s));
         settle_cost(row);
         return row;
@@ -103,18 +102,16 @@ namespace bolt {
         };
 
         // A count is printed whole, every digit.
-        constexpr const char* HEAD =
-            "%-16s %-7s %12s %12s %12s %12s %14s %14s %12s %10s %7s %8s  %s\n";
+        constexpr const char* HEAD = "%-16s %-7s %12s %12s %12s %12s %14s %14s %12s %10s %7s %8s  %s\n";
         constexpr const char* SUB = "%-16s %-7s   ";
         constexpr const char* COUNTS =
-            "%-16s %-7s %12" PRId64 " %12" PRId64 " %12" PRId64 " %12" PRId64 " %14" PRId64
-            " %14" PRId64 " %12" PRId64;
+            "%-16s %-7s %12" PRId64 " %12" PRId64 " %12" PRId64 " %12" PRId64 " %14" PRId64 " %14" PRId64 " %12" PRId64;
 
         void print_row(std::FILE* out, const StageCost& c, const char* when) {
-            std::fprintf(out, COUNTS, c.name.c_str(), when, c.lines, c.segments, c.events,
-                         c.draws, c.geometric_total(), c.multiply_adds, c.stored_values);
-            std::fprintf(out, " %10" PRId64 " %7" PRId64 " %8.2f  %s\n", c.entries, c.rounds,
-                         c.seconds, c.note.c_str());
+            std::fprintf(out, COUNTS, c.name.c_str(), when, c.lines, c.segments, c.events, c.draws, c.geometric_total(),
+                         c.multiply_adds, c.stored_values);
+            std::fprintf(out, " %10" PRId64 " %7" PRId64 " %8.2f  %s\n", c.entries, c.rounds, c.seconds,
+                         c.note.c_str());
             if (!c.geometric.empty()) {
                 std::fprintf(out, SUB, "", "");
                 std::fprintf(out, "geometric:");
@@ -128,8 +125,7 @@ namespace bolt {
                 std::fprintf(out, SUB, "", "");
                 std::fprintf(out, "mult-adds of %s: ", m.matrix.c_str());
                 if (m.applications > 0) {
-                    std::fprintf(out, "%" PRId64 " a round x %" PRId64 " + ", m.per_round,
-                                 m.applications);
+                    std::fprintf(out, "%" PRId64 " a round x %" PRId64 " + ", m.per_round, m.applications);
                 }
                 std::fprintf(out, "%" PRId64 " once = %" PRId64 "\n", m.once, m.total());
             }
@@ -137,8 +133,7 @@ namespace bolt {
                 std::fprintf(out, SUB, "", "");
                 std::fprintf(out, "stored:");
                 for (std::size_t k = 0; k < c.stored.size(); ++k) {
-                    std::fprintf(out, "%s %s %" PRId64, k ? "," : "", c.stored[k].name.c_str(),
-                                 c.stored[k].count);
+                    std::fprintf(out, "%s %s %" PRId64, k ? "," : "", c.stored[k].name.c_str(), c.stored[k].count);
                 }
                 std::fprintf(out, "\n");
             }
@@ -149,22 +144,21 @@ namespace bolt {
                 std::fprintf(out,
                              "faces tested a step %.3f over %ld steps (shared %ld, listed %ld, "
                              "sink %ld, no bundle %ld, fallbacks %ld)\n",
-                             n.faces_a_step(), n.steps, n.shared, n.listed, n.stored_sink,
-                             n.no_bundle, n.fallbacks);
+                             n.faces_a_step(), n.steps, n.shared, n.listed, n.stored_sink, n.no_bundle, n.fallbacks);
             }
         }
 
         void print_totals(std::FILE* out, const char* name, const Totals& t) {
-            std::fprintf(out, COUNTS, name, "", t.lines, t.segments, t.events, t.draws,
-                         t.geometric, t.multiply_adds, t.stored);
+            std::fprintf(out, COUNTS, name, "", t.lines, t.segments, t.events, t.draws, t.geometric, t.multiply_adds,
+                         t.stored);
             std::fprintf(out, " %10s %7s %8.2f\n", "", "", t.seconds);
         }
 
     }  // namespace
 
     void print_cost_table(std::FILE* out, const FrameResult& frame, const ReadCost* read) {
-        std::fprintf(out, HEAD, "stage", "when", "lines", "segments", "events", "draws",
-                     "geometric", "mult-adds", "stored", "entries", "rounds", "seconds", "note");
+        std::fprintf(out, HEAD, "stage", "when", "lines", "segments", "events", "draws", "geometric", "mult-adds",
+                     "stored", "entries", "rounds", "seconds", "note");
         Totals totals;
         for (const StageCost& c : frame.costs) {
             const bool is_loop = c.name == "loop";
@@ -198,8 +192,8 @@ namespace bolt {
         // geometric unit (a plane, face or polygon test) 3, an event 33, a drawn sample 17, a
         // matrix multiply-add of a colour 1, a line segment (a cell's answer) 170, a look-up of a
         // value 1. The numbers are written beside the table.
-        constexpr OpCount W_RASTER = 2, W_VECTOR = 3, W_EVENT = 33, W_DRAW = 17, W_MADD = 1,
-                          W_SEGMENT = 170, W_LOOKUP = 1;
+        constexpr OpCount W_RASTER = 2, W_VECTOR = 3, W_EVENT = 33, W_DRAW = 17, W_MADD = 1, W_SEGMENT = 170,
+                          W_LOOKUP = 1;
 
         struct ClassRow {
             std::string name;
@@ -210,9 +204,8 @@ namespace bolt {
             bool mixed = false;  // the TOTAL row: it adds rows of every kind
 
             OpCount combined() const {
-                return W_RASTER * raster + W_VECTOR * vector + W_EVENT * events + W_DRAW * draws +
-                       W_MADD * madds + W_SEGMENT * (segments_space + segments_pixel) +
-                       W_LOOKUP * (lookups_space + lookups_pixel);
+                return W_RASTER * raster + W_VECTOR * vector + W_EVENT * events + W_DRAW * draws + W_MADD * madds +
+                       W_SEGMENT * (segments_space + segments_pixel) + W_LOOKUP * (lookups_space + lookups_pixel);
             }
         };
 
@@ -243,8 +236,13 @@ namespace bolt {
             std::fprintf(out,
                          "%-26s %-9s %-9s %12" PRId64 " %14" PRId64 " %11" PRId64 " %11" PRId64 " %14" PRId64
                          " %13" PRId64 " %13" PRId64 " %11" PRId64 " %11" PRId64 " %13" PRId64 " %16" PRId64 "\n",
-                         r.name.c_str(), r.mixed ? "ALL" : r.per_pixel ? "PER PIXEL" : "FIXED",
-                         r.mixed ? "mixed" : r.cacheable ? "cacheable" : "not",
+                         r.name.c_str(),
+                         r.mixed       ? "ALL"
+                         : r.per_pixel ? "PER PIXEL"
+                                       : "FIXED",
+                         r.mixed       ? "mixed"
+                         : r.cacheable ? "cacheable"
+                                       : "not",
                          r.raster, r.vector, r.events, r.draws, r.madds, r.segments_space, r.segments_pixel,
                          r.lookups_space, r.lookups_pixel, r.stored, r.combined());
         }
@@ -267,20 +265,27 @@ namespace bolt {
             const ReadStats& s = read->stats;
             const ReadStats& b = read->built;
             const auto launches = [&](const char* part, const ReadStats& v) {
-                std::fprintf(out, "READ DISPATCH %s: primary_walk %lld outgoing %lld bare %lld connect %ld map_fallback %ld bin %lld medium %lld TOTAL %lld\n",
-                             part, v.primary_walks, v.outgoing_walks, v.bare_walks, v.connections,
-                             v.map_unsure, v.bin_visibility, v.medium_probes, v.read_launches());
+                std::fprintf(out,
+                             "READ DISPATCH %s: primary_walk %lld outgoing %lld bare %lld connect %ld map_fallback %ld "
+                             "bin %lld medium %lld TOTAL %lld\n",
+                             part, v.primary_walks, v.outgoing_walks, v.bare_walks, v.connections, v.map_unsure,
+                             v.bin_visibility, v.medium_probes, v.read_launches());
             };
             launches("BUILD", b);
             launches("PIXEL", s);
             const long long reuse = b.read_launches() + s.read_launches();
             const long long camera_extra = std::max(0LL, static_cast<long long>(read->primary_lines) - s.primary_walks);
-            std::fprintf(out, "DISPATCH: FRAME %lld REUSE %lld FIRST %lld CAMERA_EXTRA %lld FIRST_WITH_CAMERA %lld PIXELS %ld\n",
-                         fixed, reuse, fixed + reuse, camera_extra, fixed + reuse + camera_extra, read->pixels);
-            std::fprintf(out, "AREA VISIBILITY WORK: candidate triangles SPACE %lld PIXEL %lld; shadow clip edges SPACE %lld PIXEL %lld\n",
+            std::fprintf(
+                out, "DISPATCH: FRAME %lld REUSE %lld FIRST %lld CAMERA_EXTRA %lld FIRST_WITH_CAMERA %lld PIXELS %ld\n",
+                fixed, reuse, fixed + reuse, camera_extra, fixed + reuse + camera_extra, read->pixels);
+            std::fprintf(out,
+                         "AREA VISIBILITY WORK: candidate triangles SPACE %lld PIXEL %lld; shadow clip edges SPACE "
+                         "%lld PIXEL %lld\n",
                          b.support_triangles, s.support_triangles, b.shadow_clip_edges, s.shadow_clip_edges);
-            std::fprintf(out, "AREA VISIBILITY BOUNDS: SPACE %lld PIXEL %lld; resolved SPACE %lld/%lld PIXEL %lld/%lld\n",
-                         b.support_bounds, s.support_bounds, b.support_success, b.support_requests, s.support_success, s.support_requests);
+            std::fprintf(out,
+                         "AREA VISIBILITY BOUNDS: SPACE %lld PIXEL %lld; resolved SPACE %lld/%lld PIXEL %lld/%lld\n",
+                         b.support_bounds, s.support_bounds, b.support_success, b.support_requests, s.support_success,
+                         s.support_requests);
             std::fprintf(out, "AREA PROPOSALS: SPACE %lld PIXEL %lld; accepted SPACE %lld PIXEL %lld\n",
                          b.area_proposals, s.area_proposals, b.area_accepted, s.area_accepted);
             std::fprintf(out, "AREA SPLITS: SPACE %lld PIXEL %lld\n", b.area_splits, s.area_splits);
@@ -327,13 +332,13 @@ namespace bolt {
                 rows.push_back(*r);
             }
         }
-        std::fprintf(out,
-                     "COST BY CLASS (each class apart; a segment is a cell's answer to a line; SPACE segments are made once for the "
-                     "scene, PIXEL segments grow with the pixels)\n");
-        std::fprintf(out,
-                     "%-26s %-9s %-9s %12s %14s %11s %11s %14s %13s %13s %11s %11s %13s %16s\n", "stage", "grows with",
-                     "frames", "raster cells", "vector ops", "events", "drawn", "mult-adds", "segments SPACE",
-                     "segments PIXEL", "look-ups SP", "look-ups PX", "stored values", "combined (vec ops)");
+        std::fprintf(out, "COST BY CLASS (each class apart; a segment is a cell's answer to a line; SPACE segments are "
+                          "made once for the "
+                          "scene, PIXEL segments grow with the pixels)\n");
+        std::fprintf(out, "%-26s %-9s %-9s %12s %14s %11s %11s %14s %13s %13s %11s %11s %13s %16s\n", "stage",
+                     "grows with", "frames", "raster cells", "vector ops", "events", "drawn", "mult-adds",
+                     "segments SPACE", "segments PIXEL", "look-ups SP", "look-ups PX", "stored values",
+                     "combined (vec ops)");
         OpCount sums[2][2] = {{0, 0}, {0, 0}};
         ClassRow total;
         total.name = "TOTAL";
@@ -360,7 +365,8 @@ namespace bolt {
                      "; stored values are memory and are not added\n",
                      W_RASTER, W_VECTOR, W_EVENT, W_DRAW, W_MADD, W_SEGMENT, W_LOOKUP);
         std::fprintf(out, "SUMS in vector operations: %-10s %16s %16s\n", "", "cacheable", "not cacheable");
-        std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "FIXED", sums[0][0], sums[0][1]);
+        std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "FIXED", sums[0][0],
+                     sums[0][1]);
         std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "PER PIXEL", sums[1][0],
                      sums[1][1]);
         // A comparison requires a separate path walk, not an estimate from this reader's events.

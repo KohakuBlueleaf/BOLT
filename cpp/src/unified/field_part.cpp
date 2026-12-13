@@ -45,21 +45,18 @@ namespace bolt {
             for (int ch = 0; ch < 3; ++ch) {
                 const Real v = total[i][ch];
                 if (!std::isfinite(v) || v - 1 > numerics().check_operator_columns) {
-                    throw std::invalid_argument("first_rays: D + M + R exceeds budget at IN " +
-                                                std::to_string(i) + " channel " + std::to_string(ch));
+                    throw std::invalid_argument("first_rays: D + M + R exceeds budget at IN " + std::to_string(i) +
+                                                " channel " + std::to_string(ch));
                 }
             }
         }
     }
 
-    SparseBlock make_sparse_block(const std::vector<int>& rows,
-                                  const std::vector<int>& cols,
-                                  const std::vector<Colour>& vals,
-                                  const std::vector<int>& group_of_column,
+    SparseBlock make_sparse_block(const std::vector<int>& rows, const std::vector<int>& cols,
+                                  const std::vector<Colour>& vals, const std::vector<int>& group_of_column,
                                   int group_count) {
         if (rows.size() != cols.size() || rows.size() != vals.size()) {
-            throw std::invalid_argument(
-                "make_sparse_block: rows, cols and vals differ in size");
+            throw std::invalid_argument("make_sparse_block: rows, cols and vals differ in size");
         }
         const auto group_of = [&](std::size_t k) {
             const int c = cols[k];
@@ -68,8 +65,7 @@ namespace bolt {
             }
             const int g = group_of_column[static_cast<std::size_t>(c)];
             if (g < 0 || g >= group_count) {
-                throw std::invalid_argument(
-                    "make_sparse_block: a group is out of range");
+                throw std::invalid_argument("make_sparse_block: a group is out of range");
             }
             return g;
         };
@@ -79,9 +75,7 @@ namespace bolt {
         for (std::size_t k = 0; k < rows.size(); ++k) {
             group[k] = group_of(k);
         }
-        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-            return group[a] < group[b];
-        });
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return group[a] < group[b]; });
         SparseBlock out;
         out.group_begin.assign(static_cast<std::size_t>(group_count) + 1, 0);
         for (const std::size_t k : order) {
@@ -91,8 +85,7 @@ namespace bolt {
             out.group_begin[static_cast<std::size_t>(group[k]) + 1] += 1;
         }
         for (int g = 0; g < group_count; ++g) {
-            out.group_begin[static_cast<std::size_t>(g) + 1] +=
-                out.group_begin[static_cast<std::size_t>(g)];
+            out.group_begin[static_cast<std::size_t>(g) + 1] += out.group_begin[static_cast<std::size_t>(g)];
         }
         return out;
     }
@@ -114,34 +107,34 @@ namespace bolt {
             }
         };
         switch (block.format()) {
-        case BlockFormat::SPARSE:
-            return std::get<SparseBlock>(block.payload);
-        case BlockFormat::DENSE:
-            for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
-                dense(g);
-            }
-            return t;
-        case BlockFormat::LOW_RANK: {
-            const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
-            for (const LowRankGroup& g : lr.groups) {
-                const std::size_t rank = static_cast<std::size_t>(g.rank);
-                for (std::size_t i = 0; i < g.rows.size(); ++i) {
-                    for (std::size_t j = 0; j < g.cols.size(); ++j) {
-                        Colour v{};
-                        for (std::size_t r = 0; r < rank; ++r) {
-                            v = v + g.left[i * rank + r] * g.right[j * rank + r];
+            case BlockFormat::SPARSE:
+                return std::get<SparseBlock>(block.payload);
+            case BlockFormat::DENSE:
+                for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
+                    dense(g);
+                }
+                return t;
+            case BlockFormat::LOW_RANK: {
+                const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
+                for (const LowRankGroup& g : lr.groups) {
+                    const std::size_t rank = static_cast<std::size_t>(g.rank);
+                    for (std::size_t i = 0; i < g.rows.size(); ++i) {
+                        for (std::size_t j = 0; j < g.cols.size(); ++j) {
+                            Colour v{};
+                            for (std::size_t r = 0; r < rank; ++r) {
+                                v = v + g.left[i * rank + r] * g.right[j * rank + r];
+                            }
+                            put(g.rows[i], g.cols[j], v);
                         }
-                        put(g.rows[i], g.cols[j], v);
                     }
                 }
+                for (const DenseGroup& g : lr.dense) {
+                    dense(g);
+                }
+                return t;
             }
-            for (const DenseGroup& g : lr.dense) {
-                dense(g);
-            }
-            return t;
-        }
-        case BlockFormat::APPLY:
-            break;
+            case BlockFormat::APPLY:
+                break;
         }
         throw std::logic_error("triplets_of: an APPLY block has no stored values");
     }
@@ -151,8 +144,7 @@ namespace bolt {
         const SparseBlock t = triplets_of(block);
         for (std::size_t k = 0; k < t.vals.size(); ++k) {
             if (t.cols[k] < 0 || t.cols[k] >= column_count) {
-                throw std::out_of_range(
-                    "columns_of: a column of the block is out of range");
+                throw std::out_of_range("columns_of: a column of the block is out of range");
             }
             BlockColumn& c = out[static_cast<std::size_t>(t.cols[k])];
             c.rows.push_back(t.rows[k]);
@@ -178,48 +170,48 @@ namespace bolt {
             }
         };
         switch (block.format()) {
-        case BlockFormat::SPARSE: {
-            const SparseBlock& s = std::get<SparseBlock>(block.payload);
-            for (std::size_t k = 0; k < s.vals.size(); ++k) {
-                if (s.cols[k] == column) {
-                    c.rows.push_back(s.rows[k]);
-                    c.values.push_back(s.vals[k]);
-                }
-            }
-            return c;
-        }
-        case BlockFormat::DENSE:
-            for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
-                dense(g);
-            }
-            return c;
-        case BlockFormat::LOW_RANK: {
-            const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
-            for (const LowRankGroup& g : lr.groups) {
-                const std::size_t rank = static_cast<std::size_t>(g.rank);
-                for (std::size_t j = 0; j < g.cols.size(); ++j) {
-                    if (g.cols[j] != column) {
-                        continue;
-                    }
-                    for (std::size_t i = 0; i < g.rows.size(); ++i) {
-                        Colour v{};
-                        for (std::size_t r = 0; r < rank; ++r) {
-                            v = v + g.left[i * rank + r] * g.right[j * rank + r];
-                        }
-                        if (v.x != 0.0 || v.y != 0.0 || v.z != 0.0) {
-                            c.rows.push_back(g.rows[i]);
-                            c.values.push_back(v);
-                        }
+            case BlockFormat::SPARSE: {
+                const SparseBlock& s = std::get<SparseBlock>(block.payload);
+                for (std::size_t k = 0; k < s.vals.size(); ++k) {
+                    if (s.cols[k] == column) {
+                        c.rows.push_back(s.rows[k]);
+                        c.values.push_back(s.vals[k]);
                     }
                 }
+                return c;
             }
-            for (const DenseGroup& g : lr.dense) {
-                dense(g);
+            case BlockFormat::DENSE:
+                for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
+                    dense(g);
+                }
+                return c;
+            case BlockFormat::LOW_RANK: {
+                const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
+                for (const LowRankGroup& g : lr.groups) {
+                    const std::size_t rank = static_cast<std::size_t>(g.rank);
+                    for (std::size_t j = 0; j < g.cols.size(); ++j) {
+                        if (g.cols[j] != column) {
+                            continue;
+                        }
+                        for (std::size_t i = 0; i < g.rows.size(); ++i) {
+                            Colour v{};
+                            for (std::size_t r = 0; r < rank; ++r) {
+                                v = v + g.left[i * rank + r] * g.right[j * rank + r];
+                            }
+                            if (v.x != 0.0 || v.y != 0.0 || v.z != 0.0) {
+                                c.rows.push_back(g.rows[i]);
+                                c.values.push_back(v);
+                            }
+                        }
+                    }
+                }
+                for (const DenseGroup& g : lr.dense) {
+                    dense(g);
+                }
+                return c;
             }
-            return c;
-        }
-        case BlockFormat::APPLY:
-            break;
+            case BlockFormat::APPLY:
+                break;
         }
         throw std::logic_error("column_of: an APPLY block has no stored values");
     }
@@ -227,8 +219,7 @@ namespace bolt {
     SparseBlock summed_table(const FieldPart& part) {
         SparseBlock t;
         for (const Block& b : part.blocks) {
-            if (b.format() == BlockFormat::APPLY || b.from.kind != SetKind::IN ||
-                b.to.kind != SetKind::OUT) {
+            if (b.format() == BlockFormat::APPLY || b.from.kind != SetKind::IN || b.to.kind != SetKind::OUT) {
                 continue;
             }
             const SparseBlock s = triplets_of(b);
@@ -241,8 +232,7 @@ namespace bolt {
 
     namespace {
 
-        void apply_sparse(const SparseBlock& b, const std::vector<Colour>& x,
-                          std::vector<Colour>& y) {
+        void apply_sparse(const SparseBlock& b, const std::vector<Colour>& x, std::vector<Colour>& y) {
             for (std::size_t k = 0; k < b.vals.size(); ++k) {
                 const Colour& xc = x.at(static_cast<std::size_t>(b.cols[k]));
                 Colour& yr = y.at(static_cast<std::size_t>(b.rows[k]));
@@ -250,14 +240,12 @@ namespace bolt {
             }
         }
 
-        void apply_dense(const DenseGroup& g, const std::vector<Colour>& x,
-                         std::vector<Colour>& y) {
+        void apply_dense(const DenseGroup& g, const std::vector<Colour>& x, std::vector<Colour>& y) {
             const std::size_t C = g.cols.size();
             for (std::size_t i = 0; i < g.rows.size(); ++i) {
                 Colour sum{};
                 for (std::size_t j = 0; j < C; ++j) {
-                    sum = sum + g.values[i * C + j] *
-                                    x.at(static_cast<std::size_t>(g.cols[j]));
+                    sum = sum + g.values[i * C + j] * x.at(static_cast<std::size_t>(g.cols[j]));
                 }
                 Colour& yr = y.at(static_cast<std::size_t>(g.rows[i]));
                 yr = yr + sum;
@@ -265,8 +253,7 @@ namespace bolt {
         }
 
         // y[rows] += left (right^T x[cols]): the rank's inner products first.
-        void apply_low_rank(const LowRankGroup& g, const std::vector<Colour>& x,
-                            std::vector<Colour>& y) {
+        void apply_low_rank(const LowRankGroup& g, const std::vector<Colour>& x, std::vector<Colour>& y) {
             const std::size_t rank = static_cast<std::size_t>(g.rank);
             std::vector<Colour> t(rank);
             for (std::size_t j = 0; j < g.cols.size(); ++j) {
@@ -287,35 +274,34 @@ namespace bolt {
 
     }  // namespace
 
-    void apply_block(const Block& block, const std::vector<Colour>& x,
-                     std::vector<Colour>& y) {
+    void apply_block(const Block& block, const std::vector<Colour>& x, std::vector<Colour>& y) {
         switch (block.format()) {
-        case BlockFormat::SPARSE:
-            apply_sparse(std::get<SparseBlock>(block.payload), x, y);
-            return;
-        case BlockFormat::APPLY: {
-            const ApplyBlock& a = std::get<ApplyBlock>(block.payload);
-            if (!a.apply) {
-                throw std::logic_error("apply_block: an APPLY block has no callback");
+            case BlockFormat::SPARSE:
+                apply_sparse(std::get<SparseBlock>(block.payload), x, y);
+                return;
+            case BlockFormat::APPLY: {
+                const ApplyBlock& a = std::get<ApplyBlock>(block.payload);
+                if (!a.apply) {
+                    throw std::logic_error("apply_block: an APPLY block has no callback");
+                }
+                a.apply(x, y);
+                return;
             }
-            a.apply(x, y);
-            return;
-        }
-        case BlockFormat::DENSE:
-            for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
-                apply_dense(g, x, y);
+            case BlockFormat::DENSE:
+                for (const DenseGroup& g : std::get<DenseBlock>(block.payload).groups) {
+                    apply_dense(g, x, y);
+                }
+                return;
+            case BlockFormat::LOW_RANK: {
+                const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
+                for (const LowRankGroup& g : lr.groups) {
+                    apply_low_rank(g, x, y);
+                }
+                for (const DenseGroup& g : lr.dense) {
+                    apply_dense(g, x, y);
+                }
+                return;
             }
-            return;
-        case BlockFormat::LOW_RANK: {
-            const LowRankBlock& lr = std::get<LowRankBlock>(block.payload);
-            for (const LowRankGroup& g : lr.groups) {
-                apply_low_rank(g, x, y);
-            }
-            for (const DenseGroup& g : lr.dense) {
-                apply_dense(g, x, y);
-            }
-            return;
-        }
         }
     }
 

@@ -75,21 +75,17 @@ static int run(int argc, char** argv) {
         guard::reset();
         r = render(world, scene.camera, samples);
     }
-    const Real secs =
-        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
-    const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_pathtracer_" +
-                             std::to_string(samples);
+    const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const std::string base = std::string(BOLT_OUT_DIR) + "/" + name + "_pathtracer_" + std::to_string(samples);
     write_picture(base, r.width, r.height, r.mean);
-    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height),
-                                         static_cast<std::size_t>(r.width), 3};
+    const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3};
     write_npy(base + "_error.npy", r.error, shape);
     Real mean = 0.0;
     for (const Real v : r.mean) {
         mean += v;
     }
-    std::printf("path tracer %s %dx%d %d spp: mean pixel %.6f; %.1f s -> %s.npy\n",
-                name.c_str(), w, h, samples, mean / static_cast<Real>(r.mean.size()),
-                secs, base.c_str());
+    std::printf("path tracer %s %dx%d %d spp: mean pixel %.6f; %.1f s -> %s.npy\n", name.c_str(), w, h, samples,
+                mean / static_cast<Real>(r.mean.size()), secs, base.c_str());
     return 0;
 }
 

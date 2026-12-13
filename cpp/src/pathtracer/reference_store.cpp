@@ -37,8 +37,7 @@ namespace bolt {
         }
 
         Colour get(const StoredWide* in) {
-            return Colour{static_cast<Real>(in[0]), static_cast<Real>(in[1]),
-                          static_cast<Real>(in[2])};
+            return Colour{static_cast<Real>(in[0]), static_cast<Real>(in[1]), static_cast<Real>(in[2])};
         }
 
         class Hash {
@@ -58,20 +57,15 @@ namespace bolt {
                 real(v.y);
                 real(v.z);
             }
-            void integer(std::uint64_t v) {
-                bytes(&v, sizeof v);
-            }
-            std::uint64_t value() const {
-                return h_;
-            }
+            void integer(std::uint64_t v) { bytes(&v, sizeof v); }
+            std::uint64_t value() const { return h_; }
 
         private:
             std::uint64_t h_ = 14695981039346656037ULL;
         };
 
         std::string sentence_to_make(const std::string& scene) {
-            return "no reference store for " + scene +
-                   ": make one with reference_store " + scene +
+            return "no reference store for " + scene + ": make one with reference_store " + scene +
                    " OUT, then give ref=FILE (or a folder holding it, or the folder in the "
                    "environment BOLT_REFERENCE)";
         }
@@ -96,10 +90,9 @@ namespace bolt {
         s.ordinal = static_cast<std::uint32_t>(c.ordinal);
         s.region = static_cast<std::uint16_t>(c.region);
         s.face = static_cast<std::uint8_t>(c.face);
-        s.flags = static_cast<std::uint8_t>((c.into ? STORED_INTO : 0) |
-                                            (c.scattered ? STORED_SCATTERED : 0) |
-                                            (c.environment ? STORED_ENVIRONMENT : 0) |
-                                            (c.born_here ? STORED_BORN_HERE : 0));
+        s.flags =
+            static_cast<std::uint8_t>((c.into ? STORED_INTO : 0) | (c.scattered ? STORED_SCATTERED : 0) |
+                                      (c.environment ? STORED_ENVIRONMENT : 0) | (c.born_here ? STORED_BORN_HERE : 0));
         return s;
     }
 
@@ -166,8 +159,7 @@ namespace bolt {
                 return;
             }
             const std::lock_guard<std::mutex> guard(lock);
-            if (std::fwrite(buffer.data(), sizeof(StoredCrossing), buffer.size(), file) !=
-                buffer.size()) {
+            if (std::fwrite(buffer.data(), sizeof(StoredCrossing), buffer.size(), file) != buffer.size()) {
                 throw std::runtime_error("reference store: a write to " + path + " failed");
             }
             block.crossings += buffer.size();
@@ -177,8 +169,8 @@ namespace bolt {
         }
     };
 
-    ReferenceWriter::ReferenceWriter(const std::string& path, const std::string& name,
-                                     const Scene& scene, std::size_t flush_records)
+    ReferenceWriter::ReferenceWriter(const std::string& path, const std::string& name, const Scene& scene,
+                                     std::size_t flush_records)
         : impl_(new Impl) {
         impl_->flush_records = flush_records;
         for (const Region& r : scene.regions) {
@@ -213,8 +205,7 @@ namespace bolt {
         }
     }
 
-    void ReferenceWriter::begin_batch(std::uint32_t source, std::uint64_t index,
-                                      std::uint64_t particles) {
+    void ReferenceWriter::begin_batch(std::uint32_t source, std::uint64_t index, std::uint64_t particles) {
         Impl& m = *impl_;
         m.block = {};
         m.block.magic = BLOCK_MAGIC;
@@ -279,19 +270,16 @@ namespace bolt {
         std::vector<Block> blocks;
     };
 
-    ReferenceReader::ReferenceReader(const std::string& path, std::size_t read_records)
-        : impl_(new Impl) {
+    ReferenceReader::ReferenceReader(const std::string& path, std::size_t read_records) : impl_(new Impl) {
         Impl& m = *impl_;
         m.read_records = read_records;
         m.path = path;
         m.file = std::fopen(path.c_str(), "rb");
         if (m.file == nullptr) {
-            throw std::runtime_error("reference store: cannot open " + path + "; " +
-                                     sentence_to_make("the scene"));
+            throw std::runtime_error("reference store: cannot open " + path + "; " + sentence_to_make("the scene"));
         }
         if (std::fread(&m.header, sizeof m.header, 1, m.file) != 1 ||
-            std::memcmp(m.header.magic, MAGIC, sizeof MAGIC) != 0 ||
-            m.header.record_bytes != sizeof(StoredCrossing)) {
+            std::memcmp(m.header.magic, MAGIC, sizeof MAGIC) != 0 || m.header.record_bytes != sizeof(StoredCrossing)) {
             throw std::runtime_error("reference store: " + path +
                                      " is not a store of this format (BOLTREF1, 40-byte records)");
         }
@@ -307,8 +295,7 @@ namespace bolt {
             }
             b.data_at = std::ftell(m.file);
             m.blocks.push_back(b);
-            std::fseek(m.file, static_cast<long>(b.h.crossings * sizeof(StoredCrossing)),
-                       SEEK_CUR);
+            std::fseek(m.file, static_cast<long>(b.h.crossings * sizeof(StoredCrossing)), SEEK_CUR);
         }
     }
 
@@ -326,10 +313,10 @@ namespace bolt {
         const FileHeader& h = impl_->header;
         if (h.regions != scene.regions.size() || h.triangles != scene.triangles.size() ||
             h.digest != scene_digest(scene)) {
-            throw std::invalid_argument(
-                "reference store " + impl_->path + " is of another scene or another build of "
-                "the scene (its regions, triangles or colours differ from the store's " +
-                std::string(h.scene) + "): make the store again with reference_store");
+            throw std::invalid_argument("reference store " + impl_->path +
+                                        " is of another scene or another build of "
+                                        "the scene (its regions, triangles or colours differ from the store's " +
+                                        std::string(h.scene) + "): make the store again with reference_store");
         }
     }
 
@@ -363,8 +350,7 @@ namespace bolt {
         return false;
     }
 
-    void ReferenceReader::read(std::uint32_t source,
-                               const std::function<void(const StoredBatch&)>& begin,
+    void ReferenceReader::read(std::uint32_t source, const std::function<void(const StoredBatch&)>& begin,
                                const std::function<void(const Crossing*, std::size_t)>& chunk,
                                const std::function<void(const StoredBatch&)>& end) const {
         Impl& m = *impl_;
@@ -382,10 +368,8 @@ namespace bolt {
             std::uint64_t left = b.h.crossings;
             std::size_t carried = 0;
             while (left > 0 || carried > 0) {
-                const std::size_t want =
-                    static_cast<std::size_t>(std::min<std::uint64_t>(left, raw.size() - carried));
-                if (want > 0 && std::fread(raw.data() + carried, sizeof(StoredCrossing), want,
-                                           m.file) != want) {
+                const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(left, raw.size() - carried));
+                if (want > 0 && std::fread(raw.data() + carried, sizeof(StoredCrossing), want, m.file) != want) {
                     throw std::runtime_error("reference store: " + m.path + " ends inside a block");
                 }
                 left -= want;

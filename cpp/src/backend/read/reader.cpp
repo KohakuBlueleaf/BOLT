@@ -20,10 +20,10 @@ namespace bolt {
     namespace {
 
         // What a number of the read decides (with the line's key).
-        constexpr std::uint64_t PURPOSE_LINE = 100;         // + 2 i
-        constexpr std::uint64_t PURPOSE_CONNECTION = 1000;  // + 2 k
-        constexpr std::uint64_t PURPOSE_POINTS = 2000;      // + 2 k
-        constexpr std::uint64_t PURPOSE_LATTICE = 3000;     // + 0, 1
+        constexpr std::uint64_t PURPOSE_LINE = 100;           // + 2 i
+        constexpr std::uint64_t PURPOSE_CONNECTION = 1000;    // + 2 k
+        constexpr std::uint64_t PURPOSE_POINTS = 2000;        // + 2 k
+        constexpr std::uint64_t PURPOSE_LATTICE = 3000;       // + 0, 1
         constexpr std::uint64_t PURPOSE_LATTICE_PICK = 3100;  // which line of a lobe's lattice goes on
         constexpr std::uint64_t KEY_STEP = 0x51ed2701f3a5c2b7ULL;
         constexpr std::uint64_t KEY_LINE = 0x2545f4914f6cdd1dULL;
@@ -36,8 +36,7 @@ namespace bolt {
 
         // num / den per channel, 0 where den is 0: a weight relative to another.
         Colour ratio(Colour num, Colour den) {
-            return {den.x > 0.0 ? num.x / den.x : Real(0.0),
-                    den.y > 0.0 ? num.y / den.y : Real(0.0),
+            return {den.x > 0.0 ? num.x / den.x : Real(0.0), den.y > 0.0 ? num.y / den.y : Real(0.0),
                     den.z > 0.0 ? num.z / den.z : Real(0.0)};
         }
 
@@ -51,11 +50,16 @@ namespace bolt {
         // to g^2 and avoids every fixed nonzero dual frequency as g grows.
         int rank_stride(int g) {
             switch (g) {
-                case 2: return 3;
-                case 4: return 3;
-                case 8: return 27;
-                case 16: return 27;
-                default: return g + 1;
+                case 2:
+                    return 3;
+                case 4:
+                    return 3;
+                case 8:
+                    return 27;
+                case 16:
+                    return 27;
+                default:
+                    return g + 1;
             }
         }
 
@@ -165,9 +169,7 @@ namespace bolt {
             Unknown unknown;
             Colour weight;
         };
-        void add(const Unknown& unknown, Colour weight) override {
-            items.push_back({unknown, weight});
-        }
+        void add(const Unknown& unknown, Colour weight) override { items.push_back({unknown, weight}); }
         std::vector<Item> items;
     };
 
@@ -184,30 +186,27 @@ namespace bolt {
             switch (unknown.set.kind) {
                 case SetKind::IN:
                     entries = true;
-                    value = value + weight * sol.xu[static_cast<std::size_t>(
-                                         num.in_global[c][static_cast<std::size_t>(
-                                             unknown.index)])];
+                    value =
+                        value +
+                        weight *
+                            sol.xu[static_cast<std::size_t>(num.in_global[c][static_cast<std::size_t>(unknown.index)])];
                     break;
                 case SetKind::OUT:
                     entries = true;
-                    value = value + weight * sol.u[static_cast<std::size_t>(
-                                         num.out_global[c][static_cast<std::size_t>(
-                                             unknown.index)])];
+                    value =
+                        value +
+                        weight *
+                            sol.u[static_cast<std::size_t>(num.out_global[c][static_cast<std::size_t>(unknown.index)])];
                     break;
                 case SetKind::PRIVATE:
                     value = value +
                             weight *
                                 sol.u[static_cast<std::size_t>(
-                                    num.private_first[c][static_cast<std::size_t>(
-                                        unknown.set.index)] +
-                                    unknown.index)];
+                                    num.private_first[c][static_cast<std::size_t>(unknown.set.index)] + unknown.index)];
                     break;
                 case SetKind::PRODUCT: {
-                    const std::string& name =
-                        reader_.product_names_[c][static_cast<std::size_t>(
-                            unknown.set.index)];
-                    value = value + weight * sol.products[c].at(name)
-                                                 [static_cast<std::size_t>(unknown.index)];
+                    const std::string& name = reader_.product_names_[c][static_cast<std::size_t>(unknown.set.index)];
+                    value = value + weight * sol.products[c].at(name)[static_cast<std::size_t>(unknown.index)];
                     break;
                 }
             }
@@ -222,15 +221,13 @@ namespace bolt {
         int cell_;
     };
 
-    Reader::Reader(const Carrier& carrier, const ReadInputs& inputs,
-                   const ReadOptions& options)
+    Reader::Reader(const Carrier& carrier, const ReadInputs& inputs, const ReadOptions& options)
         : carrier_(carrier), in_(inputs), options_(options), connector_(carrier),
           lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split, options.direct) {
         if (!in_.scene || !in_.solution) {
             throw std::invalid_argument("read: the scene and the solution are given");
         }
-        if (options.g < 1 || options.g_direct < 1 || options.max_events < 1 ||
-            options.max_steps < 1) {
+        if (options.g < 1 || options.g_direct < 1 || options.max_events < 1 || options.max_steps < 1) {
             throw std::invalid_argument(
                 "read: g, g_direct, max_events and max_steps are counts of 1 or more (the last two are the scene's: "
                 "the cut of its largest albedo, not a default of the reader)");
@@ -245,13 +242,11 @@ namespace bolt {
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             const std::size_t i = static_cast<std::size_t>(c);
-            locators_.push_back(
-                cell.geometry.has_region()
-                    ? std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[i])
-                    : nullptr);
+            locators_.push_back(cell.geometry.has_region()
+                                    ? std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[i])
+                                    : nullptr);
             recon_.push_back(cell.geometry.has_region()
-                                 ? std::make_unique<Reconstruction>(cell.geometry,
-                                                                    scene.cell_entries[i])
+                                 ? std::make_unique<Reconstruction>(cell.geometry, scene.cell_entries[i])
                                  : nullptr);
             product_names_.push_back(cell.callbacks.product_names());
             if (cell.abilities.has(Ability::EMPTY)) {
@@ -275,15 +270,14 @@ namespace bolt {
                 for (std::size_t p = 0; p < en.pieces.size(); ++p) {
                     for (int k = 0; k < en.in_group[p].count; ++k) {
                         dark_in[p] = dark_in[p] &&
-                                     in_.solution->dark[static_cast<std::size_t>(
-                                         num.in_global[static_cast<std::size_t>(c)]
-                                                      [static_cast<std::size_t>(en.in_group[p].first + k)])];
+                                     in_.solution->dark[static_cast<std::size_t>(num.in_global[static_cast<std::size_t>(
+                                         c)][static_cast<std::size_t>(en.in_group[p].first + k)])];
                     }
                     for (int k = 0; k < en.out_group[p].count; ++k) {
-                        dark_out[p] = dark_out[p] &&
-                                      in_.solution->dark[static_cast<std::size_t>(
-                                          num.out_global[static_cast<std::size_t>(c)]
-                                                        [static_cast<std::size_t>(en.out_group[p].first + k)])];
+                        dark_out[p] =
+                            dark_out[p] &&
+                            in_.solution->dark[static_cast<std::size_t>(num.out_global[static_cast<std::size_t>(
+                                c)][static_cast<std::size_t>(en.out_group[p].first + k)])];
                     }
                 }
                 recon_[static_cast<std::size_t>(c)]->set_dark(dark_in, dark_out);
@@ -291,15 +285,14 @@ namespace bolt {
         }
     }
 
-    Colour Reader::radiance(const std::vector<Colour>& field, int cell, bool in,
-                            int local) const {
+    Colour Reader::radiance(const std::vector<Colour>& field, int cell, bool in, int local) const {
         const AssembledScene& scene = *in_.scene;
         const std::size_t c = static_cast<std::size_t>(cell);
         const int global = in ? scene.numbering.in_global[c][static_cast<std::size_t>(local)]
                               : scene.numbering.out_global[c][static_cast<std::size_t>(local)];
         const CellEntries& e = scene.cell_entries[c];
-        const Real nu = in ? e.in_measure[static_cast<std::size_t>(local)]
-                           : e.out_measure[static_cast<std::size_t>(local)];
+        const Real nu =
+            in ? e.in_measure[static_cast<std::size_t>(local)] : e.out_measure[static_cast<std::size_t>(local)];
         return (1.0 / nu) * field[static_cast<std::size_t>(global)];
     }
 
@@ -319,14 +312,14 @@ namespace bolt {
 
     // The row of an event, read by look-up (7.1). A named product or a private unknown: weight
     // times the value the cell wrote (the cell reconstructs across its own unknowns itself);
-    // `arrival_field` is the whole arrival, so nothing is read beside it. An in-entry: the flux of xu, through the reconstruction of the entries
-    // around the line that stands for it (or as one value an entry where `reconstruct` is off).
-    // The predicted size is the first order of the representation term: delta the weights times
-    // the reconstructed read less the read of one value an entry, span the weights times the
-    // largest difference of the neighbouring values the row combines (for the unknowns of a
-    // product or a private set: the half range of the values the row combines).
-    Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a,
-                                     const FieldSolution& sol, ReadStats* stats, Vec3 along, bool stored) const {
+    // `arrival_field` is the whole arrival, so nothing is read beside it. An in-entry: the flux of xu, through the
+    // reconstruction of the entries around the line that stands for it (or as one value an entry where `reconstruct` is
+    // off). The predicted size is the first order of the representation term: delta the weights times the reconstructed
+    // read less the read of one value an entry, span the weights times the largest difference of the neighbouring
+    // values the row combines (for the unknowns of a product or a private set: the half range of the values the row
+    // combines).
+    Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a, const FieldSolution& sol,
+                                     ReadStats* stats, Vec3 along, bool stored) const {
         RowRead out;
         // The weights of the items on the states of one box of squares, summed by box (read after the loop).
         struct Aniso {
@@ -346,8 +339,7 @@ namespace bolt {
             Colour value;
             switch (u.set.kind) {
                 case SetKind::PRODUCT: {
-                    const std::string& name =
-                        product_names_[c][static_cast<std::size_t>(u.set.index)];
+                    const std::string& name = product_names_[c][static_cast<std::size_t>(u.set.index)];
                     const auto found = sol.products[c].find(name);
                     if (found == sol.products[c].end()) {
                         // The solution does not hold the product the row names: the item reads nothing,
@@ -391,14 +383,14 @@ namespace bolt {
                     break;
                 }
                 case SetKind::PRIVATE: {
-                    const std::size_t g = static_cast<std::size_t>(
-                        num.private_first[c][static_cast<std::size_t>(u.set.index)] + u.index);
+                    const std::size_t g =
+                        static_cast<std::size_t>(num.private_first[c][static_cast<std::size_t>(u.set.index)] + u.index);
                     value = sol.u[g];
                     break;
                 }
                 case SetKind::OUT: {
-                    const std::size_t g = static_cast<std::size_t>(
-                        num.out_global[c][static_cast<std::size_t>(u.index)]);
+                    const std::size_t g =
+                        static_cast<std::size_t>(num.out_global[c][static_cast<std::size_t>(u.index)]);
                     out.field = out.field + it.weight * sol.u[g];
                     continue;
                 }
@@ -418,9 +410,8 @@ namespace bolt {
                     for (const Reconstruction::Term& t : terms) {
                         dev = channel_max(dev, channel_abs(radiance(sol.xu, cell, true, t.local) - own));
                     }
-                    const Colour rec = recon_[c]->value(
-                        true, en.in_ref[j].piece, st, sq, options_.edge,
-                        [&](int local) { return radiance(sol.xu, cell, true, local); });
+                    const Colour rec = recon_[c]->value(true, en.in_ref[j].piece, st, sq, options_.edge,
+                                                        [&](int local) { return radiance(sol.xu, cell, true, local); });
                     const Colour read = nu * rec;
                     out.field = out.field + it.weight * (options_.reconstruct ? read : one);
                     out.delta = out.delta + it.weight * (read - one);
@@ -446,13 +437,12 @@ namespace bolt {
     // A camera line that meets the faces of a cell with no ray part (or that gives the field
     // only): the radiance of the out-entry that holds the point and the direction back toward
     // the camera, through the reconstruction; `scale` is the line's share and weight.
-    Colour Reader::face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
-                             LookupTally* tally) const {
+    Colour Reader::face_read(int cell, int face, Vec2 st, Vec3 w_out, Colour scale, LookupTally* tally) const {
         return face_value(*in_.solution, cell, face, st, w_out, scale, tally);
     }
 
-    Colour Reader::face_value(const FieldSolution& sol, int cell, int face, Vec2 st, Vec3 w_out,
-                              Colour scale, LookupTally* tally) const {
+    Colour Reader::face_value(const FieldSolution& sol, int cell, int face, Vec2 st, Vec3 w_out, Colour scale,
+                              LookupTally* tally) const {
         const std::size_t c = static_cast<std::size_t>(cell);
         const int local = locators_[c]->find(face, st, w_out);
         if (local < 0) {
@@ -470,9 +460,9 @@ namespace bolt {
         for (const Reconstruction::Term& t : terms) {
             dev = channel_max(dev, channel_abs(radiance(sol.u, cell, false, t.local) - one));
         }
-        const Colour rec = recon_[c]->value(
-            false, en.out_ref[static_cast<std::size_t>(local)].piece, st, recon_[c]->square_point(face, w_out),
-            options_.edge, [&](int l) { return radiance(sol.u, cell, false, l); });
+        const Colour rec = recon_[c]->value(false, en.out_ref[static_cast<std::size_t>(local)].piece, st,
+                                            recon_[c]->square_point(face, w_out), options_.edge,
+                                            [&](int l) { return radiance(sol.u, cell, false, l); });
         if (tally != nullptr) {
             tally->delta = tally->delta + scale * (rec - one);
             tally->span = tally->span + scale * dev;
@@ -506,8 +496,8 @@ namespace bolt {
             if (bare) {
                 return true;
             }
-            const Real prob = branch_survival(largest(child.weight), child.branch_gain,
-                                              options_.branch_target, numerics().walk_cut_weight);
+            const Real prob = branch_survival(largest(child.weight), child.branch_gain, options_.branch_target,
+                                              numerics().walk_cut_weight);
             if (prob < 1) {
                 ++st.branch_trials;
                 if (r.tally != nullptr) {
@@ -533,10 +523,8 @@ namespace bolt {
         // What a ray-only line found, by the entry it read (a statistic for the short cut).
         const auto note = [&](const Packet& q, Colour found) {
             if (q.ray_only && q.tail_entry >= 0 && !bare) {
-                st.tail_light.resize(static_cast<std::size_t>(in_.scene->numbering.entry_count),
-                                     0.0);
-                st.tail_light[static_cast<std::size_t>(q.tail_entry)] +=
-                    q.share * (found.x + found.y + found.z);
+                st.tail_light.resize(static_cast<std::size_t>(in_.scene->numbering.entry_count), 0.0);
+                st.tail_light[static_cast<std::size_t>(q.tail_entry)] += q.share * (found.x + found.y + found.z);
             }
         };
         for (;;) {
@@ -620,8 +608,7 @@ namespace bolt {
             // (the stand-in ray part the framework binds to it is for e = 0, the rays-only
             // equivalent): at any finite e a line that meets it is read like a cell with no
             // ray part, the e rule not asked.
-            const bool bins_only =
-                (e > 0.0 || r.lookup) && c.declaration.gives == Gives::FIELD_ONLY;
+            const bool bins_only = (e > 0.0 || r.lookup) && c.declaration.gives == Gives::FIELD_ONLY;
             if (!c.rays.present() || bins_only) {
                 if (p.ray_only) {
                     // A ray-only line ends at a cell with no ray part, or that gives the
@@ -635,12 +622,12 @@ namespace bolt {
                 // and the direction back along the line, and ends. Its picture is the
                 // bins' mean: constant over an out-entry's piece and square.
                 if (p.at == Packet::At::ENTER) {
-                    const int local = locators_[static_cast<std::size_t>(cell)]->find(
-                        p.face, p.st, -1.0 * line.direction);
+                    const int local =
+                        locators_[static_cast<std::size_t>(cell)]->find(p.face, p.st, -1.0 * line.direction);
                     if (local >= 0) {
                         if (r.lookup) {
-                            L = L + face_read(cell, p.face, p.st, -1.0 * line.direction,
-                                              p.share * p.weight, bare ? nullptr : r.tally);
+                            L = L + face_read(cell, p.face, p.st, -1.0 * line.direction, p.share * p.weight,
+                                              bare ? nullptr : r.tally);
                             bump(st.face_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
                         } else {
                             L = L + p.share * (p.weight * radiance(in_.solution->u, cell, false, local));
@@ -657,13 +644,13 @@ namespace bolt {
                 }
                 return L;
             }
-            const bool row_mode =
-                !r.lookup && static_cast<std::size_t>(cell) < options_.mode.size() &&
-                options_.mode[static_cast<std::size_t>(cell)] == ReadMode::ROW;
+            const bool row_mode = !r.lookup && static_cast<std::size_t>(cell) < options_.mode.size() &&
+                                  options_.mode[static_cast<std::size_t>(cell)] == ReadMode::ROW;
             RowSum row_sum(*this, cell);
             LookupRow lookup_row;
-            Receiver& receiver = r.lookup ? static_cast<Receiver&>(lookup_row)
-                                          : row_mode ? static_cast<Receiver&>(row_sum) : discard;
+            Receiver& receiver = r.lookup   ? static_cast<Receiver&>(lookup_row)
+                                 : row_mode ? static_cast<Receiver&>(row_sum)
+                                            : discard;
             line.rows = r.lookup || row_mode;
             const Answer a = c.rays.answer(line, receiver);
             // The row an answer wrote before it is an event (a medium's in-scatter along the segment the
@@ -716,35 +703,27 @@ namespace bolt {
                     // A line reads the field only while it is connected: its unreflected
                     // light was taken by connection and nothing has turned it since.
                     if (p.reader && !p.ray_only && p.connected && connectable_ && e > 0.0) {
-                        const int local = locators_[static_cast<std::size_t>(cell)]->find(
-                            a.face, a.st, -1.0 * a.direction);
+                        const int local =
+                            locators_[static_cast<std::size_t>(cell)]->find(a.face, a.st, -1.0 * a.direction);
                         if (local < 0) {
                             st.unreadable += 1;
                         } else {
-                            const CellEntries& en =
-                                in_.scene->cell_entries[static_cast<std::size_t>(cell)];
+                            const CellEntries& en = in_.scene->cell_entries[static_cast<std::size_t>(cell)];
                             const std::size_t li = static_cast<std::size_t>(local);
-                            const int global =
-                                in_.scene->numbering
-                                    .in_global[static_cast<std::size_t>(cell)][li];
-                            const Real area =
-                                en.pieces[static_cast<std::size_t>(en.in_ref[li].piece)]
-                                    .area;
+                            const int global = in_.scene->numbering.in_global[static_cast<std::size_t>(cell)][li];
+                            const Real area = en.pieces[static_cast<std::size_t>(en.in_ref[li].piece)].area;
                             const std::size_t g = static_cast<std::size_t>(global);
                             const Colour dp = in_.solution->d_pos.empty() ? Colour{} : in_.solution->d_pos[g];
                             const Colour dd = in_.solution->d_dir.empty() ? Colour{} : in_.solution->d_dir[g];
                             const Colour w = ratio(p.weight, p.origin_weight);
-                            if (reads_entry(e, w, p.since / std::sqrt(area), dp, dd,
-                                            p.lref)) {
-                                L = L + p.share * (p.weight * radiance(in_.solution->xu, cell, true,
-                                                                       local));
+                            if (reads_entry(e, w, p.since / std::sqrt(area), dp, dd, p.lref)) {
+                                L = L + p.share * (p.weight * radiance(in_.solution->xu, cell, true, local));
                                 st.reads += 1;
                                 // The CLASSICAL lines read (the sources as rays): the field holds mixed light
                                 // only, so the never-mixed light that arrives along this line is carried on
                                 // by the line as a ray-only line (unless the lamp side's channels say no
                                 // such light lands on this entry: the short cut).
-                                if (options_.skip_ray_only &&
-                                    !in_.never_mixed_landed.empty() &&
+                                if (options_.skip_ray_only && !in_.never_mixed_landed.empty() &&
                                     !(in_.never_mixed_landed[g] > 0.0)) {
                                     st.tail_skipped += 1;
                                     return L;
@@ -754,9 +733,7 @@ namespace bolt {
                             } else {
                                 st.refused += 1;
                                 std::vector<long>& by_cell =
-                                    dir_alone_refuses(e, w, dd, p.lref)
-                                        ? st.refused_dir
-                                        : st.refused_pos;
+                                    dir_alone_refuses(e, w, dd, p.lref) ? st.refused_dir : st.refused_pos;
                                 by_cell.resize(static_cast<std::size_t>(carrier_.count()), 0);
                                 by_cell[static_cast<std::size_t>(cell)] += 1;
                             }
@@ -795,8 +772,8 @@ namespace bolt {
                 // of an event share its weight), so the depth of the recursion is the logarithm of
                 // the cut's weight, never a chain's length (light caught between the sides of a
                 // glass solid goes on for a thousand events).
-                const std::vector<GoesOn> on = lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice,
-                                                                true, uniform(p, PURPOSE_LATTICE_PICK));
+                const std::vector<GoesOn> on = lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice, true,
+                                                                uniform(p, PURPOSE_LATTICE_PICK));
                 if (on.empty()) {
                     return L;
                 }
@@ -874,7 +851,8 @@ namespace bolt {
             // read. A fragment of a later pass is a pushed event: it takes the sources' emission term
             // itself and gathers over the pass before.
             const bool reads_here = r.lookup && (r.fragment ? (p.fragment_root ? r.pass == 1 : p.pushes >= r.pass)
-                                                            : pushing ? p.pushes >= options_.push : camera_event);
+                                                 : pushing  ? p.pushes >= options_.push
+                                                            : camera_event);
             const bool lookup_event = reads_here && !lookup_row.items.empty();
             RowRead rr;
             if (lookup_event) {
@@ -895,7 +873,8 @@ namespace bolt {
             // rest of the row is the event's own and is not read (the weight goes through the event).
             if (r.lookup && !bare && !lookup_event && a.segment_row_items > 0 && !lookup_row.items.empty()) {
                 LookupRow segment;
-                const std::size_t count = std::min(static_cast<std::size_t>(a.segment_row_items), lookup_row.items.size());
+                const std::size_t count =
+                    std::min(static_cast<std::size_t>(a.segment_row_items), lookup_row.items.size());
                 segment.items.assign(lookup_row.items.begin(),
                                      lookup_row.items.begin() + static_cast<std::ptrdiff_t>(count));
                 L = L + p.share * read_row(segment, cell, a, *in_.solution, &st, p.direction, !r.fragment).field;
@@ -908,8 +887,7 @@ namespace bolt {
                 const int gd = options_.g_direct;
                 Colour sum_all{};
                 for (std::size_t k = 0; k < n_sources; ++k) {
-                    const Real ou = uniform(p, PURPOSE_POINTS + 2 * k),
-                               ov = uniform(p, PURPOSE_POINTS + 2 * k + 1);
+                    const Real ou = uniform(p, PURPOSE_POINTS + 2 * k), ov = uniform(p, PURPOSE_POINTS + 2 * k + 1);
                     const bool skip = skip_mapped && lights_.mapped(connector_.sources()[k]);
                     if (skip) {
                         continue;  // a source that has a map: its light is the map's, whole
@@ -918,9 +896,8 @@ namespace bolt {
                     for (int b = 0; b < gd; ++b) {
                         for (int aa = 0; aa < gd; ++aa) {
                             const Vec2 u{shifted(aa, gd, ou), shifted(b, gd, ov)};
-                            sum = sum + connector_.connection(
-                                            cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key,
-                                            k, u, &st, skip);
+                            sum =
+                                sum + connector_.connection(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, k, u, &st, skip);
                         }
                     }
                     sum_all = sum_all + (1.0 / (static_cast<Real>(gd) * gd)) * sum;
@@ -935,8 +912,7 @@ namespace bolt {
             } else if (camera_event) {
                 // (An event with no row in the read by look-up takes the direct light of the
                 // sources that have a map by the map too: the same light as their connection.)
-                const bool maps =
-                    r.lookup && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
+                const bool maps = r.lookup && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
                 took_maps = maps;
                 Dp = connect_lattice(maps);
                 // A source taken by a lattice of connections (no map) gives the pixel a keyed random part,
@@ -958,8 +934,7 @@ namespace bolt {
             } else {
                 // An event of a reader's line: one connection a source; in the expanded look-up
                 // the sources that have a map are taken by the map, as at the camera's event.
-                const bool maps =
-                    pushing && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
+                const bool maps = pushing && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
                 took_maps = maps;
                 if (maps) {
                     L = L + p.share * lights_.direct(cell, a, xw, p.weight, p.key, &st);
@@ -970,16 +945,15 @@ namespace bolt {
                     }
                     const std::uint64_t purpose = PURPOSE_CONNECTION + 2 * k;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
-                    L = L + p.share * connector_.connection(cell, a, xw, p.weight, p.key,
-                                                            k, u, &st);
+                    L = L + p.share * connector_.connection(cell, a, xw, p.weight, p.key, k, u, &st);
                 }
             }
             // The event's ray lines go on as camera lines (the sharp chain).
             if (!bare) {
                 // A lobe's lattice goes on whole the first time the chain meets one; after that one
                 // line of a lattice, or the lattices would multiply at every event of the chain.
-                for (const GoesOn& g : lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice,
-                                                        p.lattice_spent, uniform(p, PURPOSE_LATTICE_PICK))) {
+                for (const GoesOn& g : lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice, p.lattice_spent,
+                                                        uniform(p, PURPOSE_LATTICE_PICK))) {
                     const int i = g.index;
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
@@ -1027,8 +1001,7 @@ namespace bolt {
             }
             // The event's field part: its row times the solution, where the cell takes
             // that mode and its row is one it may take.
-            if (row_mode && row_sum.count > 0 &&
-                (!row_sum.entries || options_.bare_rows)) {
+            if (row_mode && row_sum.count > 0 && (!row_sum.entries || options_.bare_rows)) {
                 L = L + p.share * row_sum.value;
                 st.row_reads += 1;
                 return L;
@@ -1049,8 +1022,7 @@ namespace bolt {
             if (!camera_event) {
                 // One draw of the field-law line continues the line; the reader's own
                 // light stays the first event's.
-                const Vec2 u{uniform(p, PURPOSE_LINE + 2 * n),
-                             uniform(p, PURPOSE_LINE + 2 * n + 1)};
+                const Vec2 u{uniform(p, PURPOSE_LINE + 2 * n), uniform(p, PURPOSE_LINE + 2 * n + 1)};
                 const LineDraw d = c.rays.line(a.handle, n, u);
                 p.at = Packet::At::LEAVE;
                 p.point = c.placement.to_world(d.origin);
@@ -1126,11 +1098,9 @@ namespace bolt {
             }
             // A draw of weight 0 carries nothing (an event whose field law has no weight:
             // a glass ball, a forward-peaked medium): it is not carried.
-            lines.erase(std::remove_if(lines.begin(), lines.end(),
-                                       [](const Packet& q) {
-                                           return !(largest(q.weight) > 0.0);
-                                       }),
-                        lines.end());
+            lines.erase(
+                std::remove_if(lines.begin(), lines.end(), [](const Packet& q) { return !(largest(q.weight) > 0.0); }),
+                lines.end());
             st.lattice_lines += static_cast<long>(lines.size());
             // The reader's own light (section 7), needed only where the boundary is
             // neither end: the direct light and the same lines read at their first face,
@@ -1247,7 +1217,8 @@ namespace bolt {
             long reference = -1;
             Colour left_out{};
             bool may_continue = false;
-            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self, &left_out, &may_continue);
+            state[k] = fragment_beyond_in(*field_, static_cast<int>(k), xw, &light[k], &reference, self, &left_out,
+                                          &may_continue);
             branch[k] = may_continue;
             // The landing's whole value along its segment (the emission an event with no kernel must count, the
             // medium's transmittance and in-scatter), once.
@@ -1283,8 +1254,8 @@ namespace bolt {
                             field_->fragments(static_cast<int>(k))[static_cast<std::size_t>(exposure.far)];
                         // The fragment across is read as the centre's is: its whole value along its own segment.
                         const Colour across_light =
-                            landing_value(*field_, cell, xw, static_cast<int>(k), exposure.far, across.light, across.emitted,
-                                          mix64(p.key ^ (k + 1) ^ 0x5bd1e995ULL), r.stats);
+                            landing_value(*field_, cell, xw, static_cast<int>(k), exposure.far, across.light,
+                                          across.emitted, mix64(p.key ^ (k + 1) ^ 0x5bd1e995ULL), r.stats);
                         light[k] = exposure.share * light[k] + (1.0 - exposure.share) * across_light;
                         r.stats->gather_cut += 1;
                     } else if (exposure.state != GatherExposure::State::NONE) {
@@ -1334,7 +1305,8 @@ namespace bolt {
                         continue;
                     }
                     mass += part;
-                    if (chosen == nd || keyed_uniform(r.stream, r.sample, p.key, mix64(KEY_LATTICE ^ (k + 1))) * mass < part) {
+                    if (chosen == nd ||
+                        keyed_uniform(r.stream, r.sample, p.key, mix64(KEY_LATTICE ^ (k + 1))) * mass < part) {
                         chosen = k;
                         selected_mass = part;
                     }
@@ -1436,13 +1408,11 @@ namespace bolt {
                         const std::uint64_t child_key = mix64(key ^ (fq + 1) ^ 0x27d4eb2fULL);
                         if (sq == 0) {
                             // Each finer landing has its OWN segment: its whole value, not the coarse node's.
-                            *sum = *sum + (p.weight * wq) *
-                                              landing_value(*fine_, cell, xw, child[q], child_reference, lq, lq_left,
-                                                            child_key, r.stats);
+                            *sum = *sum + (p.weight * wq) * landing_value(*fine_, cell, xw, child[q], child_reference,
+                                                                          lq, lq_left, child_key, r.stats);
                         } else if (sq == 2) {
-                            *sum = *sum + (p.weight * wq) *
-                                              escape_value(*fine_, cell, xw, child[q], escape_fine_, escape_fine_left_,
-                                                           child_key, r.stats);
+                            *sum = *sum + (p.weight * wq) * escape_value(*fine_, cell, xw, child[q], escape_fine_,
+                                                                         escape_fine_left_, child_key, r.stats);
                         } else {
                             line_from(fine_->nodes()[fq].direction, p.weight * wq, mix64(key ^ (fq + 1)));
                             r.stats->gather_fallback_lines += 1;
@@ -1520,8 +1490,8 @@ namespace bolt {
         return 0;
     }
 
-    Colour Reader::node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell,
-                                      std::uint64_t key, ReadStats* stats) const {
+    Colour Reader::node_transmittance(int cell, Vec3 x, Vec3 direction, Vec3 y, int target_cell, std::uint64_t key,
+                                      ReadStats* stats) const {
         const UnifiedCell& c = carrier_.cell(cell);
         const Vec3 o = c.placement.to_local(x), d = c.placement.to_local_direction(direction);
         RayExit exit;
@@ -1550,7 +1520,8 @@ namespace bolt {
             const GatherFragment& hit = f.fragments(node)[static_cast<std::size_t>(reference)];
             const Vec3 y = f.point(node, reference);
             const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
-            light = node_transmittance(cell, x, d, y, hit.cell, key, stats) * light + line_in_scatter(x, d, length(y - x), stats);
+            light = node_transmittance(cell, x, d, y, hit.cell, key, stats) * light +
+                    line_in_scatter(x, d, length(y - x), stats);
         }
         return light;
     }
@@ -1566,7 +1537,8 @@ namespace bolt {
         if (has_medium_) {
             const Vec3 d = f.nodes()[static_cast<std::size_t>(node)].direction;
             const Vec3 y = x + (static_cast<Real>(2.0) * f.radius()) * d;
-            light = node_transmittance(cell, x, d, y, -1, key, stats) * light + line_in_scatter(x, d, length(y - x), stats);
+            light =
+                node_transmittance(cell, x, d, y, -1, key, stats) * light + line_in_scatter(x, d, length(y - x), stats);
         }
         return light;
     }
@@ -1591,8 +1563,7 @@ namespace bolt {
         w->assign(nodes.size(), Colour{});
         Colour total{};
         for (std::size_t k = 0; k < nodes.size(); ++k) {
-            const LawDensity d =
-                c.rays.density(a.handle, c.placement.to_local_direction(nodes[k].direction));
+            const LawDensity d = c.rays.density(a.handle, c.placement.to_local_direction(nodes[k].direction));
             if (!d.known) {
                 return 0;
             }
@@ -1633,8 +1604,7 @@ namespace bolt {
         const Real q = std::max(static_cast<Real>(1e-6) * field_->radius(), static_cast<Real>(1e-12));
         std::map<std::array<long long, 3>, int> vertex_id;
         const auto vertex = [&](Vec3 pt) {
-            const std::array<long long, 3> k{std::llround(pt.x / q), std::llround(pt.y / q),
-                                             std::llround(pt.z / q)};
+            const std::array<long long, 3> k{std::llround(pt.x / q), std::llround(pt.y / q), std::llround(pt.z / q)};
             const auto it = vertex_id.find(k);
             if (it != vertex_id.end()) {
                 return it->second;
@@ -1651,8 +1621,7 @@ namespace bolt {
             for (const LentTriangle& lt : cell.abilities.triangles) {
                 Tri t;
                 for (int k = 0; k < 3; ++k) {
-                    t.p[static_cast<std::size_t>(k)] =
-                        cell.placement.to_world(lt.p[static_cast<std::size_t>(k)]);
+                    t.p[static_cast<std::size_t>(k)] = cell.placement.to_world(lt.p[static_cast<std::size_t>(k)]);
                     t.v[k] = vertex(t.p[static_cast<std::size_t>(k)]);
                 }
                 const Vec3 n = cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
@@ -1781,8 +1750,8 @@ namespace bolt {
                 if (!inside) {
                     continue;
                 }
-                const std::size_t node = static_cast<std::size_t>(j) * static_cast<std::size_t>(m) +
-                                         static_cast<std::size_t>(i);
+                const std::size_t node =
+                    static_cast<std::size_t>(j) * static_cast<std::size_t>(m) + static_cast<std::size_t>(i);
                 table.valid[node] = 1;
                 for (std::size_t k = 0; k < nd; ++k) {
                     Colour light{}, left_out{};
@@ -1846,8 +1815,8 @@ namespace bolt {
         for (int dj = 0; dj < 2; ++dj) {
             for (int di = 0; di < 2; ++di) {
                 const int slot = 2 * dj + di;
-                node[slot] = static_cast<std::size_t>(j0 + dj) * static_cast<std::size_t>(m) +
-                             static_cast<std::size_t>(i0 + di);
+                node[slot] =
+                    static_cast<std::size_t>(j0 + dj) * static_cast<std::size_t>(m) + static_cast<std::size_t>(i0 + di);
                 weight[slot] = (di == 0 ? 1.0 - tx : tx) * (dj == 0 ? 1.0 - ty : ty);
                 if (weight[slot] > 0.0 && !table.valid[node[slot]]) {
                     r.stats->gather_node_misses += 1;
@@ -1988,8 +1957,8 @@ namespace bolt {
         return (r.marked || r.missed) ? Colour{} : L;
     }
 
-    void visit_medium_chords(const Carrier& carrier, const std::vector<std::pair<int, MediumBoxes>>& media,
-                             Vec3 x, Vec3 direction, Real length,
+    void visit_medium_chords(const Carrier& carrier, const std::vector<std::pair<int, MediumBoxes>>& media, Vec3 x,
+                             Vec3 direction, Real length,
                              const std::function<void(int, Vec3, Vec3, Real, Colour)>& visit) {
         // A medium row describes only the walk inside its region. Sending the
         // whole connection extends a boundary box into the surrounding vacuum.
@@ -2048,8 +2017,8 @@ namespace bolt {
                 }
                 // The whole remaining connection excludes any prefix owned by
                 // another medium, even if this cell is tangent to that prefix.
-                prefix = prefix * cell.rays.transmit(
-                    LineSegment{o + span.begin * d, d, length - span.begin, span.face, st});
+                prefix =
+                    prefix * cell.rays.transmit(LineSegment{o + span.begin * d, d, length - span.begin, span.face, st});
             }
         }
     }
@@ -2059,15 +2028,16 @@ namespace bolt {
         if (media_.empty()) {
             return sum;
         }
-        visit_medium_chords(carrier_, media_, x, direction, length, [&](int c, Vec3 o, Vec3 d, Real chord, Colour prefix) {
-            LookupRow row;
-            carrier_.cell(c).rays.medium_row(o, d, chord, prefix, row);
-            if (!row.items.empty()) {
-                Answer none;
-                sum = sum + read_row(row, c, none, *in_.solution, stats, direction, false).field;
-                stats->scatter_evals += 1;
-            }
-        });
+        visit_medium_chords(carrier_, media_, x, direction, length,
+                            [&](int c, Vec3 o, Vec3 d, Real chord, Colour prefix) {
+                                LookupRow row;
+                                carrier_.cell(c).rays.medium_row(o, d, chord, prefix, row);
+                                if (!row.items.empty()) {
+                                    Answer none;
+                                    sum = sum + read_row(row, c, none, *in_.solution, stats, direction, false).field;
+                                    stats->scatter_evals += 1;
+                                }
+                            });
         return sum;
     }
 
@@ -2089,7 +2059,8 @@ namespace bolt {
             stats->box_marked += 1;
             return Colour{};
         }
-        return node_transmittance(cell, x, d, y, target, key, stats) * light + line_in_scatter(x, d, length(y - x), stats);
+        return node_transmittance(cell, x, d, y, target, key, stats) * light +
+               line_in_scatter(x, d, length(y - x), stats);
     }
 
     Colour Reader::aniso_value(int medium, int box, Vec3 along, ReadStats* stats) const {
@@ -2109,7 +2080,8 @@ namespace bolt {
         const Toward toward{false, cell.placement.to_local_direction(-1.0 * along)};
         Colour numerator{}, denominator{};
         for (std::size_t k = 0; k < nodes.size() && k < radiance.size(); ++k) {
-            const Handle h = cell.rays.collision_handle(centre, cell.placement.to_local_direction(-1.0 * nodes[k].direction));
+            const Handle h =
+                cell.rays.collision_handle(centre, cell.placement.to_local_direction(-1.0 * nodes[k].direction));
             const Colour phase = nodes[k].solid_angle * cell.rays.kernel(h, toward).value;
             numerator = numerator + phase * radiance[k];
             denominator = denominator + phase;
@@ -2162,8 +2134,9 @@ namespace bolt {
                     const Vec3 xw = cell.placement.to_world(boxes.centre[static_cast<std::size_t>(b)]);
                     std::vector<Colour> radiance(nodes.size());
                     for (std::size_t k = 0; k < nodes.size(); ++k) {
-                        radiance[k] = node_value(c, xw, static_cast<int>(k),
-                                                 mix64(0x6a09e667f3bcc908ULL ^ (static_cast<std::uint64_t>(b) << 8) ^ k), &local);
+                        radiance[k] =
+                            node_value(c, xw, static_cast<int>(k),
+                                       mix64(0x6a09e667f3bcc908ULL ^ (static_cast<std::uint64_t>(b) << 8) ^ k), &local);
                     }
                     if (boxes.isotropic) {
                         Colour from_field{};
@@ -2188,7 +2161,8 @@ namespace bolt {
                                 continue;
                             }
                             term = term + connector_.connection(c, a, xw, Colour{1.0, 1.0, 1.0}, key, k,
-                                                                Vec2{static_cast<Real>(0.5), static_cast<Real>(0.5)}, &local, false);
+                                                                Vec2{static_cast<Real>(0.5), static_cast<Real>(0.5)},
+                                                                &local, false);
                         }
                         values[static_cast<std::size_t>(b)] = from_field + ratio(term, boxes.albedo);
                         local.box_values += 3;
@@ -2202,15 +2176,17 @@ namespace bolt {
                 build_stats_.add(local);
             }
             for (std::size_t b = 0; b < boxes.centre.size(); ++b) {
-                const std::uint64_t key = (static_cast<std::uint64_t>(c) << 32) | static_cast<std::uint64_t>(boxes.first[b]);
+                const std::uint64_t key =
+                    (static_cast<std::uint64_t>(c) << 32) | static_cast<std::uint64_t>(boxes.first[b]);
                 if (boxes.isotropic) {
                     box_value_[key] = values[b];
                 } else {
                     box_nodes_[key] = std::move(by_node[b]);
                     const int states = b < boxes.states.size() ? boxes.states[b] : 1;
                     for (int s = 0; s < states; ++s) {
-                        aniso_box_[(static_cast<std::uint64_t>(c) << 32) | static_cast<std::uint64_t>(boxes.first[b] + s)] =
-                            {static_cast<int>(m), static_cast<int>(b)};
+                        aniso_box_[(static_cast<std::uint64_t>(c) << 32) |
+                                   static_cast<std::uint64_t>(boxes.first[b] + s)] = {static_cast<int>(m),
+                                                                                      static_cast<int>(b)};
                     }
                 }
             }
@@ -2269,7 +2245,8 @@ namespace bolt {
                         }
                         bool marked = false, missed = false;
                         Colour emitted{};
-                        fragment.next = fragment_light(f, k, g, start + fragment.depth * d, pass, &local, &marked, &missed, &emitted);
+                        fragment.next = fragment_light(f, k, g, start + fragment.depth * d, pass, &local, &marked,
+                                                       &missed, &emitted);
                         fragment.emitted_next = emitted;
                         local.gather_answers += 1;
                         local.gather_missed += missed ? 1 : 0;
@@ -2380,14 +2357,12 @@ namespace bolt {
         build_patches();
     }
 
-    Colour Reader::sample(const CarryCamera& camera, int i, int j, int s,
-                          ReadStats* stats, LookupTally* tally) const {
+    Colour Reader::sample(const CarryCamera& camera, int i, int j, int s, ReadStats* stats, LookupTally* tally) const {
         Run r;
         r.stats = stats;
         r.tally = tally;
         const std::uint64_t pixel =
-            static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(camera.width) +
-            static_cast<std::uint64_t>(i);
+            static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(camera.width) + static_cast<std::uint64_t>(i);
         r.stream = mix64(pixel ^ mix64(options_.stream));
         r.sample = static_cast<std::uint64_t>(s);
         Packet p;
@@ -2410,8 +2385,8 @@ namespace bolt {
         return L;
     }
 
-    Colour Reader::sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep,
-                                  ReadStats* stats, LookupTally* tally) const {
+    Colour Reader::sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
+                                  LookupTally* tally) const {
         Run r;
         r.stats = stats;
         r.lookup = true;
@@ -2459,8 +2434,7 @@ namespace bolt {
         return L;
     }
 
-    ReadPicture read_render(const Reader& reader, const CarryCamera& camera,
-                            int samples) {
+    ReadPicture read_render(const Reader& reader, const CarryCamera& camera, int samples) {
         ReadPicture out;
         out.width = camera.width;
         out.height = camera.height;
@@ -2487,15 +2461,12 @@ namespace bolt {
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;
                     const Real var =
-                        samples > 1 ? std::max<Real>(0.0, sq[ch] / samples - m * m) *
-                                          samples / (samples - 1)
-                                    : 0.0;
+                        samples > 1 ? std::max<Real>(0.0, sq[ch] / samples - m * m) * samples / (samples - 1) : 0.0;
                     out.mean[static_cast<std::size_t>(3 * p + ch)] = m;
                     out.sumsq[static_cast<std::size_t>(3 * p + ch)] = sq[ch];
                     out.value[static_cast<std::size_t>(3 * p + ch)] = tally.value[ch] / samples;
                     out.carried[static_cast<std::size_t>(3 * p + ch)] = tally.carried[ch] / samples;
-                    out.error[static_cast<std::size_t>(3 * p + ch)] =
-                        std::sqrt(var / samples);
+                    out.error[static_cast<std::size_t>(3 * p + ch)] = std::sqrt(var / samples);
                 }
             }
 #pragma omp critical

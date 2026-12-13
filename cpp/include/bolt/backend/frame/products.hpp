@@ -19,13 +19,11 @@ namespace bolt {
         // Stores `value` under `name`, made by `maker` (a stage's name, for the
         // refusal); returns it. A name already made is refused
         // (std::invalid_argument naming both makers).
-        template <class T>
-        T& make(const std::string& name, T value, const std::string& maker = "") {
+        template <class T> T& make(const std::string& name, T value, const std::string& maker = "") {
             const auto found = entries_.find(name);
             if (found != entries_.end()) {
                 throw std::invalid_argument("product '" + name + "' is made by '" + maker +
-                                            "' and was already made by '" +
-                                            found->second.maker + "'");
+                                            "' and was already made by '" + found->second.maker + "'");
             }
             auto stored = std::make_shared<T>(std::move(value));
             T& reference = *stored;
@@ -35,12 +33,10 @@ namespace bolt {
 
         // The product `name` as a T. Throws std::out_of_range ("product 'x' was not
         // made") or std::logic_error (the type stored is not T).
-        template <class T>
-        T& get(const std::string& name) {
+        template <class T> T& get(const std::string& name) {
             return *static_cast<T*>(find(name, std::type_index(typeid(T))));
         }
-        template <class T>
-        const T& get(const std::string& name) const {
+        template <class T> const T& get(const std::string& name) const {
             return *static_cast<const T*>(find(name, std::type_index(typeid(T))));
         }
 
@@ -54,9 +50,7 @@ namespace bolt {
             }
             return out;
         }
-        const std::string& maker_of(const std::string& name) const {
-            return entries_.at(name).maker;
-        }
+        const std::string& maker_of(const std::string& name) const { return entries_.at(name).maker; }
 
     private:
         struct Entry {
@@ -71,8 +65,8 @@ namespace bolt {
                 throw std::out_of_range("product '" + name + "' was not made");
             }
             if (found->second.type != type) {
-                throw std::logic_error("product '" + name + "' holds a " +
-                                       found->second.type.name() + ", not a " + type.name());
+                throw std::logic_error("product '" + name + "' holds a " + found->second.type.name() + ", not a " +
+                                       type.name());
             }
             return found->second.value.get();
         }

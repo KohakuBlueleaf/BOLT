@@ -23,7 +23,7 @@ namespace bolt {
     // rho / K^2), the other columns by free passage through the box, built by the
     // framework's builder with `passage` counts (the surface's back absorbs). RAYS_ONLY
     // leaves the field part to the framework.
-    HandmadeCell diffuse_slab(Vec3 half, int n, int K, int face, Colour rho,
-                              SlabParts parts, const FieldBuildCounts& passage);
+    HandmadeCell diffuse_slab(Vec3 half, int n, int K, int face, Colour rho, SlabParts parts,
+                              const FieldBuildCounts& passage);
 
 }  // namespace bolt

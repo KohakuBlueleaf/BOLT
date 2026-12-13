@@ -89,8 +89,7 @@ namespace bolt {
     // HIDDEN. The premise is that a cell of the kind that lends answers a line with the
     // first of its lent triangles it meets, and that the triangles that share an edge
     // share its two corners exactly.
-    LookupResult lookup(const PencilMap& map, Vec3 point,
-                        const PencilTriangleId* own = nullptr);
+    LookupResult lookup(const PencilMap& map, Vec3 point, const PencilTriangleId* own = nullptr);
 
     // The point of the pencil's lattice plane (or the origin) the segment from `point`
     // runs to: the origin of a PERSPECTIVE view, the foot of the line through `point`
@@ -105,8 +104,8 @@ namespace bolt {
     // `cell`) to `target` (a point of cell `target_cell`, -1 the empty space) through
     // the cells it crosses, as a connection from an event takes it (carry/
     // transmittance.hpp): 0 or 1 for opaque content.
-    Colour general_transmittance(const Carrier& carrier, int cell, Vec3 point,
-                                 Vec3 target, int target_cell, std::uint64_t key);
+    Colour general_transmittance(const Carrier& carrier, int cell, Vec3 point, Vec3 target, int target_cell,
+                                 std::uint64_t key);
 
     // The map's answer for a point, with the carrier: the look-up, or UNSURE (UNLENT)
     // when the segment from the point to the origin crosses a cell that holds content
@@ -142,8 +141,7 @@ namespace bolt {
     // `triangle_key` is the point's own triangle in `cell` (the cell's key of what the
     // point lies on: the Visibility record's key), if it is known: it lets the look-up
     // identify the point's surface.
-    Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point,
-                          int cell, std::uint64_t key, PencilLookupCounts* counts,
-                          const std::uint64_t* triangle_key = nullptr);
+    Visible visible_exact(const PencilMap& map, const Carrier& carrier, Vec3 point, int cell, std::uint64_t key,
+                          PencilLookupCounts* counts, const std::uint64_t* triangle_key = nullptr);
 
 }  // namespace bolt

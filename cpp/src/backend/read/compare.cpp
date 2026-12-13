@@ -18,8 +18,7 @@ namespace bolt {
 
     }  // namespace
 
-    PictureComparison compare_pictures(const PictureData& a, const PictureData& b,
-                                       int block) {
+    PictureComparison compare_pictures(const PictureData& a, const PictureData& b, int block) {
         PictureComparison c;
         Real sum = 0.0, var = 0.0, mean_b = 0.0;
         for (int j = 0; j < a.height; ++j) {
@@ -51,11 +50,10 @@ namespace bolt {
                         scale += std::fabs(mb);
                     }
                 }
-                const Real z =
-                    v > 0.0 ? d / std::sqrt(v)
-                            : (std::fabs(d) <= numerics().check_read_exact * scale
-                                   ? 0.0
-                                   : std::numeric_limits<Real>::infinity());
+                const Real z = v > 0.0 ? d / std::sqrt(v)
+                                       : (std::fabs(d) <= numerics().check_read_exact * scale
+                                              ? 0.0
+                                              : std::numeric_limits<Real>::infinity());
                 c.blocks += 1;
                 c.beyond3 += std::fabs(z) > 3.0 ? 1 : 0;
                 c.worst = std::max(c.worst, std::fabs(z));

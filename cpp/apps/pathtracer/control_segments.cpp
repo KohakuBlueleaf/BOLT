@@ -25,15 +25,12 @@ namespace {
             segments += 1;
             return tr.trace_camera(o, d, depth);
         }
-        PathEvent trace_from(const PathEvent& from, Vec3 d,
-                             Real depth = TRANSMITTANCE) const {
+        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE) const {
             segments += 1;
             return tr.trace_from(from, d, depth);
         }
         Vec3 sample(const PathEvent& at, Vec2 u) const { return tr.sample(at, u); }
-        Real response(const PathEvent& at, Vec3 toward) const {
-            return tr.response(at, toward);
-        }
+        Real response(const PathEvent& at, Vec3 toward) const { return tr.response(at, toward); }
         LightPoint light(Real u, Vec2 uv, Vec3 x) const { return tr.light(u, uv, x); }
         int cut() const { return tr.cut(); }
         Real total_light_area() const { return tr.total_light_area(); }
@@ -44,7 +41,8 @@ namespace {
 }  // namespace
 
 static int run(int argc, char** argv) {
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT SAMPLES [cam=...]", 4, {"cam"}, {}, false}, nullptr)) {
+    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT SAMPLES [cam=...]", 4, {"cam"}, {}, false},
+                                     nullptr)) {
         return 2;
     }
     const std::string camera_key = take_camera_key(argc, argv);
@@ -61,14 +59,13 @@ static int run(int argc, char** argv) {
     const Counting counting{control};
     const auto t0 = std::chrono::steady_clock::now();
     const Rendering r = render(counting, scene.camera, samples);
-    const Real secs =
-        std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     const Real pixels = static_cast<Real>(r.width) * r.height;
     const Real shadow = static_cast<Real>(r.stats.shadow_rays) / pixels;
     std::printf("control %s %dx%d %d spp: a pixel %.1f segments (%.1f of them shadow rays); "
                 "%.1f s\n",
-                scene.name.c_str(), r.width, r.height, samples,
-                static_cast<Real>(counting.segments.load()) / pixels, shadow, secs);
+                scene.name.c_str(), r.width, r.height, samples, static_cast<Real>(counting.segments.load()) / pixels,
+                shadow, secs);
     return 0;
 }
 

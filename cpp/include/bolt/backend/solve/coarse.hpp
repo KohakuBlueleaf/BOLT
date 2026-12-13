@@ -31,7 +31,8 @@ namespace bolt {
     std::vector<int> coarse_blocks(const AssembledScene& scene, int b, int* blocks);
 
     // The block size by the counts (6.1): the smallest power of two b for which the
-    // factorisation's count n_c^3 / 3 (a channel; n_c the blocks and the private sets) is not above eight applications of T
+    // factorisation's count n_c^3 / 3 (a channel; n_c the blocks and the private sets) is not above eight applications
+    // of T
     // (`apply_values`, the values one application touches); COARSE_FACE if none.
     int coarse_block_size(const AssembledScene& scene, Real apply_values, int* unknowns);
 
@@ -43,8 +44,7 @@ namespace bolt {
         // F: the rows of the chosen cells' KEPT blocks are left out of R F and G's rows
         // are summed into the blocks of their out-entries (the relation must outlive
         // the object).
-        CoarseLevel(const Operators& ops, const AssembledScene& scene,
-                    const Transport& transport, int b,
+        CoarseLevel(const Operators& ops, const AssembledScene& scene, const Transport& transport, int b,
                     const EntryRelation* relation = nullptr, const std::vector<char>* dark = nullptr);
 
         // u += P A_c^-1 (R T d), d the last plain round's change (by unknown).

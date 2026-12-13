@@ -27,7 +27,8 @@ namespace bolt {
             // each: the polar angle graded about `centre` (the mirror or the refracted direction) with the scale
             // `a_theta`, the azimuth graded about pi (the mirror direction's azimuth) with the scale `a_phi`
             // (the law is symmetric about the plane of wo: half of it, twice), n and n / 2 midpoints.
-            Colour integrate(const std::function<Colour(Vec3)>& f, int sign, Real centre, Real a_theta, Real a_phi, int n) {
+            Colour integrate(const std::function<Colour(Vec3)>& f, int sign, Real centre, Real a_theta, Real a_phi,
+                             int n) {
                 const Real half_pi = 0.5 * PI;
                 struct Node {
                     Real angle, weight;
@@ -43,7 +44,8 @@ namespace bolt {
                         for (int i = 0; i < count; ++i) {
                             const Real x = (i + 0.5) / count;
                             const Real offset = a * std::sinh(x * top);
-                            nodes.push_back({side == 0 ? middle + offset : middle - offset, a * std::cosh(x * top) * top / count});
+                            nodes.push_back(
+                                {side == 0 ? middle + offset : middle - offset, a * std::cosh(x * top) * top / count});
                         }
                     }
                     return nodes;

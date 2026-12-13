@@ -64,8 +64,7 @@ namespace bolt {
                 std::array<unsigned, 16> offset{};
                 for (int len = 1; len < 15; ++len) {
                     offset[static_cast<std::size_t>(len) + 1] =
-                        offset[static_cast<std::size_t>(len)] +
-                        count[static_cast<std::size_t>(len)];
+                        offset[static_cast<std::size_t>(len)] + count[static_cast<std::size_t>(len)];
                 }
                 for (std::size_t k = 0; k < n; ++k) {
                     if (lengths[k] != 0) {
@@ -90,15 +89,13 @@ namespace bolt {
             }
         };
 
-        constexpr int LENGTH_BASE[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,
-                                         15, 17, 19, 23, 27, 31, 35, 43, 51,  59,
-                                         67, 83, 99, 115, 131, 163, 195, 227, 258};
+        constexpr int LENGTH_BASE[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                                         31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
         constexpr int LENGTH_EXTRA[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
                                           2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-        constexpr int DIST_BASE[30] = {1,   2,   3,   4,   5,   7,    9,    13,   17,   25,
-                                       33,  49,  65,  97,  129, 193,  257,  385,  513,  769,
-                                       1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385,
-                                       24577};
+        constexpr int DIST_BASE[30] = {1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
+                                       33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
+                                       1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
         constexpr int DIST_EXTRA[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
                                         6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
 
@@ -119,8 +116,7 @@ namespace bolt {
                     if (d >= 30) {
                         fail("a bad distance symbol");
                     }
-                    const std::size_t back =
-                        static_cast<std::size_t>(DIST_BASE[d]) + in.bits(DIST_EXTRA[d]);
+                    const std::size_t back = static_cast<std::size_t>(DIST_BASE[d]) + in.bits(DIST_EXTRA[d]);
                     if (back > out.size()) {
                         fail("a distance before the start");
                     }
@@ -135,9 +131,7 @@ namespace bolt {
 
     std::string inflate_zlib(const std::string& s) {
         if (s.size() < 6 || (static_cast<unsigned char>(s[0]) & 0x0F) != 8 ||
-            ((static_cast<unsigned>(static_cast<unsigned char>(s[0])) << 8) |
-             static_cast<unsigned char>(s[1])) %
-                    31 !=
+            ((static_cast<unsigned>(static_cast<unsigned char>(s[0])) << 8) | static_cast<unsigned char>(s[1])) % 31 !=
                 0) {
             fail("not a zlib stream with the deflate method");
         }
@@ -175,13 +169,11 @@ namespace bolt {
                 }
                 codes(in, out, Huffman(l, 288), Huffman(d, 30));
             } else if (type == 2) {
-                const unsigned nlit = in.bits(5) + 257, ndist = in.bits(5) + 1,
-                               ncode = in.bits(4) + 4;
+                const unsigned nlit = in.bits(5) + 257, ndist = in.bits(5) + 1, ncode = in.bits(4) + 4;
                 if (nlit > 286 || ndist > 30) {
                     fail("too many codes");
                 }
-                static const int order[19] = {16, 17, 18, 0, 8,  7, 9,  6, 10, 5,
-                                              11, 4,  12, 3, 13, 2, 14, 1, 15};
+                static const int order[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
                 unsigned char cl[19] = {};
                 for (unsigned k = 0; k < ncode; ++k) {
                     cl[order[k]] = static_cast<unsigned char>(in.bits(3));

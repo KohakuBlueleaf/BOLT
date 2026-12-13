@@ -55,8 +55,7 @@ namespace bolt {
             // The lattice of a piece of a face: each polygon fanned into triangles, each triangle
             // its own lattice by the area-preserving map, its count in proportion to its share of
             // the piece's area and never less than one.
-            std::vector<Position2> piece_positions(const ConvexSet& polygons, const FaceGeometry& face,
-                                                   int l_p) {
+            std::vector<Position2> piece_positions(const ConvexSet& polygons, const FaceGeometry& face, int l_p) {
                 Real total = 0.0;
                 for (const Polygon& poly : polygons) {
                     total += area(poly);
@@ -71,10 +70,9 @@ namespace bolt {
                         const int a = lattice_side(at / total, l_p);
                         for (int v = 0; v < a; ++v) {
                             for (int u = 0; u < a; ++u) {
-                                out.push_back(
-                                    {triangle_map(poly[0], poly[i], poly[i + 1],
-                                                  (u + POSITION_SHIFT.x) / a, (v + POSITION_SHIFT.y) / a),
-                                     at * face.scale() / (static_cast<Real>(a) * a)});
+                                out.push_back({triangle_map(poly[0], poly[i], poly[i + 1], (u + POSITION_SHIFT.x) / a,
+                                                            (v + POSITION_SHIFT.y) / a),
+                                               at * face.scale() / (static_cast<Real>(a) * a)});
                             }
                         }
                     }
@@ -120,15 +118,17 @@ namespace bolt {
                 std::map<int, LobeAccounts> by_lobe;
                 Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
                 // The first rays R (arrival-weighted, a channel mean) whose leaving side holds no patch, or a patch
-                // with no square for the line's direction: R does not need one, the account says how much of it has none.
+                // with no square for the line's direction: R does not need one, the account says how much of it has
+                // none.
                 Real first_rays_no_patch = 0.0, first_rays_no_square = 0.0;
                 Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
                      response_top = 0.0;
                 std::string response_fault;
                 std::vector<Colour> albedo;
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
-                // The accounts of where the lines of an arrival's response go (arrival-weighted, a channel mean): from inside to
-                // leaving states / lost, from an in-entry (the wide density, the rays being R) to leaving states / lost.
+                // The accounts of where the lines of an arrival's response go (arrival-weighted, a channel mean): from
+                // inside to leaving states / lost, from an in-entry (the wide density, the rays being R) to leaving
+                // states / lost.
                 Real z_to_states = 0.0, z_lost = 0.0, x_to_states = 0.0, x_lost = 0.0;
                 long lines = 0, probes = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
                      law_draws = 0;
@@ -199,11 +199,14 @@ namespace bolt {
                     const auto first = by_to.begin() + g.start[static_cast<std::size_t>(s)];
                     const auto last = by_to.begin() + g.start[static_cast<std::size_t>(s) + 1];
                     std::iota(first, last, g.start[static_cast<std::size_t>(s)]);
-                    std::sort(first, last, [&](int a, int b) { return g.to[static_cast<std::size_t>(a)] < g.to[static_cast<std::size_t>(b)]; });
+                    std::sort(first, last, [&](int a, int b) {
+                        return g.to[static_cast<std::size_t>(a)] < g.to[static_cast<std::size_t>(b)];
+                    });
                 }
                 g.rev.assign(g.to.size(), -1);
                 for (int s = 0; s < nodes; ++s) {
-                    for (int slot = g.start[static_cast<std::size_t>(s)]; slot < g.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                    for (int slot = g.start[static_cast<std::size_t>(s)];
+                         slot < g.start[static_cast<std::size_t>(s) + 1]; ++slot) {
                         const int t = g.to[static_cast<std::size_t>(slot)];
                         const auto first = by_to.begin() + g.start[static_cast<std::size_t>(t)];
                         const auto last = by_to.begin() + g.start[static_cast<std::size_t>(t) + 1];
@@ -238,11 +241,13 @@ namespace bolt {
             std::string table_report(const SlotGraph& g, const std::vector<Real>& exact, const std::vector<Real>& ratio,
                                      const std::vector<long>& segments, const std::vector<Real>& largest,
                                      const std::vector<char>& klass, const std::vector<Real>& transfer,
-                                     const std::vector<Real>& lost, const std::vector<Real>& sink_share, long unmatched) {
+                                     const std::vector<Real>& lost, const std::vector<Real>& sink_share,
+                                     long unmatched) {
                 const int nodes = static_cast<int>(exact.size());
                 std::vector<Real> furnace(static_cast<std::size_t>(nodes), 0.0);
                 for (int a = 0; a < nodes; ++a) {
-                    for (int slot = g.start[static_cast<std::size_t>(a)]; slot < g.start[static_cast<std::size_t>(a) + 1]; ++slot) {
+                    for (int slot = g.start[static_cast<std::size_t>(a)];
+                         slot < g.start[static_cast<std::size_t>(a) + 1]; ++slot) {
                         furnace[static_cast<std::size_t>(g.to[static_cast<std::size_t>(slot)])] +=
                             exact[static_cast<std::size_t>(a)] * transfer[static_cast<std::size_t>(slot)];
                     }
@@ -274,25 +279,35 @@ namespace bolt {
                         f.push_back(fa);
                         if (fa <= ZERO_FURNACE) {
                             ++zero;
-                            const bool empty = g.start[static_cast<std::size_t>(a)] == g.start[static_cast<std::size_t>(a) + 1];
+                            const bool empty =
+                                g.start[static_cast<std::size_t>(a)] == g.start[static_cast<std::size_t>(a) + 1];
                             zero_empty += empty ? 1 : 0;
                             zero_sink += sink_share[static_cast<std::size_t>(a)] >= 1.0 - ZERO_FURNACE ? 1 : 0;
-                            zero_loss += lost[static_cast<std::size_t>(a)] >= (1.0 - ZERO_FURNACE) * exact[static_cast<std::size_t>(a)] ? 1 : 0;
+                            zero_loss += lost[static_cast<std::size_t>(a)] >=
+                                                 (1.0 - ZERO_FURNACE) * exact[static_cast<std::size_t>(a)]
+                                             ? 1
+                                             : 0;
                         }
-                        if (worst_f < 0 || fa > furnace[static_cast<std::size_t>(worst_f)] / exact[static_cast<std::size_t>(worst_f)]) {
+                        if (worst_f < 0 || fa > furnace[static_cast<std::size_t>(worst_f)] /
+                                                    exact[static_cast<std::size_t>(worst_f)]) {
                             worst_f = a;
                         }
-                        if (best_f < 0 || fa < furnace[static_cast<std::size_t>(best_f)] / exact[static_cast<std::size_t>(best_f)]) {
+                        if (best_f < 0 ||
+                            fa < furnace[static_cast<std::size_t>(best_f)] / exact[static_cast<std::size_t>(best_f)]) {
                             best_f = a;
                         }
-                        for (int slot = g.start[static_cast<std::size_t>(a)]; slot < g.start[static_cast<std::size_t>(a) + 1]; ++slot) {
+                        for (int slot = g.start[static_cast<std::size_t>(a)];
+                             slot < g.start[static_cast<std::size_t>(a) + 1]; ++slot) {
                             const int b = g.to[static_cast<std::size_t>(slot)];
                             const int back = g.rev[static_cast<std::size_t>(slot)];
                             if (b <= a) {
                                 continue;  // each pair once
                             }
-                            const Real dab = exact[static_cast<std::size_t>(a)] * transfer[static_cast<std::size_t>(slot)];
-                            const Real dba = back >= 0 ? exact[static_cast<std::size_t>(b)] * transfer[static_cast<std::size_t>(back)] : Real(0.0);
+                            const Real dab =
+                                exact[static_cast<std::size_t>(a)] * transfer[static_cast<std::size_t>(slot)];
+                            const Real dba = back >= 0 ? exact[static_cast<std::size_t>(b)] *
+                                                             transfer[static_cast<std::size_t>(back)]
+                                                       : Real(0.0);
                             if (dab + dba > 0.0) {
                                 gaps.push_back(std::abs(dab - dba) / (dab + dba));
                                 refused += std::abs(dab - dba);
@@ -302,22 +317,25 @@ namespace bolt {
                     if (count == 0) {
                         continue;
                     }
-                    out << "  " << names[c] << " (" << count << ") furnace 0: " << zero << " (all lines to the sink " << zero_sink
-                        << ", all loss " << zero_loss << ", no line " << zero_empty << "): r/e min " << percentile(&r, 0.0) << " p50 " << percentile(&r, 0.5)
-                        << " p95 " << percentile(&r, 0.95) << " p99 " << percentile(&r, 0.99) << " max " << percentile(&r, 1.0);
+                    out << "  " << names[c] << " (" << count << ") furnace 0: " << zero << " (all lines to the sink "
+                        << zero_sink << ", all loss " << zero_loss << ", no line " << zero_empty << "): r/e min "
+                        << percentile(&r, 0.0) << " p50 " << percentile(&r, 0.5) << " p95 " << percentile(&r, 0.95)
+                        << " p99 " << percentile(&r, 0.99) << " max " << percentile(&r, 1.0);
                     if (worst >= 0) {
-                        out << " [element " << worst << " measure " << exact[static_cast<std::size_t>(worst)] << " segments "
-                            << segments[static_cast<std::size_t>(worst)] << " largest line / e "
+                        out << " [element " << worst << " measure " << exact[static_cast<std::size_t>(worst)]
+                            << " segments " << segments[static_cast<std::size_t>(worst)] << " largest line / e "
                             << largest[static_cast<std::size_t>(worst)] / exact[static_cast<std::size_t>(worst)] << "]";
                     }
-                    out << "; furnace F min " << percentile(&f, 0.0) << " p50 " << percentile(&f, 0.5) << " p95 " << percentile(&f, 0.95)
-                        << " p99 " << percentile(&f, 0.99) << " max " << percentile(&f, 1.0);
+                    out << "; furnace F min " << percentile(&f, 0.0) << " p50 " << percentile(&f, 0.5) << " p95 "
+                        << percentile(&f, 0.95) << " p99 " << percentile(&f, 0.99) << " max " << percentile(&f, 1.0);
                     if (worst_f >= 0) {
-                        out << " [max at element " << worst_f << " measure " << exact[static_cast<std::size_t>(worst_f)] << "]";
+                        out << " [max at element " << worst_f << " measure " << exact[static_cast<std::size_t>(worst_f)]
+                            << "]";
                     }
-                    out << "; pair gap max " << percentile(&gaps, 1.0) << " p50 " << percentile(&gaps, 0.5) << " p95 " << percentile(&gaps, 0.95)
-                        << " (" << gaps.size() << " pairs); refused / sum e " << (total > 0.0 ? refused / total : Real(0.0))
-                        << "; loss / sum e " << (total > 0.0 ? own_loss / total : Real(0.0)) << "\n";
+                    out << "; pair gap max " << percentile(&gaps, 1.0) << " p50 " << percentile(&gaps, 0.5) << " p95 "
+                        << percentile(&gaps, 0.95) << " (" << gaps.size() << " pairs); refused / sum e "
+                        << (total > 0.0 ? refused / total : Real(0.0)) << "; loss / sum e "
+                        << (total > 0.0 ? own_loss / total : Real(0.0)) << "\n";
                 }
                 out << "  pairs with no reverse slot: " << unmatched << "\n";
                 return out.str();
@@ -325,14 +343,13 @@ namespace bolt {
 
         }  // namespace
 
-        Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin,
-                        const PatchSet& patches, const std::vector<Piece>& pieces,
-                        const CellEntries& entries, const FormulaCounts& counts, const LobeBudgetFn* lobe) {
+        Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin, const PatchSet& patches,
+                        const std::vector<Piece>& pieces, const CellEntries& entries, const FormulaCounts& counts,
+                        const LobeBudgetFn* lobe) {
             const CellGeometry& geometry = lines.geometry;
             const int K = geometry.K, l_p = counts.l_p, l_d = counts.l_d;
             const Real pi_over = PI / static_cast<Real>(K * K);
-            const int nin = entries.in_count(), nA = patches.arriving_count(),
-                      nL = patches.leaving_count();
+            const int nin = entries.in_count(), nA = patches.arriving_count(), nL = patches.leaving_count();
             Tau tau;
             const EntryLocator locator(geometry, entries);
 
@@ -399,13 +416,11 @@ namespace bolt {
             // The reverse states of the faces.
             const auto reverse_out = [&](int i) {
                 const EntryRef r = entries.in_ref[static_cast<std::size_t>(i)];
-                return entries.out_group[static_cast<std::size_t>(r.piece)].first +
-                       reversed_square(r.square, K);
+                return entries.out_group[static_cast<std::size_t>(r.piece)].first + reversed_square(r.square, K);
             };
             const auto reverse_in = [&](int o) {
                 const EntryRef r = entries.out_ref[static_cast<std::size_t>(o)];
-                return entries.in_group[static_cast<std::size_t>(r.piece)].first +
-                       reversed_square(r.square, K);
+                return entries.in_group[static_cast<std::size_t>(r.piece)].first + reversed_square(r.square, K);
             };
 
             const int threads = omp_get_max_threads();
@@ -419,16 +434,11 @@ namespace bolt {
             }
 
             using Kind = End::Kind;
-            const auto source_of = [&](const End& e) {
-                return e.kind == Kind::IN ? e.index : nin + e.index;
-            };
-            const auto destination_of = [&](const End& e) {
-                return e.kind == Kind::ARRIVE ? e.index : nA + e.index;
-            };
+            const auto source_of = [&](const End& e) { return e.kind == Kind::IN ? e.index : nin + e.index; };
+            const auto destination_of = [&](const End& e) { return e.kind == Kind::ARRIVE ? e.index : nA + e.index; };
             // The source state that is the reverse of a destination state.
             const auto reverse_source = [&](const End& e) {
-                return e.kind == Kind::OUT ? reverse_in(e.index)
-                                           : nin + patches.leaving_of(e.index);
+                return e.kind == Kind::OUT ? reverse_in(e.index) : nin + patches.leaving_of(e.index);
             };
 
             // The places of the source ends on their elements, for the moments. An in-entry: the
@@ -482,8 +492,7 @@ namespace bolt {
                 const int iu = r.square % K, iv = r.square / K;
                 const Real inv = 1.0 / static_cast<Real>(K);
                 return Moment{Real(w * rel.x * length(face.eu)), Real(w * rel.y * length(face.ev)),
-                              Real(w * (sq.x - (iu + 0.5) * inv)), Real(w * (sq.y - (iv + 0.5) * inv)),
-                              Real(0.0)};
+                              Real(w * (sq.x - (iu + 0.5) * inv)), Real(w * (sq.y - (iv + 0.5) * inv)), Real(0.0)};
             };
             // The moment at a leaving state, the line leaving its place `point` along `away`: the
             // place relative to the support's centroid along the slots 0, 1 (a box: 0, 1, 2 of the
@@ -566,8 +575,7 @@ namespace bolt {
             const Real sigma = patches.sigma();
             const auto series = [](Real x) {
                 // x + expm1(-x) = x^2/2 - x^3/6 + ...: the flights that start and collide in one box.
-                return x < 0.1 ? x * x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0)))
-                               : x + std::expm1(-x);
+                return x < 0.1 ? x * x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0))) : x + std::expm1(-x);
             };
             // The mean of the free flight that starts and collides in one box of chord T, as a
             // share of T, x = sigma T: the place of the source end (T less it from the box's far
@@ -587,9 +595,8 @@ namespace bolt {
             // `in_solid`: the gap lies inside a closed solid that transmits: the region's medium does not
             // exist there (the solid displaces it; its own medium is the law's), so the gap is a flight
             // with no attenuation, no collision and no box.
-            const auto medium_gap = [&](Collector& c, const End& a, const End& b, Real w, Vec3 o,
-                                        Vec3 d, Real length, std::vector<PatchSet::BoxPiece>* crossed,
-                                        bool in_solid) {
+            const auto medium_gap = [&](Collector& c, const End& a, const End& b, Real w, Vec3 o, Vec3 d, Real length,
+                                        std::vector<PatchSet::BoxPiece>* crossed, bool in_solid) {
                 crossed->clear();
                 const Ends whole{o, o + length * d, d, true, true};
                 if (in_solid || !(sigma > 0.0) || !(length > 0.0)) {
@@ -634,10 +641,9 @@ namespace bolt {
                             {o + (t2 - within) * d, o + (t1 + within) * d, d, true, true});
                     for (std::size_t j = i + 1; j < boxes.size(); ++j) {
                         const Real t3 = boxes[j].t1, t4 = boxes[j].t2;
-                        add_gap(c, leave[i], arrive[j],
-                                w * (e(t3 - t2) - e(t4 - t2) - e(t3 - t1) + e(t4 - t1)),
-                                {o + (t2 - mean_depth(0.0, t2 - t1)) * d,
-                                 o + (t3 + mean_depth(0.0, t4 - t3)) * d, d, true, true});
+                        add_gap(c, leave[i], arrive[j], w * (e(t3 - t2) - e(t4 - t2) - e(t3 - t1) + e(t4 - t1)),
+                                {o + (t2 - mean_depth(0.0, t2 - t1)) * d, o + (t3 + mean_depth(0.0, t4 - t3)) * d, d,
+                                 true, true});
                     }
                 }
             };
@@ -649,8 +655,7 @@ namespace bolt {
             // passed part e^{-sigma L} the arrival at a surface is the line's own weight w. The
             // albedo is not in it: the weight is the pair's measure (geometry, G); what a collision
             // scatters is the box's matrix B = varpi p, applied once to the light the box holds.
-            const auto collided_share = [&](const std::vector<PatchSet::BoxPiece>& boxes, Real length,
-                                            bool forward) {
+            const auto collided_share = [&](const std::vector<PatchSet::BoxPiece>& boxes, Real length, bool forward) {
                 Real share = 0.0;
                 for (const PatchSet::BoxPiece& bp : boxes) {
                     if (bp.box < 0) {
@@ -666,9 +671,9 @@ namespace bolt {
             // `point`, travelling along `travel`, the other end of its segment at `other`.
             const auto albedo_at = [&](int piece, Vec3 point) {
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
-                return base_colour(scene, pc.triangle,
-                                   barycentric(scene.triangles[static_cast<std::size_t>(pc.triangle)].p,
-                                               point + world_origin));
+                return base_colour(
+                    scene, pc.triangle,
+                    barycentric(scene.triangles[static_cast<std::size_t>(pc.triangle)].p, point + world_origin));
             };
             // The triangle kind's event at `piece`, met by a line from `from` along `travel`
             // (or the entering line given): false when the first meeting is not that piece at
@@ -688,20 +693,17 @@ namespace bolt {
                 line.weight = {1.0, 1.0, 1.0};
                 ++c.probes;
                 *out = lines.rays.answer(line, discard);
-                if (out->kind != Answer::Kind::EVENT ||
-                    static_cast<int>(out->visibility.key) != piece) {
+                if (out->kind != Answer::Kind::EVENT || static_cast<int>(out->visibility.key) != piece) {
                     return false;
                 }
                 if (entering) {
                     return out->distance == 0.0;
                 }
                 const Real expected = length(point - line.origin);
-                return std::abs(out->distance - expected) <=
-                       numerics().pencil_distance_round * expected;
+                return std::abs(out->distance - expected) <= numerics().pencil_distance_round * expected;
             };
-            const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point,
-                                          Vec3 travel, Vec3 other, Real w, const Line* entering,
-                                          const Answer* known, bool from_entry) {
+            const auto arrival = [&](Collector& c, int a, int patch, int piece, int side, Vec3 point, Vec3 travel,
+                                     Vec3 other, Real w, const Line* entering, const Answer* known, bool from_entry) {
                 c.arrivals += 1;
                 c.arrived[static_cast<std::size_t>(a)] += w;
                 if (from_entry) {
@@ -739,8 +741,8 @@ namespace bolt {
                 // not read: formula_law.cpp writes it through the pointer whatever it is)
                 std::uint32_t narrow_bits = 0;
                 set_fine_reference(counts.report ? counts.fine_reference : 0);
-                const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
-                                                    P.frame.m, &c.law_draws, &narrow_bits, nullptr, lobe);
+                const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K, P.frame.m,
+                                                    &c.law_draws, &narrow_bits, nullptr, lobe);
                 set_fine_reference(0);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
                 // The response's accounts at this arrival: what was represented on a state, what no
@@ -767,8 +769,7 @@ namespace bolt {
                             continue;
                         }
                         const int out_side = dot(line.direction, pc.frame.m) >= 0.0 ? 1 : -1;
-                        const int q = out_side == side ? patch
-                                                       : patches.find(piece, out_side, point, -1);
+                        const int q = out_side == side ? patch : patches.find(piece, out_side, point, -1);
                         const int l = q >= 0 ? patches.leaving_state(q, line.direction) : -1;
                         const Real line_mean = (line.weight.x + line.weight.y + line.weight.z) / 3.0;
                         if (l >= 0) {
@@ -787,8 +788,7 @@ namespace bolt {
                             continue;
                         }
                         represented = represented + line.weight;
-                        const std::uint64_t key =
-                            (static_cast<std::uint64_t>(l) << 32) | static_cast<std::uint32_t>(a);
+                        const std::uint64_t key = (static_cast<std::uint64_t>(l) << 32) | static_cast<std::uint32_t>(a);
                         if (from_entry) {
                             Colour& vx = c.law_x[key];
                             vx = vx + w * line.weight;
@@ -812,28 +812,31 @@ namespace bolt {
                     // a white lossless material above all) has the same represented total, branches and
                     // budgets, whatever the lattice's shift; a second shift is drawn for a share of the
                     // arrivals and the totals compared.
-                    const bool whole = !(r.dropped.x > 0.0 || r.dropped.y > 0.0 || r.dropped.z > 0.0 ||
-                                         lost.x > 0.0 || lost.y > 0.0 || lost.z > 0.0);
+                    const bool whole = !(r.dropped.x > 0.0 || r.dropped.y > 0.0 || r.dropped.z > 0.0 || lost.x > 0.0 ||
+                                         lost.y > 0.0 || lost.z > 0.0);
                     if (whole && (c.arrivals % MATERIAL_SHIFT_TEST_EVERY) == 0 && c.response_fault.empty()) {
                         const Vec2 other{Real(1.0) - NUMBER_SHIFT.x, Real(1.0) - NUMBER_SHIFT.y};
                         std::uint32_t bits = 0;
-                        const Response second = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K, P.frame.m,
-                                                                 nullptr, &bits, nullptr, lobe, &other);
+                        const Response second = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
+                                                                 P.frame.m, nullptr, &bits, nullptr, lobe, &other);
                         const Colour total_second = stored_total(second);
                         const Colour expected_whole = r.branch_sum + r.budget;
                         const Real tol_shift = TEST_ULPS_PER_TERM * static_cast<Real>(counts.l_u * counts.l_u + 4) *
                                                std::numeric_limits<Real>::epsilon();
-                        const bool second_whole = !(second.dropped.x > 0.0 || second.dropped.y > 0.0 || second.dropped.z > 0.0 ||
-                                                    second.loss.x > 0.0 || second.loss.y > 0.0 || second.loss.z > 0.0);
+                        const bool second_whole =
+                            !(second.dropped.x > 0.0 || second.dropped.y > 0.0 || second.dropped.z > 0.0 ||
+                              second.loss.x > 0.0 || second.loss.y > 0.0 || second.loss.z > 0.0);
                         // (the second lattice's lines may fall on no state: then the totals differ by what the
                         // squares do not hold, which is the placement's loss, not the lattice's: compare only
                         // the stored totals, which do not depend on where the lines go)
                         if (second_whole && !(std::abs(total_second.x - expected_whole.x) <= tol_shift &&
                                               std::abs(total_second.y - expected_whole.y) <= tol_shift &&
                                               std::abs(total_second.z - expected_whole.z) <= tol_shift)) {
-                            c.response_fault = "the response of an arrival at state " + std::to_string(a) +
-                                               " stores a total of " + std::to_string(total_second.x) + " (channel 0) with another lattice shift, " +
-                                               std::to_string(expected_whole.x) + " with the table's: a response with full support must not depend on the shift";
+                            c.response_fault =
+                                "the response of an arrival at state " + std::to_string(a) + " stores a total of " +
+                                std::to_string(total_second.x) + " (channel 0) with another lattice shift, " +
+                                std::to_string(expected_whole.x) +
+                                " with the table's: a response with full support must not depend on the shift";
                         }
                     }
                     // By material and lobe (printed under breport): the arrival weight and, per unit of it, the
@@ -860,7 +863,8 @@ namespace bolt {
                     const Colour expected = r.branch_sum + r.budget;
                     const Real top = std::max({expected.x, expected.y, expected.z});
                     c.response_top = std::max(c.response_top, top);
-                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(r.density.size() + r.narrow.size() + r.branches.size() + 4) *
+                    const Real tol = TEST_ULPS_PER_TERM *
+                                     static_cast<Real>(r.density.size() + r.narrow.size() + r.branches.size() + 4) *
                                      std::numeric_limits<Real>::epsilon();
                     const Colour gap = represented + lost + r.dropped - expected;
                     if (c.response_fault.empty()) {
@@ -871,7 +875,8 @@ namespace bolt {
                         } else if (!(std::abs(gap.x) <= tol && std::abs(gap.y) <= tol && std::abs(gap.z) <= tol)) {
                             c.response_fault = "the response of an arrival at state " + std::to_string(a) +
                                                " represents " + std::to_string(represented.x) + " and loses " +
-                                               std::to_string(lost.x) + " of " + std::to_string(expected.x) + " (channel 0)";
+                                               std::to_string(lost.x) + " of " + std::to_string(expected.x) +
+                                               " (channel 0)";
                         }
                     }
                 }
@@ -891,11 +896,12 @@ namespace bolt {
             std::vector<Real> family(static_cast<std::size_t>(nin + nL), 0.0);
             std::vector<int> own_points(static_cast<std::size_t>(nL), 0);
             const int own_count = std::max(1, l_p * l_p);
-            // THE STATES THAT MAKE LINES OF THEIR OWN: every patch but a box and the FRONT of a surface lying in a face (that one
-            // leaves at once through its face, and its lines are the entries' reversed). The BACK of a two-sided surface lying in a
-            // face (the inside of a body that fills its cell against the face) has no entry's line to be the reverse of: its lines
-            // go from the face into the cell and are its own, made from the fragments the surface's entry pieces cut. A fragment
-            // is the patch's own where it is cut by an entry piece exactly for a patch lying in a face.
+            // THE STATES THAT MAKE LINES OF THEIR OWN: every patch but a box and the FRONT of a surface lying in a face
+            // (that one leaves at once through its face, and its lines are the entries' reversed). The BACK of a
+            // two-sided surface lying in a face (the inside of a body that fills its cell against the face) has no
+            // entry's line to be the reverse of: its lines go from the face into the cell and are its own, made from
+            // the fragments the surface's entry pieces cut. A fragment is the patch's own where it is cut by an entry
+            // piece exactly for a patch lying in a face.
             const auto makes_own_lines = [&](const Patch& P) { return !P.box && (P.face < 0 || P.side < 0); };
             const auto fragment_counts = [&](const Patch& P, const Fragment& fr) {
                 return (P.face >= 0 ? fr.entry_piece >= 0 : fr.entry_piece < 0) && fr.area > 0.0;
@@ -925,10 +931,11 @@ namespace bolt {
                 family[static_cast<std::size_t>(nin + l)] =
                     static_cast<Real>(own_count) * (P.uniform ? K * K : 1) * l_d * l_d / patches.state_measure(l);
             }
-            // THE TWO-SIDED SURFACE A LINE REACHES AT A FACE: where a line that leaves through a face meets a surface lying in that
-            // face that is TWO-SIDED (a transmitting or partly covered one: its back is the inside of the body), the line does not end
-            // there (that is a one-sided surface's back, which absorbs: the sink): it crosses the surface, arriving at its back and
-            // going on from its front, and leaves through the face. Its piece, or -1.
+            // THE TWO-SIDED SURFACE A LINE REACHES AT A FACE: where a line that leaves through a face meets a surface
+            // lying in that face that is TWO-SIDED (a transmitting or partly covered one: its back is the inside of the
+            // body), the line does not end there (that is a one-sided surface's back, which absorbs: the sink): it
+            // crosses the surface, arriving at its back and going on from its front, and leaves through the face. Its
+            // piece, or -1.
             const auto through_piece = [&](const RayExit& exit, Vec3 d) {
                 bool leaves_by = false;
                 const int o = locator.find(exit.face, exit.st, d, &leaves_by);
@@ -936,7 +943,8 @@ namespace bolt {
                     return -1;
                 }
                 const int j = patches.in_face_piece(entries.out_ref[static_cast<std::size_t>(o)].piece, exit.st);
-                return j >= 0 && pieces[static_cast<std::size_t>(j)].two_sided && pieces[static_cast<std::size_t>(j)].face == exit.face
+                return j >= 0 && pieces[static_cast<std::size_t>(j)].two_sided &&
+                               pieces[static_cast<std::size_t>(j)].face == exit.face
                            ? j
                            : -1;
             };
@@ -962,9 +970,9 @@ namespace bolt {
             // weight (above); an in-entry's line carries `entering_line` (the law's question at the
             // entry), a state's does not.
             const auto walk = [&](Collector& c, End previous, Vec3 q, Vec3 d, Real nominal,
-                                  const std::vector<Crossing>& crossings, int start_patch,
-                                  const Line* entering_line, bool leaves, const RayExit& exit,
-                                  int previous_piece, int previous_side, int previous_patch) {
+                                  const std::vector<Crossing>& crossings, int start_patch, const Line* entering_line,
+                                  bool leaves, const RayExit& exit, int previous_piece, int previous_side,
+                                  int previous_patch) {
                 // The walk along the line: `previous` is the state that begins the
                 // next gap (the far side of the last crossing; the entry at first).
                 Vec3 previous_point = q;
@@ -997,22 +1005,17 @@ namespace bolt {
                 for (const Crossing& cr : crossings) {
                     const Piece& met = pieces[static_cast<std::size_t>(cr.piece)];
                     const Vec3 point = cr.t > 0.0 ? q + cr.t * d : q;
-                    const bool at_entry = cr.t == 0.0 && start_patch >= 0 &&
-                                          &cr == &crossings.front();
+                    const bool at_entry = cr.t == 0.0 && start_patch >= 0 && &cr == &crossings.front();
                     const int near_side = cr.front_first ? 1 : -1, far_side = -near_side;
-                    const int patch_near =
-                        at_entry ? start_patch : patches.find(cr.piece, near_side, point, -1);
-                    const int patch_far =
-                        at_entry ? -1 : patches.find(cr.piece, far_side, point, -1);
+                    const int patch_near = at_entry ? start_patch : patches.find(cr.piece, near_side, point, -1);
+                    const int patch_far = at_entry ? -1 : patches.find(cr.piece, far_side, point, -1);
                     // A partly covered surface: the crossing is there only where the
                     // surface is (the kind's own answer at the point).
                     Answer known;
                     bool have_known = false;
-                    const bool non_uniform =
-                        patch_near >= 0 && !patches.patch(patch_near).uniform;
+                    const bool non_uniform = patch_near >= 0 && !patches.patch(patch_near).uniform;
                     if (partial[static_cast<std::size_t>(cr.piece)] || non_uniform) {
-                        have_known = event_at(c, cr.piece, point,
-                                              0.5 * (previous_point + point), d,
+                        have_known = event_at(c, cr.piece, point, 0.5 * (previous_point + point), d,
                                               at_entry ? entering_line : nullptr, &known);
                         if (!have_known && partial[static_cast<std::size_t>(cr.piece)]) {
                             continue;  // a hole: no crossing
@@ -1053,33 +1056,29 @@ namespace bolt {
                         const Real through = in_solid ? Real(1.0) : std::exp(-sigma * gap_length);
                         const Real flights = collided_share(crossed, gap_length, true);
                         const Real returns = collided_share(crossed, gap_length, false);
-                        const bool from_real =
-                            previous.kind == Kind::IN || previous.kind == Kind::LEAVE;
+                        const bool from_real = previous.kind == Kind::IN || previous.kind == Kind::LEAVE;
                         if (near_end.kind == Kind::ARRIVE) {
                             if (from_real) {
-                                arrival(c, near_end.index, patch_near, cr.piece, near_side,
-                                        point, d, previous_point, w * through,
-                                        at_entry ? entering_line : nullptr,
-                                        have_known ? &known : nullptr,
+                                arrival(c, near_end.index, patch_near, cr.piece, near_side, point, d, previous_point,
+                                        w * through, at_entry ? entering_line : nullptr, have_known ? &known : nullptr,
                                         previous.kind == Kind::IN);
                             }
                             if (flights > 0.0) {
-                                arrival(c, near_end.index, patch_near, cr.piece, near_side,
-                                        point, d, previous_point, w * flights,
-                                        at_entry ? entering_line : nullptr,
-                                        have_known ? &known : nullptr, false);
+                                arrival(c, near_end.index, patch_near, cr.piece, near_side, point, d, previous_point,
+                                        w * flights, at_entry ? entering_line : nullptr, have_known ? &known : nullptr,
+                                        false);
                             }
                         }
                         if (previous.kind == Kind::LEAVE) {
                             if (near_end.kind == Kind::ARRIVE) {
-                                arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                        previous_piece, previous_side, previous_point,
-                                        -1.0 * d, point, w * through, nullptr, nullptr, false);
+                                arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
+                                        previous_side, previous_point, -1.0 * d, point, w * through, nullptr, nullptr,
+                                        false);
                             }
                             if (returns > 0.0) {
-                                arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                        previous_piece, previous_side, previous_point,
-                                        -1.0 * d, point, w * returns, nullptr, nullptr, false);
+                                arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
+                                        previous_side, previous_point, -1.0 * d, point, w * returns, nullptr, nullptr,
+                                        false);
                             }
                         }
                     }
@@ -1105,13 +1104,13 @@ namespace bolt {
                     previous_patch = patch_far;
                 }
                 if (leaves && depth == 0) {
-                    const FaceGeometry& out_face =
-                        geometry.faces[static_cast<std::size_t>(exit.face)];
+                    const FaceGeometry& out_face = geometry.faces[static_cast<std::size_t>(exit.face)];
                     End end{Kind::SINK, 0};
                     // (a two-sided surface lying in the face was crossed as the last crossing: the line passes it)
-                    const bool crossed_surface = !crossings.empty() && crossings.back().t == exit.distance &&
-                                                 pieces[static_cast<std::size_t>(crossings.back().piece)].face == exit.face &&
-                                                 pieces[static_cast<std::size_t>(crossings.back().piece)].two_sided;
+                    const bool crossed_surface =
+                        !crossings.empty() && crossings.back().t == exit.distance &&
+                        pieces[static_cast<std::size_t>(crossings.back().piece)].face == exit.face &&
+                        pieces[static_cast<std::size_t>(crossings.back().piece)].two_sided;
                     bool held = crossed_surface ? false : in_footprint(out_face, exit.st);
                     if (held && face_partial[static_cast<std::size_t>(exit.face)]) {
                         // A hole lets the line out: the kind's own answer from the
@@ -1124,8 +1123,7 @@ namespace bolt {
                         probe.weight = {1.0, 1.0, 1.0};
                         ++c.probes;
                         const Answer through = lines.rays.answer(probe, discard);
-                        held = !(through.kind == Answer::Kind::PASS &&
-                                 through.face == exit.face);
+                        held = !(through.kind == Answer::Kind::PASS && through.face == exit.face);
                     }
                     if (!held) {
                         const int out = locator.find(exit.face, exit.st, d);
@@ -1144,14 +1142,14 @@ namespace bolt {
                         const Real through = in_solid ? Real(1.0) : std::exp(-sigma * gap_length);
                         const Real returns = collided_share(crossed, gap_length, false);
                         if (end.kind == Kind::OUT) {
-                            arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                    previous_piece, previous_side, previous_point, -1.0 * d,
-                                    exit.point, w * through, nullptr, nullptr, true);
+                            arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
+                                    previous_side, previous_point, -1.0 * d, exit.point, w * through, nullptr, nullptr,
+                                    true);
                         }
                         if (returns > 0.0) {
-                            arrival(c, patches.arriving_of(previous.index), previous_patch,
-                                    previous_piece, previous_side, previous_point, -1.0 * d,
-                                    exit.point, w * returns, nullptr, nullptr, false);
+                            arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
+                                    previous_side, previous_point, -1.0 * d, exit.point, w * returns, nullptr, nullptr,
+                                    false);
                         }
                     }
                 } else if (depth == 0) {
@@ -1160,8 +1158,7 @@ namespace bolt {
                     w = gap_weight(previous, End{Kind::SINK, 0});
                     c.open_ends += 1;
                     c.open_weight += w;
-                    add_gap(c, previous, End{Kind::SINK, 0}, w,
-                            Ends{previous_point, previous_point, d, true, false});
+                    add_gap(c, previous, End{Kind::SINK, 0}, w, Ends{previous_point, previous_point, d, true, false});
                 } else {
                     // A line that ends inside opaque matter (a closed mesh clipped by a face of the
                     // cell): the rest of its weight lies in the matter, which is no state; the gaps
@@ -1184,8 +1181,7 @@ namespace bolt {
                 for (const Position2& pos : piece_lattice[static_cast<std::size_t>(ref.piece)]) {
                     const Vec3 q = face.point(pos.st);
                     const int start_patch = patches.in_face_patch(ref.piece, pos.st);
-                    const int start_piece =
-                        start_patch >= 0 ? patches.in_face_piece(ref.piece, pos.st) : -1;
+                    const int start_piece = start_patch >= 0 ? patches.in_face_piece(ref.piece, pos.st) : -1;
                     for (int b = 0; b < l_d; ++b) {
                         for (int a = 0; a < l_d; ++a) {
                             const Vec2 sq{(iu + (a + DIRECTION_SHIFT.x) / l_d) / K,
@@ -1195,16 +1191,15 @@ namespace bolt {
                             c.lines += 1;
                             RayExit exit;
                             const bool leaves = ray_exit(geometry, q, d, exit);
-                            const Real tmax = leaves ? std::max<Real>(exit.distance, 0.0)
-                                                     : std::numeric_limits<Real>::infinity();
+                            const Real tmax =
+                                leaves ? std::max<Real>(exit.distance, 0.0) : std::numeric_limits<Real>::infinity();
                             tree.all_hits(q, d, tmax, &hits);
                             crossings.clear();
                             if (start_patch >= 0) {
                                 crossings.push_back({0.0, start_piece, true});
                             }
                             for (const auto& [t, j] : hits) {
-                                crossings.push_back(
-                                    {t, j, dot(d, pieces[static_cast<std::size_t>(j)].frame.m) < 0.0});
+                                crossings.push_back({t, j, dot(d, pieces[static_cast<std::size_t>(j)].frame.m) < 0.0});
                             }
                             if (leaves) {
                                 const int through = through_piece(exit, d);
@@ -1219,8 +1214,8 @@ namespace bolt {
                             entering.direction = d;
                             entering.key = static_cast<std::uint64_t>(i);
 
-                            walk(c, End{Kind::IN, static_cast<int>(i)}, q, d, w, crossings, start_patch,
-                                 &entering, leaves, exit, -1, 0, -1);
+                            walk(c, End{Kind::IN, static_cast<int>(i)}, q, d, w, crossings, start_patch, &entering,
+                                 leaves, exit, -1, 0, -1);
                         }
                     }
                 }
@@ -1244,7 +1239,8 @@ namespace bolt {
                     }
                 }
                 for (int a = 0; a < nA; ++a) {
-                    reached_by_entries[static_cast<std::size_t>(a)] = reached[static_cast<std::size_t>(a)] > 0.0 ? 1 : 0;
+                    reached_by_entries[static_cast<std::size_t>(a)] =
+                        reached[static_cast<std::size_t>(a)] > 0.0 ? 1 : 0;
                     const Patch& P = patches.patch(patches.patch_of_arriving(a));
                     if (!(reached[static_cast<std::size_t>(a)] > 0.0) && !P.box && P.face < 0) {
                         tau.unreached_states += 1;
@@ -1312,16 +1308,15 @@ namespace bolt {
                                 const Real w = measure / static_cast<Real>(squares) / static_cast<Real>(points) /
                                                (static_cast<Real>(l_d) * l_d);
                                 if (!(dot(d, side_frame.m) > 0.0)) {
-                                    c.sinks.push_back({source_of(End{Kind::LEAVE, l}), w,
-                                                       leave_moment(l, q, d, w)});
+                                    c.sinks.push_back({source_of(End{Kind::LEAVE, l}), w, leave_moment(l, q, d, w)});
                                     c.below_weight += w;
                                     continue;
                                 }
                                 c.lines += 1;
                                 RayExit exit;
                                 const bool leaves = ray_exit(geometry, q, d, exit);
-                                const Real tmax = leaves ? std::max<Real>(exit.distance, 0.0)
-                                                         : std::numeric_limits<Real>::infinity();
+                                const Real tmax =
+                                    leaves ? std::max<Real>(exit.distance, 0.0) : std::numeric_limits<Real>::infinity();
                                 tree.all_hits(q, d, tmax, &hits);
                                 crossings.clear();
                                 for (const auto& [t, j2] : hits) {
@@ -1337,8 +1332,8 @@ namespace bolt {
                                         crossings.push_back({exit.distance, through, false});
                                     }
                                 }
-                                walk(c, End{Kind::LEAVE, l}, q, d, w, crossings, -1, nullptr, leaves,
-                                     exit, fr.piece, P.side, patch_index);
+                                walk(c, End{Kind::LEAVE, l}, q, d, w, crossings, -1, nullptr, leaves, exit, fr.piece,
+                                     P.side, patch_index);
                             }
                         }
                     }
@@ -1351,7 +1346,8 @@ namespace bolt {
             std::vector<Moment> sink_mom(static_cast<std::size_t>(nin + nL), Moment{});
             std::vector<Real> arrived(static_cast<std::size_t>(nA), 0.0);
             std::vector<Colour> albedo(static_cast<std::size_t>(nA), Colour{});
-            std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0), arrived_z(static_cast<std::size_t>(nA), 0.0);
+            std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0),
+                arrived_z(static_cast<std::size_t>(nA), 0.0);
             std::map<std::uint64_t, Colour> law, law_x;
             tau.first_rays.assign(static_cast<std::size_t>(nA), Colour{});
             for (Collector& c : collectors) {
@@ -1456,8 +1452,7 @@ namespace bolt {
                 std::size_t m = k;
                 Real w = 0.0;
                 Moment mom{};
-                while (m < all.size() && all[m].source == all[k].source &&
-                       all[m].destination == all[k].destination) {
+                while (m < all.size() && all[m].source == all[k].source && all[m].destination == all[k].destination) {
                     w += all[m].weight;
                     element_segments[static_cast<std::size_t>(all[m].source)] += 1;
                     element_largest[static_cast<std::size_t>(all[m].source)] =
@@ -1533,14 +1528,17 @@ namespace bolt {
             const std::vector<Real> log_j0 = log_j;
             const auto log_row = [&](const std::vector<Real>& lj, const std::vector<Real>& ls, int s) {
                 Real m = ls[static_cast<std::size_t>(s)];
-                for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                for (int slot = graph.start[static_cast<std::size_t>(s)];
+                     slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
                     m = std::max(m, lj[static_cast<std::size_t>(slot)]);
                 }
                 if (!(m > NEG)) {
                     return NEG;
                 }
-                Real sum = ls[static_cast<std::size_t>(s)] > NEG ? std::exp(ls[static_cast<std::size_t>(s)] - m) : Real(0.0);
-                for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                Real sum =
+                    ls[static_cast<std::size_t>(s)] > NEG ? std::exp(ls[static_cast<std::size_t>(s)] - m) : Real(0.0);
+                for (int slot = graph.start[static_cast<std::size_t>(s)];
+                     slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
                     if (lj[static_cast<std::size_t>(slot)] > NEG) {
                         sum += std::exp(lj[static_cast<std::size_t>(slot)] - m);
                     }
@@ -1552,9 +1550,11 @@ namespace bolt {
             std::vector<Real> log_r(static_cast<std::size_t>(nodes), NEG);
             for (int s = 0; s < nodes; ++s) {
                 log_r[static_cast<std::size_t>(s)] = log_row(log_j, log_s, s);
-                active[static_cast<std::size_t>(s)] = exact[static_cast<std::size_t>(s)] > 0.0 && log_r[static_cast<std::size_t>(s)] > NEG ? 1 : 0;
+                active[static_cast<std::size_t>(s)] =
+                    exact[static_cast<std::size_t>(s)] > 0.0 && log_r[static_cast<std::size_t>(s)] > NEG ? 1 : 0;
                 if (exact[static_cast<std::size_t>(s)] > 0.0 && log_r[static_cast<std::size_t>(s)] > NEG) {
-                    row_ratio[static_cast<std::size_t>(s)] = std::exp(log_r[static_cast<std::size_t>(s)] - log_e[static_cast<std::size_t>(s)]);
+                    row_ratio[static_cast<std::size_t>(s)] =
+                        std::exp(log_r[static_cast<std::size_t>(s)] - log_e[static_cast<std::size_t>(s)]);
                 } else if (exact[static_cast<std::size_t>(s)] > 0.0) {
                     (s < nin ? tau.balance_unscaled_entries : tau.balance_unscaled_states) += 1;
                 }
@@ -1584,31 +1584,37 @@ namespace bolt {
                         const int s = stack.back();
                         stack.pop_back();
                         comp_members[static_cast<std::size_t>(id)].push_back(s);
-                        sum_side[static_cast<int>(side[static_cast<std::size_t>(s)])] += exact[static_cast<std::size_t>(s)];
+                        sum_side[static_cast<int>(side[static_cast<std::size_t>(s)])] +=
+                            exact[static_cast<std::size_t>(s)];
                         grounded = grounded || sink[static_cast<std::size_t>(s)] > 0.0;
-                        for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                        for (int slot = graph.start[static_cast<std::size_t>(s)];
+                             slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
                             const int t = graph.to[static_cast<std::size_t>(slot)];
-                            if (!(log_j[static_cast<std::size_t>(slot)] > NEG) || !active[static_cast<std::size_t>(t)]) {
+                            if (!(log_j[static_cast<std::size_t>(slot)] > NEG) ||
+                                !active[static_cast<std::size_t>(t)]) {
                                 continue;
                             }
                             if (t == s) {
                                 grounded = true;  // a self line: an odd cycle
                             } else if (component[static_cast<std::size_t>(t)] < 0) {
                                 component[static_cast<std::size_t>(t)] = id;
-                                side[static_cast<std::size_t>(t)] = static_cast<char>(1 - side[static_cast<std::size_t>(s)]);
+                                side[static_cast<std::size_t>(t)] =
+                                    static_cast<char>(1 - side[static_cast<std::size_t>(s)]);
                                 stack.push_back(t);
                             } else if (side[static_cast<std::size_t>(t)] == side[static_cast<std::size_t>(s)]) {
                                 grounded = true;  // an odd cycle
                             }
                         }
                     }
-                    if (!grounded && std::abs(sum_side[0] - sum_side[1]) > numerics().solve_stop * (sum_side[0] + sum_side[1])) {
+                    if (!grounded &&
+                        std::abs(sum_side[0] - sum_side[1]) > numerics().solve_stop * (sum_side[0] + sum_side[1])) {
                         tau.balance_components_unequal += 1;
                         if (tau.balance_note.empty()) {
-                            tau.balance_note = "a component of " + std::to_string(comp_members[static_cast<std::size_t>(id)].size()) +
-                                               " elements has no sink and no odd cycle and the targets of its two sides are " +
-                                               std::to_string(sum_side[0]) + " and " + std::to_string(sum_side[1]) +
-                                               ": no exact scaling exists (proven)";
+                            tau.balance_note =
+                                "a component of " + std::to_string(comp_members[static_cast<std::size_t>(id)].size()) +
+                                " elements has no sink and no odd cycle and the targets of its two sides are " +
+                                std::to_string(sum_side[0]) + " and " + std::to_string(sum_side[1]) +
+                                ": no exact scaling exists (proven)";
                         }
                     }
                 }
@@ -1627,7 +1633,8 @@ namespace bolt {
                         continue;
                     }
                     log_r[static_cast<std::size_t>(s)] = log_row(lj, ls, s);
-                    const Real d = std::abs(std::expm1(log_r[static_cast<std::size_t>(s)] - log_e[static_cast<std::size_t>(s)]));
+                    const Real d =
+                        std::abs(std::expm1(log_r[static_cast<std::size_t>(s)] - log_e[static_cast<std::size_t>(s)]));
                     if (!std::isfinite(d)) {
                         ++not_a_number;
                     } else {
@@ -1643,18 +1650,21 @@ namespace bolt {
                         continue;
                     }
                     Real l = 0.0;
-                    for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                    for (int slot = graph.start[static_cast<std::size_t>(s)];
+                         slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
                         if (!(lj[static_cast<std::size_t>(slot)] > NEG)) {
                             continue;
                         }
                         const int t = graph.to[static_cast<std::size_t>(slot)];
                         const int back = graph.rev[static_cast<std::size_t>(slot)];
-                        const Real dab = exact[static_cast<std::size_t>(s)] *
-                                         std::exp(lj[static_cast<std::size_t>(slot)] - log_r[static_cast<std::size_t>(s)]);
-                        const Real dba = back >= 0 && active[static_cast<std::size_t>(t)] && lj[static_cast<std::size_t>(back)] > NEG
-                                             ? exact[static_cast<std::size_t>(t)] *
-                                                   std::exp(lj[static_cast<std::size_t>(back)] - log_r[static_cast<std::size_t>(t)])
-                                             : Real(0.0);
+                        const Real dab =
+                            exact[static_cast<std::size_t>(s)] *
+                            std::exp(lj[static_cast<std::size_t>(slot)] - log_r[static_cast<std::size_t>(s)]);
+                        const Real dba =
+                            back >= 0 && active[static_cast<std::size_t>(t)] && lj[static_cast<std::size_t>(back)] > NEG
+                                ? exact[static_cast<std::size_t>(t)] *
+                                      std::exp(lj[static_cast<std::size_t>(back)] - log_r[static_cast<std::size_t>(t)])
+                                : Real(0.0);
                         l += dab - std::min(dab, dba);
                     }
                     (*by_component)[static_cast<std::size_t>(component[static_cast<std::size_t>(s)])] += l;
@@ -1674,7 +1684,8 @@ namespace bolt {
                         best_at[static_cast<std::size_t>(c)] = sweeps;
                         for (const int s : comp_members[static_cast<std::size_t>(c)]) {
                             best_s[static_cast<std::size_t>(s)] = log_s[static_cast<std::size_t>(s)];
-                            for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                            for (int slot = graph.start[static_cast<std::size_t>(s)];
+                                 slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
                                 best_j[static_cast<std::size_t>(slot)] = log_j[static_cast<std::size_t>(slot)];
                             }
                         }
@@ -1688,7 +1699,8 @@ namespace bolt {
                 Real previous_loss = 0.0, measure_active = 0.0;
                 tau.balance_stop = 0;
                 for (int s = 0; s < nodes; ++s) {
-                    measure_active += active[static_cast<std::size_t>(s)] ? exact[static_cast<std::size_t>(s)] : Real(0.0);
+                    measure_active +=
+                        active[static_cast<std::size_t>(s)] ? exact[static_cast<std::size_t>(s)] : Real(0.0);
                 }
                 bool kept_last = true;
                 while (sweeps < limit && worst > BALANCE_TOLERANCE) {
@@ -1698,7 +1710,8 @@ namespace bolt {
                     for (int s = 0; s < nodes; ++s) {
                         u[static_cast<std::size_t>(s)] = 0.0;
                         if (active[static_cast<std::size_t>(s)]) {
-                            const Real v = Real(0.5) * (log_e[static_cast<std::size_t>(s)] - log_r[static_cast<std::size_t>(s)]);
+                            const Real v =
+                                Real(0.5) * (log_e[static_cast<std::size_t>(s)] - log_r[static_cast<std::size_t>(s)]);
                             if (!std::isfinite(v)) {
                                 ++not_a_number;
                             } else {
@@ -1710,14 +1723,19 @@ namespace bolt {
                     const bool bad = not_a_number > 0;
                     if (bad) {
                         tau.balance_stop = 3;
-                        tau.balance_note = tau.balance_note.empty() ? "a row left the finite range after " + std::to_string(sweeps) + " sweeps" : tau.balance_note;
+                        tau.balance_note = tau.balance_note.empty() ? "a row left the finite range after " +
+                                                                          std::to_string(sweeps) + " sweeps"
+                                                                    : tau.balance_note;
                         break;
                     }
 #pragma omp parallel for schedule(static)
                     for (int s = 0; s < nodes; ++s) {
                         log_s[static_cast<std::size_t>(s)] += u[static_cast<std::size_t>(s)];
-                        for (int slot = graph.start[static_cast<std::size_t>(s)]; slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
-                            log_j[static_cast<std::size_t>(slot)] += u[static_cast<std::size_t>(s)] + u[static_cast<std::size_t>(graph.to[static_cast<std::size_t>(slot)])];
+                        for (int slot = graph.start[static_cast<std::size_t>(s)];
+                             slot < graph.start[static_cast<std::size_t>(s) + 1]; ++slot) {
+                            log_j[static_cast<std::size_t>(slot)] +=
+                                u[static_cast<std::size_t>(s)] +
+                                u[static_cast<std::size_t>(graph.to[static_cast<std::size_t>(slot)])];
                         }
                     }
                     ++sweeps;
@@ -1747,7 +1765,8 @@ namespace bolt {
                         for (const Real l : best_loss) {
                             kept_loss += l;
                         }
-                        if (sweeps > BALANCE_FIRST_CHECK && previous_loss - kept_loss <= BALANCE_GAIN * measure_active) {
+                        if (sweeps > BALANCE_FIRST_CHECK &&
+                            previous_loss - kept_loss <= BALANCE_GAIN * measure_active) {
                             tau.balance_stop = 2;
                             break;
                         }
@@ -1766,7 +1785,8 @@ namespace bolt {
             // THE HAND-OUT from the kept candidates.
             {
                 for (int s = 0; s < nodes; ++s) {
-                    log_r[static_cast<std::size_t>(s)] = active[static_cast<std::size_t>(s)] ? log_row(best_j, best_s, s) : NEG;
+                    log_r[static_cast<std::size_t>(s)] =
+                        active[static_cast<std::size_t>(s)] ? log_row(best_j, best_s, s) : NEG;
                 }
                 Real edge_lo = 1.0, edge_hi = 1.0;
                 for (std::size_t slot = 0; slot < slot_count; ++slot) {
@@ -1828,9 +1848,11 @@ namespace bolt {
                         Real h = 0.0, d = 0.0;
                         if (best_j[static_cast<std::size_t>(slot)] > NEG) {
                             d = e * std::exp(best_j[static_cast<std::size_t>(slot)] - lr);
-                            const Real dba = back >= 0 && active[static_cast<std::size_t>(t)] && best_j[static_cast<std::size_t>(back)] > NEG
+                            const Real dba = back >= 0 && active[static_cast<std::size_t>(t)] &&
+                                                     best_j[static_cast<std::size_t>(back)] > NEG
                                                  ? exact[static_cast<std::size_t>(t)] *
-                                                       std::exp(best_j[static_cast<std::size_t>(back)] - log_r[static_cast<std::size_t>(t)])
+                                                       std::exp(best_j[static_cast<std::size_t>(back)] -
+                                                                log_r[static_cast<std::size_t>(t)])
                                                  : Real(0.0);
                             h = std::min(d, dba);
                         }
@@ -1858,11 +1880,14 @@ namespace bolt {
                     for (std::size_t k = 0; k < col.out.size(); ++k) {
                         hand(first + arrive_count + static_cast<int>(k), &col.out_tau[k], &col.out_mom[k]);
                     }
-                    const Real h_sink = best_s[static_cast<std::size_t>(s)] > NEG ? e * std::exp(best_s[static_cast<std::size_t>(s)] - lr) : Real(0.0);
+                    const Real h_sink = best_s[static_cast<std::size_t>(s)] > NEG
+                                            ? e * std::exp(best_s[static_cast<std::size_t>(s)] - lr)
+                                            : Real(0.0);
                     Moment sink_moment{};
                     if (sink[static_cast<std::size_t>(s)] > 0.0) {
                         for (std::size_t q = 0; q < MOMENT_COMPONENTS; ++q) {
-                            sink_moment[q] = sink_mom[static_cast<std::size_t>(s)][q] * (h_sink / sink[static_cast<std::size_t>(s)]);
+                            sink_moment[q] =
+                                sink_mom[static_cast<std::size_t>(s)][q] * (h_sink / sink[static_cast<std::size_t>(s)]);
                         }
                     }
                     // The moments about the mean place of the element's lines: over every destination,
@@ -1873,7 +1898,8 @@ namespace bolt {
                     }
                     col.mean = mean;
                     if (s < nin) {
-                        const std::size_t piece = static_cast<std::size_t>(entries.in_ref[static_cast<std::size_t>(s)].piece);
+                        const std::size_t piece =
+                            static_cast<std::size_t>(entries.in_ref[static_cast<std::size_t>(s)].piece);
                         col.exact_mean = Moment{piece_centroid[piece].x, piece_centroid[piece].y, 0.0, 0.0, 0.0};
                     }
                     const auto centre = [&](Moment& mm, Real weight) {
@@ -1918,8 +1944,9 @@ namespace bolt {
                     for (const Real v : col.out_tau) {
                         transfer[static_cast<std::size_t>(slot++)] = v;
                     }
-                    klass[static_cast<std::size_t>(s)] =
-                        s < nin ? 0 : patches.patch(patches.patch_of_leaving(s - nin)).box ? 2 : 1;
+                    klass[static_cast<std::size_t>(s)] = s < nin                                                ? 0
+                                                         : patches.patch(patches.patch_of_leaving(s - nin)).box ? 2
+                                                                                                                : 1;
                     lost[static_cast<std::size_t>(s)] = col.loss * exact[static_cast<std::size_t>(s)];
                 }
                 for (const int back : graph.rev) {
@@ -1929,8 +1956,8 @@ namespace bolt {
                 for (int s = 0; s < nodes; ++s) {
                     sink_share[static_cast<std::size_t>(s)] = column_of(s).sink;
                 }
-                tau.report = table_report(graph, exact, row_ratio, element_segments, element_largest, klass, transfer, lost,
-                                          sink_share, unmatched);
+                tau.report = table_report(graph, exact, row_ratio, element_segments, element_largest, klass, transfer,
+                                          lost, sink_share, unmatched);
             }
             // The material's matrix: a column of B by arriving state, the law's leaving lines
             // over the weight that arrived there; a uniform side's is the mean albedo of what
@@ -2017,7 +2044,8 @@ namespace bolt {
                     const Column& col = tau.in_columns[static_cast<std::size_t>(i)];
                     Colour mixed{}, rays{}, passage{};
                     for (std::size_t k = 0; k < col.arrive.size(); ++k) {
-                        mixed = mixed + col.arrive_tau[k] * column_top(tau.matrix_x[static_cast<std::size_t>(col.arrive[k])]);
+                        mixed = mixed +
+                                col.arrive_tau[k] * column_top(tau.matrix_x[static_cast<std::size_t>(col.arrive[k])]);
                         rays = rays + col.arrive_tau[k] * tau.first_rays[static_cast<std::size_t>(col.arrive[k])];
                     }
                     for (const Real v : col.out_tau) {
@@ -2057,16 +2085,19 @@ namespace bolt {
                     const int first = graph.start[static_cast<std::size_t>(s)];
                     const int arrive_count = static_cast<int>(col.arrive.size());
                     for (std::size_t k = 0; k < col.arrive_tau.size() + col.out_tau.size(); ++k) {
-                        const Real v = k < col.arrive_tau.size() ? col.arrive_tau[k] : col.out_tau[k - col.arrive_tau.size()];
+                        const Real v =
+                            k < col.arrive_tau.size() ? col.arrive_tau[k] : col.out_tau[k - col.arrive_tau.size()];
                         if (!(v >= 0.0)) {
                             fail("a transfer of " + where(s) + " is negative or not a number");
                         }
                         sum += v;
                         furnace[static_cast<std::size_t>(graph.to[static_cast<std::size_t>(first) + k])] += e * v;
                     }
-                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive_tau.size() + col.out_tau.size() + 2) * eps;
+                    const Real tol =
+                        TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive_tau.size() + col.out_tau.size() + 2) * eps;
                     if (!(std::abs(sum - 1.0) <= tol)) {
-                        fail("the transfers, the sink and the loss of " + where(s) + " sum to " + std::to_string(sum) + ", not 1");
+                        fail("the transfers, the sink and the loss of " + where(s) + " sum to " + std::to_string(sum) +
+                             ", not 1");
                     }
                     (void)arrive_count;
                 }
@@ -2081,7 +2112,8 @@ namespace bolt {
                         const int slot = first + static_cast<int>(k);
                         const int back = graph.rev[static_cast<std::size_t>(slot)];
                         const int t = graph.to[static_cast<std::size_t>(slot)];
-                        const Real v = k < col.arrive_tau.size() ? col.arrive_tau[k] : col.out_tau[k - col.arrive_tau.size()];
+                        const Real v =
+                            k < col.arrive_tau.size() ? col.arrive_tau[k] : col.out_tau[k - col.arrive_tau.size()];
                         if (back < 0) {
                             if (v > 0.0) {
                                 fail("a transfer of " + where(s) + " to " + where(t) + " has no reverse pair");
@@ -2089,8 +2121,10 @@ namespace bolt {
                             continue;
                         }
                         const Column& other = column_of(t);
-                        const std::size_t kb = static_cast<std::size_t>(back - graph.start[static_cast<std::size_t>(t)]);
-                        const Real vb = kb < other.arrive_tau.size() ? other.arrive_tau[kb] : other.out_tau[kb - other.arrive_tau.size()];
+                        const std::size_t kb =
+                            static_cast<std::size_t>(back - graph.start[static_cast<std::size_t>(t)]);
+                        const Real vb = kb < other.arrive_tau.size() ? other.arrive_tau[kb]
+                                                                     : other.out_tau[kb - other.arrive_tau.size()];
                         const Real x = e * v, y = exact[static_cast<std::size_t>(t)] * vb;
                         if (!(std::abs(x - y) <= TEST_ULPS_PER_TERM * eps * (x + y))) {
                             fail("the pair " + where(s) + " and " + where(t) + " is not reciprocal in the measure: " +
@@ -2105,12 +2139,15 @@ namespace bolt {
                     }
                     const Column& col = column_of(s);
                     const Real f = furnace[static_cast<std::size_t>(s)] / e;
-                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(graph.start[static_cast<std::size_t>(s) + 1] - graph.start[static_cast<std::size_t>(s)] + 2) * eps;
+                    const Real tol = TEST_ULPS_PER_TERM *
+                                     static_cast<Real>(graph.start[static_cast<std::size_t>(s) + 1] -
+                                                       graph.start[static_cast<std::size_t>(s)] + 2) *
+                                     eps;
                     if (!(f >= 0.0 && f <= 1.0 + tol)) {
                         fail("the geometric furnace of " + where(s) + " is " + std::to_string(f) + ", outside [0, 1]");
                     } else if (!(std::abs(f - (1.0 - col.sink - col.loss)) <= 4.0 * tol)) {
-                        fail("the geometric furnace of " + where(s) + " is " + std::to_string(f) + ", not 1 - sink - loss = " +
-                             std::to_string(1.0 - col.sink - col.loss));
+                        fail("the geometric furnace of " + where(s) + " is " + std::to_string(f) +
+                             ", not 1 - sink - loss = " + std::to_string(1.0 - col.sink - col.loss));
                     }
                 }
                 // The material's matrix: per channel non-negative, a column at most 1, and what a source
@@ -2126,17 +2163,19 @@ namespace bolt {
 
                         for (const auto& [l, b] : matrix[static_cast<std::size_t>(a)]) {
                             if (!(b.x >= 0.0 && b.y >= 0.0 && b.z >= 0.0)) {
-                                fail(std::string("B_") + (which == 0 ? "x" : "z") + " of arriving state " + std::to_string(a) +
-                                     " is negative or not a number");
+                                fail(std::string("B_") + (which == 0 ? "x" : "z") + " of arriving state " +
+                                     std::to_string(a) + " is negative or not a number");
                             }
                             column = column + b;
                         }
-                        const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(matrix[static_cast<std::size_t>(a)].size() + 2) * eps;
+                        const Real tol = TEST_ULPS_PER_TERM *
+                                         static_cast<Real>(matrix[static_cast<std::size_t>(a)].size() + 2) * eps;
                         for (int q = 0; q < 3; ++q) {
                             if (!(channel(column, q) <= 1.0 + tol)) {
-                                fail(std::string("the column of B_") + (which == 0 ? "x" : "z") + " of arriving state " +
-                                     std::to_string(a) + " sums to " + std::to_string(channel(column, q)) + " in channel " +
-                                     std::to_string(q) + ", above 1");
+                                fail(std::string("the column of B_") + (which == 0 ? "x" : "z") +
+                                     " of arriving state " + std::to_string(a) + " sums to " +
+                                     std::to_string(channel(column, q)) + " in channel " + std::to_string(q) +
+                                     ", above 1");
                             }
                         }
                     }
@@ -2156,7 +2195,8 @@ namespace bolt {
                             sent = sent + col.arrive_tau[k] * b;
                         }
                     }
-                    const Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive.size() + col.out.size() + 2) * eps;
+                    const Real tol =
+                        TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive.size() + col.out.size() + 2) * eps;
                     for (int q = 0; q < 3; ++q) {
                         if (!(channel(sent, q) <= 1.0 + tol)) {
                             fail("what " + where(s) + " sends (exits and B S) is " + std::to_string(channel(sent, q)) +

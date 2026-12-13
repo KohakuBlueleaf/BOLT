@@ -54,9 +54,8 @@ namespace bolt {
             // coverage of a piece (in the cell's frame) at a point of the cell's frame (called
             // for partial pieces only): a surface of coverage 0 at the point a line meets is not there, a segment
             // that crosses a partly covered surface keeps the share 1 - a.
-            RegionContent(const std::vector<Piece>& world_pieces, Vec3 origin,
-                          CellGeometry geometry, Real plane_tolerance,
-                          std::vector<char> partial = {},
+            RegionContent(const std::vector<Piece>& world_pieces, Vec3 origin, CellGeometry geometry,
+                          Real plane_tolerance, std::vector<char> partial = {},
                           std::function<Real(const Piece&, Vec3)> cover = {});
 
             const CellGeometry& geometry() const { return geometry_; }
@@ -70,9 +69,7 @@ namespace bolt {
                            : cover_(pieces_[static_cast<std::size_t>(piece)], point);
             }
             // The look-up itself (a piece in the cell's frame and a point of it).
-            const std::function<Real(const Piece&, Vec3)>& cover_function() const {
-                return cover_;
-            }
+            const std::function<Real(const Piece&, Vec3)>& cover_function() const { return cover_; }
 
             // The line entering by `face` at the face coordinates `st` along d (into the
             // region).
@@ -113,9 +110,7 @@ namespace bolt {
             // The piece is there at the point (not a partly covered one of coverage 0).
             bool there(int piece, Vec3 point) const;
             // The piece's surface is alpha-tested (MASK): content finer than any entry.
-            bool fine(int piece) const {
-                return !partial_.empty() && partial_[static_cast<std::size_t>(piece)] == 2;
-            }
+            bool fine(int piece) const { return !partial_.empty() && partial_[static_cast<std::size_t>(piece)] == 2; }
             // The pieces not in a face.
             PieceTree tree_;
         };

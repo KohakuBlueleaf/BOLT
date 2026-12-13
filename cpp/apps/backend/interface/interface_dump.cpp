@@ -27,8 +27,7 @@ static int program_main(int argc, char** argv) {
     const int n = std::stoi(argv[2]), K = std::stoi(argv[3]);
     const int m = argc > 4 ? std::stoi(argv[4]) : 32;
     const std::string out = argc > 5 ? argv[5] : BOLT_OUT_DIR;
-    const std::string dir = out + "/" + name + "/n" + std::to_string(n) + "_K" + std::to_string(K) +
-                            "/interface";
+    const std::string dir = out + "/" + name + "/n" + std::to_string(n) + "_K" + std::to_string(K) + "/interface";
     const auto t0 = std::chrono::steady_clock::now();
     const Scene scene = scene_by_name(name, 16, 16);
     const Interface itf = build_interface(scene, n, K);
@@ -45,9 +44,8 @@ static int program_main(int argc, char** argv) {
     }
     std::printf("%s n %d K %d: regions %zu, parts %zu (%d shared), pieces %zu, dropped %zu "
                 "(area %.3e), entries %d; build %.3f s, hand-over and files %.3f s -> %s\n",
-                name.c_str(), n, K, itf.regions.size(), itf.parts.size(), shared,
-                itf.pieces.size(), itf.dropped.size(), dropped, itf.entry_count(),
-                std::chrono::duration<Real>(t1 - t0).count(),
+                name.c_str(), n, K, itf.regions.size(), itf.parts.size(), shared, itf.pieces.size(), itf.dropped.size(),
+                dropped, itf.entry_count(), std::chrono::duration<Real>(t1 - t0).count(),
                 std::chrono::duration<Real>(t2 - t1).count(), dir.c_str());
     return 0;
 }

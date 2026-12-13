@@ -36,25 +36,23 @@ namespace bolt {
 
         }  // namespace
 
-        std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier,
-                                                              const AssembledScene& scene) {
+        std::vector<std::unique_ptr<SubCells>> make_sub_cells(const Carrier& carrier, const AssembledScene& scene) {
             std::vector<std::unique_ptr<SubCells>> out(static_cast<std::size_t>(carrier.count()));
 #pragma omp parallel for schedule(dynamic, 1)
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
                 if (cell.geometry.has_region()) {
-                    out[static_cast<std::size_t>(c)] = std::make_unique<SubCells>(
-                        cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
+                    out[static_cast<std::size_t>(c)] =
+                        std::make_unique<SubCells>(cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
                 }
             }
             return out;
         }
 
-        std::vector<Real> stage_shares(const std::vector<ExitRecord>& records,
-                                       const std::vector<int>& beam_key, ShareSetting setting,
-                                       const std::vector<std::unique_ptr<SubCells>>& sub,
-                                       const std::vector<Real>* receiver,
-                                       std::map<std::array<int, 4>, Real>* table, int stage) {
+        std::vector<Real> stage_shares(const std::vector<ExitRecord>& records, const std::vector<int>& beam_key,
+                                       ShareSetting setting, const std::vector<std::unique_ptr<SubCells>>& sub,
+                                       const std::vector<Real>* receiver, std::map<std::array<int, 4>, Real>* table,
+                                       int stage) {
             std::vector<Real> r(records.size(), ray_share(setting, true, nullptr, 0.0));
             if (setting != ShareSetting::NEEDED) {
                 return r;
@@ -97,7 +95,8 @@ namespace bolt {
                 const Colour w = x.p.weight;
                 const SubCells& cells = *sub[static_cast<std::size_t>(x.p.cell)];
                 const Real weight = (w.x + w.y + w.z) / 3.0;
-                std::array<Real, 2>& sq = sums[piece_key(beam_key[i], x.in_face, x.p.cell, cells.piece_of(true, x.out_local))];
+                std::array<Real, 2>& sq =
+                    sums[piece_key(beam_key[i], x.in_face, x.p.cell, cells.piece_of(true, x.out_local))];
                 sq[0] += weight;
                 sq[1] += weight * weight;
             }
@@ -161,9 +160,8 @@ namespace bolt {
             EventShares out;
             out.r.assign(static_cast<std::size_t>(carrier.count()), {});
             for (int c = 0; c < carrier.count(); ++c) {
-                out.r[static_cast<std::size_t>(c)].assign(
-                    scene.cell_entries[static_cast<std::size_t>(c)].pieces.size(),
-                    ray_share(setting, true, nullptr, 0.0));
+                out.r[static_cast<std::size_t>(c)].assign(scene.cell_entries[static_cast<std::size_t>(c)].pieces.size(),
+                                                          ray_share(setting, true, nullptr, 0.0));
             }
             if (setting != ShareSetting::NEEDED) {
                 return out;
@@ -241,9 +239,9 @@ namespace bolt {
                 if (receiver != nullptr) {
                     const EntryGroup g = en.out_group[static_cast<std::size_t>(piece)];
                     for (int k = 0; k < g.count; ++k) {
-                        spread += (*receiver)[static_cast<std::size_t>(
-                            scene.numbering.out_global[static_cast<std::size_t>(cell)]
-                                                      [static_cast<std::size_t>(g.first + k)])];
+                        spread +=
+                            (*receiver)[static_cast<std::size_t>(scene.numbering.out_global[static_cast<std::size_t>(
+                                cell)][static_cast<std::size_t>(g.first + k)])];
                     }
                     spread = g.count > 0 ? spread / static_cast<Real>(g.count) : 0.0;
                 }
@@ -273,10 +271,8 @@ namespace bolt {
                    (!cell.source.field.empty() || static_cast<bool>(cell.source.sky));
         }
 
-        std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines,
-                                             int direction_side,
-                                             const std::vector<SourceCarrier>* carriers,
-                                             const std::vector<char>* skip,
+        std::vector<SourcePlan> plan_sources(const Carrier& carrier, long lines, int direction_side,
+                                             const std::vector<SourceCarrier>* carriers, const std::vector<char>* skip,
                                              const std::vector<char>* rest) {
             std::vector<int> cells;
             std::vector<Real> power;
@@ -287,8 +283,7 @@ namespace bolt {
             Real total = 0.0;
             for (int c = 0; c < carrier.count(); ++c) {
                 const UnifiedCell& cell = carrier.cell(c);
-                if (!cell.source.emit ||
-                    (carriers && !carries_rays((*carriers)[static_cast<std::size_t>(c)]))) {
+                if (!cell.source.emit || (carriers && !carries_rays((*carriers)[static_cast<std::size_t>(c)]))) {
                     continue;
                 }
                 // THE INVARIANT of a cell of two parts: what is drawn for it is ONLY its ray part (the
@@ -317,8 +312,7 @@ namespace bolt {
             std::vector<SourcePlan> plans;
             long first = 0;
             for (std::size_t i = 0; i < cells.size(); ++i) {
-                const Real want = std::max<Real>(1.0, static_cast<Real>(lines) *
-                                                          (power[i] / total));
+                const Real want = std::max<Real>(1.0, static_cast<Real>(lines) * (power[i] / total));
                 SourcePlan plan;
                 plan.cell = cells[i];
                 plan.first = first;
@@ -326,16 +320,13 @@ namespace bolt {
                 plan.rays = cell_rest[i] == 2;
                 if (direction_side >= 1) {
                     const Real d2 = static_cast<Real>(direction_side) * direction_side;
-                    plan.positions =
-                        std::max(1, static_cast<int>(std::ceil(std::sqrt(want / d2))));
-                    plan.of = static_cast<long>(plan.positions) * plan.positions *
-                              direction_side * direction_side;
+                    plan.positions = std::max(1, static_cast<int>(std::ceil(std::sqrt(want / d2))));
+                    plan.of = static_cast<long>(plan.positions) * plan.positions * direction_side * direction_side;
                 } else {
                     plan.of = std::max<long>(1, std::lround(want));
                 }
                 if (plan.of > std::numeric_limits<int>::max()) {
-                    throw std::invalid_argument(
-                        "lamp side: a source's lines do not fit the count of emit()");
+                    throw std::invalid_argument("lamp side: a source's lines do not fit the count of emit()");
                 }
                 first += plan.of;
                 plans.push_back(plan);
@@ -343,18 +334,17 @@ namespace bolt {
             return plans;
         }
 
-        Line source_line(const UnifiedCell& cell, const SourcePlan& plan, long k,
-                         int direction_side, std::uint64_t stream) {
+        Line source_line(const UnifiedCell& cell, const SourcePlan& plan, long k, int direction_side,
+                         std::uint64_t stream) {
             const auto jitter = [&](std::uint64_t purpose) {
-                return keyed_uniform(stream, static_cast<std::uint64_t>(plan.cell),
-                                     static_cast<std::uint64_t>(k), purpose);
+                return keyed_uniform(stream, static_cast<std::uint64_t>(plan.cell), static_cast<std::uint64_t>(k),
+                                     purpose);
             };
             Vec2 u, v;
             if (direction_side >= 1) {
                 const long d = direction_side, positions = plan.positions;
                 const long a = k / (d * d), b = k % (d * d);
-                const Real ai = static_cast<Real>(a / positions),
-                           aj = static_cast<Real>(a % positions),
+                const Real ai = static_cast<Real>(a / positions), aj = static_cast<Real>(a % positions),
                            bi = static_cast<Real>(b / d), bj = static_cast<Real>(b % d);
                 u = {(ai + jitter(PURPOSE_EMITTER_U)) / static_cast<Real>(positions),
                      (aj + jitter(PURPOSE_EMITTER_V)) / static_cast<Real>(positions)};
@@ -364,8 +354,9 @@ namespace bolt {
                 u = {jitter(PURPOSE_EMITTER_U), jitter(PURPOSE_EMITTER_V)};
                 v = {jitter(PURPOSE_DIRECTION_U), jitter(PURPOSE_DIRECTION_V)};
             }
-            return (plan.rest ? cell.source.emit_rest : plan.rays ? cell.source.emit_rays : cell.source.emit)(
-                static_cast<int>(k), static_cast<int>(plan.of), u, v);
+            return (plan.rest   ? cell.source.emit_rest
+                    : plan.rays ? cell.source.emit_rays
+                                : cell.source.emit)(static_cast<int>(k), static_cast<int>(plan.of), u, v);
         }
 
         // Where a cell writes the row of an event: the out-entries and private
@@ -446,13 +437,10 @@ namespace bolt {
         };
 
         Follower::Follower(const Carrier& carrier, const AssembledScene& scene,
-                           const std::vector<std::unique_ptr<EntryLocator>>& locators,
-                           const Channels& channels, const LampCounts& counts,
-                           TallyArrays* tally)
-            : carrier_(carrier), scene_(scene), locators_(locators), channels_(channels),
-              counts_(counts),
-              tally_(tally),
-              unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
+                           const std::vector<std::unique_ptr<EntryLocator>>& locators, const Channels& channels,
+                           const LampCounts& counts, TallyArrays* tally)
+            : carrier_(carrier), scene_(scene), locators_(locators), channels_(channels), counts_(counts),
+              tally_(tally), unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
             if (!tally_) {
                 buffer_.assign(4 * unknowns_, Colour{});
                 marked_.assign(4 * unknowns_, 0);
@@ -477,33 +465,27 @@ namespace bolt {
             int g = -1;
             switch (u.set.kind) {
                 case SetKind::OUT: {
-                    const std::vector<int>& map =
-                        n.out_global.at(static_cast<std::size_t>(cell));
+                    const std::vector<int>& map = n.out_global.at(static_cast<std::size_t>(cell));
                     if (u.index < 0 || u.index >= static_cast<int>(map.size())) {
-                        throw std::out_of_range(
-                            "lamp side: a row on an out-entry the cell does not have");
+                        throw std::out_of_range("lamp side: a row on an out-entry the cell does not have");
                     }
                     g = map[static_cast<std::size_t>(u.index)];
                     break;
                 }
                 case SetKind::PRIVATE: {
-                    if (static_cast<std::size_t>(cell) >= n.private_first.size() ||
-                        u.set.index < 0 ||
+                    if (static_cast<std::size_t>(cell) >= n.private_first.size() || u.set.index < 0 ||
                         static_cast<std::size_t>(u.set.index) >=
                             n.private_first[static_cast<std::size_t>(cell)].size()) {
-                        throw std::invalid_argument(
-                            "lamp side: a row on a private set the scene has not "
-                            "numbered (number_private_unknowns)");
+                        throw std::invalid_argument("lamp side: a row on a private set the scene has not "
+                                                    "numbered (number_private_unknowns)");
                     }
-                    g = n.private_first[static_cast<std::size_t>(cell)]
-                                       [static_cast<std::size_t>(u.set.index)] +
+                    g = n.private_first[static_cast<std::size_t>(cell)][static_cast<std::size_t>(u.set.index)] +
                         u.index;
                     break;
                 }
                 default:
-                    throw std::invalid_argument(
-                        "lamp side: a row of light is on out-entries and private "
-                        "unknowns, not on in-entries or products");
+                    throw std::invalid_argument("lamp side: a row of light is on out-entries and private "
+                                                "unknowns, not on in-entries or products");
             }
             if (g < 0 || static_cast<std::size_t>(g) >= unknowns_) {
                 throw std::out_of_range("lamp side: a row on an unknown out of range");
@@ -552,8 +534,8 @@ namespace bolt {
                     p.at = Packet::At::ENTER;
                     p.face = l.face;
                     p.st = l.st;
-                    p.point = cell.placement.to_world(
-                        cell.geometry.faces[static_cast<std::size_t>(l.face)].point(l.st));
+                    p.point =
+                        cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(l.face)].point(l.st));
                     break;
                 case Line::Start::LEAVE:
                     if (tally_ && cell.geometry.has_region()) {
@@ -573,21 +555,16 @@ namespace bolt {
                         p.cell = -1;
                         break;
                     }
-                    const bool on_face =
-                        l.face >= 0 &&
-                        static_cast<std::size_t>(l.face) < cell.geometry.faces.size();
+                    const bool on_face = l.face >= 0 && static_cast<std::size_t>(l.face) < cell.geometry.faces.size();
                     if (on_face &&
-                        dot(l.direction,
-                            cell.geometry.faces[static_cast<std::size_t>(l.face)]
-                                .normal()) > 0.0) {
+                        dot(l.direction, cell.geometry.faces[static_cast<std::size_t>(l.face)].normal()) > 0.0) {
                         // On a face and outward: it leaves the cell at that point.
                         if (tally_) {
-                            const int out = locators_[static_cast<std::size_t>(c)]->find(
-                                l.face, l.st, l.direction);
+                            const int out = locators_[static_cast<std::size_t>(c)]->find(l.face, l.st, l.direction);
                             if (out >= 0) {
                                 const std::size_t g = static_cast<std::size_t>(
-                                    scene_.numbering.out_global[static_cast<std::size_t>(c)]
-                                                               [static_cast<std::size_t>(out)]);
+                                    scene_.numbering
+                                        .out_global[static_cast<std::size_t>(c)][static_cast<std::size_t>(out)]);
                                 tally_->crossing(static_cast<int>(g), l.weight);
                                 tally_->before[g] = tally_->before[g] + l.weight;
                                 tally_->ray[g] = tally_->ray[g] + l.weight;
@@ -597,11 +574,10 @@ namespace bolt {
                                 tally_->crossing(-1, l.weight);
                             }
                         } else {
-                            const int out = locators_[static_cast<std::size_t>(c)]->find(
-                                l.face, l.st, l.direction);
+                            const int out = locators_[static_cast<std::size_t>(c)]->find(l.face, l.st, l.direction);
                             if (out >= 0) {
-                                cross(scene_.numbering.out_global[static_cast<std::size_t>(c)]
-                                                                 [static_cast<std::size_t>(out)],
+                                cross(scene_.numbering
+                                          .out_global[static_cast<std::size_t>(c)][static_cast<std::size_t>(out)],
                                       l.weight);
                             }
                         }
@@ -702,8 +678,7 @@ namespace bolt {
 
         }  // namespace
 
-        void Follower::follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight,
-                                    std::uint64_t key) {
+        void Follower::follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight, std::uint64_t key) {
             const UnifiedCell& c = carrier_.cell(cell);
             ledger_.lines += 1;
             ledger_.emitted = ledger_.emitted + weight;
@@ -761,7 +736,8 @@ namespace bolt {
         }
 
         void Follower::resume_first(Packet p, Colour weight) {
-            if (!(largest(weight) > 0)) return;
+            if (!(largest(weight) > 0))
+                return;
             p.weight = weight;
             // Only the first event is accounted for by the IN block. Any later
             // event (even before this cell's exit) lands in the relation once.
@@ -778,11 +754,11 @@ namespace bolt {
             if (exit.out >= 0) {
                 cross(exit.out, weight);
             }
-            const Vec3 d = exit.turns ? carrier_.cell(p.cell).placement.to_world_direction(exit.local_direction)
-                                      : p.direction;
+            const Vec3 d =
+                exit.turns ? carrier_.cell(p.cell).placement.to_world_direction(exit.local_direction) : p.direction;
             p.point = exit.pass_from;
             pass_to_next(p, exit.p.point, d, exit.face, exit.st, exit.turns);
-            run(p); // A suspended PASS, not another dispatch or stage.
+            run(p);  // A suspended PASS, not another dispatch or stage.
         }
 
         void Follower::follow_exit(const ExitRecord& record, Colour weight) {
@@ -801,8 +777,7 @@ namespace bolt {
             run(p);
         }
 
-        Real Follower::landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction,
-                                    std::uint64_t key) const {
+        Real Follower::landing_fine(int cell, int face, Vec2 st, Vec3 point, Vec3 direction, std::uint64_t key) const {
             if (!landing_ || !fine_) {
                 return 0.0;
             }
@@ -824,7 +799,8 @@ namespace bolt {
                 }
                 const Vec2 at = face.coords(local_point);
                 bool leaving = false;
-                const int e = locators_[static_cast<std::size_t>(cell)]->find(static_cast<int>(f), at, direction, &leaving);
+                const int e =
+                    locators_[static_cast<std::size_t>(cell)]->find(static_cast<int>(f), at, direction, &leaving);
                 if (e < 0) {
                     continue;
                 }
@@ -845,8 +821,7 @@ namespace bolt {
             return e.pieces[static_cast<std::size_t>(e.in_ref[static_cast<std::size_t>(local)].piece)].face;
         }
 
-        bool Follower::leaving_exit(int cell, const LeavingDraw& draw, std::uint64_t key,
-                                    ExitRecord* record) {
+        bool Follower::leaving_exit(int cell, const LeavingDraw& draw, std::uint64_t key, ExitRecord* record) {
             const UnifiedCell& c = carrier_.cell(cell);
             ledger_.lines += 1;
             ledger_.emitted = ledger_.emitted + draw.weight;
@@ -915,8 +890,7 @@ namespace bolt {
             r.p.at = Packet::At::LEAVE;
             r.p.cell = cell;
             r.p.home = cell;
-            r.p.point = c.placement.to_world(
-                c.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st));
+            r.p.point = c.placement.to_world(c.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st));
             r.p.direction = c.placement.to_world_direction(x.direction);
             r.p.weight = x.weight;
             r.p.key = x.key;
@@ -925,8 +899,7 @@ namespace bolt {
             r.face = x.face;
             r.st = x.st;
             r.out_local = x.out;
-            r.out = scene_.numbering.out_global[static_cast<std::size_t>(cell)]
-                                               [static_cast<std::size_t>(x.out)];
+            r.out = scene_.numbering.out_global[static_cast<std::size_t>(cell)][static_cast<std::size_t>(x.out)];
             r.local_direction = x.direction;
             r.in_face = in_face;
             return r;
@@ -950,8 +923,8 @@ namespace bolt {
                     const Vec2 st = face.coords(o);
                     const int out = locators_[static_cast<std::size_t>(source)]->find(static_cast<int>(f), st, d);
                     if (out >= 0) {
-                        cross(scene_.numbering.out_global[static_cast<std::size_t>(source)]
-                                                         [static_cast<std::size_t>(out)],
+                        cross(scene_.numbering
+                                  .out_global[static_cast<std::size_t>(source)][static_cast<std::size_t>(out)],
                               weight);
                     }
                     return;
@@ -965,8 +938,8 @@ namespace bolt {
             p->beam_v = p->beam_v + length_flown * p->beam_growth_v;
         }
 
-        Real Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction,
-                                  int hit_cell, std::uint64_t key, const LatticeBeam* beam) {
+        Real Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction, int hit_cell,
+                                  std::uint64_t key, const LatticeBeam* beam) {
             ledger_.lines += 1;
             ledger_.pencil_points += 1;
             ledger_.emitted = ledger_.emitted + weight;
@@ -1009,8 +982,7 @@ namespace bolt {
             p.face = e.face;
             p.point = origin + e.t * direction;
             advance_beam(&p, origin);
-            p.st = cell.geometry.faces[static_cast<std::size_t>(e.face)].coords(
-                cell.placement.to_local(p.point));
+            p.st = cell.geometry.faces[static_cast<std::size_t>(e.face)].coords(cell.placement.to_local(p.point));
             ++ledger_.dispatched;
             run(p);
             return e.t;
@@ -1032,8 +1004,7 @@ namespace bolt {
         int Follower::first_cell(Vec3 origin, Vec3 direction, int start_cell, std::uint64_t key) const {
             // The walk counts into its argument without a test: a count of its own here.
             PencilCounts walked;
-            const PencilHit hit = meet_by_lines(carrier_, origin, direction, start_cell, key, &walked,
-                                                nullptr, true);
+            const PencilHit hit = meet_by_lines(carrier_, origin, direction, start_cell, key, &walked, nullptr, true);
             int cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
             if (cell >= 0 && !carrier_.cell(cell).geometry.has_region()) {
                 cell = -1;
@@ -1144,10 +1115,10 @@ namespace bolt {
                 }
                 // An event with no row: its ray lines (one is drawn); a field-law line that goes
                 // on is not a turn (the probe is not followed on).
-                const LineDraw field_law = c.rays.line(
-                    a.handle, a.lines,
-                    Vec2{keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_LINE + 2 * a.lines),
-                         keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_LINE + 2 * a.lines + 1)});
+                const LineDraw field_law =
+                    c.rays.line(a.handle, a.lines,
+                                Vec2{keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_LINE + 2 * a.lines),
+                                     keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_LINE + 2 * a.lines + 1)});
                 if (largest(p.weight * field_law.weight) > 0.0) {
                     break;
                 }
@@ -1262,8 +1233,8 @@ namespace bolt {
                     const Real u = (m + 0.5) / static_cast<Real>(k), v = (q + 0.5) / static_cast<Real>(k);
                     const Real wa = (1.0 - u) * (1.0 - v), wb = u * (1.0 - v), wc = u * v, wd = (1.0 - u) * v;
                     const Vec3 x = wa * land[0].point + wb * land[1].point + wc * land[2].point + wd * land[3].point;
-                    const Vec3 d = normalize(wa * land[0].direction + wb * land[1].direction +
-                                             wc * land[2].direction + wd * land[3].direction);
+                    const Vec3 d = normalize(wa * land[0].direction + wb * land[1].direction + wc * land[2].direction +
+                                             wd * land[3].direction);
                     Packet p = A.packet;
                     p.at = Packet::At::INSIDE;
                     p.cell = A.cell;
@@ -1283,8 +1254,8 @@ namespace bolt {
             return true;
         }
 
-        void Follower::lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
-                                  Real a0, Real a1, Real b0, Real b1, int depth) {
+        void Follower::lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines, Real a0,
+                                  Real a1, Real b0, Real b1, int depth) {
             const Real ca[4] = {a0, a1, a1, a0}, cb[4] = {b0, b0, b1, b1};
             Landing land[4];
             bool all = true;
@@ -1312,8 +1283,7 @@ namespace bolt {
                 for (int s = 0; s < 4; ++s) {
                     // Four zero densities (a cell the measure does not reach): equal shares.
                     const Real share = total > 0.0 ? density[s] / total : Real(0.25);
-                    lay_region(source, share * power, key, lines, sa[s][0], sa[s][1], sb[s][0],
-                               sb[s][1], depth + 1);
+                    lay_region(source, share * power, key, lines, sa[s][0], sa[s][1], sb[s][0], sb[s][1], depth + 1);
                 }
                 return;
             }
@@ -1324,13 +1294,13 @@ namespace bolt {
             if (lines.beam) {
                 leaf_beam = lines.beam(a0, a1, b0, b1);
             }
-            follow_hit(source, power, l.first, l.second,
-                       first_cell(l.first, l.second, lines.start_cell(l.first), key), key, &leaf_beam);
+            follow_hit(source, power, l.first, l.second, first_cell(l.first, l.second, lines.start_cell(l.first), key),
+                       key, &leaf_beam);
         }
 
-        bool Follower::lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines,
-                                        Real a0, Real a1, Real b0, Real b1, int centre_hit,
-                                        Vec3 centre_origin, Vec3 centre_direction, Real* limit) {
+        bool Follower::lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines, Real a0,
+                                        Real a1, Real b0, Real b1, int centre_hit, Vec3 centre_origin,
+                                        Vec3 centre_direction, Real* limit) {
             Real entry = -1.0;
             const Landing centre = probe_hit(power, centre_origin, centre_direction, source, centre_hit, key, &entry);
             if (limit) {
@@ -1343,8 +1313,8 @@ namespace bolt {
             return true;
         }
 
-        void Follower::cross_first(const PencilCrossing* from, const PencilCrossing* to,
-                                   int hit_cell, Real limit, Vec3 direction, Colour weight) {
+        void Follower::cross_first(const PencilCrossing* from, const PencilCrossing* to, int hit_cell, Real limit,
+                                   Vec3 direction, Colour weight) {
             // The faces at the distance the line enters the cell it was resumed in (the
             // neighbour's face it leaves by) differ by rounding relative to that distance, the
             // line's own length scale; there is no length in the scene's units.
@@ -1367,10 +1337,8 @@ namespace bolt {
                 }
                 const EntryNumbering& n = scene_.numbering;
                 ledger_.crossings += 1;
-                cross(c->entering ? n.in_global[static_cast<std::size_t>(c->cell)]
-                                                [static_cast<std::size_t>(entry)]
-                                  : n.out_global[static_cast<std::size_t>(c->cell)]
-                                                [static_cast<std::size_t>(entry)],
+                cross(c->entering ? n.in_global[static_cast<std::size_t>(c->cell)][static_cast<std::size_t>(entry)]
+                                  : n.out_global[static_cast<std::size_t>(c->cell)][static_cast<std::size_t>(entry)],
                       weight);
             }
         }
@@ -1454,12 +1422,11 @@ namespace bolt {
                         p.enter_total = p.weight;
                     }
                     if (p.at == Packet::At::ENTER) {
-                        in = locators_[static_cast<std::size_t>(p.cell)]->find(
-                            p.face, p.st, local_direction);
+                        in = locators_[static_cast<std::size_t>(p.cell)]->find(p.face, p.st, local_direction);
                         p.in_entry =
                             in < 0 ? -1
-                                   : scene_.numbering.in_global[static_cast<std::size_t>(p.cell)]
-                                                               [static_cast<std::size_t>(in)];
+                                   : scene_.numbering
+                                         .in_global[static_cast<std::size_t>(p.cell)][static_cast<std::size_t>(in)];
                         if (p.first == Packet::First::WORLD_IN) {
                             tally_->crossing(p.in_entry, p.weight);
                             p.first = Packet::First::NONE;
@@ -1475,8 +1442,7 @@ namespace bolt {
                     // A cell that gives the field part only has the framework's table as its
                     // ray part: a line is not carried through it (the lamp side lays it on
                     // the in-entry, as on a cell with no ray part).
-                    const bool table_only =
-                        !tally_ && c.declaration.gives == Gives::FIELD_ONLY;
+                    const bool table_only = !tally_ && c.declaration.gives == Gives::FIELD_ONLY;
                     if (!c.rays.present() || table_only) {
                         if (p.at != Packet::At::ENTER) {
                             // A cell with no ray part gives no answer to a line that
@@ -1545,13 +1511,11 @@ namespace bolt {
                     const Answer a = c.rays.answer(line, rows);
                     switch (a.kind) {
                         case Answer::Kind::ENDED:
-                            if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 ||
-                                a.unresolved.z > 0.0) {
+                            if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
                                 // Ended by the cell's work budget (a line trapped in glass).
                                 ledger_.unresolved = ledger_.unresolved + a.unresolved;
                                 ledger_.unresolved_lines += 1;
-                                ledger_.absorbed =
-                                    ledger_.absorbed + (p.weight - a.unresolved);
+                                ledger_.absorbed = ledger_.absorbed + (p.weight - a.unresolved);
                                 break;
                             }
                             ledger_.absorbed = ledger_.absorbed + p.weight;
@@ -1571,8 +1535,8 @@ namespace bolt {
                                 // The line leaves the cell it entered unmixed.
                                 kept_exit_ = kept_exit_ + a.weight;
                                 if (home_exits_) {
-                                    const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
-                                        a.face, a.st, a.direction);
+                                    const int out =
+                                        locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                     HomeExit rec;
                                     rec.p = p;
                                     rec.p.weight = a.weight;
@@ -1582,23 +1546,22 @@ namespace bolt {
                                     rec.turns = turns;
                                     rec.face = a.face;
                                     rec.st = a.st;
-                                    rec.out = out < 0 ? -1 : scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
-                                                                                     [static_cast<std::size_t>(out)];
+                                    rec.out = out < 0 ? -1
+                                                      : scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
+                                                                                   [static_cast<std::size_t>(out)];
                                     home_exits_->push_back(std::move(rec));
                                     break;
                                 }
                                 if (cut_at_exit_) {
                                     const int out =
-                                        locators_[static_cast<std::size_t>(p.cell)]->find(
-                                            a.face, a.st, a.direction);
+                                        locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                     if (out < 0) {
                                         ledger_.lost = ledger_.lost + a.weight;
                                         break;
                                     }
                                     const std::size_t g = static_cast<std::size_t>(
-                                        scene_.numbering
-                                            .out_global[static_cast<std::size_t>(p.cell)]
-                                                       [static_cast<std::size_t>(out)]);
+                                        scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
+                                                                   [static_cast<std::size_t>(out)]);
                                     touch(g);
                                     buffer_[g] = buffer_[g] + a.weight;
                                     ledger_.s_exits = ledger_.s_exits + a.weight;
@@ -1613,12 +1576,11 @@ namespace bolt {
                                 // field part is the first exit, what S stands for) and the rest by
                                 // the cell's own (the builder's beam); with none, the particle is
                                 // RAY where the cell's unmixed light is rays, else as it was.
-                                const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
-                                    a.face, a.st, a.direction);
+                                const int out =
+                                    locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                 const int g = out < 0 ? -1
-                                                      : scene_.numbering
-                                                            .out_global[static_cast<std::size_t>(p.cell)]
-                                                                       [static_cast<std::size_t>(out)];
+                                                      : scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
+                                                                                   [static_cast<std::size_t>(out)];
                                 if (p.first == Packet::First::HOME_OUT && p.source == p.cell) {
                                     tally_->crossing(g, a.weight);
                                     p.first = Packet::First::NONE;
@@ -1631,9 +1593,8 @@ namespace bolt {
                                 Real r_f = 0.0, r_r = 1.0;
                                 if (p.visit_mixed) {
                                     const int in_face = in_face_of(p);
-                                    const Real rc = out >= 0 && cell_share_
-                                                        ? cell_share_->at(p.cell, out, in_face)
-                                                        : ray_share(setting_, true, nullptr, 0.0);
+                                    const Real rc = out >= 0 && cell_share_ ? cell_share_->at(p.cell, out, in_face)
+                                                                            : ray_share(setting_, true, nullptr, 0.0);
                                     Real rl = 0.0;
                                     if (p.lamp_part > 0.0) {
                                         rl = g >= 0 && lamp_share_ ? lamp_share_->at(p.source, p.stage, g, in_face)
@@ -1643,7 +1604,8 @@ namespace bolt {
                                     // The landing rule: the line goes on whole by the fine content of the
                                     // in-entry it lands on, f_land + (1 - f_land) r.
                                     const Real land = landing_ && g >= 0 && scene_.table.can_continue(g)
-                                                          ? landing_fine(p.cell, a.face, a.st, c.placement.to_world(a.point), d, p.key)
+                                                          ? landing_fine(p.cell, a.face, a.st,
+                                                                         c.placement.to_world(a.point), d, p.key)
                                                           : Real(0.0);
                                     rl = land + (1.0 - land) * rl;
                                     const Real rc_eff = land + (1.0 - land) * rc;
@@ -1667,7 +1629,8 @@ namespace bolt {
                                     // RF = beta (1 - r_r) w_R, RR = beta r_r w_R; the light that entered as lines
                                     // that came from field (wu) is booked as a total only.
                                     const Colour beta = channel_ratio(a.weight, p.enter_total);
-                                    const Colour bf = beta * p.enter_wf, br = beta * p.enter_wrl, bu = beta * p.enter_wu;
+                                    const Colour bf = beta * p.enter_wf, br = beta * p.enter_wrl,
+                                                 bu = beta * p.enter_wu;
                                     const Colour b_ff = (1.0 - r_f) * bf, b_fr = r_f * bf;
                                     const Colour b_rf = (1.0 - r_r) * br, b_rr = r_r * br;
                                     if (g >= 0) {
@@ -1694,15 +1657,15 @@ namespace bolt {
                                 p.field_share = f;
                                 p.visit_mixed = false;
                             } else if (exits_held) {
-                                const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
-                                    a.face, a.st, a.direction);
+                                const int out =
+                                    locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                 if (out < 0) {
                                     ledger_.lost = ledger_.lost + a.weight;
                                     break;
                                 }
-                                const int g = scene_.numbering
-                                                  .out_global[static_cast<std::size_t>(p.cell)]
-                                                             [static_cast<std::size_t>(out)];
+                                const int g =
+                                    scene_.numbering
+                                        .out_global[static_cast<std::size_t>(p.cell)][static_cast<std::size_t>(out)];
                                 if (records_) {
                                     // Stopped at the exit: the stage shares it.
                                     ExitRecord r;
@@ -1721,14 +1684,13 @@ namespace bolt {
                                 }
                                 // With no stage to share it, the whole line is the field's (r = 0).
                                 touch(static_cast<std::size_t>(g));
-                                buffer_[static_cast<std::size_t>(g)] =
-                                    buffer_[static_cast<std::size_t>(g)] + a.weight;
+                                buffer_[static_cast<std::size_t>(g)] = buffer_[static_cast<std::size_t>(g)] + a.weight;
                                 ledger_.s_exits = ledger_.s_exits + a.weight;
                                 break;
                             } else {
                                 // A ray leaves the cell: the crossing.
-                                const int out = locators_[static_cast<std::size_t>(p.cell)]->find(
-                                    a.face, a.st, a.direction);
+                                const int out =
+                                    locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                 if (out >= 0) {
                                     cross(scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
                                                                      [static_cast<std::size_t>(out)],
@@ -1757,7 +1719,10 @@ namespace bolt {
                                     const int piece = event_piece(p.cell, a.point, local_direction, &event_st);
                                     if (piece >= 0) {
                                         if (event_records_ != nullptr) {
-                                            event_records_->push_back({p.cell, piece, event_bundle_ + p.shared_events * EVENT_BUNDLE_PER_DEPTH, event_st, p.weight});
+                                            event_records_->push_back(
+                                                {p.cell, piece,
+                                                 event_bundle_ + p.shared_events * EVENT_BUNDLE_PER_DEPTH, event_st,
+                                                 p.weight});
                                         }
                                         if (event_shares_ != nullptr) {
                                             event_r = event_shares_->at(p.cell, piece);
@@ -1782,20 +1747,17 @@ namespace bolt {
                                 // The ray lines (i < n) always; the field-law line (i = n)
                                 // too when it is not stood for by a row (the tally's rows are
                                 // not asked: its particle draws among every line).
-                                const int last =
-                                    home_visit ? a.lines - 1
-                                               : (tally_ || !has_row || event_r > 0.0 ? a.lines
-                                                                                      : a.lines - 1);
+                                const int last = home_visit
+                                                     ? a.lines - 1
+                                                     : (tally_ || !has_row || event_r > 0.0 ? a.lines : a.lines - 1);
                                 std::vector<Packet>& lines = lines_;
                                 lines.clear();
                                 // The place in `lines` of the field-law line (-1: not among them).
                                 int field_law = -1;
                                 for (int i = 0; i <= last; ++i) {
                                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
-                                    const Vec2 u{
-                                        keyed_uniform(counts_.stream, 0, answer_key, purpose),
-                                        keyed_uniform(counts_.stream, 0, answer_key,
-                                                      purpose + 1)};
+                                    const Vec2 u{keyed_uniform(counts_.stream, 0, answer_key, purpose),
+                                                 keyed_uniform(counts_.stream, 0, answer_key, purpose + 1)};
                                     const LineDraw d = c.rays.line(a.handle, i, u);
                                     ledger_.line_draws += 1;
                                     if (!(largest(p.weight * d.weight) > 0.0)) {
@@ -1807,7 +1769,8 @@ namespace bolt {
                                     child.at = Packet::At::LEAVE;
                                     child.point = c.placement.to_world(d.origin);
                                     const bool straight = i < a.lines && continues_straight(line, d.direction);
-                                    child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
+                                    child.direction =
+                                        straight ? p.direction : c.placement.to_world_direction(d.direction);
                                     if (!straight && !p.mixed && !tally_ && (i < a.lines || event_r > 0)) {
                                         note_turn(&child, p.cell);
                                     }
@@ -1851,8 +1814,7 @@ namespace bolt {
                                         for (const Packet& l : lines) {
                                             total += largest(l.weight);
                                         }
-                                        Real u = total * keyed_uniform(counts_.stream, 0, answer_key,
-                                                                       PURPOSE_ONE_LINE);
+                                        Real u = total * keyed_uniform(counts_.stream, 0, answer_key, PURPOSE_ONE_LINE);
                                         std::size_t k = 0;
                                         for (; k + 1 < lines.size(); ++k) {
                                             if (u < largest(lines[k].weight)) {
@@ -1869,8 +1831,7 @@ namespace bolt {
                                     } else {
                                         std::size_t heaviest = 0;
                                         for (std::size_t k = 1; k < lines.size(); ++k) {
-                                            if (largest(lines[k].weight) >
-                                                largest(lines[heaviest].weight)) {
+                                            if (largest(lines[k].weight) > largest(lines[heaviest].weight)) {
                                                 heaviest = k;
                                             }
                                         }
@@ -1904,8 +1865,8 @@ namespace bolt {
                                 // absorbed there) is the MIXED block's, not carried.
                                 dropped_ = dropped_ + (p.weight - carried);
                             } else {
-                                ledger_.absorbed = ledger_.absorbed +
-                                                   (p.weight - (tally_ ? Colour{} : rows.sum) - carried);
+                                ledger_.absorbed =
+                                    ledger_.absorbed + (p.weight - (tally_ ? Colour{} : rows.sum) - carried);
                             }
                             break;
                         }

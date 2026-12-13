@@ -24,8 +24,7 @@ namespace bolt {
             }
         }
 
-        PencilView frustum(Vec3 origin, Vec3 forward, Vec3 up, Real tan_x, Real tan_y,
-                           int width, int height) {
+        PencilView frustum(Vec3 origin, Vec3 forward, Vec3 up, Real tan_x, Real tan_y, int width, int height) {
             require(width >= 1 && height >= 1, "pencil: a lattice is of 1 x 1 or more");
             PencilView v;
             v.kind = PencilKind::PERSPECTIVE;
@@ -73,8 +72,7 @@ namespace bolt {
         }
         const Vec3 c00 = direction(a0, b0), c10 = direction(a1, b0);
         const Vec3 c11 = direction(a1, b1), c01 = direction(a0, b1);
-        return triangle_solid_angle(c00, c10, c11) +
-               triangle_solid_angle(c00, c11, c01);
+        return triangle_solid_angle(c00, c10, c11) + triangle_solid_angle(c00, c11, c01);
     }
 
     long Pencil::lattice_points() const {
@@ -87,16 +85,14 @@ namespace bolt {
 
     Pencil camera_pencil(const CarryCamera& camera) {
         const Real tan_x = std::tan(0.5 * camera.fov_x_degrees * PI / 180.0);
-        const Real tan_y =
-            tan_x * static_cast<Real>(camera.height) / static_cast<Real>(camera.width);
+        const Real tan_y = tan_x * static_cast<Real>(camera.height) / static_cast<Real>(camera.width);
         Pencil p;
-        p.views.push_back(frustum(camera.position, camera.forward, camera.up, tan_x,
-                                  tan_y, camera.width, camera.height));
+        p.views.push_back(
+            frustum(camera.position, camera.forward, camera.up, tan_x, tan_y, camera.width, camera.height));
         return p;
     }
 
-    Pencil perspective_pencil(Vec3 origin, Vec3 forward, Vec3 up, Real fov_x_degrees,
-                              int width, int height) {
+    Pencil perspective_pencil(Vec3 origin, Vec3 forward, Vec3 up, Real fov_x_degrees, int width, int height) {
         require(fov_x_degrees > 0.0 && fov_x_degrees < 180.0,
                 "pencil: a frustum's field of view lies in (0, 180) degrees");
         const Real tan_x = std::tan(0.5 * fov_x_degrees * PI / 180.0);
@@ -108,14 +104,11 @@ namespace bolt {
 
     Pencil cube_pencil(Vec3 origin, int size) {
         // The six axes; the up of each is another axis across it.
-        const Vec3 forwards[6] = {{1, 0, 0},  {-1, 0, 0}, {0, 1, 0},
-                                  {0, -1, 0}, {0, 0, 1},  {0, 0, -1}};
-        const Vec3 ups[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, 1},
-                             {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};
+        const Vec3 forwards[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        const Vec3 ups[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};
         Pencil p;
         for (int f = 0; f < 6; ++f) {
-            p.views.push_back(
-                frustum(origin, forwards[f], ups[f], 1.0, 1.0, size, size));
+            p.views.push_back(frustum(origin, forwards[f], ups[f], 1.0, 1.0, size, size));
         }
         return p;
     }
@@ -142,8 +135,7 @@ namespace bolt {
     }
 
     Pencil spot_pencil(Vec3 origin, Vec3 axis, Real outer_angle, int size) {
-        require(outer_angle > 0.0 && outer_angle < 0.5 * PI,
-                "pencil: a spot's cone has a half angle in (0, pi / 2)");
+        require(outer_angle > 0.0 && outer_angle < 0.5 * PI, "pencil: a spot's cone has a half angle in (0, pi / 2)");
         // Any direction across the axis is an up.
         const Vec3 f = normalize(axis);
         const Vec3 helper = std::abs(f.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
@@ -153,8 +145,7 @@ namespace bolt {
         return p;
     }
 
-    Pencil parallel_pencil(Vec3 direction, Vec3 across, Vec3 centre, Real half_x,
-                           Real half_y, int width, int height) {
+    Pencil parallel_pencil(Vec3 direction, Vec3 across, Vec3 centre, Real half_x, Real half_y, int width, int height) {
         require(width >= 1 && height >= 1, "pencil: a lattice is of 1 x 1 or more");
         PencilView v;
         v.kind = PencilKind::PARALLEL;
@@ -174,8 +165,7 @@ namespace bolt {
     Pencil directional_pencil(Vec3 direction, Vec3 centre, Real radius, int size) {
         const Vec3 d = normalize(direction);
         const Vec3 helper = std::abs(d.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
-        return parallel_pencil(d, helper, centre - radius * d, radius, radius, size,
-                               size);
+        return parallel_pencil(d, helper, centre - radius * d, radius, radius, size, size);
     }
 
 }  // namespace bolt
