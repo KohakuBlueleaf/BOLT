@@ -10,6 +10,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -729,7 +730,7 @@ namespace bolt {
 
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene, const std::vector<Piece>& pieces,
                              const FormulaCounts& counts, const Medium* medium, const std::string& name,
-                             LobeBudgetFn lobe, EventPlaceFn place, EventStartFn start) {
+                             LobeBudgetFn lobe, EventPlaceFn place, EventStartFn start, LobeKernelFn lobe_kernel) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.l_u < 1) {
             throw std::invalid_argument("formula cell: l_p, l_d and l_u are counts of 1 or more");
         }
@@ -800,9 +801,6 @@ namespace bolt {
 
         UnifiedCell cell = std::move(lines);
         cell.abilities.set(Ability::PRIVATE_UNKNOWNS);
-        // The base kind's `line_kernel` answers the base's own slots; this cell's public ray slots are numbered
-        // by its own lattice, so the inherited answer is dropped (empty: the cell cannot say) until the cell gives its own.
-        cell.rays.line_kernel = nullptr;
         // The base kind's certificate of its source (`Source::toward_complete`) was proved for the base's own answer; this
         // cell changes that answer (its passage scales an event's value), so the certificate is not carried over until
         // this kind proves it for its own answer.
@@ -1471,6 +1469,59 @@ namespace bolt {
                 }
                 out.known = true;
                 out.value = h.carried * base.kernel(h, Toward{false, w}).value;
+                return out;
+            };
+        }
+        // THE CONTINUOUS RESPONSE OF A RAY SLOT toward a point or a direction (`RayPart::line_kernel`, 5.1): the
+        // back end connects such a lobe to a lamp itself. A slot is supported where it is one of the lattice's
+        // slots of a NARROW lobe of the law (the lobe's response is continuous, its lines are fixed directions) or a
+        // line of the base's own (a handle the field form was not made for); a branch (a mirror's or a smooth
+        // interface's line, the straight pass), a medium's collision and the field-law line are not (nullopt, whatever
+        // the direction). Each of the L = l_u^2 slots of a narrow lobe has its share of the ORIGINAL lobe's response,
+        // value = carried x the lobe's response / L, and the lobe's own density (not divided by L: it is the density
+        // of the continuous law, not of the fixed direction the slot's line has); the L slots add up to the lobe.
+        // The base kind's own `line_kernel` answers the base's slots, which are not this cell's public slots (its are
+        // numbered by its lattice): the cell never keeps the inherited one, it has its own or none.
+        cell.rays.line_kernel = nullptr;
+        if (lobe_kernel) {
+            cell.rays.line_kernel = [base, l_u, lobe_kernel](const Handle& h, int i,
+                                                             const Toward& to) -> std::optional<KernelValue> {
+                if (h.collision || i < 0) {
+                    return std::nullopt;
+                }
+                int line = -1;
+                Real share = 1.0;
+                const int n = h.lines;
+                if (n < 0) {
+                    // The base's own line i of the event, carrying what the cell's content did on the way.
+                    line = i;
+                } else {
+                    const detail::LawSplit split = detail::split_law(base, h, n);
+                    const int nb = static_cast<int>(split.branches.size());
+                    const int per = l_u * l_u;
+                    std::vector<int> narrow_ids;
+                    for (const int t : split.density) {
+                        if (t < 32 && ((h.narrow >> t) & 1u) != 0) {
+                            narrow_ids.push_back(t);
+                        }
+                    }
+                    const int k = i - nb;
+                    if (k < 0 || k >= static_cast<int>(narrow_ids.size()) * per) {
+                        return std::nullopt;
+                    }
+                    line = narrow_ids[static_cast<std::size_t>(k / per)];
+                    share = 1.0 / static_cast<Real>(per);
+                }
+                // The direction (a point's: from the event's own point, as `kernel` has it) and the segment's
+                // convention are the base kernel's.
+                KernelValue out = base.kernel(h, to);
+                const Vec3 w = to.is_point ? normalize(to.where - out.leaving.origin) : to.where;
+                LobeKernel lobe;
+                if (!lobe_kernel(h, line, w, &lobe)) {
+                    return std::nullopt;
+                }
+                out.value = (h.carried * share) * lobe.value;
+                out.density = lobe.density;
                 return out;
             };
         }

@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "bolt/frontend/common/event_place.hpp"
+#include "bolt/frontend/common/lobe_kernel.hpp"
 #include "bolt/frontend/common/lobe_budget.hpp"
 #include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
@@ -65,6 +66,9 @@ namespace bolt {
         // Where a surface event of this region is, by its handle (event_place.hpp): what the formula kind reads to
         // say which piece, side and point an opaque handle names; false for a medium's collision.
         EventPlaceFn event_place() const;
+        // The continuous response of an event's ray line toward a direction (lobe_kernel.hpp): what the formula kind
+        // reads to answer `line_kernel`; false for a medium's collision and for the lines that are no lobe.
+        LobeKernelFn lobe_kernel_of() const;
         // The handle of a line that starts on a piece's surface (event_place.hpp), for the formula kind's tables.
         EventStartFn event_start() const;
 

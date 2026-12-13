@@ -369,6 +369,25 @@ namespace bolt {
         };
     }
 
+    LobeKernelFn TriangleRegion::lobe_kernel_of() const {
+        const std::shared_ptr<const Parts> p = parts_;
+        return [p](const Handle& h, int line, Vec3 w, LobeKernel* out) {
+            if (is_scatter(h)) {
+                return false;
+            }
+            // The law's own answer (surface_line_kernel: one realisation of the formulas): the slot `line` of the
+            // event toward the direction; a slot it does not support is no lobe here either.
+            const std::optional<KernelValue> k =
+                surface_line_kernel(met_surface(*p->scene, p->content, h), p->content, h, line, Toward{false, w});
+            if (!k) {
+                return false;
+            }
+            out->value = k->value;
+            out->density = k->density;
+            return true;
+        };
+    }
+
     EventStartFn TriangleRegion::event_start() const {
         const std::shared_ptr<const Parts> p = parts_;
         return [p](int piece) {
