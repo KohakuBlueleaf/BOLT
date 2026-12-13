@@ -8,7 +8,7 @@
 // (13.4), the number and the weight, and for every variant the weight the stop of the sharp chains absorbed (a cut of
 // the walk), as a share of the camera weight. Each is rendered twice, by next-event estimation (the estimator) and by
 // the walk's own form of the direct light (the emission counted wherever the walk meets it). Arguments: [WIDTH HEIGHT
-// SAMPLES] (96 54 64). The lines are in the form of apps/common/property_line.hpp.
+// SAMPLES [ROULETTE_FROM]] (96 54 64 0). The lines are in the form of apps/common/property_line.hpp.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -28,6 +28,8 @@ using bolt::setup::sci;
 
 namespace {
 
+    int roulette_from = 0;  // the roulette's N (argument 4)
+
     struct Variant {
         const char* name;
         const char* what;
@@ -36,7 +38,8 @@ namespace {
     void measure(const Variant& v, Real rho, int w, int h, int spp, Direct form) {
         const Real e = 1.0, theory = e / (1.0 - rho);
         const Scene s = toy_furnace_crossings(v.name, rho, e, w, h);
-        const ControlTracer control(s);
+        ControlTracer control(s);
+        control.set_roulette_from(roulette_from);
         const Rendering r = render(control, s.camera, spp, form);
         // The picture's mean over the three channels (they are one: grey) and its standard error.
         const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -100,6 +103,7 @@ static int program_main(int argc, char** argv) {
     const int w = argc > 3 ? std::atoi(argv[1]) : 96;
     const int h = argc > 3 ? std::atoi(argv[2]) : 54;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 64;
+    roulette_from = argc > 4 ? std::atoi(argv[4]) : 0;
     const Variant variants[] = {{"plate_mask", "a perforated plate in the plane of the back wall"},
                                 {"plate_blend", "the plate with BLEND coverage 0.5"},
                                 {"sheet_blend", "a two-sided BLEND sheet free in the room"},

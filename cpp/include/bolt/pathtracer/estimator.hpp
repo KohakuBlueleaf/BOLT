@@ -58,9 +58,13 @@ namespace bolt {
 
     // Counts one event whose weight has the largest channel w and returns the probability q with which the path
     // survives it: 1 while the event is one of the first N (the weight after event N is kept as the reference), else
-    // min(1, w / reference). The caller draws one keyed number u and, if u < q, divides the weight by q.
+    // min(1, w / reference), and 0 for a weight of 0. The caller draws one keyed number u and, if u < q, divides the
+    // weight by q.
     inline Real roulette_survival(Roulette& r, Real w) {
         r.events += 1;
+        if (!(w > 0.0)) {
+            return 0.0;  // a path that carries nothing adds nothing: ending it is exact
+        }
         if (r.events < r.from) {
             return 1.0;
         }
