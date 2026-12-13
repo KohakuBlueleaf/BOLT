@@ -14,6 +14,45 @@ extern "C" {
 __constant__ LaunchParams params;
 }
 
+// The features this module holds. A scene that does not use a feature renders the same picture in a module without it
+// (the code that never ran is gone); the host loads the smallest module that holds the scene's features.
+//   LAW    surfaces with a law of their own: smooth-shaded normals, the rough laws, the clear coat
+//   TEX    textures (base colour, normal map, coat and opacity textures)
+//   SHARP  mirrors and smooth dielectrics: the chain of sharp events with its branches and stop
+//   COVER  partial coverage (mask, blend): a line passes a surface by its coverage
+//   LAMPS  the lamps with no geometry (point, spot, directional) and the sky
+//   MATES  plane-mates: two surfaces in one plane that a line can meet
+#ifdef BOLT_NO_LAW
+constexpr bool F_LAW = false;
+#else
+constexpr bool F_LAW = true;
+#endif
+#ifdef BOLT_NO_TEX
+constexpr bool F_TEX = false;
+#else
+constexpr bool F_TEX = true;
+#endif
+#ifdef BOLT_NO_SHARP
+constexpr bool F_SHARP = false;
+#else
+constexpr bool F_SHARP = true;
+#endif
+#ifdef BOLT_NO_COVER
+constexpr bool F_COVER = false;
+#else
+constexpr bool F_COVER = true;
+#endif
+#ifdef BOLT_NO_LAMPS
+constexpr bool F_LAMPS = false;
+#else
+constexpr bool F_LAMPS = true;
+#endif
+#ifdef BOLT_NO_MATES
+constexpr bool F_MATES = false;
+#else
+constexpr bool F_MATES = true;
+#endif
+
 namespace {
 
     constexpr float INFINITE = 3.0e38f;
@@ -93,6 +132,11 @@ namespace {
     // 16^3 cells over its box, each with the mates whose widened box reaches it; the others have the 4^3 map and the
     // whole list.
     __device__ __forceinline__ void mate_range(int tri, float3 x, int& s, int& e, const int*& list) {
+        if (!F_MATES) {
+            s = e = 0;
+            list = params.scene.mates;
+            return;
+        }
         const int base = params.scene.big_base[tri];
         if (base >= 0) {
             const float4 lo = params.scene.tri_box[2 * tri], hi = params.scene.tri_box[2 * tri + 1];
@@ -196,7 +240,7 @@ namespace {
     // The coverage of triangle i at the point p (13.5; pathtracer/point_data.cpp point_coverage).
     __device__ __forceinline__ float coverage(int i, float3 p) {
         const DevMaterial& m = material_of(i);
-        if (m.opacity_mode == 0) {
+        if (!F_COVER || m.opacity_mode == 0) {
             return 1.0f;
         }
         const float ta =
@@ -313,7 +357,7 @@ namespace {
                           w.z * f3(params.scene.normals[3 * i + 2]));
         }
         const DevMaterial& m = material_of(i);
-        if (m.normal_texture >= 0) {
+        if (F_TEX && m.normal_texture >= 0) {
             float3 tangent = make_float3(0, 0, 0);
             float sign = 1.0f;
             if (params.scene.tangent_flag[i] & 1) {
@@ -425,12 +469,12 @@ namespace {
         e.point = p;
         const float3 mm = normal_m(i);
         e.normal = back ? -mm : mm;
-        e.rho = m.base_texture < 0 ? m.rho : base_colour(i, barycentric(i, p));
+        e.rho = (!F_TEX || m.base_texture < 0) ? m.rho : base_colour(i, barycentric(i, p));
         e.emitted = m.emitted;
         e.piece = i;
         e.back = back;
-        e.lambert =
-            !smooth(i) && !m.rough_law && !(m.coat_factor > 0.0f || m.coat_factor_texture >= 0) && m.normal_texture < 0;
+        e.lambert = !F_LAW || (!smooth(i) && !m.rough_law && !(m.coat_factor > 0.0f || m.coat_factor_texture >= 0) &&
+                               m.normal_texture < 0);
         return e;
     }
 
@@ -761,6 +805,9 @@ namespace {
     }
 
     __device__ int lamp_count() {
+        if (!F_LAMPS) {
+            return 0;
+        }
         return params.scene.point_count + params.scene.spot_count + params.scene.directional_count +
                (params.scene.sky_width > 0 ? 1 : 0);
     }
@@ -1217,10 +1264,10 @@ namespace {
             const float3 w = barycentric(i, at.point);
             law.coat.factor = m.coat_factor;
             law.coat.roughness = m.coat_roughness;
-            if (m.coat_factor_texture >= 0) {
+            if (F_TEX && m.coat_factor_texture >= 0) {
                 law.coat.factor *= texture_at(m.coat_factor_texture, uv_at(i, w), false).x;
             }
-            if (m.coat_roughness_texture >= 0) {
+            if (F_TEX && m.coat_roughness_texture >= 0) {
                 law.coat.roughness *= texture_at(m.coat_roughness_texture, uv_at(i, w), false).y;
             }
             law.coated = law.coat.factor > 0.0f;
@@ -1439,7 +1486,7 @@ namespace {
             const float cw = st.walk_pdf * st.walk_pdf / (st.walk_pdf * st.walk_pdf + pl * pl);
             st.L = st.L + (cw * st.weight) * ev.emitted;
         }
-        const bool lambert = ev.lambert;
+        const bool lambert = !F_LAW || ev.lambert;
         const float3 wo = -ev.along;
         PointLaw law;  // the law at this event, built once for the connection, the lamps and the direction
         if (!lambert) {
@@ -1698,7 +1745,7 @@ extern "C" __global__ void __raygen__control() {
                     }
                 }
                 const float segment = run + t;
-                if (material_of(i).smooth_glass) {
+                if (F_SHARP && material_of(i).smooth_glass) {
                     if (pass.sharp >= params.sharp_cut) {
                         res.kind = ABSORBED;
                         res.passage = pass;
@@ -1735,7 +1782,7 @@ extern "C" __global__ void __raygen__control() {
                     run = 0.0f;
                     break;
                 }
-                if (!is_sharp_triangle(i)) {
+                if (!F_SHARP || !is_sharp_triangle(i)) {
                     // The line ends at this surface: the event is built after the line, from its piece, point and side.
                     res.kind = (back && !two_sided(i)) ? ABSORBED : SURFACE;
                     res.piece = i;
