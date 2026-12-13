@@ -10,6 +10,7 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <unistd.h>
 
 #include <cuda_runtime.h>
 #include <optix.h>
@@ -31,6 +32,10 @@ namespace bolt {
     using namespace optix_control;
 
     namespace {
+
+        // The features a scene can hold, the bits of the module variants (device_programs.cu F_*).
+        constexpr int FEATURE_LAW = 1, FEATURE_TEX = 2, FEATURE_SHARP = 4, FEATURE_COVER = 8, FEATURE_LAMPS = 16,
+                      FEATURE_MATES = 32;
 
         void check_cuda(cudaError_t e, const char* what) {
             if (e != cudaSuccess) {
@@ -176,6 +181,8 @@ namespace bolt {
         double steady_seconds = 0.0;
         unsigned long long steady_segments = 0, segments_before = 0;
         int launches = 0;
+        int features = 0;
+        int variant = 0;
 
         template <class T> T* keep(const std::vector<T>& v, const char* what) {
             T* d = upload(v, what);
@@ -519,6 +526,42 @@ namespace bolt {
         ds.points = im.keep(points, "points");
         ds.spots = im.keep(spots, "spots");
         ds.directionals = im.keep(dirs, "directionals");
+        // The features the scene holds (the module variants of the device programs are named by them).
+        im.features = 0;
+        {
+            const std::vector<char> in_use = used_materials(scene);
+            for (std::size_t m = 0; m < mats.size(); ++m) {
+                if (!in_use[m]) {
+                    continue;
+                }
+                const DevMaterial& d = mats[m];
+                if (d.rough_law || d.coat_factor > 0.0f || d.coat_factor_texture >= 0 || d.normal_texture >= 0) {
+                    im.features |= FEATURE_LAW;
+                }
+                if (d.base_texture >= 0 || d.opacity_texture >= 0 || d.normal_texture >= 0 ||
+                    d.coat_factor_texture >= 0 || d.coat_roughness_texture >= 0) {
+                    im.features |= FEATURE_TEX;
+                }
+                if (d.mirror || d.smooth_glass) {
+                    im.features |= FEATURE_SHARP;
+                }
+                if (d.opacity_mode != 0) {
+                    im.features |= FEATURE_COVER;
+                }
+            }
+            for (const Triangle& t : scene.triangles) {
+                if (t.smooth()) {
+                    im.features |= FEATURE_LAW;
+                    break;
+                }
+            }
+            if (!points.empty() || !spots.empty() || !dirs.empty() || !scene.sky.empty()) {
+                im.features |= FEATURE_LAMPS;
+            }
+            if (!mate_list.empty()) {
+                im.features |= FEATURE_MATES;
+            }
+        }
         ds.sky_width = scene.sky.empty() ? 0 : scene.sky.width;
         ds.sky_height = scene.sky.empty() ? 0 : scene.sky.height;
         ds.sky_rgb = im.keep(sky_rgb, "sky");
@@ -579,8 +622,60 @@ namespace bolt {
         pipeline_options.exceptionFlags = OPTIX_EXCEPTION_FLAG_NONE;
         pipeline_options.pipelineLaunchParamsVariableName = "params";
         pipeline_options.usesPrimitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
-        const std::string ptx =
-            read_file(std::getenv("BOLT_OPTIX_PTX_FILE") ? std::getenv("BOLT_OPTIX_PTX_FILE") : BOLT_OPTIX_PTX);
+        // The module: the smallest variant that holds the scene's features (BOLT_OPTIX_PTX_FILE overrides).
+        std::string ptx_path;
+        {
+            const std::string variants = BOLT_OPTIX_VARIANTS;
+            std::size_t at = 0;
+            while (at < variants.size() && ptx_path.empty()) {
+                const std::size_t end = variants.find('|', at);
+                const std::string item = variants.substr(at, end == std::string::npos ? std::string::npos : end - at);
+                at = end == std::string::npos ? variants.size() : end + 1;
+                const std::size_t colon = item.find(':');
+                if (colon == std::string::npos) {
+                    continue;
+                }
+                const int held = std::atoi(item.substr(0, colon).c_str());
+                if ((im.features & ~held) == 0) {
+                    ptx_path = item.substr(colon + 1);
+                    im.variant = held;
+                    // A module of the same variant beside the program wins (a folder with a program and its modules).
+                    char self[4096];
+                    const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+                    if (n > 0) {
+                        std::string dir(self, static_cast<std::size_t>(n));
+                        dir = dir.substr(0, dir.find_last_of('/') + 1);
+                        const std::string beside = dir + "device_programs_" + std::to_string(held) + ".ptx";
+                        if (std::ifstream(beside).good()) {
+                            ptx_path = beside;
+                        }
+                    }
+                }
+            }
+            if (const char* forced = std::getenv("BOLT_OPTIX_PTX_FILE")) {
+                ptx_path = forced;
+                im.variant = -1;
+            }
+            if (ptx_path.empty()) {
+                throw std::invalid_argument("scene " + scene.name + ": no module variant holds its features");
+            }
+            static const char* names[6] = {"law",   "textures",   "sharp events", "partial coverage",
+                                           "lamps", "plane-mates"};
+            std::string held_names, scene_names;
+            for (int b = 0; b < 6; ++b) {
+                if (im.variant >= 0 && (im.variant >> b) & 1) {
+                    held_names += std::string(held_names.empty() ? "" : ", ") + names[b];
+                }
+                if ((im.features >> b) & 1) {
+                    scene_names += std::string(scene_names.empty() ? "" : ", ") + names[b];
+                }
+            }
+            std::printf("module variant %d (%s); the scene holds: %s\n", im.variant,
+                        im.variant < 0 ? "forced by BOLT_OPTIX_PTX_FILE"
+                                       : (held_names.empty() ? "no feature" : held_names.c_str()),
+                        scene_names.empty() ? "no feature" : scene_names.c_str());
+        }
+        const std::string ptx = read_file(ptx_path);
         char log[4096];
         std::size_t log_size = sizeof log;
         check_optix(optixModuleCreate(im.context, &module_options, &pipeline_options, ptx.c_str(), ptx.size(), log,

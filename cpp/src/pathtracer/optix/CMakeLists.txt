@@ -12,18 +12,36 @@ if(NOT CMAKE_CUDA_ARCHITECTURES)
 endif()
 
 set(CMAKE_CUDA_STANDARD 17)
-# The device programs, to PTX.
-add_library(bolt_optix_programs OBJECT ${BOLT_ROOT}/src/pathtracer/optix/device_programs.cu)
-set_property(TARGET bolt_optix_programs PROPERTY CUDA_PTX_COMPILATION ON)
-target_include_directories(bolt_optix_programs PRIVATE ${BOLT_ROOT}/include ${OptiX_INSTALL_DIR}/include)
-target_compile_options(bolt_optix_programs PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --fmad=false>)
+# The device programs, to PTX, one module for each variant of the features (device_programs.cu F_*): a variant is the set of
+# features whose code it holds (bits: 1 law, 2 textures, 4 sharp events, 8 partial coverage, 16 lamps, 32 plane-mates); the host
+# loads the smallest variant that holds the scene's features. Listed from the smallest; 63 holds everything.
+set(BOLT_OPTIX_VARIANT_MASKS 0 32 33 37 55 63)
+set(BOLT_OPTIX_VARIANTS "")
+foreach(mask IN LISTS BOLT_OPTIX_VARIANT_MASKS)
+    set(tgt bolt_optix_programs_${mask})
+    add_library(${tgt} OBJECT ${BOLT_ROOT}/src/pathtracer/optix/device_programs.cu)
+    set_property(TARGET ${tgt} PROPERTY CUDA_PTX_COMPILATION ON)
+    target_include_directories(${tgt} PRIVATE ${BOLT_ROOT}/include ${OptiX_INSTALL_DIR}/include)
+    target_compile_options(${tgt} PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --fmad=false>)
+    set(bit 1)
+    foreach(feature LAW TEX SHARP COVER LAMPS MATES)
+        math(EXPR held "${mask} & ${bit}")
+        if(held EQUAL 0)
+            target_compile_definitions(${tgt} PRIVATE BOLT_NO_${feature})
+        endif()
+        math(EXPR bit "${bit} * 2")
+    endforeach()
+    string(APPEND BOLT_OPTIX_VARIANTS "${mask}:$<TARGET_OBJECTS:${tgt}>|")
+endforeach()
 
 # The host side.
 add_library(bolt_pathtracer_optix STATIC ${BOLT_ROOT}/src/pathtracer/optix/optix_control.cpp)
 target_include_directories(bolt_pathtracer_optix PUBLIC ${OptiX_INSTALL_DIR}/include)
-target_compile_definitions(bolt_pathtracer_optix PRIVATE BOLT_OPTIX_PTX="$<TARGET_OBJECTS:bolt_optix_programs>")
+target_compile_definitions(bolt_pathtracer_optix PRIVATE BOLT_OPTIX_VARIANTS="${BOLT_OPTIX_VARIANTS}")
 target_link_libraries(bolt_pathtracer_optix PUBLIC bolt_pathtracer_fp64 CUDA::cudart)
-add_dependencies(bolt_pathtracer_optix bolt_optix_programs)
+foreach(mask IN LISTS BOLT_OPTIX_VARIANT_MASKS)
+    add_dependencies(bolt_pathtracer_optix bolt_optix_programs_${mask})
+endforeach()
 
 add_executable(render_control_optix ${BOLT_ROOT}/apps/pathtracer/render_control_optix.cpp)
 set_target_properties(render_control_optix PROPERTIES OUTPUT_NAME render_control_optix)
