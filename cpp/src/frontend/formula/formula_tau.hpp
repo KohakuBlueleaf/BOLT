@@ -103,6 +103,11 @@ namespace bolt {
             std::vector<std::vector<std::pair<int, Colour>>> matrix_x, matrix_z;
             std::vector<Real> arrived;
             std::vector<Colour> first_rays; // Branch/narrow sum by arriving state from IN.
+            // The first rays' accounts (breport): R, the mass that leaves by ray lines at the first event, as the mean
+            // over the arrivals from the in-entries of the response's branches and narrow lines (a channel mean), the
+            // largest R an in-entry sends, and the largest D + M + R of an in-entry (D the passage, M the wide
+            // density through B_x, R the first rays; a channel each, at most 1).
+            Real rays_mean = 0.0, rays_worst = 0.0, sent_worst = 0.0;
             // The ledger: lines made, their crossings of the content, the segments added, the
             // ends no state holds (booked to the sink), the arrivals the law was asked about,
             // and the law's leaving lines whose direction no square of the patch holds.
@@ -141,6 +146,8 @@ namespace bolt {
             // Of the material loss the part (in arrival weight) of the lines that leave to a side with no
             // patch at their point, and of those that fall in no square of their patch.
             Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
+            // The first rays R (arrival weight) whose leaving side holds no patch, and the part whose direction no square holds.
+            Real first_rays_no_patch = 0.0, first_rays_no_square = 0.0;
             // By material * 16 + the lobe's line index (printed under breport).
             std::map<int, LobeAccounts> by_lobe;
             Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,

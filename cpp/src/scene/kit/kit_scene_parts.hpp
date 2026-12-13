@@ -71,6 +71,14 @@ namespace bolt {
         // of roughness .05, .3, .7.
         Scene mat_plastic(int w, int h);
 
+        // The scenes of the formula kind's certificate of a diffuse surface point: one holding no certificate (a textured
+        // box, a coated ball, a pane of glass, the panel), a thin two-sided diffuse sheet, a wall whose base colour has a
+        // zero channel, two close drums with a thin wall in one cell.
+        Scene cert_mixed(int w, int h);
+        Scene cert_sheet(int w, int h);
+        Scene cert_zero(int w, int h);
+        Scene cert_close(int w, int h);
+
         // Gold, copper and steel balls of roughness .02, .2, .5.
         Scene mat_metal(int w, int h);
 

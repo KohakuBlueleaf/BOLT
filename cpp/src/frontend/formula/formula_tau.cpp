@@ -119,6 +119,9 @@ namespace bolt {
                 // loss, the largest sum of branches and budgets, and the first fault of the response's tests.
                 std::map<int, LobeAccounts> by_lobe;
                 Real unrepresented_no_patch = 0.0, unrepresented_no_square = 0.0;
+                // The first rays R (arrival-weighted, a channel mean) whose leaving side holds no patch, or a patch
+                // with no square for the line's direction: R does not need one, the account says how much of it has none.
+                Real first_rays_no_patch = 0.0, first_rays_no_square = 0.0;
                 Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
                      response_top = 0.0;
                 std::string response_fault;
@@ -751,6 +754,13 @@ namespace bolt {
                             Colour& rx = c.rays_x[static_cast<std::size_t>(a)];
                             rx = rx + w * line.weight;
                             represented = represented + line.weight;
+                            // (the account only: where the line goes after the first event needs no state of this cell)
+                            const int far_side = dot(line.direction, pc.frame.m) >= 0.0 ? 1 : -1;
+                            const int far_patch = far_side == side ? patch : patches.find(piece, far_side, point, -1);
+                            if (far_patch < 0 || patches.leaving_state(far_patch, line.direction) < 0) {
+                                (far_patch < 0 ? c.first_rays_no_patch : c.first_rays_no_square) +=
+                                    w * (line.weight.x + line.weight.y + line.weight.z) / 3.0;
+                            }
                             continue;
                         }
                         const int out_side = dot(line.direction, pc.frame.m) >= 0.0 ? 1 : -1;
@@ -1325,6 +1335,8 @@ namespace bolt {
                     total.reference_budget += acc.reference_budget;
                     total.reference_value += acc.reference_value;
                 }
+                tau.first_rays_no_patch += c.first_rays_no_patch;
+                tau.first_rays_no_square += c.first_rays_no_square;
                 tau.unrepresented_no_patch += c.unrepresented_no_patch;
                 tau.unrepresented_no_square += c.unrepresented_no_square;
                 tau.material_excess += c.material_excess;
@@ -1873,6 +1885,14 @@ namespace bolt {
             tau.matrix_x.assign(static_cast<std::size_t>(nA), {});
             tau.matrix_z.assign(static_cast<std::size_t>(nA), {});
             tau.arrived = arrived;
+            {
+                Real rays_sum = 0.0, entry_weight = 0.0;
+                for (std::size_t a = 0; a < arrived_x.size(); ++a) {
+                    rays_sum += (tau.first_rays[a].x + tau.first_rays[a].y + tau.first_rays[a].z) / 3.0;
+                    entry_weight += arrived_x[a];
+                }
+                tau.rays_mean = entry_weight > 0.0 ? rays_sum / entry_weight : 0.0;
+            }
             for (std::size_t a = 0; a < arrived_x.size(); ++a) {
                 tau.first_rays[a] = arrived_x[a] > 0 ? (1.0 / arrived_x[a]) * tau.first_rays[a] : Colour{};
             }
@@ -1942,11 +1962,18 @@ namespace bolt {
                 }
                 for (int i = 0; i < nin; ++i) {
                     const Column& col = tau.in_columns[static_cast<std::size_t>(i)];
-                    Colour mixed{};
+                    Colour mixed{}, rays{}, passage{};
                     for (std::size_t k = 0; k < col.arrive.size(); ++k) {
                         mixed = mixed + col.arrive_tau[k] * column_top(tau.matrix_x[static_cast<std::size_t>(col.arrive[k])]);
+                        rays = rays + col.arrive_tau[k] * tau.first_rays[static_cast<std::size_t>(col.arrive[k])];
+                    }
+                    for (const Real v : col.out_tau) {
+                        passage = passage + Colour{v, v, v};
                     }
                     tau.in_mixed[static_cast<std::size_t>(i)] = std::max({mixed.x, mixed.y, mixed.z});
+                    tau.rays_worst = std::max({tau.rays_worst, rays.x, rays.y, rays.z});
+                    const Colour sent = passage + mixed + rays;
+                    tau.sent_worst = std::max({tau.sent_worst, sent.x, sent.y, sent.z});
                 }
             }
             // THE KIND'S OWN HARD TESTS of what it hands out (the first fault is named; the cell

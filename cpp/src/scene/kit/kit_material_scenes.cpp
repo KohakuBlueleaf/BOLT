@@ -332,6 +332,84 @@ namespace bolt {
             return k.scene;
         }
 
+        // The scenes of the formula kind's certificate of a diffuse surface point (Ability::DIFFUSE_SURFACE_POINT): each
+        // holds the surfaces one class of the certificate's account names.
+        //
+        // cert_mixed: no certificate anywhere but the walls: a textured box, a coated ball (Lambert base under a coat of
+        // factor 1, roughness .1), a pane of glass and the stage's ceiling panel (an emitter).
+        Scene cert_mixed(int w, int h) {
+            Kit k("cert_mixed");
+            stage(k, true, true);
+            const int stripes = k.texture(image_of(256, false, [](Real u, Real) {
+                return static_cast<int>(u * 8) % 2 == 0 ? Rgb{0.8, 0.8, 0.75} : Rgb{0.1, 0.12, 0.3};
+            }));
+            std::size_t first = k.mark();
+            k.solid({SLOT_X[0] - 0.25, 0.0, SLOT_Z - 0.25}, {SLOT_X[0] + 0.25, 0.5, SLOT_Z + 0.25},
+                    k.diffuse_textured({0.99, 0.99, 0.99}, stripes), 2.0, {SLOT_X[0], 0.0, SLOT_Z});
+            k.object("textured_box", first, true);
+            first = k.mark();
+            k.solid(vec(-0.4, 0.0, 0.5), vec(0.4, 0.7, 0.53), k.glass({1.0, 1.0, 1.0}));
+            k.object("glass_pane", first, true);
+            KitGltf g;
+            const int coated = g.material(
+                "\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.75,0.06,0.05,1],\"metallicFactor\":0,"
+                "\"roughnessFactor\":1},\"extensions\":{\"KHR_materials_clearcoat\":"
+                "{\"clearcoatFactor\":1,\"clearcoatRoughnessFactor\":0.1}}");
+            ball_mesh(g, 0.33, coated, vec(SLOT_X[2], 0.33, SLOT_Z));
+            std::ostringstream line;
+            line.precision(17);
+            line << "box coated_ball " << SLOT_X[2] - 0.35 << " 0 " << SLOT_Z - 0.35 << ' ' << SLOT_X[2] + 0.35 << " 0.68 "
+                 << SLOT_Z + 0.35;
+            g.region_line(line.str());
+            g.region_line("camera 0 1.3 4.6 0 1 0 34");  // the loader needs one; the stage's is used
+            k.append(g.load("cert_mixed", w, h).scene);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // cert_sheet: a thin two-sided diffuse sheet (one plain Lambert material, a 0.5 x 0.7 rectangle standing in the
+        // middle slot, both of its sides met) in a cell of its own: two (surface, side) pairs.
+        Scene cert_sheet(int w, int h) {
+            Kit k("cert_sheet");
+            stage(k, true, true);
+            const std::size_t first_triangle = k.scene.triangles.size();
+            const std::size_t first = k.mark();
+            k.quad(vec(-0.25, 0.0, SLOT_Z), 0.5 * X, 0.7 * Y, Z, k.diffuse({0.75, 0.6, 0.3}), -1);
+            for (std::size_t i = first_triangle; i < k.scene.triangles.size(); ++i) {
+                k.scene.triangles[i].two_sided = true;
+            }
+            k.region("sheet", vec(-0.27, 0.0, SLOT_Z - 0.02), vec(0.27, 0.72, SLOT_Z + 0.02));
+            (void)first;
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // cert_zero: a standing wall of base colour (0.8, 0, 0.4): a channel of the reflectance is 0.
+        Scene cert_zero(int w, int h) {
+            Kit k("cert_zero");
+            stage(k, true, true);
+            const std::size_t first = k.mark();
+            k.solid(vec(-0.6, 0.0, SLOT_Z - 0.05), vec(0.6, 0.9, SLOT_Z + 0.05), k.diffuse({0.8, 0.0, 0.4}));
+            k.object("zero_wall", first, true);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
+        // cert_close: in ONE cell two drums (curved surfaces of flat facets) 2 cm apart and a thin wall (3 cm): separate
+        // surfaces, and the wall's two faces are two surfaces too.
+        Scene cert_close(int w, int h) {
+            Kit k("cert_close");
+            stage(k, true, true);
+            const int m = k.diffuse({0.7, 0.7, 0.7});
+            const std::size_t first = k.mark();
+            k.drum(-0.95, SLOT_Z, 0.25, 0.0, 0.5, m);
+            k.drum(-0.43, SLOT_Z, 0.25, 0.0, 0.5, m);
+            k.solid(vec(0.3, 0.0, SLOT_Z - 0.3), vec(0.33, 0.6, SLOT_Z + 0.3), m);
+            k.object("close", first, true);
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
     }  // namespace kit_scene_detail
 
 }  // namespace bolt

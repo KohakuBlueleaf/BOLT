@@ -37,6 +37,7 @@
 #pragma once
 
 #include "bolt/frontend/formula/formula_constants.hpp"
+#include "bolt/frontend/formula/event_place.hpp"
 #include "bolt/frontend/formula/lobe_budget.hpp"
 
 #include <memory>
@@ -105,6 +106,10 @@ namespace bolt {
         // lobe's budget (the program's key `bfine`: points along the polar angle; 0 none): made for a few arrivals
         // of each material and lobe, slow.
         int fine_reference = 0;
+        // The cell gives the certificate of a diffuse surface point (Ability::DIFFUSE_SURFACE_POINT, the program's
+        // key `certify`): 1 sets the flag and the callback where the cell is made with an `EventPlaceFn`, 0 leaves
+        // both unset, the cell as it was.
+        bool certify = true;
     };
 
     // Why the formula kind does not take this region's content ("" when it does): only a
@@ -126,7 +131,7 @@ namespace bolt {
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
                              const std::vector<Piece>& pieces, const FormulaCounts& counts,
                              const Medium* medium = nullptr, const std::string& name = "",
-                             LobeBudgetFn lobe = {});
+                             LobeBudgetFn lobe = {}, EventPlaceFn place = {});
 
     // What the formula cells have computed so far in this process (the cost table's builder row
     // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried through the whole cell:

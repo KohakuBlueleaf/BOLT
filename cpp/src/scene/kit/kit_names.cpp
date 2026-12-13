@@ -32,7 +32,8 @@ namespace bolt {
                 "workshop", "blog_contract_room",
                 "touch_glass_g0", "touch_glass_g3", "touch_glass_g5", "touch_emit_g0", "touch_emit_g3", "touch_emit_g5", "touch_mask_g0", "touch_mask_g3", "touch_mask_g5",
                 "blog_mirror",    "blog_bleed",        "blog_nextroom",
-                "blog_swap_room", "blog_readout_room"};
+                "blog_swap_room", "blog_readout_room",
+                "cert_mixed", "cert_sheet", "cert_zero", "cert_close"};
     }
 
     Scene kit_scene_by_name(const std::string& name, int width, int height) {
@@ -47,6 +48,10 @@ namespace bolt {
         if (name == "cell_motion_free_b")
             return cell_motion(name, 0.6, true, width, height);
         if (name == "mat_plastic") return mat_plastic(width, height);
+        if (name == "cert_mixed") return cert_mixed(width, height);
+        if (name == "cert_sheet") return cert_sheet(width, height);
+        if (name == "cert_zero") return cert_zero(width, height);
+        if (name == "cert_close") return cert_close(width, height);
         if (name == "mat_metal") return mat_metal(width, height);
         if (name == "mat_rough_row") return mat_rough_row(width, height);
         if (name == "cell_instances" || name == "cell_instances_unique")

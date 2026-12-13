@@ -368,6 +368,24 @@ namespace bolt {
         };
     }
 
+    EventPlaceFn TriangleRegion::event_place() const {
+        const std::shared_ptr<const Parts> p = parts_;
+        return [p](const Handle& h, EventPlace* out) {
+            if (is_scatter(h)) {
+                return false;
+            }
+            const MetSurface s = met_surface(*p->scene, p->content, h);
+            out->piece = s.piece;
+            out->back = s.back;
+            out->point = s.point;
+            out->along = s.along;
+            out->geometric_normal = s.side.m;
+            out->law_normal = s.law.m;
+            out->shaded = s.shaded;
+            return true;
+        };
+    }
+
     int TriangleRegion::piece_count() const {
         return static_cast<int>(parts_->content.pieces().size());
     }

@@ -22,6 +22,7 @@
 #include <memory>
 #include <vector>
 
+#include "bolt/frontend/formula/event_place.hpp"
 #include "bolt/frontend/formula/lobe_budget.hpp"
 #include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
@@ -58,6 +59,9 @@ namespace bolt {
         // formula kind reads to build a passive response; an empty answer (false) for a medium's
         // collision and for the laws that give none.
         LobeBudgetFn lobe_of() const;
+        // Where a surface event of this region is, by its handle (event_place.hpp): what the formula kind reads to
+        // say which piece, side and point an opaque handle names; false for a medium's collision.
+        EventPlaceFn event_place() const;
 
         int piece_count() const;
         int emitter_count() const;

@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "bolt/unified/ray_part.hpp"
@@ -41,6 +42,12 @@ namespace bolt {
         // IMAGE pencil (the pencil's image across the plane is a regular pencil too) instead of
         // by the reflected lines one by one; without the flag the cell answers every line.
         FLAT_MIRRORS,
+        // Some events are CERTIFIED DIFFUSE SURFACE POINTS: `Abilities::diffuse_point` says, by an
+        // event's handle, that the event is one opaque Lambert surface by the field and nothing else
+        // (the stronger form of ANALYTIC_KERNEL, for a read-out that computes the incident integral once
+        // at surface points and interpolates it among the points of one surface). Without the flag a stage
+        // never asks; an event the callback answers with nothing carries no promise.
+        DIFFUSE_SURFACE_POINT,
     };
 
     // A triangle lent for visibility, in the cell's frame.
@@ -79,6 +86,30 @@ namespace bolt {
         Colour radiance{};
     };
 
+    // The certificate of a diffuse surface point (Ability::DIFFUSE_SURFACE_POINT). The vectors are unit
+    // vectors of the cell's frame toward the side met. THE GUARANTEE: at a certified event the field law's
+    // TRUE sampling measure is
+    //     reflectance / pi x max(0, law_normal . omega) x 1[geometric_normal . omega > 0] dOmega,
+    // NOT renormalised after the cut, the same for every direction the event is seen from on that side
+    // (here the two normals are one vector: a certificate is given only where they are); where
+    // `RayPart::density` is known its value is that; and the event's answer has `lines == 0`, no `value`
+    // and `segment_row_items == 0`. What the event reads is `reflectance / pi x E`, E the integral of the
+    // arriving radiance against that measure's angular part; E is the field law's incident term only
+    // (emission, direct connections and maps are the read's own and are not in it). `reflectance` is the
+    // dimensionless albedo rho (pi belongs to the kernel), a channel may be 0: the reader multiplies by the
+    // query point's own albedo once and never divides. `surface` (>= 0) numbers the connected surface the
+    // point is on (one side, one material, connected through the edges of its fragments): unique in the
+    // cell and valid while the cell's build is, never a patch index; `side` is the Visibility record's
+    // (+1 front, -1 back); `point` is the event's point.
+    struct DiffuseSurfacePoint {
+        int surface = -1;
+        int side = 1;
+        Vec3 point{};
+        Vec3 geometric_normal{};
+        Vec3 law_normal{};
+        Colour reflectance{};
+    };
+
     struct Abilities {
         // The set flags, one bit an Ability.
         std::uint32_t flags = 0;
@@ -91,6 +122,9 @@ namespace bolt {
         // ANALYTIC_KERNEL: the response at an event is a Lambert law of this albedo (a
         // channel each), by the event's handle.
         std::function<Colour(const Handle&)> albedo;
+        // DIFFUSE_SURFACE_POINT: the certificate of the event of this handle, or nothing where the cell
+        // gives none (never inferred by the asker from `density`, from `lines == 0` or from the normals).
+        std::function<std::optional<DiffuseSurfacePoint>(const Handle&)> diffuse_point;
 
         bool has(Ability a) const { return (flags >> static_cast<unsigned>(a)) & 1u; }
         void set(Ability a) { flags |= 1u << static_cast<unsigned>(a); }

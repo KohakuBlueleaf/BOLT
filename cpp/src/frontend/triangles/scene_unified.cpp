@@ -79,7 +79,8 @@ namespace bolt {
                                         body_sections(*scene, meshes, r));
             if (refusal.empty()) {
                 out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c],
-                                                 kind.lattice, medium_of[c], r.name, region.lobe_of()));
+                                                 kind.lattice, medium_of[c], r.name, region.lobe_of(),
+                                                 region.event_place()));
                 out.kinds.push_back(medium_of[c] ? "formula (with its medium)" : "formula");
             } else {
                 out.cells.push_back(region.unified_cell());

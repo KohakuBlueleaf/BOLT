@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "formula_certificate.hpp"
 #include "formula_correction.hpp"
 #include "formula_law.hpp"
 #include "formula_leaving.hpp"
@@ -62,6 +63,8 @@ namespace bolt {
             std::string name;
             // The budgets of the law's lobes (empty: the law gives none and the estimates stand).
             LobeBudgetFn lobe;
+            // Where an event of the content is, by its handle (empty: the cell cannot say, and gives no certificate).
+            EventPlaceFn place;
             std::vector<Piece> pieces;
             Vec3 world_origin{};
             UnifiedCell lines;
@@ -339,6 +342,20 @@ namespace bolt {
             }
 
             // Makes the operator on `entries` (the cell is bound to them from now on).
+            // What the certificate's decision reads of this cell as it was last made.
+            detail::CertificateContext certificate_context() const {
+                detail::CertificateContext c;
+                c.scene = scene.get();
+                c.pieces = &pieces;
+                c.patches = patches.get();
+                c.locator = locator.get();
+                c.entries = entries.get();
+                c.geometry = &lines.geometry;
+                c.place = &place;
+                c.medium = medium != nullptr;
+                return c;
+            }
+
             void make(const CellEntries& given) {
                 const auto t0 = std::chrono::steady_clock::now();
                 entries = std::make_shared<const CellEntries>(given);
@@ -366,7 +383,10 @@ namespace bolt {
                                  "support components %ld (%ld kept the raw table, %ld proven unequal%s%s); quadrature loss / sum e "
                                  "%.3e (worst element %.3e); material per unit of arrival weight: excess %.3e, shortfall %.3e, loss %.3e "
                                  "(arrival weight %.3e), worst column of B_x %.6f and B_z %.6f, largest branches + budgets %.6f, "
-                                 "largest MIXED share of an in-entry %.6f; of the material loss: on a side with no patch %.3e, in no square %.3e (arrival weight)\n%s",
+                                 "largest MIXED share of an in-entry %.6f; first rays R (the branches and narrow lines that leave an in-entry's first event): mean over "
+                                 "the arrivals from the in-entries %.6f, largest R of an in-entry %.6f, largest D + M + R of an in-entry %.6f (D the passage, M the "
+                                 "wide density, at most 1); of R (arrival weight) the part whose leaving side holds NO PATCH %.3e and the part whose direction "
+                                 "no square of the leaving patch holds %.3e (R needs neither: kept, not lost); of the material loss: on a side with no patch %.3e, in no square %.3e (arrival weight)\n%s",
                                  name.c_str(), entries->in_count(), set->leaving_count(), tau.balance_sweeps, tau.balance_stop,
                                  double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                                  tau.balance_components_raw, tau.balance_components_unequal, tau.balance_note.empty() ? "" : ": ",
@@ -379,6 +399,8 @@ namespace bolt {
                                  double(tau.material_weight), double(tau.b_x_worst), double(tau.b_z_worst),
                                  double(tau.response_top),
                                  tau.in_mixed.empty() ? 0.0 : double(*std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
+                                 double(tau.rays_mean), double(tau.rays_worst), double(tau.sent_worst),
+                                 double(tau.first_rays_no_patch), double(tau.first_rays_no_square),
                                  double(tau.unrepresented_no_patch), double(tau.unrepresented_no_square),
                                  tau.report.c_str());
                     // The material's lobes of this cell: by material and lobe index, per unit of arrival weight.
@@ -652,7 +674,7 @@ namespace bolt {
 
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene,
                              const std::vector<Piece>& pieces, const FormulaCounts& counts,
-                             const Medium* medium, const std::string& name, LobeBudgetFn lobe) {
+                             const Medium* medium, const std::string& name, LobeBudgetFn lobe, EventPlaceFn place) {
         if (counts.l_p < 1 || counts.l_d < 1 || counts.l_u < 1) {
             throw std::invalid_argument("formula cell: l_p, l_d and l_u are counts of 1 or more");
         }
@@ -667,6 +689,7 @@ namespace bolt {
         state->scene = scene;
         state->name = name;
         state->lobe = lobe;
+        state->place = std::move(place);
         state->world_origin = lines.placement.origin;
         state->counts = counts;
         state->medium = medium;
@@ -721,8 +744,14 @@ namespace bolt {
 
         UnifiedCell cell = std::move(lines);
         cell.abilities.set(Ability::PRIVATE_UNKNOWNS);
-        cell.callbacks.express = [state](const CellEntries& entries) {
+        // The cell's finished ray part (set at the end): the account of the certificates asks its answers and densities.
+        const auto final_rays = std::make_shared<RayPart>();
+        cell.callbacks.express = [state, final_rays](const CellEntries& entries) {
             state->make(entries);
+            if (state->counts.report && state->counts.certify && state->place && final_rays->present() && state->patches) {
+                std::fputs(detail::certificate_account(state->certificate_context(), *final_rays, state->name,
+                                                       state->counts.l_u).c_str(), stderr);
+            }
             FieldPart part = std::move(state->made->part);
             return part;
         };
@@ -1466,6 +1495,23 @@ namespace bolt {
             "recorded where the light was laid, over the patch's measure), so the read of a radiance row "
             "takes nothing beside it; a side of squares' laid light (the right-hand side and the "
             "relation's landing) is `leaving_landed`";
+        // THE CERTIFICATE of a diffuse surface point (Ability::DIFFUSE_SURFACE_POINT): asked by an event's handle, decided by
+        // the kind's own material record and its patches (formula_certificate.cpp), never inferred; nothing of the
+        // answers, the lines or the tables is changed by it. `certify=0` leaves the flag and the callback unset.
+        if (counts.certify && state->place) {
+            cell.abilities.set(Ability::DIFFUSE_SURFACE_POINT);
+            cell.abilities.diffuse_point = [state](const Handle& handle) -> std::optional<DiffuseSurfacePoint> {
+                if (!state->patches || !state->entries || !state->locator) {
+                    return std::nullopt;
+                }
+                DiffuseSurfacePoint out;
+                if (detail::certify_event(state->certificate_context(), handle, &out) != detail::Reason::CERTIFIED) {
+                    return std::nullopt;
+                }
+                return out;
+            };
+        }
+        *final_rays = cell.rays;
         return cell;
     }
 
