@@ -949,6 +949,47 @@ namespace bolt {
                     L = L + p.share * connector_.connection(cell, a, xw, p.weight, p.key, k, u, &st);
                 }
             }
+            // An unreachable AREA draw is a point or spot, never a hit of
+            // a continuation. Its irradiance includes falloff. Add only ray
+            // slots, not the FIELD part taken by the kernel or a lookup above.
+            // Never suppress the original lines: they still carry finite lights.
+            if (pushing && camera_event && p.events == 1 && !bare && !r.fragment && !lookup_event &&
+                c.rays.line && c.rays.line_kernel && a.lines > 0) {
+                Colour delta{};
+                for (std::size_t k = 0; k < n_sources; ++k) {
+                    const int s = connector_.sources()[k];
+                    const UnifiedCell& source = carrier_.cell(s);
+                    const Vec2 u{uniform(p, PURPOSE_POINTS + 2 * k), uniform(p, PURPOSE_POINTS + 2 * k + 1)};
+                    const SourceToward t = source.source.toward(source.placement.to_local(xw), u);
+                    if (t.reachable || t.measure != DensityMeasure::AREA || !(t.density > 0.0) ||
+                        !(largest(t.radiance) > 0.0)) {
+                        continue;
+                    }
+                    const Vec3 target = source.placement.to_world(t.point);
+                    if (!(dot(target - xw, target - xw) > 0.0)) {
+                        continue;
+                    }
+                    const Toward to{true, c.placement.to_local(target)};
+                    for (int i = 0; i < a.lines; ++i) {
+                        const auto kv = c.rays.line_kernel(a.handle, i, to);
+                        if (!kv || !(largest(kv->value) > 0.0)) {
+                            continue;
+                        }
+                        ++st.connections;
+                        const Colour T = segment_transmittance(carrier_, cell, kv->leaving, target, s, p.key);
+                        if (!(largest(T) > 0.0)) {
+                            ++st.blocked;
+                            continue;
+                        }
+                        delta = delta + (Real(1) / t.density) * (kv->value * T * t.radiance);
+                    }
+                }
+                const Colour direct = p.share * (p.weight * delta);
+                L = L + direct;
+                if (r.tally != nullptr) {
+                    r.tally->carried = r.tally->carried + direct;
+                }
+            }
             // The event's ray lines go on as camera lines (the sharp chain).
             if (!bare) {
                 // A lobe's lattice goes on whole the first time the chain meets one; after that one
