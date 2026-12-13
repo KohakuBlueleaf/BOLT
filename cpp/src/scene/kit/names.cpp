@@ -29,6 +29,7 @@ namespace bolt {
                 "cell_motion_free_b",
                 "env_constant",
                 "cell_medium",
+                "glass_ball_in_fog",
                 "tex_base",
                 "mat_plastic",
                 "mat_metal",
@@ -209,6 +210,8 @@ namespace bolt {
             return tex_base(width, height);
         if (name == "cell_medium")
             return cell_medium(width, height);
+        if (name == "glass_ball_in_fog")
+            return glass_ball_in_fog(width, height);
         if (name == "env_constant")
             return env_constant(width, height);
         if (name == "blog_mirror")

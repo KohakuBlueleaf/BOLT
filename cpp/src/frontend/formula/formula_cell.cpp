@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <span>
@@ -55,6 +56,7 @@ namespace bolt {
         std::mutex ledger_mutex;
         FormulaLedger the_ledger;
 
+        using formula_constants::ON_SURFACE_ULPS;
         using formula_constants::SOLID_END_MARGIN;
 
         // What a formula cell holds besides the line-built cell it was made over: the content
@@ -162,6 +164,26 @@ namespace bolt {
                 // as its first crossing, from behind, which is how it is known to have begun inside.
                 std::vector<std::pair<Real, int>> hits;
                 solid_index->tree.all_hits(origin, direction, length * (1.0 + SOLID_END_MARGIN), &hits);
+                // THE SURFACE THE SEGMENT STARTS ON is not met again: a flat piece is not met by a line that leaves
+                // it, nor is another piece of its plane (the plane rule of the tables' lines). A segment that starts
+                // at an event on a solid's surface has a hit on that piece at the rounding of the point's distance
+                // from its plane, in front of it or behind it by chance: a crossing from behind makes the whole
+                // segment inside the solid. Such a hit is dropped; a segment that goes into the solid has the
+                // crossing at which it leaves as its first, from behind, which is how it is known to have begun
+                // inside.
+                const Real ulp = std::numeric_limits<Real>::epsilon();
+                const Real origin_size =
+                    std::max({Real(1.0), std::abs(origin.x), std::abs(origin.y), std::abs(origin.z)});
+                hits.erase(std::remove_if(hits.begin(), hits.end(),
+                                          [&](const std::pair<Real, int>& hit) {
+                                              const Piece& pc = pieces[static_cast<std::size_t>(hit.second)];
+                                              const Real size =
+                                                  std::max(origin_size, std::abs(pc.p[0].x) + std::abs(pc.p[0].y) +
+                                                                            std::abs(pc.p[0].z));
+                                              return std::abs(dot(pc.frame.m, origin - pc.p[0])) <=
+                                                     ON_SURFACE_ULPS * ulp * size;
+                                          }),
+                           hits.end());
                 if (hits.empty()) {
                     return;
                 }

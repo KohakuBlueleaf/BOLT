@@ -1099,6 +1099,18 @@ namespace bolt {
                         n = cr.front_first ? n + 1 : std::max(0, n - 1);
                         solid += n - before;
                     }
+                    if (at_entry) {
+                        // AN ENTRY'S LINE ENDS AT THE SURFACE LYING IN ITS FACE. What the surface does to the light
+                        // that enters (the event just booked) is the law's; the light goes on from the surface's BACK,
+                        // whose states have lines of their own (their family, above), so that every segment from the
+                        // back into the cell is found by the families of its two ends. The entry's straight
+                        // continuation would find the same segments a third time, a producer the densities of the other
+                        // two do not count: booked as a gap from the sink, it takes the share of the state it reaches
+                        // (the reverse of its gap) from the state's transfers. The same rule is below: the reverse of a
+                        // line that leaves through a surface lying in its exit face is the entry's own line at that
+                        // surface, which the entry's lines book.
+                        return;
+                    }
                     previous = far_end;
                     previous_is_origin = false;
                     previous_point = point;
@@ -1144,7 +1156,7 @@ namespace bolt {
                     if (previous.kind == Kind::LEAVE) {
                         const Real through = in_solid ? Real(1.0) : std::exp(-sigma * gap_length);
                         const Real returns = collided_share(crossed, gap_length, false);
-                        if (end.kind == Kind::OUT) {
+                        if (end.kind == Kind::OUT && !crossed_surface) {
                             arrival(c, patches.arriving_of(previous.index), previous_patch, previous_piece,
                                     previous_side, previous_point, -1.0 * d, exit.point, w * through, nullptr, nullptr,
                                     true);

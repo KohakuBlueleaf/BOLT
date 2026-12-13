@@ -399,6 +399,7 @@ code has none, the row says so and gives what the builder makes.
 | `cell_motion_free_a`, `cell_motion_free_b` | the same with the ball lifted above the floor |
 | `env_constant` | the floor alone and the trio under a constant environment |
 | `cell_medium` | a box of fog standing on the floor, an orange block behind it, a white ball beside |
+| `glass_ball_in_fog` | the same box of fog with a glass ball inside it, the orange block behind it, a white ball beside |
 | `tex_base` | the stage with the kit's four base-colour textures: a checker floor, a striped box, a noise ball, a wood drum |
 | `mat_plastic` | three plastic balls (a dielectric under a glossy layer) of increasing roughness |
 | `mat_metal` | gold, copper and steel balls of increasing roughness |

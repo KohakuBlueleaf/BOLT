@@ -217,6 +217,9 @@ namespace bolt {
         // isotropic), an orange block behind it, a white ball beside.
         Scene cell_medium(int w, int h);
 
+        // The same box of fog with a glass ball inside it, the orange block behind it, a white ball beside.
+        Scene glass_ball_in_fog(int w, int h);
+
         // A box and a ball, the ball in one of the two poses of its move: `lift` above
         // the floor (0: standing on it), at slot 1 (pose a) or slot 2 moved 0.4 forward
         // (pose b).

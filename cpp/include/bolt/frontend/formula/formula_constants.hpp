@@ -47,6 +47,11 @@ namespace bolt {
         // rounding of the end point, no length of the scene).
         constexpr Real SOLID_END_MARGIN = 1e-6;
 
+        // A point the cell computed to lie on a surface (an event's point, where a segment starts) lies within
+        // this many units of the last place, of the size of its coordinates, from the plane of that surface: the
+        // plane a segment that starts there never meets again.
+        constexpr Real ON_SURFACE_ULPS = 64.0;
+
         // A probe from a point of a piece along its normal meets the piece itself when the distance
         // it finds agrees with the one it was sent for within this share (rounding of the cell's
         // answer for a piece lying in a face).

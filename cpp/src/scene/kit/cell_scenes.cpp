@@ -100,6 +100,20 @@ namespace bolt {
             return k.scene;
         }
 
+        // The same box of fog with a glass ball of radius .4 inside it (the ball's pieces are the fog cell's own
+        // content: the medium does not exist inside the ball, and the segments that start at an event of the ball's
+        // surface must find that), the orange block behind it, a white ball beside.
+        Scene glass_ball_in_fog(int w, int h) {
+            Kit k("glass_ball_in_fog");
+            stage(k, true, true);
+            k.fog("fog", {-0.9, 0.0, -0.9}, {0.3, 1.2, 0.3}, 1.0, {0.9, 0.9, 0.9}, 0.0);
+            k.ball({-0.3, 0.6, -0.3}, 0.4, k.glass({1.0, 1.0, 1.0}));
+            block(k, "orange_block", {-0.6, 0.0, -1.4}, {0.0, 0.9, -1.0}, {0.85, 0.4, 0.1});
+            ball(k, "ball", {0.95, 0.3, 0.0}, 0.3, k.diffuse({0.8, 0.8, 0.8}));
+            stage_camera(k, w, h);
+            return k.scene;
+        }
+
         // A box and a ball, the ball in one of the two poses of its move: `lift` above
         // the floor (0: standing on it), at slot 1 (pose a) or slot 2 moved 0.4 forward
         // (pose b).
