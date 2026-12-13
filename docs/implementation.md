@@ -1222,7 +1222,7 @@ Measured (the room whose floor, a diffuse slab, is tabulated on its own bins; re
 against the rays-only truth of the handmade room; K = 4; K = 2 and 4 give the same at n = 3): the picture's
 mean is 10.3 %, 6.8 % and 3.9 % darker than the truth at n = 3, 6 and 12, and 3.6 %, 2.7 % and 1.8 % of
 the solved light goes to the sink at n = 3, 6 and 12 (almost all of it through the outer faces of the
-walls the covered light entered); the error falls with n (`check_table_room`). A kernel (`from_kernel`) is
+walls the covered light entered); the error falls with n in the room example (`render_table`). A kernel (`from_kernel`) is
 evaluated on the entries the cell is bound to, so it follows every cut: it is the exact way.
 
 **The emitter** (`frontend/emitter`, class `EmitterCell`). A black body that is a source and nothing
@@ -1247,10 +1247,9 @@ by `callbacks.express_source` on the entries the cell is bound to, with the abil
 integral over the piece and the square of `j l(y, w) cos(t) dw dA` (`l` the chord of the line from
 `y` against `w` inside the region), by a lattice of `m^2` points of the piece by `m^2` directions
 of the square (`m`, `form_side`, an argument of the kind), which sums to `4 pi j V` up to the lattice
-(error 0.0090, 0.0068, 0.0025 at m = 3, 6, 12 on a box: the premise of the lattice, measured by
-`check_emitter_cells`). `legal()` holds the form to the lines' tally (`source_forms`). The lamp
+(error 0.0090, 0.0068, 0.0025 at m = 3, 6, 12 on a box: the measured error of the lattice). `legal()` holds the form to the lines' tally (`source_forms`). The lamp
 side's ledger by the lines: emitted = the power to rounding; by the field form: emitted = the
-form's own sum to rounding (`check_emitter_pictures`). Every light of a source enters the solve exactly once (as field
+form's own sum to rounding. Every light of a source enters the solve exactly once (as field
 on the exits where it emits, or as its rows by lines: the two shares of one exit add to the whole; 6.6); the read takes every source with `toward` at an event the weight is pushed through, whatever form its light enters the solve by (7.1).
 
 **The formula kind** (`frontend/formula`, 5.5). The triangle kind's cell, for every surface material it has and every region without a medium, with its field part given by the formula (EXT-SYS), (MATFORM): the patches' leaving light as the cell's private unknowns, the four tables and the material's matrix from one set of lines made on the in-entries, the cell's answers writing the density part of a response as a row and keeping its branches as lines. The scenes' builder gives it to every region it accepts (5.5).
@@ -1786,7 +1785,7 @@ cell is made of.
 - **The cut.** A line is cut when its largest channel is at most `walk_cut_weight` of the weight it
   was emitted with (a scene in other units cuts at the same relative weight), and after
   `max_events` events along a chain and `max_steps` answers; the weight is booked `cut`.
-- **The ledger**, to rounding (`check_lamp_ledger`): emitted = sink + absorbed + cut + unresolved +
+- **The ledger**, to rounding: emitted = sink + absorbed + cut + unresolved +
   lost + `S`'s power + `laid_in`'s power (`unresolved`: the weight of lines a cell ended by a work budget, a line trapped in glass; the relation's ledger has the same column), with `S`'s power apart by how it got there: field forms,
   rows, and exits (the weight of a field-carried line at the out-entry it left its cell by, for a
   line of the cell's row that the cell wrote no row for). An event's removed weight is its weight less its
@@ -2488,8 +2487,7 @@ shift of every lattice) and the standard error of that mean.
   sequences (6.6) say that no never-mixed light that took a ray line lands on the in-entry the
   line read (`ReadInputs::never_mixed_landed`, by global in-entry, empty when not given), the
   ray-only line is left out (`tail_skipped`). The picture equals the general path within noise
-  (`check_readout` (f), on mirror_wall and room_glass, with the lamp side's sequences; the entries
-  where the ray-only lines of a first run found light are printed beside them).
+  (measured on mirror_wall and room_glass with the lamp side's sequences).
 - **`L(p)`**, the reader's own light, is the event's direct light by connection per unit
   weight plus the mean of the same lattice's lines read at `e = inf` (each line's value, its
   later events' direct light included, per unit weight): made for `0 < e < inf` only, by a
@@ -2521,11 +2519,9 @@ shift of every lattice) and the standard error of that mean.
   `walk_cut_weight`, or after `max_events` events or `max_steps` answers.
 - **Determinism.** Every random number is keyed by (pixel, sample, line's key, purpose).
 
-The checks (`check_readout`): `e = 0` against the rays-only walk on the room, the mirror wall,
-the room under an environment and under a point light, by blocks; a closed room of diffuse
-slabs with a constant in-field `L0` and no source, where every pixel is `rho L0` to rounding at
-`e = inf` and at `e = 0.02` and the rule refuses what it should; the row on a product against
-the lines' read; a cell with no ray part; the rule's own numbers.
+A closed-form example: in a closed room of diffuse slabs with a constant in-field `L0`
+and no source, the expected pixel radiance is `rho L0`. For `e = 0`, compare the read by
+blocks with the rays-only walk on the same cells and camera.
 
 ### 7.1.1 The expanded read and its gather (`push`, `gather`)
 
@@ -2660,7 +2656,7 @@ A line asked alone is "where does this line go?", and the walk (5.1, carry) answ
 
 **The identity (9).** Raster against lines on the same lattice: the same kind, cell and key (where both know it: an `ENDED` answer carries no record, so the back of a one-sided surface has no key by lines), the same side and the distance to rounding (`pencil_distance_round`), at every lattice point except those on an edge. A lattice point of another class is counted: TIED (the same distance, another piece: a seam shared by two pieces, where the two realisations' tie rules differ), BAND (different, and a lattice point within one step of it holds another piece, in either map: the line passes within the lattice's spacing of an edge as the lattice sees it) and UNEXPLAINED (a fault: none). Because both realisations ask the same question of the same lattice lines, the classes TIED and BAND hold only the lines that pass exactly through an edge or a vertex (rounding decides there; the walk's strict test can pass through the crack between two triangles where the raster, which owns every edge point, hits one): their share is 0 on most scenes, 1.5e-4 on dining's camera lattice and 6.9e-4 on the light cube of `two_boxes`, whose edges lie on rational planes through the light (below).
 
-Measured (`pencil_camera`, `pencil_light`, `pencil_lamp_end`, and `check_pencil_map`, which runs `room`, `steps` and the glass-ball arrangement in under a second): a lattice point is AGREE, TIED, BAND or UNEXPLAINED. The camera's lattice is 480 x 300 (dining 960 x 540), the light's cube `6 x n x n`, the lamp end's `6 x 128 x 128`; the sides agree wherever the distances do (0 sides wrong), the worst relative difference of two distances is about 1e-14 (fp64; 1e-6 under fp32 with the fp32 numerics file). `room + glass ball` is the arrangement that mixes cells that lend with one that does not (a hand-written glass ball on the floor: the raster answered the 21 438 camera lines and 694 light lines that cross its region by lines and merged them).
+Measured (`pencil_camera`, `pencil_light`, `pencil_lamp_end`; `room`, `steps` and the glass-ball arrangement): a lattice point is AGREE, TIED, BAND or UNEXPLAINED. The camera's lattice is 480 x 300 (dining 960 x 540), the light's cube `6 x n x n`, the lamp end's `6 x 128 x 128`; the sides agree wherever the distances do (0 sides wrong), the worst relative difference of two distances is about 1e-14 (fp64; 1e-6 under fp32 with the fp32 numerics file). `room + glass ball` is the arrangement that mixes cells that lend with one that does not (a hand-written glass ball on the floor: the raster answered the 21 438 camera lines and 694 light lines that cross its region by lines and merged them).
 
 | scene | camera lattice: points, agree, tied, band | light cube 6 x n x n: points, agree, tied, band | lamp lattice 6 x 128 x 128: points, agree, tied, band |
 | --- | --- | --- | --- |
@@ -2689,7 +2685,7 @@ What lets the map say "not sure" is that the raster keeps more than the line of 
 
 *What it assumes:* a cell of the kind that lends answers a line with the first of its lent triangles it meets (what `LENDS_TRIANGLES` states: the identity of the two realisations, above, and the table below check it); that triangles which share an edge share the two corners exactly (a mesh clipped by the regions' planes has its clip points computed apart, so its pieces do not match across a clip and the clip is a boundary: more UNSURE, never a wrong answer); and that a lent triangle edge-on to the origin has zero projected area from it: the lines that meet it are a null set of the lattice's lines (A5), so the raster skips it and its neighbours' edges are cut. A feature thinner than the lattice is no longer a way to be wrong: a rod between the lines of the lattice still overlaps a cell and makes it `other surface`, `silhouette` or `overflow`. There is no tolerance (an earlier form compared the distance with a bound derived from the lattice's spacing and the slope of the surface met, and disagreed with the general path at 0.3 to 4 percent of the points).
 
-Measured (`pencil_light`; `check_pencil_map` runs the same on 40 000 points sampled on the surfaces of `steps`, `slit`, `two_boxes`, `room` with the glass ball and a sphere of 36 000 triangles, and on 20 000 of `rough_row`, at cube sizes 32, 64, 128: 0 wrong sure answers and 0 wrong exact answers in all 18 rows): the camera's first hits of each scene, asked of the map of a light's pencil at three sizes (`n x n` a view; the point light's cube six views; a point the spot does not reach is not asked). "Wrong sure" are SEEN or HIDDEN answers that differ from the general path's, "wrong exact" the look-up with its resolve against the general path. The share resolved by a line is given as it is by the surface rule and, in brackets, as it was by the plane rule alone (the previous table). Over the 45 rows both are 0.
+Measured (`pencil_light`; an earlier comparison used 40 000 points sampled on the surfaces of `steps`, `slit`, `two_boxes`, `room` with the glass ball and a sphere of 36 000 triangles, and 20 000 on `rough_row`, at cube sizes 32, 64, 128: 0 wrong sure answers and 0 wrong exact answers in all 18 rows): the camera's first hits of each scene, asked of the map of a light's pencil at three sizes (`n x n` a view; the point light's cube six views; a point the spot does not reach is not asked). "Wrong sure" are SEEN or HIDDEN answers that differ from the general path's, "wrong exact" the look-up with its resolve against the general path. The share resolved by a line is given as it is by the surface rule and, in brackets, as it was by the plane rule alone (the previous table). Over the 45 rows both are 0.
 
 | scene, light | n | asked | SEEN | HIDDEN | UNSURE: resolved by a line | share now (before) | share x n now | why UNSURE now | wrong sure | wrong exact |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -2874,7 +2870,7 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
   sentence, and a block a batch (its source, its particles, its crossings, its ledger). Nothing
   of `n`, `K` or a cutting is in it: any binning is made from it afterwards, by the same
   tally (`EntryTally`) that counts live particles, to the bit when read in the order of the
-  same stream (`check_reference_store`). A store is at most about 2 GB (a ruler reads it in
+  same stream. A store is at most about 2 GB (a ruler reads it in
   seconds): the count of particles is the fewest of one million, what fits the bound at the
   crossings a particle a probe measures, and what fits twenty minutes of the cores, in 8
   batches; the block header says it. The ruler that counts cell-free particles (`ray_form_truth`)
@@ -2890,8 +2886,10 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
 
 ## 9. Checks, in the order the stages are built
 
-**What a check must be** (the checks below were of the first three kinds only, on one kind of
-cell, and every fault of the pictures was found by eye against a reference: so the rule).
+**How to read the evidence.** The table describes physical expectations and past
+experiments, not a list of CTest targets or universal pass thresholds. Implementation
+checks live in `cpp/checks`; property programs under `cpp/apps` report measurements.
+Inspect the unfiltered picture at fixed exposure as well as its error statistics.
 - **Exact identities** hold to rounding and say only that the bookkeeping is right:
   conservation (a column's sum, a ledger), one thing computed two ways with the same random
   numbers, a rigid motion. They are kept where exactness is the claim and are never the
@@ -2907,16 +2905,20 @@ cell, and every fault of the pictures was found by eye against a reference: so t
 - **The premise of every approximation is measured.** Where a stage treats light as uniform
   over a piece or a square, a test gives it light that is not, states the error it should
   make, and measures it at two or three counts of bins: an error that does not fall as the
-  bins get finer is a fault of construction and fails the check.
+  bins get finer calls for checking the discretisation, reference and active refinement limits.
+  For the empty table, vary the actual subdivision bound `c` in `empty_table(itf, s, c)`
+  at fixed `s`, reporting directions and cap hits. Vary `s` separately at fixed `c`.
+  Report weighted reciprocity and uniform-radiance row error separately from column
+  closure. Neither error is required to decrease strictly at every step.
 
 
-| stage | holds when |
+| stage | expectation or comparison |
 | --- | --- |
 | geometry | polygon intersection and difference areas add up to 1e-12; the square map's `mu` is `pi / K^2`; a direction and its reverse are in mirrored squares |
 | ownership | every surface point has exactly one owner; clipped pieces' areas sum to the triangle's |
 | traced = control | same random numbers: the two pictures agree path by path (to 1e-9 of a pixel); the furnace by the walk's own form is exact to rounding; next-event estimation and the walk's own form agree within their noise on every scene; in this comparison, and in the comparison of a moved scene's picture with the plain one, the walks are cut after 32 events (the check's own number): two computations of one path differ by rounding, a diffuse bounce multiplies that difference (about 1.6 times an event, measured), and beyond some forty events it has grown to the size of a piece: a longer comparison would measure that growth and not the code |
 | interface | parts of a face sum to its area; pieces of a part sum to its open support; hand-over columns sum to 1; the direction hand-over is a permutation for the eight symmetries; a scene turned and moved as a whole gives the same entries and tables to rounding |
-| empty table | `sum G + sink = 1` for every out-entry, to 1e-12 in units of the entry's grid cell (`|sum - 1| x area(piece) / area(grid cell)`: rounding scales with the face's coordinates, not with a piece that is a small share of its grid cell; the number a piece is printed when above 1e-12); `G nu` is symmetric under reversal (reciprocity); agrees with dense lines |
+| empty table | `sum G + sink = 1` for every out-entry, to 1e-12 in units of the entry's grid cell (`abs(sum - 1) x area(piece) / area(grid cell)`: rounding scales with the face's coordinates, not with a piece that is a small share of its grid cell; the number a piece is printed when above 1e-12); measure the departure of `G nu` from symmetry under reversal (reciprocity) and the difference from dense lines |
 | field form | columns sum to 1 with `absorbed`; non-negative; a rigid motion of the cell gives the same table |
 | solve | the ledger closes; entries agree with the particles within their errors; the furnace box is `Le / (1 - rho)` |
 | read | `e = 0` equals the control; `e` in {0.01, 0.02, 0.05} are shown beside it with their counts of segments; in the furnace every `D` is 0 to the field form's own noise |
@@ -3229,7 +3231,7 @@ half-power solid angle of its lobe) and writes no formula of the law itself.
   direction, so that lines that carry one key (the probes of `legal()`) still draw their
   own flights. A line that starts on a face of the region and a line that leaves an event
   are the same question. The handle's direction is quantised (above); the point is exact.
-- **Identities** (`check_medium_cell`, `check_medium_law`): `legal()` on a thin, a default
+- **Medium-cell comparisons** (the law is checked separately by `check_medium_law`): `legal()` on a thin, a default
   and a thick medium (optical depth 0.2, 1.8, 5 across the box), an isotropic one, a
   forward- and a backward-peaked one and a box with a corner cut off; the share of lines
   that pass is `exp(-sigma chord)` by the region's own planes; `transmit` of whole
@@ -3240,8 +3242,7 @@ half-power solid angle of its lobe) and writes no formula of the law itself.
   scattered: the standard error of a block is the spread of the builds, measured and not
   computed from the lines' number) and the KEPT block against the closed
   form, the mean of `exp(-sigma chord)` where the exit is that face; the emission a line
-  meets against its closed form. Through the room (`check_medium_room`,
-  `apps/frontend/medium/fog_kind.cpp`): the rays-only picture against the path tracer's;
+  meets against its closed form. Through the room (`apps/frontend/medium/fog_kind.cpp`): the rays-only picture against the path tracer's;
   and the pictures of the whole back end (the frame, then the read) at `e = 0` and `0.02`
   against the rays-only picture of the same cells, by blocks, for the default, the
   forward-peaked (`g = 0.9`) and the backward-peaked (`g = -0.9`) medium: a sharp lobe
@@ -3397,7 +3398,7 @@ as `wo` (the law is reciprocal) and the flux is multiplied by the weight; the li
 the caustic's truth connects a particle at such an event to the pinhole with the law's `f`
 for (toward the eye, toward where the particle came from).
 
-**Identities (check `rough_law`, `rough_control`).**
+**Identities (law check `rough_law`; property program `rough_control`).**
 - the law: reciprocity to rounding; the albedo at most 1 in every channel over a grid of
   roughness (0.05 to 1), metallic (0, 0.5, 1), a bright and a coloured base and `mu_o` (0.05
   to 1), by brute-force quadrature where its grid resolves the lobe and by the sampler's draws
@@ -3491,7 +3492,7 @@ region where it stands (a line trapped in a flat-faced body), so that a region's
 in equals its emitted less absorbed less cut; a line that leaves a surface lying in a face of its
 region goes inward without leaving the region.
 
-**Identities (checks `glass_law`, `glass_control`, `caustic`, `particles_ledger`).**
+**Identities and comparisons (law check `glass_law`; property programs `glass_control` and `particles_ledger_glass`).**
 - the law: `F` against an independent computation by the amplitude coefficients, `F + T = 1`,
   `F(cos_t, 1 / eta) = F(cos_i, eta)` and `F = 1` beyond the critical angle; the refracted
   direction obeys Snell's law and is a unit vector; the branch frequencies of the drawn
@@ -3505,7 +3506,7 @@ region goes inward without leaving the region.
   own standard error holds on the whole (rms z below 1.25, no channel beyond 5).
 - the three forms of the direct light agree on a scene with glass in it (the light that
   passes the glass is the walk's whichever form).
-- the caustic's truth: the family `L S+ D E` through the glass ball by the estimator, on a
+- a reference comparison for caustics: the family `L S+ D E` through the glass ball by the estimator, on a
   picture 12 times finer (the faceted ball's caustic has structure that 6 x 6 lines of a
   pixel miss), against the light tracer: the totals and the pixels within their errors.
 - the particles' ledger closes with glass in the room (a ball, a slab).
@@ -3578,7 +3579,7 @@ follow its own sequence (0.005 below that at 0.5, then 0.020 at 0.6): the quadra
 draws of the law give 0.992 there; printed, not judged. (3) A line with a transmission that
 leaves the body at a grazing angle is lost to the microfacets' shadowing as the law has it.
 
-**Identities (checks `frosted_law`, `frosted_control`, `particles_ledger`).**
+**Identities (law check `frosted_law`; property programs `frosted_control` and `particles_ledger_glass`).**
 - the law: reciprocity in the radiance form to rounding at 13,824 pairs (a reflection
   symmetric); the flux albedo at most 1 in every case of roughness 0.3, 0.6, 1, viewer
   outside and inside, cosines 0.3 to 1; the draws' albedo equal to the quadrature's within 4
@@ -3652,7 +3653,7 @@ a normal map): the lines and the kernel of Lambert, mirror, metallic-roughness, 
 surfaces are the base law's about `n_d` or `n_l`, the dropped direction has weight 0 and no kernel. The
 path tracer calls the same functions (`material/shading`: `shading_normals`, `raised_normal`, `same_side`).
 
-**Identities (checks `shading_law`, `shading_control`, `particles_ledger`).**
+**Identities (law check `shading_law`; property programs `shading_control` and `particles_ledger_rough`).**
 - the law: `raised_normal` unit, `R' . n_g = t` where it acts and the identity where it does not, never farther
   from `n_g` than the normal it raises; the bend puts the viewer at `shading_bend_cosine`.
 - the furnace: the smooth-shaded Lambert ball shows `rho (1 + cos tau) / 2` per pixel (the angle from the
