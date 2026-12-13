@@ -54,6 +54,12 @@ namespace bolt::optix_control {
         // Per triangle: three corners (float4, w unused), the frame (m, t1, t2 as float4), the corners' normals
         // (float4 x 3, all 0 for a flat triangle), the texture coordinates (float2 x 3).
         const float4* corners;
+        const int* big_base;  // a triangle with a long list of plane-mates: where its 16^3 cells' offsets start in
+                              // cell_off, else -1
+        const int *cell_off,
+            *cell_list;  // per cell, the mates (triangle numbers, ascending) whose widened box reaches it
+        const unsigned long long*
+            mate_mask;  // a triangle: which of 4x4x4 cells of its box its plane-mates' boxes reach
         const float4*
             tri_box;  // two a triangle: the corners' minimum and maximum (a prefilter for the plane-mates' test)
         const float4* frames;

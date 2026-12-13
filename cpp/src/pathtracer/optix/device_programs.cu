@@ -68,6 +68,50 @@ namespace {
                x.z <= hi.z + m;
     }
 
+    // One axis of the 4 x 4 x 4 cells of a triangle's box (the host marks the cells by the same rule, with margins).
+    __device__ __forceinline__ int cell_of(float v, float lo, float hi, int cells = 4) {
+        const float ext = hi - lo;
+        if (!(ext > 0.0f)) {
+            return 0;
+        }
+        return min(cells - 1, max(0, static_cast<int>(floorf((v - lo) / ext * static_cast<float>(cells)))));
+    }
+
+    // False where no plane-mate of triangle `tri` can contain x: the cell of x in the triangle's box is not reached by
+    // any mate's (widened) box; the loops over the mates are skipped then, with the result they would have had.
+    __device__ __forceinline__ bool maybe_mate(int tri, float3 x) {
+        const unsigned long long mask = params.scene.mate_mask[tri];
+        if (mask == 0ull) {
+            return false;
+        }
+        const float4 lo = params.scene.tri_box[2 * tri], hi = params.scene.tri_box[2 * tri + 1];
+        const int c = cell_of(x.x, lo.x, hi.x) + 4 * cell_of(x.y, lo.y, hi.y) + 16 * cell_of(x.z, lo.z, hi.z);
+        return (mask >> c) & 1ull;
+    }
+
+    // The plane-mates of triangle `tri` that can contain x: s..e of `list`. A triangle with a long list has a grid of
+    // 16^3 cells over its box, each with the mates whose widened box reaches it; the others have the 4^3 map and the
+    // whole list.
+    __device__ __forceinline__ void mate_range(int tri, float3 x, int& s, int& e, const int*& list) {
+        const int base = params.scene.big_base[tri];
+        if (base >= 0) {
+            const float4 lo = params.scene.tri_box[2 * tri], hi = params.scene.tri_box[2 * tri + 1];
+            const int c =
+                cell_of(x.x, lo.x, hi.x, 16) + 16 * cell_of(x.y, lo.y, hi.y, 16) + 256 * cell_of(x.z, lo.z, hi.z, 16);
+            s = params.scene.cell_off[base + c];
+            e = params.scene.cell_off[base + c + 1];
+            list = params.scene.cell_list;
+            return;
+        }
+        list = params.scene.mates;
+        if (maybe_mate(tri, x)) {
+            s = params.scene.mate_start[tri];
+            e = params.scene.mate_start[tri + 1];
+        } else {
+            s = e = 0;
+        }
+    }
+
     __device__ bool in_triangle(int k, float3 x) {
         const float3 p0 = corner(k, 0), p1 = corner(k, 1), p2 = corner(k, 2);
         const Frame3 f = frame_of(k);
@@ -398,8 +442,11 @@ namespace {
         if (from.past >= 0) {
             // A line that goes on from `past` toward the side it faces meets, at its origin, the surfaces of the plane
             // that face the other way and hold the origin (section 2).
-            for (int s = params.scene.mate_start[from.past]; s < params.scene.mate_start[from.past + 1]; ++s) {
-                const int k = params.scene.mates[s];
+            int s, e;
+            const int* list;
+            mate_range(from.past, o, s, e, list);
+            for (; s < e; ++s) {
+                const int k = list[s];
                 if (!in_box(k, o) || !in_triangle(k, o)) {
                     continue;
                 }
@@ -427,9 +474,11 @@ namespace {
         hit_back = dot(d, normal_m(hit)) > 0.0f;
         // The surfaces of the plane at the point: of those the line meets there, the one met from behind first.
         const float3 x = o + t * d;
-        const int mates_end = params.scene.mate_start[hit + 1];
-        for (int s = params.scene.mate_start[hit]; s < mates_end; ++s) {
-            const int k = params.scene.mates[s];
+        int s, e;
+        const int* list;
+        mate_range(hit, x, s, e, list);
+        for (; s < e; ++s) {
+            const int k = list[s];
             if (!in_box(k, x) || !in_triangle(k, x)) {
                 continue;
             }

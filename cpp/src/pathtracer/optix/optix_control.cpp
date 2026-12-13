@@ -386,6 +386,128 @@ namespace bolt {
             tri_box[2 * i + 1] = make_float4(hi.x, hi.y, hi.z, 0.0f);
         }
         ds.tri_box = im.keep(tri_box, "tri_box");
+        // The plane-mates' map: for each triangle, which of 4 x 4 x 4 cells of its box are reached by the box of any of
+        // its mates, each widened by 2e-4 (1 + the largest coordinate), the margin that covers the device's rounding.
+        std::vector<unsigned long long> mate_mask(n, 0ull);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (mates[i].empty()) {
+                continue;
+            }
+            const double lo[3] = {tri_box[2 * i].x, tri_box[2 * i].y, tri_box[2 * i].z};
+            const double hi[3] = {tri_box[2 * i + 1].x, tri_box[2 * i + 1].y, tri_box[2 * i + 1].z};
+            unsigned long long mask = 0ull;
+            for (int k : mates[i]) {
+                const double mlo[3] = {tri_box[2 * k].x, tri_box[2 * k].y, tri_box[2 * k].z};
+                const double mhi[3] = {tri_box[2 * k + 1].x, tri_box[2 * k + 1].y, tri_box[2 * k + 1].z};
+                double big = 0.0;
+                for (int a = 0; a < 3; ++a) {
+                    big = std::max({big, std::abs(lo[a]), std::abs(hi[a]), std::abs(mlo[a]), std::abs(mhi[a])});
+                }
+                const double margin = 2.0e-4 * (1.0 + big);
+                int c0[3], c1[3];
+                for (int a = 0; a < 3; ++a) {
+                    const double ext = hi[a] - lo[a];
+                    if (!(ext > 0.0)) {
+                        c0[a] = c1[a] = 0;
+                        continue;
+                    }
+                    auto cell = [&](double v) {
+                        return std::min(3, std::max(0, static_cast<int>(std::floor((v - lo[a]) / ext * 4.0))));
+                    };
+                    c0[a] = cell(mlo[a] - margin);
+                    c1[a] = cell(mhi[a] + margin);
+                }
+                for (int z = c0[2]; z <= c1[2]; ++z) {
+                    for (int y = c0[1]; y <= c1[1]; ++y) {
+                        for (int x = c0[0]; x <= c1[0]; ++x) {
+                            mask |= 1ull << (x + 4 * y + 16 * z);
+                        }
+                    }
+                }
+            }
+            mate_mask[i] = mask;
+        }
+        ds.mate_mask = im.keep(mate_mask, "mate_mask");
+        // A triangle with more than 16 plane-mates gets 16 x 16 x 16 cells, each with the mates whose widened box
+        // reaches it.
+        std::vector<int> big_base(n, -1), cell_off, cell_list;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (mates[i].size() <= 16) {
+                continue;
+            }
+            constexpr int G = 16;
+            const double lo[3] = {tri_box[2 * i].x, tri_box[2 * i].y, tri_box[2 * i].z};
+            const double hi[3] = {tri_box[2 * i + 1].x, tri_box[2 * i + 1].y, tri_box[2 * i + 1].z};
+            std::vector<std::vector<int>> cells(static_cast<std::size_t>(G) * G * G);
+            for (int k : mates[i]) {  // ascending
+                const double mlo[3] = {tri_box[2 * k].x, tri_box[2 * k].y, tri_box[2 * k].z};
+                const double mhi[3] = {tri_box[2 * k + 1].x, tri_box[2 * k + 1].y, tri_box[2 * k + 1].z};
+                double big = 0.0;
+                for (int a = 0; a < 3; ++a) {
+                    big = std::max({big, std::abs(lo[a]), std::abs(hi[a]), std::abs(mlo[a]), std::abs(mhi[a])});
+                }
+                const double margin = 2.0e-4 * (1.0 + big);
+                int c0[3], c1[3];
+                for (int a = 0; a < 3; ++a) {
+                    const double ext = hi[a] - lo[a];
+                    if (!(ext > 0.0)) {
+                        c0[a] = c1[a] = 0;
+                        continue;
+                    }
+                    auto cell = [&](double v) {
+                        return std::min(G - 1, std::max(0, static_cast<int>(std::floor((v - lo[a]) / ext * G))));
+                    };
+                    c0[a] = cell(mlo[a] - margin);
+                    c1[a] = cell(mhi[a] + margin);
+                }
+                for (int z = c0[2]; z <= c1[2]; ++z) {
+                    for (int y = c0[1]; y <= c1[1]; ++y) {
+                        for (int x = c0[0]; x <= c1[0]; ++x) {
+                            cells[static_cast<std::size_t>(x + G * y + G * G * z)].push_back(k);
+                        }
+                    }
+                }
+            }
+            big_base[i] = static_cast<int>(cell_off.size());
+            for (const auto& c : cells) {
+                cell_off.push_back(static_cast<int>(cell_list.size()));
+                cell_list.insert(cell_list.end(), c.begin(), c.end());
+            }
+            cell_off.push_back(static_cast<int>(cell_list.size()));
+        }
+        if (cell_off.empty()) {
+            cell_off.push_back(0);
+        }
+        if (cell_list.empty()) {
+            cell_list.push_back(0);
+        }
+        ds.big_base = im.keep(big_base, "big_base");
+        ds.cell_off = im.keep(cell_off, "cell_off");
+        ds.cell_list = im.keep(cell_list, "cell_list");
+        if (std::getenv("BOLT_OPTIX_INFO")) {
+            std::printf(
+                "BIG: %zu triangles with a cell grid, %zu cell offsets, %zu cell entries\n",
+                static_cast<std::size_t>(std::count_if(big_base.begin(), big_base.end(), [](int b) { return b >= 0; })),
+                cell_off.size(), cell_list.size());
+        }
+        if (std::getenv("BOLT_OPTIX_INFO")) {
+            std::size_t with = 0, total = mate_list.size(), cells = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                with += mates[i].empty() ? 0 : 1;
+                cells += static_cast<std::size_t>(__builtin_popcountll(mate_mask[i]));
+            }
+            std::printf(
+                "MATES: %zu triangles of %zu have mates, %zu entries (mean %.1f, longest %zu), mean cells marked %.1f "
+                "of 64\n",
+                with, n, total, with ? static_cast<double>(total) / static_cast<double>(with) : 0.0,
+                [&] {
+                    std::size_t m = 0;
+                    for (auto& v : mates)
+                        m = std::max(m, v.size());
+                    return m;
+                }(),
+                with ? static_cast<double>(cells) / static_cast<double>(with) : 0.0);
+        }
         ds.corners = im.keep(corners, "corners");
         ds.frames = im.keep(frames, "frames");
         ds.normals = im.keep(normals, "normals");
