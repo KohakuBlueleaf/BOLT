@@ -472,6 +472,9 @@ namespace bolt {
         OptixModuleCompileOptions module_options{};
         module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
         module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
+        if (const char* r = std::getenv("BOLT_OPTIX_MAXREG")) {
+            module_options.maxRegisterCount = std::atoi(r);
+        }
         OptixPipelineCompileOptions pipeline_options{};
         pipeline_options.usesMotionBlur = 0;
         pipeline_options.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;

@@ -1312,7 +1312,19 @@ namespace {
         float carried;
     };
 
-    __device__ bool lights_is_piece(const Event& e, int light_piece) {
+    // The end of a line, as the loop of raygen leaves it: what the event after it needs to be built, and the line's
+    // passage.
+    struct LineEnd {
+        int kind;
+        int piece;
+        bool back;
+        float3 point;
+        Passage passage;
+        float3 along;
+        float cut;
+    };
+
+    __device__ bool lights_is_piece(const LineEnd& e, int light_piece) {
         return e.kind == SURFACE && e.passage.sharp == 0 && (!e.back || e.piece == light_piece) && e.piece >= 0 &&
                plane_of(e.piece) == plane_of(light_piece);
     }
@@ -1320,13 +1332,22 @@ namespace {
     // The event at the end of a walk line: books its emission, draws its connections and its direction. False where the
     // path ends here (st.L is then its value); true with `cn` set where the connections' lines and the next line
     // follow.
-    __device__ __noinline__ bool process_event(Ctx& c, PathState& st, const Event& ev, Conn& cn) {
+    __device__ __noinline__ bool process_event(Ctx& c, PathState& st, const LineEnd& le, Conn& cn) {
+        Event ev;
+        if (le.kind == SURFACE) {
+            ev = surface_event(le.piece, le.point, le.back);
+        } else {
+            ev.kind = le.kind;
+        }
+        ev.passage = le.passage;
+        ev.along = le.along;
+        ev.cut = le.cut;
         auto u = [&](int event, std::uint64_t purpose) {
             return kuni(c.stream, c.sample, static_cast<std::uint64_t>(event), purpose);
         };
         const int k = st.k;
         const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
-        // the st.weight a chain of sharp events was stopped with is booked
+        // the weight a chain of sharp events was stopped with is booked
         if (ev.cut > 0.0f) {
             atomicAdd(params.cut, static_cast<double>(ev.cut));
         }
@@ -1507,13 +1528,9 @@ extern "C" __global__ void __raygen__control() {
                                  static_cast<std::uint64_t>(pi);
     Ctx c;
     c.stream = stream;
-    double s0 = 0.0, s1 = 0.0, s2 = 0.0, q0 = 0.0, q1 = 0.0, q2 = 0.0;
     unsigned long long segments = 0;
 
     const DevCamera& cam = params.camera;
-    const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
-    const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
-    const float3 d0 = normalize(cam.forward + xx * cam.right - yy * cam.up);
 
     // ONE loop and ONE trace site for the whole pixel: every iteration traces one segment of one line, whatever the
     // line is (the walk's, the connection to an emitter, the connection to a lamp), and a path that ends starts the
@@ -1523,7 +1540,7 @@ extern "C" __global__ void __raygen__control() {
     enum { PH_WALK = 0, PH_AREA = 1, PH_LAMP = 2 };
     PathState st;
     Conn cn;
-    Event res;
+    LineEnd res;
     int phase = PH_WALK;
     float3 o = make_float3(0, 0, 0), d = make_float3(0, 0, 1);
     Resume from;
@@ -1554,7 +1571,11 @@ extern "C" __global__ void __raygen__control() {
             st.k = 0;
             phase = PH_WALK;
             o = cam.eye;
-            d = d0;
+            {
+                const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
+                const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
+                d = normalize(cam.forward + xx * cam.right - yy * cam.up);
+            }
             from = Resume();
             branch = kuni(c.stream, c.sample, 0, PURPOSE_BRANCH);
             carried = 1.0f;
@@ -1593,9 +1614,10 @@ extern "C" __global__ void __raygen__control() {
             Roulette* rptr = phase == PH_WALK ? &st.roulette : nullptr;
             do {
                 if (i < 0) {
-                    res = Event();
+                    res.kind = SINK;
                     res.passage = pass;
                     res.along = d;
+                    res.cut = 0.0f;
                     done = true;
                     break;
                 }
@@ -1620,7 +1642,6 @@ extern "C" __global__ void __raygen__control() {
                 const float segment = run + t;
                 if (material_of(i).smooth_glass) {
                     if (pass.sharp >= params.sharp_cut) {
-                        res = Event();
                         res.kind = ABSORBED;
                         res.passage = pass;
                         res.cut = carried * maxc(pass.weight);
@@ -1634,9 +1655,9 @@ extern "C" __global__ void __raygen__control() {
                     const GlassBranch b = glass_branch(i, back, d, ub, o + t * d);
                     if (b.dropped) {
                         c.dropped += carried * maxc(pass.weight);
-                        res = Event();
                         res.kind = ABSORBED;
                         res.passage = pass;
+                        res.cut = 0.0f;
                         done = true;
                         break;
                     }
@@ -1644,9 +1665,9 @@ extern "C" __global__ void __raygen__control() {
                     pass.sharp += 1;
                     inside = b.inside;
                     if (ends_by_roulette(rptr, carried, branch, pass, rouletted)) {
-                        res = Event();
                         res.kind = ABSORBED;
                         res.passage = pass;
+                        res.cut = 0.0f;
                         done = true;
                         break;
                     }
@@ -1656,28 +1677,28 @@ extern "C" __global__ void __raygen__control() {
                     run = 0.0f;
                     break;
                 }
-                if (shadow && !is_sharp_triangle(i)) {
-                    // A shadow line ends at the first surface that is not passed: only its piece, side and passage are
-                    // read.
-                    res = Event();
+                if (!is_sharp_triangle(i)) {
+                    // The line ends at this surface: the event is built after the line, from its piece, point and side.
                     res.kind = (back && !two_sided(i)) ? ABSORBED : SURFACE;
                     res.piece = i;
                     res.back = back;
+                    res.point = o + t * d;
                     res.passage = pass;
                     res.along = d;
+                    res.cut = 0.0f;
                     done = true;
                     break;
                 }
                 Event e = surface_event(i, o + t * d, back);
-                if (e.kind != SURFACE || !is_sharp_triangle(i)) {
-                    e.passage = pass;
-                    e.along = d;
-                    res = e;
+                if (e.kind != SURFACE) {
+                    res.kind = e.kind;
+                    res.passage = pass;
+                    res.along = d;
+                    res.cut = 0.0f;
                     done = true;
                     break;
                 }
                 if (pass.sharp >= params.sharp_cut) {
-                    res = Event();
                     res.kind = ABSORBED;
                     res.passage = pass;
                     res.cut = carried * maxc(pass.weight);
@@ -1688,9 +1709,9 @@ extern "C" __global__ void __raygen__control() {
                 pass.weight = pass.weight * e.rho;
                 pass.sharp += 1;
                 if (ends_by_roulette(rptr, carried, branch, pass, rouletted)) {
-                    res = Event();
                     res.kind = ABSORBED;
                     res.passage = pass;
+                    res.cut = 0.0f;
                     done = true;
                     break;
                 }
@@ -1699,9 +1720,9 @@ extern "C" __global__ void __raygen__control() {
                 d = mirror_branch(i, o, e.normal, d, &dropped);
                 if (dropped) {
                     c.dropped += carried * maxc(pass.weight);
-                    res = Event();
                     res.kind = ABSORBED;
                     res.passage = pass;
+                    res.cut = 0.0f;
                     done = true;
                     break;
                 }
@@ -1775,22 +1796,16 @@ extern "C" __global__ void __raygen__control() {
         }
         if (path_ended) {
             const float3 v = st.L;
-            s0 += v.x;
-            s1 += v.y;
-            s2 += v.z;
-            q0 += static_cast<double>(v.x) * v.x;
-            q1 += static_cast<double>(v.y) * v.y;
-            q2 += static_cast<double>(v.z) * v.z;
+            params.sum[3 * pixel] += v.x;
+            params.sum[3 * pixel + 1] += v.y;
+            params.sum[3 * pixel + 2] += v.z;
+            params.sumsq[3 * pixel] += static_cast<double>(v.x) * v.x;
+            params.sumsq[3 * pixel + 1] += static_cast<double>(v.y) * v.y;
+            params.sumsq[3 * pixel + 2] += static_cast<double>(v.z) * v.z;
             ++sample_index;
             new_sample = true;
         }
     }
-    params.sum[3 * pixel] += s0;
-    params.sum[3 * pixel + 1] += s1;
-    params.sum[3 * pixel + 2] += s2;
-    params.sumsq[3 * pixel] += q0;
-    params.sumsq[3 * pixel + 1] += q1;
-    params.sumsq[3 * pixel + 2] += q2;
     atomicAdd(params.segments, segments);
     atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
     if (c.dropped != 0.0) {
