@@ -152,6 +152,9 @@ namespace bolt {
             // The first rays R (arrival weight) whose leaving side holds no patch, and the part whose direction no
             // square holds.
             Real first_rays_no_patch = 0.0, first_rays_no_square = 0.0;
+            // The meetings of a state's own line with its own plane, found by the test at a rounding distance and
+            // excluded.
+            long own_plane_hits = 0;
             // By material * 16 + the lobe's line index (printed under breport).
             std::map<int, LobeAccounts> by_lobe;
             Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,

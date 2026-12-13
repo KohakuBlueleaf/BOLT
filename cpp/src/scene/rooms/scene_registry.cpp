@@ -60,6 +60,7 @@ namespace bolt {
                 {"frosted_slab_clear", scene_frosted_slab_clear},
                 {"frosted_slab_smooth", scene_frosted_slab_smooth},
                 {"frosted_slab_inset", scene_frosted_slab_inset},
+                {"frosted_slab_narrow", scene_frosted_slab_narrow},
                 {"frosted_furnace", scene_frosted_furnace},
                 {"glint_ball", scene_glint_ball},
                 {"mirror_patch", scene_mirror_patch},

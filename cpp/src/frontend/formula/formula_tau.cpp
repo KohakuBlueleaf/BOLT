@@ -121,6 +121,9 @@ namespace bolt {
                 // with no square for the line's direction: R does not need one, the account says how much of it has
                 // none.
                 Real first_rays_no_patch = 0.0, first_rays_no_square = 0.0;
+                // The meetings of a state's line with its own plane that the test found (a rounding artefact:
+                // excluded).
+                long own_plane_hits = 0;
                 Real material_weight = 0.0, material_excess = 0.0, material_shortfall = 0.0, material_loss = 0.0,
                      response_top = 0.0;
                 std::string response_fault;
@@ -1320,8 +1323,22 @@ namespace bolt {
                                 tree.all_hits(q, d, tmax, &hits);
                                 crossings.clear();
                                 for (const auto& [t, j2] : hits) {
+                                    // THE SURFACE THE LINE STARTS ON cannot be met again: a piece is flat, and a line
+                                    // that leaves the plane of its piece never returns to it, nor to a piece of the
+                                    // same plane (another triangle of the face). A body's back is another piece (the
+                                    // facets of a ball are flat pieces: the line inside meets the OTHER facets), so
+                                    // excluding the plane excludes only what is impossible. In single precision the
+                                    // test finds such a piece at a rounding distance (1e-8 and the like), which no
+                                    // threshold of one value for both types separates; it is counted, and not a
+                                    // crossing.
+                                    if (pieces[static_cast<std::size_t>(j2)].plane ==
+                                        pieces[static_cast<std::size_t>(fr.piece)].plane) {
+                                        c.own_plane_hits += t > SELF_HIT ? 1 : 0;
+                                        continue;
+                                    }
                                     if (t <= SELF_HIT) {
-                                        continue;  // the surface the line starts on
+                                        continue;  // another plane's surface at the point the line starts on (a
+                                                   // contact)
                                     }
                                     crossings.push_back(
                                         {t, j2, dot(d, pieces[static_cast<std::size_t>(j2)].frame.m) < 0.0});
@@ -1384,6 +1401,7 @@ namespace bolt {
                 tau.z_lost += c.z_lost;
                 tau.x_to_states += c.x_to_states;
                 tau.x_lost += c.x_lost;
+                tau.own_plane_hits += c.own_plane_hits;
                 tau.first_rays_no_patch += c.first_rays_no_patch;
                 tau.first_rays_no_square += c.first_rays_no_square;
                 tau.unrepresented_no_patch += c.unrepresented_no_patch;

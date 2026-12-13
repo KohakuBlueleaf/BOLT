@@ -140,7 +140,7 @@ namespace bolt {
         // dielectric of the same body) and the gap between the slab and its region (0: the region is the slab's box,
         // its faces the slab's faces).
         Scene frosted_slab_variant(const std::string& name, Colour attenuation, bool frosted, Real gap, int width,
-                                   int height) {
+                                   int height, Real roughness = 0.25) {
             Scene s;
             s.name = name;
             RoomColours c;
@@ -151,7 +151,7 @@ namespace bolt {
             add_room(s, -1.8, 1.8, 2.2, -1.4, 2.6, c, {lamp_at(0.0, 0.5, 0.5, 0.5, 8.0)});
             add_part(s, "red_box", {-0.7, 0.0, -0.7}, {-0.1, 0.7, -0.1}, {0.7, 0.1, 0.08}, "xzXYZ");
             add_ball(s, "green", {0.55, 0.0, -0.6}, 0.35, {0.1, 0.55, 0.15});
-            const int m = frosted ? add_frosted(s, {0.98, 0.98, 0.98}, 1.5, attenuation, 0.25)
+            const int m = frosted ? add_frosted(s, {0.98, 0.98, 0.98}, 1.5, attenuation, roughness)
                                   : add_glass(s, {0.98, 0.98, 0.98}, 1.5, attenuation);
             const Vec3 centre{0.0, 0.55, 0.45}, half{0.9, 0.5, 0.15};
             if (gap > 0.0) {
@@ -190,6 +190,12 @@ namespace bolt {
     Scene scene_frosted_slab_inset(int width, int height) {
         // frosted_slab with the slab 3 cm inside its region on every side: no face of the region is a face of the slab.
         return frosted_slab_variant("frosted_slab_inset", {0.6, 0.2, 0.6}, true, 0.03, width, height);
+    }
+
+    Scene scene_frosted_slab_narrow(int width, int height) {
+        // frosted_slab with roughness 0.05: a lobe narrower than a direction square, every line of the response a first
+        // ray.
+        return frosted_slab_variant("frosted_slab_narrow", {0.6, 0.2, 0.6}, true, 0.0, width, height, 0.05);
     }
 
     Scene scene_frosted_furnace(int width, int height) {

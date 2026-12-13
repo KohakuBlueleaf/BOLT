@@ -434,7 +434,8 @@ namespace bolt {
                         "weight): from inside to leaving states %.3e, lost %.3e; from the in-entries (the wide "
                         "density, the "
                         "rest being R) to leaving states %.3e, lost %.3e; of the material loss: on a side with no "
-                        "patch %.3e, in no square %.3e (arrival weight)\n%s",
+                        "patch %.3e, in no square %.3e (arrival weight); meetings of a state's line with its own plane "
+                        "(a rounding artefact, excluded): %ld\n%s",
                         name.c_str(), entries->in_count(), set->leaving_count(), tau.balance_sweeps, tau.balance_stop,
                         double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                         tau.balance_components_raw, tau.balance_components_unequal,
@@ -451,7 +452,8 @@ namespace bolt {
                         double(tau.rays_mean), double(tau.rays_worst), double(tau.sent_worst),
                         double(tau.first_rays_no_patch), double(tau.first_rays_no_square), double(tau.z_to_states),
                         double(tau.z_lost), double(tau.x_to_states), double(tau.x_lost),
-                        double(tau.unrepresented_no_patch), double(tau.unrepresented_no_square), tau.report.c_str());
+                        double(tau.unrepresented_no_patch), double(tau.unrepresented_no_square), tau.own_plane_hits,
+                        tau.report.c_str());
                     // The material's lobes of this cell: by material and lobe index, per unit of arrival weight.
                     for (const auto& [key, acc] : tau.by_lobe) {
                         const Material& m = scene->materials[static_cast<std::size_t>(key / 16)];

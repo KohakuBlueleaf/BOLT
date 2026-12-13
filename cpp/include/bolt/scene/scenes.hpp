@@ -157,6 +157,9 @@ namespace bolt {
     Scene scene_frosted_slab_clear(int width, int height);
     Scene scene_frosted_slab_smooth(int width, int height);
     Scene scene_frosted_slab_inset(int width, int height);
+    // frosted_slab with roughness 0.05 (a lobe narrower than a direction square: every line of the response a first
+    // ray).
+    Scene scene_frosted_slab_narrow(int width, int height);
 
     // The furnace room with a frosted ball of base colour 0.9.
     Scene scene_frosted_furnace(int width, int height);
