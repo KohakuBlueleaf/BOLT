@@ -37,7 +37,7 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   holds the implementation checks only. `core`, `geometry`, `io`, `material`, `scene` are the shared
   base; `unified` is the boundary type; `frontend/<kind>/` a kind of cell each, producing
   unified cells; `backend/<stage>/` the stages from unified cells to pixels, including
-  nothing of `frontend/`, `scene/`, `material/` or `pathtracer/` (`backend_includes`);
+  nothing of `frontend/`, `scene/`, `material/` or `pathtracer/` (`tools/backend_includes.py` tests it, by hand);
   `pathtracer/` the reference path tracer and its stored reference of a scene: a module beside the front end
   and the back end, belonging to neither.
 - One responsibility a module; a folder holds about a dozen files at most. A file holds one
@@ -67,5 +67,6 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
 
     cmake --build cpp/out/build -j 8 && ctest --test-dir cpp/out/build --output-on-failure
 
-`ctest` runs the implementation checks. A property program is run when its subject changes
+`ctest` runs the implementation checks. `python3 tools/backend_includes.py` keeps the layering rule of the back end
+(its sources include nothing of the front end): run it by hand before a commit that touches `backend/` or `unified/`. A property program is run when its subject changes
 (`cpp/out/build/furnace`, for example) and its numbers are read.
