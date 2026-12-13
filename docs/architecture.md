@@ -60,9 +60,10 @@ Each row is read from the kind's own files; `implementation.md` 5.1 to 5.5 speci
 
 From `../CLAUDE.md` and `../cpp/README.md`:
 
-- A module is `include/bolt/<path>/` and `src/<path>/`, the two trees mirroring each other; checks and
-  programs sit under the same path (`checks/<path>/NAME.cpp`, `apps/<path>/NAME.cpp`), and the module's own
-  build list is `src/<path>/CMakeLists.txt`.
+- A module is `include/bolt/<path>/` and `src/<path>/`, the two trees mirroring each other; programs
+  sit under the same path (`apps/<path>/NAME.cpp`, a program that measures a property of the algorithm in
+  `apps/<path>/properties/`), the implementation checks of the material laws in `checks/material/`, and the module's
+  own build list is `src/<path>/CMakeLists.txt`.
 - `core`, `geometry`, `io`, `material`, `scene` are the shared base; `unified` is the boundary type.
 - `frontend/<kind>/` is a kind of cell each, producing unified cells; a new kind is a new folder, found by
   the build by its folder.

@@ -13,7 +13,7 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   mode, preset or tuning knob. A count a scene or a program takes (bins, squares, lattice
   sizes) is an argument with no hidden default elsewhere.
 - No scaling, clamp or renormalisation that makes a sum come out right. An identity that
-  does not hold is a fault to find; the check fails until it is found.
+  does not hold is a fault to find, and a check or a property that shows it is read until its cause is found.
 - Every real is a `Real` (`core/real.hpp`; the user picks `--dtype=fp64|fp32` at start-up);
   `double` and `float` are written nowhere else. Every threshold that exists because of
   rounding or truncation is a named member of `core/numerics.hpp`, adjustable by
@@ -32,8 +32,9 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   commit (`clang-format -i --style=file FILE...`, or `tools/format.sh` for all of them);
   code is not rewrapped by hand.
 - Layout (`cpp/README.md` has the table): `include/bolt/<path>/` and `src/<path>/` mirror
-  each other, and checks and programs sit under the same path: `checks/<path>/NAME.cpp`,
-  `apps/<path>/NAME.cpp`. `core`, `geometry`, `io`, `material`, `scene` are the shared
+  each other, and programs sit under the same path: `apps/<path>/NAME.cpp` (a program that
+  measures a property of the algorithm sits in `apps/<path>/properties/`); `cpp/checks/<path>/NAME.cpp`
+  holds the implementation checks only. `core`, `geometry`, `io`, `material`, `scene` are the shared
   base; `unified` is the boundary type; `frontend/<kind>/` a kind of cell each, producing
   unified cells; `backend/<stage>/` the stages from unified cells to pixels, including
   nothing of `frontend/`, `scene/`, `material/` or `pathtracer/` (`backend_includes`);
@@ -41,20 +42,30 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   and the back end, belonging to neither.
 - One responsibility a module; a folder holds about a dozen files at most. A file holds one
   scoped thing and its name says what; content that should be separate is not coupled in
-  one file; there is no cap on a file's size. One cell, one check, one program a file.
+  one file; there is no cap on a file's size. One program, one check a file.
   Whoever adds to an area edits that area's build list (`cpp/src/<path>/CMakeLists.txt`)
   only. A header says what a function computes in one to three lines, by the equation's
   name where there is one; reasons and derivations go to `docs/`.
-- A check is a program under `cpp/checks/<path>/` that prints the numbers of its identity
-  and returns non-zero when it fails; it is registered in its area's build list with
-  `bolt_check`.
-  An exact identity (a sum, a ledger, the same thing computed twice) says the bookkeeping is
-  right, never that a stage is right: a stage's evidence is a comparison with an independent
-  truth with its standard error, on the hand-written unified cells as well as on the front
-  end's kinds, and a measurement of each approximation's premise (docs/implementation.md 9).
+- Three natures of verifying content, kept apart. An *implementation check* holds an implementation to a closed form or
+  a quadrature (a material law: its energy, its reciprocity, its sampling density against the integral; an
+  error-statistics algorithm against a known distribution): it is a program under `cpp/checks/<path>/` that prints the
+  numbers of its identity and returns non-zero when it fails, registered in its area's build list with `bolt_check`, and
+  it runs under `ctest`. A *property check* measures and prints a property that holds for every scene of a class (a
+  furnace, an invariance under rotation, translation or scale, a ledger, a reciprocity, a convergence to a closed form as
+  a parameter refines): it is a program under `apps/<path>/properties/`, registered with `bolt_property` (built for double precision only), that prints its
+  numbers, ends with status 0 when it ran and is not a test. A *toy experiment* is a small constructed scene with a
+  closed-form expectation, kept in the scene module's `toy/` folder with its expected values and printed by `read_scene`
+  and `read_bench`. A property check and a toy experiment are read as numbers: neither is a gate nor a judgement of
+  correctness. There is no unit test of a cell, of a helper or of an earlier design's internal: such a test goes when the
+  design it was written for changes. An exact identity (a sum, a ledger, the same thing computed twice) says the
+  bookkeeping is right, never that a stage is right: a stage's evidence is a comparison with an independent truth with its
+  standard error and a measurement of each approximation's premise (docs/implementation.md 9).
 - A commit's subject is "Area: what changed" in sentence case. No machine names, local
   paths, credentials or names of people in tracked files.
 
 ## Checks before a commit
 
     cmake --build cpp/out/build -j 8 && ctest --test-dir cpp/out/build --output-on-failure
+
+`ctest` runs the implementation checks. A property program is run when its subject changes
+(`cpp/out/build/furnace`, for example) and its numbers are read.

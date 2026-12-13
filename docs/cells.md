@@ -47,14 +47,14 @@ source and no ability. Its files:
 | --- | --- |
 | `cpp/include/bolt/frontend/table/table_cell.hpp` | the class `TableCell`: made `from_triplets` (the operator as `T[out, in]` on the cell's own entries) or `from_kernel` (a density per measure of two entries), and `unified()` |
 | `cpp/src/frontend/table/table_cell.cpp` | 231 lines: `make_state` takes the region's placement and geometry from `region_cell` and declares `Gives::FIELD_ONLY` with its premise; `express(entries)` re-expresses the table on whatever entries the assembly gives (by area, so that a column's sum is the table's own); `unified()` hands over the cell with `callbacks.express` set |
-| `cpp/src/frontend/table/CMakeLists.txt` | the module (`bolt_module`), its checks (`bolt_check`) and its program (`bolt_app`) |
-| `cpp/checks/frontend/table/table_cells.cpp`, `table_room.cpp` | the identities of the kind (the second puts it in a room through the whole chain) |
+| `cpp/src/frontend/table/CMakeLists.txt` | the module (`bolt_module`) and its program (`bolt_app`) |
 | `cpp/apps/frontend/table/render_table.cpp` | the program that renders the hand-made room with its floor replaced by a table |
 
 To write a new kind: copy this folder's shape (a header, one or two sources, a build list), choose what the
-kind gives, make its unified cell, check it with `legal()` (`unified/legal.hpp`), and add a check that holds it against
-an independent truth (`../CLAUDE.md`: an exact identity says the bookkeeping is right, never that a stage is
-right). The build finds a new folder under `src/frontend/` by itself (`cpp/CMakeLists.txt` globs
+kind gives, make its unified cell, check it with `legal()` (`unified/legal.hpp`), and add a program that shows its pictures against
+an independent truth (a property program under `apps/frontend/<kind>/properties/` if it states a property of the kind:
+`../CLAUDE.md` names the three natures of verifying content, and an exact identity says the bookkeeping is right, never
+that a stage is right). The build finds a new folder under `src/frontend/` by itself (`cpp/CMakeLists.txt` globs
 `src/frontend/*/CMakeLists.txt`); no line is added to a list of areas.
 
 ## How a scene names a kind
@@ -64,5 +64,5 @@ makes the cells of a scene: one cell of the triangle kind for each region (the f
 the region's content, the line-built form otherwise; the key `kind=lines` of `read_scene` asks for the
 line-built form for every region), a region's medium (`scene.media`) filling its cell, and the empty space's
 cell with the scene's lamps without geometry and its sky. The analytic, emitter and table kinds are made in code
-from a region and their own parameters (the programs `render_analytic`, `render_emitter`, `render_table` and
-the checks of those folders do it); a scene file does not select them.
+from a region and their own parameters (the programs `render_analytic`, `render_emitter`, `render_table` do
+it); a scene file does not select them.

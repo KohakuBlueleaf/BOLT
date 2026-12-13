@@ -143,7 +143,7 @@ What the tree holds, as it stands:
 - Both real types are built from the same source: every program is built for double precision
   (`fp64`) and single precision (`fp32`), and the user picks one at start-up.
 - `cpp/src/pathtracer/` holds the reference path tracer and its stored reference of a scene: the
-  reference that several programs and checks hold the new chain against.
+  reference that several programs hold the new chain against.
 
 The first version is a clear, workable rendering and its mathematical meaning, not the lowest error: the
 pictures are within a few percent of the reference on simple scenes and visibly off on some (a scene's mean

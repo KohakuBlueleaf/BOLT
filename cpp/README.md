@@ -31,11 +31,12 @@ against. Nothing in `src/` or `include/` outside `pathtracer/` includes it, and 
 chain links it. What uses it, from outside `pathtracer/`:
 
 - the programs `reference_variants` and `ray_form_truth` (area `backend/carry`) and `fog_kind`
-  (area `frontend/medium`), and the checks `carry`, `unified_kind` and `medium_room`: they take
-  their pictures and tallies from the path tracer (`pathtracer/control.hpp`, `world.hpp`,
-  `estimator.hpp`) and from the stored reference of a scene (`particles.hpp`,
-  `reference_scene.hpp`, `reference_store.hpp`);
-- the check `numerics` (`checks/core/numerics.cpp`) names files of `pathtracer/` by path.
+  (area `frontend/medium`): they take their pictures and tallies from the path tracer
+  (`pathtracer/control.hpp`, `world.hpp`, `estimator.hpp`) and from the stored reference of a scene
+  (`particles.hpp`, `reference_scene.hpp`, `reference_store.hpp`).
+
+The property programs of the reference path tracer (a furnace, an invariance, the particles' ledger, a medium's
+furnace; `apps/pathtracer/properties/`) are in "Property programs" below.
 
 ### Folders
 
@@ -73,8 +74,9 @@ line says what the folder holds, from its headers.
 | `apps/common` | what the programs share: the launcher (`--dtype`); the reader of the arguments (`arguments.hpp`: the order of a command line, and every argument a program does not take refused); the read programs' keys (`read_keys.hpp`: the key table, the parsing and the refusals) and frame (`read_frame.hpp`: the scene cut into cells, solved once, the read's inputs and options); the toy scenes' expected lines (`toy_expected.hpp`); the stage log (`progress.hpp`); the `cam=` key (`camera_key.hpp`) |
 
 A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
-module, one a stage, `checks/<path>/` its checks, one program an identity (`checks/common/` and
-`apps/common/` hold what several share); `cmake/bolt.cmake` the build functions; `configs/` at
+module, one a stage, and `apps/<path>/properties/` its property programs (below); `apps/common/` holds what several
+programs share (their scenes included); `checks/material/` holds the implementation checks of the material laws
+(`checks/backend/` is the back end's, until its own cut); `cmake/bolt.cmake` the build functions; `configs/` at
 the repository root an example of a numerics file.
 
 Where things go: a new kind of cell is a folder `frontend/<kind>/` (it produces unified cells; the
@@ -132,6 +134,37 @@ keys of `apps/common/read_keys.hpp` (below). The last column marks the programs 
 | `reference_store` | `pathtracer` | makes the reference of a scene once: the cell-free particles' crossings of every region face, written to a store that the other programs read | `SCENE OUT [particles=N] [batches=B] [first=F] [key=value ...]` | |
 <!-- END programs -->
 
+## Property programs and implementation checks
+
+Verifying content is of three natures, kept apart (`../CLAUDE.md`): implementation checks, property checks and toy
+experiments. A **property check** is a program under `apps/<path>/properties/` that measures and prints a property that
+holds for every scene of a class and ends with status 0 when it ran: it is read as numbers, it is not a test and not in
+`ctest`. (A **toy experiment**, a small scene with a closed-form expectation, is a scene of `src/scene/toy/`: see "The
+scenes".) The property programs (built for double precision only, as `bolt_property` in the build list, with no launcher):
+
+| program | area | the property it measures |
+| --- | --- | --- |
+| `furnace` | `pathtracer/properties` | the furnace: a room whose every surface emits Le and reflects rho gives Le (1 - rho^N) / (1 - rho) at every pixel of the control and of the traced estimator, and by next-event estimation within noise |
+| `invariance` | `pathtracer/properties` | a scene scaled by 10, turned by 37 degrees and shifted gives the same traced and control picture with the same keyed numbers |
+| `direct_forms` | `pathtracer/properties` | next-event estimation and the walk's own form of the direct light are one integral, on every scene |
+| `environment` | `pathtracer/properties` | the sky furnace: every pixel lies in [L (1 - rho^N), L]; the environment's particles' ledger |
+| `medium` | `pathtracer/properties` | the furnace with a block of medium inside is exact; the particles' ledger on fog |
+| `glass_control` | `pathtracer/properties` | a clear glass ball or an attenuating slab in a furnace shows F + (1 - F) c at every pixel; the three forms of the direct light agree |
+| `frosted_control` | `pathtracer/properties` | the frosted dielectric in a furnace tends to the smooth law as the roughness falls and loses only what the microfacets shadow |
+| `rough_control` | `pathtracer/properties` | a ball of the metallic-roughness law in a furnace shows the law's directional albedo (the quadrature of `include/bolt/material/rough_quadrature.hpp`) |
+| `shading_control` | `pathtracer/properties` | smooth-shaded balls in a furnace: a Lambert ball shows rho (1 + cos tau) / 2, a mirror ball k |
+| `particles_ledger`, `particles_ledger_glass`, `particles_ledger_rough` | `pathtracer/properties` | the light particles' ledger closes (emitted = absorbed + sink + cut, and per region), on the diffuse and mirror scenes, the glass scenes, the metallic-roughness scenes (`ledger_scene.hpp`: the three could be one program) |
+| `particles_laws` | `pathtracer/properties` | the flux across a face counted by the particles equals the adjoint estimate of the path tracer, law by law |
+| `ownership` | `frontend/triangles/properties` | on every scene, plain and moved by a scale and a rigid motion, the pieces of a triangle sum to its area and every point has one owner |
+| `solid_angle` | `frontend/triangles/properties` | next-event points uniform in the solid angle of a triangle: the mean of cos x solid angle is the projected solid angle by its closed form |
+| `unified_convergence` | `frontend/handmade/properties` | the field part of a hand-written diffuse slab built with 18 to 15488 lines converges as the lines grow |
+
+The files print their numbers in their own form (some still end a line with `ok` or `FAIL`: the word is a mark of the
+measurement, not an exit status). An **implementation check** holds an implementation to a closed form or a quadrature, and
+is a program under `checks/<path>/` registered with `bolt_check` and run by `ctest`: the material laws (`medium_law`,
+`rough_law`, `glass_law`, `frosted_law`, `opacity_law`, `clearcoat_law`, `shading_law`, `normal_map_law`, in
+`checks/material/`: reciprocity, energy and the sampling density against quadrature).
+
 ## Build and run
 
 What is needed: Linux, a C++20 compiler with OpenMP, CMake 3.22 or newer, and nothing else (the
@@ -142,7 +175,7 @@ code uses the standard library and OpenMP only; `cpp/CMakeLists.txt` requires Op
     cmake --build cpp/out/build -j 8
     ctest --test-dir cpp/out/build
 
-The first two lines build every library, program and check; `ctest` runs the checks. A single
+The first two lines build every library, program and check; `ctest` runs the implementation checks. A single
 program is built with its target, for example `cmake --build cpp/out/build --target read_scene`.
 The programs are in the build folder, `cpp/out/build/`. On 8 cores the target `read_scene` (with the libraries it
 needs, for both real types) builds in about 3 minutes and the whole tree in about 7 minutes, with no error and no

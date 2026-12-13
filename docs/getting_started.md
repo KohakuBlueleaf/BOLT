@@ -14,7 +14,8 @@ From the root of a clone:
     cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release
     cmake --build cpp/out/build -j 8
 
-builds every library, program and check; `ctest --test-dir cpp/out/build` runs the checks. One
+builds every library, program and check; `ctest --test-dir cpp/out/build` runs the implementation checks (the
+material laws against quadrature and closed forms). One
 program is built with its target, for example `cmake --build cpp/out/build --target read_scene`
 (which builds the libraries it needs for both real types). The programs are in the build folder,
 `cpp/out/build/`. `cpp/out/` is not tracked.
