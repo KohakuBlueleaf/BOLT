@@ -27,9 +27,55 @@ namespace bolt {
         //                    at the balance of truncation and rounding errors.
         //   smallest_normal: DERIVED the smallest normal number of the type: it keeps a divisor
         //                    off 0.
-        //   grid:            DERIVED 2 sqrt(2 sqrt(eps)): twice the least width its own comment
-        //                    demands (see plane_group_grid).
-        enum class Single { same, root, multiple, cube_root, smallest_normal, grid };
+        //   plane_distance:  DERIVED the rounding bound of the distance of a point from a triangle's
+        //                    plane, relative to the scene's largest coordinate (plane_distance_bound).
+        //   parallel_normals: DERIVED the rounding bound of 1 - |m . m'| of two normals of one plane
+        //                    (parallel_normals_bound).
+        //   grid:            DERIVED 2 sqrt(2 t), t the value of parallel_normals: twice the least
+        //                    width its own comment demands (see plane_group_grid).
+        enum class Single { same, root, multiple, cube_root, smallest_normal, plane_distance, parallel_normals, grid };
+
+        // gamma_m = m u / (1 - m u), u = eps / 2 the unit roundoff of the type: a quantity made of m
+        // operations, each rounded to nearest, has a relative error of at most gamma_m (Higham,
+        // Accuracy and Stability of Numerical Algorithms, 2nd ed., 3.1).
+        double gamma(double m, double eps) {
+            const double mu = m * eps / 2.0;
+            return mu / (1.0 - mu);
+        }
+
+        // The conditioning allowed to a triangle's normal: the normal is c / |c|, c = e1 x e2 of two
+        // edges, and the error of c (of the size of gamma |e1| |e2|) is divided by |c| = |e1| |e2| sin(t):
+        // it is amplified by 1 / sin(t), t the angle between the edges. 8 is 1 / sin(7.2 degrees): a
+        // triangle whose smallest angle is above 7.2 degrees has its plane to within the bound; a
+        // thinner one may have a distance above it and then is a plane of its own (never merged).
+        constexpr double NORMAL_CONDITIONING = 8.0;
+
+        // The error of a triangle's unit normal, in norm, for conditioning k: the cross product (each
+        // component two products and one subtraction, gamma_3, three components: sqrt(3) gamma_3), the
+        // squared length (three products, two sums), its root and the division (gamma_7 in all):
+        // k (sqrt(3) gamma_3 + gamma_7) <= k gamma_13.
+        double normal_error(double eps) {
+            return NORMAL_CONDITIONING * gamma(13, eps);
+        }
+
+        // plane_group_distance, relative to the scene's largest |coordinate| (size): a vertex p of a
+        // triangle against the plane through the first vertex o of another, d = (p - o) . m. The
+        // computed d differs from the exact one by at most |p - o| (normal_error + gamma_3 for the dot
+        // product + gamma_1 for p - o) <= |p - o| NORMAL_CONDITIONING gamma_17, and |p - o| is at most
+        // the diagonal of the cube of side 2 size, 2 sqrt(3) size. (The vertices are also rounded to
+        // the type when they were given: sqrt(3) u size each, 1 % of this bound.)
+        double plane_distance_bound(double eps) {
+            return NORMAL_CONDITIONING * gamma(17, eps) * 2.0 * std::sqrt(3.0);
+        }
+
+        // plane_group_normal: 1 - |m . m'| for the unit normals of two triangles of one plane. The dot
+        // product of two unit vectors has an error of at most gamma_3; each normal is off its exact
+        // direction by an angle of at most a = normal_error, so the angle between the two is at most 2 a
+        // and 1 - cos is at most (2 a)^2 / 2 = 2 a^2: 3 u at the leading term, 4e-4 of it more.
+        double parallel_normals_bound(double eps) {
+            const double a = normal_error(eps);
+            return gamma(3, eps) + 2.0 * a * a;
+        }
 
         struct Entry {
             const char* name;
@@ -55,8 +101,12 @@ namespace bolt {
                     return static_cast<Real>(e.value * std::cbrt(eps / eps64));
                 case Single::smallest_normal:
                     return static_cast<Real>(std::numeric_limits<float>::min());
+                case Single::plane_distance:
+                    return static_cast<Real>(plane_distance_bound(eps));
+                case Single::parallel_normals:
+                    return static_cast<Real>(parallel_normals_bound(eps));
                 case Single::grid:
-                    return static_cast<Real>(2.0 * std::sqrt(2.0 * std::sqrt(eps)));
+                    return static_cast<Real>(2.0 * std::sqrt(2.0 * parallel_normals_bound(eps)));
                 case Single::same:
                     break;
             }
@@ -90,8 +140,8 @@ namespace bolt {
             {"piece_tree_pad", &Numerics::piece_tree_pad, 1e-9, Single::root},
             {"control_cull_pad", &Numerics::control_cull_pad, 1e-9, Single::root},
             {"owner_face_plane", &Numerics::owner_face_plane, 1e-12, Single::root},
-            {"plane_group_distance", &Numerics::plane_group_distance, 1e-12, Single::root},
-            {"plane_group_normal", &Numerics::plane_group_normal, 1e-12, Single::root},
+            {"plane_group_distance", &Numerics::plane_group_distance, 1e-12, Single::plane_distance},
+            {"plane_group_normal", &Numerics::plane_group_normal, 1e-12, Single::parallel_normals},
             {"plane_group_grid", &Numerics::plane_group_grid, 1e-4, Single::grid},
             {"surface_twice_overlap", &Numerics::surface_twice_overlap, 1e-12, Single::root},
             {"owned_sliver", &Numerics::owned_sliver, 1e-14, Single::multiple},

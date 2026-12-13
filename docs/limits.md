@@ -82,8 +82,9 @@ Each of these is a refusal the code makes where it is met.
   thresholds that guard rounding are formulas of the type's epsilon (`cpp/src/core/numerics.cpp`; `configs/numerics_fp32.txt`
   is them as a file). They are not tuned for a scene: a scene whose cutting or ownership check is refused at single precision
   is reported as refused, and nothing moves to double precision by itself (double precision is the research type, built only
-  with `-DBOLT_RESEARCH_FP64=ON` and run with `--dtype=fp64`). The thresholds are a stated rule (the square root of epsilon for the
-  tolerances of geometric tests), not a derivation: the scenes `two_lamps`, `two_boxes`, `blog_spheres`, `slit`, `blog_bleed`
+  with `-DBOLT_RESEARCH_FP64=ON` and run with `--dtype=fp64`). The plane-grouping tolerances (two surfaces in one plane) are the rounding bounds of the quantities they test
+  (`cpp/src/core/numerics.cpp`); the other thresholds that guard rounding are a stated convention (the square root of epsilon for
+  the tolerances of geometric tests), supported only by the scenes that run with them: the scenes `two_lamps`, `two_boxes`, `blog_spheres`, `slit`, `blog_bleed`
   and `blog_nextroom` run to the end with them at 160 x 90 (tag main-664, 240 x 135, with the example file of that tag, the
   same values: the seven scenes tried render, `room` in 4 s, `cell_instances` in 182 s; the mean agrees with double precision within 0.4 % in the scenes compared
   (`cell_turned` -0.2 %, `cell_instances` -0.3 %), except `blog_bleed`, 2 % darker than in double precision; the cause is not
