@@ -226,7 +226,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `read` | `lookup` | lookup \| lines: the read |
 | `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
 | `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
-| `gather` | `raster` | raster \| lines \| rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
+| `gather` | `rank` (`raster` with `read=lines`) | raster \| lines \| rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
 | `gform` | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
 | `gdetect` | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
 | `gm` | `2` | the form lines: gm x gm regular lines inside a cut node |
@@ -239,12 +239,12 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `edge` | `1` | 0 \| 1: the reader's edge handling of the patches |
 | `recon` | `1` | the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison) |
 | `lat` | `1` | lines a pixel side: N x N regular lines a pixel (read=lookup) |
-| `reps` | `4` | repetitions of the parts made by lines with a random number (read=lookup) |
+| `reps` | `1` (`4` with `read=lines`) | repetitions of the parts made by lines with a random number (read=lookup) |
 | `cammap` | `raster` | raster \| lines: the realisation of the camera's map (read=lookup) |
 | `arrangement` | `0` | 1: SCENE is a hand-written arrangement (room_product, room_field_only, ...) |
 | `compare` | `0` | 1: also the camera's map by lines and the identity against it (read=lookup) |
 | `e` | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
-| `g` | `4` | the lines read's lattice at an event |
+| `g` | `8` (`4` with `read=lines`) | the lines read's lattice at an event |
 | `gd` | `4` | the lattice of points a source |
 | `samples` | `16` | samples a pixel (read=lines) |
 | `kind` | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |

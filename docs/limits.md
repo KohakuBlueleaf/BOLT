@@ -64,29 +64,55 @@ Each of these is a refusal the code makes where it is met.
   partial coverage, an emitter, a texture, a normal map or the back of a one-sided surface
   (`cpp/src/frontend/formula/formula_certificate.hpp`, the reasons listed there). The scenes `cert_mixed`, `cert_sheet`,
   `cert_zero` and `cert_close` hold one class each.
-- **Pictures against the reference** (the tool's table of `tools/results_table.py`, picture `read_scene` at its
-  defaults at 480 x 270 against the path-traced reference at 960 x 540; the run of tag main-651). Mean against the
-  reference, block error: `slit` 1.096, 12.6 %; `reading_room` 1.099, 12.6 %; `blog_phen_mixed` 0.941, 6.6 %;
-  `arcade` 0.960, 6.2 %; `blog_spheres` 0.958, 4.6 %; `blog_ladder` 0.965, 4.4 %; `workshop` 0.990, 8.1 %;
-  `frosted_row` 0.992, 7.3 %; the scenes of simple diffuse content (`room`, `steps`, `two_boxes`, `two_lamps`, `big_lamp`,
-  `small_lamp`, `enclosure`) are within 1 % in the mean and 2.2 % in block error at most. `slit` is about 10 % too bright.
-- **The toy scenes against their closed forms** (tag main-651). `toy_two_sheets_mirror` (the lamp's image seen through
-  two sheets twice): the default read gives 0.0387 for the coefficient whose closed form is 0.1485, 74 % too low.
+- **Pictures against the reference** (`read_scene` at its defaults at 480 x 270 against the path-traced reference at
+  960 x 540; the run of tag main-664). Mean against the reference, block error: `reading_room` 1.110, 13 %; `slit` 1.088,
+  10 %; `blog_phen_mixed` 0.940, 7 %; `frosted_row` 1.004, 7 %; `workshop` 0.980, 6 %; `arcade` 0.980, 5 %; `blog_spheres`
+  0.973, 3 %; `blog_ladder` 0.979, 3 %; the scenes of simple diffuse content (`room`, `steps`, `two_boxes`, `two_lamps`,
+  `big_lamp`, `small_lamp`, `enclosure`) are within 0.4 % in the mean and 1 % in block error. `slit` and `reading_room` are
+  about 10 % too bright with either gather of the read: the cause is not in the gather and is not located.
+- **The solved light against particles** (`solve_truth`, the total flux leaving the cells' faces, the model over light
+  particles; tag main-664). Within 1 % in the scenes tried except: `arcade` 0.973; `toy_two_sheets` 0.970 and
+  `toy_two_sheets_mirror` 0.965; `toy_occluders_small_lamp` 0.984; `mat_glass_solid` 0.988.
+- **The toy scenes against their closed forms** (tag main-664). `toy_two_sheets_mirror` (the lamp's image seen through
+  two sheets twice): the default read gives 0.204 for the coefficient whose closed form is 0.1485 (`push=0`: 0.175): the
+  few lines that meet the mirrored lamp make one run's value unsteady, and it is not a converged value.
 - **Sources as rays.** `sources=rays` (the comparison setting, every source carried as rays) does not finish on
   `big_lamp` within 2400 s (main-651), and on `slit` it ends out of memory at the lamp end under a 25 GB limit.
 - **Single precision.** `--dtype=fp32` with the written defaults refuses `room` at the ownership check ("triangles 11 and
-  14 lie in one plane, face the same way and overlap": the thresholds of a type are one written default each); with the example numerics file
-  (`../configs/numerics_fp32.txt`) `room`, `toy_uniform`, `blog_mirror`, `cell_turned` and `blog_phen_spheres` render
-  (logs of the run of main-651, `room` in 5 s, `blog_phen_spheres` in 118 s at 240 x 135), and `cell_instances` ends
-  after 1123 s at that size.
+  14 lie in one plane, face the same way and overlap": the thresholds of a type are one written default each); with the
+  example numerics file (`../configs/numerics_fp32.txt`) the seven scenes tried render (tag main-664, 240 x 135: `room` in
+  4 s, `cell_instances` in 182 s). `room`, `toy_uniform` and `blog_mirror` agree with double precision in the mean;
+  `cell_turned` and `cell_instances` are 4 % darker and `blog_bleed` 2 % darker than in double precision. The cause is not
+  located.
 - **Reproducibility.** The programs are not bit-reproducible from run to run: parallel sums are added in the threads'
   order, so two runs of one program differ by about 1e-16 relative in a picture (the mean of `room` at 96 x 54 differs in
   its last digits). A comparison is within that, never bit for bit.
 
 ## The read-out
 
-Two gathers exist for the camera's field part, `gather=raster` (the frame's fixed lattice of directions) and
-`gather=rank` (a rank-1 lattice shifted per event). This section is written when the first version's read is chosen.
+The read of the first version is a baseline that looks acceptable, not the read with the lowest error; its research
+continues apart from the first version.
+
+- **The default.** At a camera's event the field part is gathered along `g x g` directions of a rank-1 lattice that is
+  shifted for each event (`gather=rank g=8 reps=1`, 64 directions): no direction is the same for two pixels, so the set of
+  directions leaves no outline in the picture. Nothing is filtered across pixels.
+- **What it leaves.** Grain, pixel by pixel, with no low-frequency pattern under it. At a low resolution it shows as single
+  bright pixels on textured walls (`workshop` at 480 x 270). `g=16` lowers it at four times the read's line segments
+  (`workshop` at 480 x 270: 293 segments a pixel with `g=8`, 1165 with `g=16`); of the scenes tried only `blog_mirror`'s
+  block error moves with it (1.9 % to 1.4 %).
+- **The earlier default** (`gather=raster reps=4`, one fixed lattice of directions for the frame) is kept for comparison.
+  It shows the outline of its directions: slanted polygons of light and dark across the walls of `workshop`, arcs on the
+  back wall of `blog_bleed`, rectangles inside the box of `enclosure`. On the same build the mean is the same and the
+  block error is higher than the default's in each of the six scenes compared (`enclosure` 1.9 % against 0.5 %,
+  `contact_plate` 1.9 % against 0.5 %, `blog_bleed` 2.8 % against 1.8 %, `blog_mirror` 2.4 % against 1.9 %).
+- **Its cost.** At 1920 x 1080 the default read traces about 190 to 300 line segments a pixel in the simple scenes
+  (`workshop` 294, `arcade` 647), beside the frame's own segments, which do not depend on the picture's size
+  (`workshop`: 78 million, 37.5 a pixel at that size). The reference path tracer has no roulette: it cuts a walk at the
+  N-th event, N the least with (largest albedo)^N <= 1e-9, and takes the direct light at every vertex; it traces 220 to
+  350 segments a pixel a sample in the four scenes counted (`workshop` 288, `blog_mirror` 348). One sample of it is
+  therefore not the cost of a path of one or two bounces.
+- **What it does not repair.** The scenes that are too bright or too dark in the mean (above) are so with either gather.
+  The grain where glass touches a surface, and the unsteady value where few lines meet a small mirrored lamp, remain.
 
 ## The implementation
 
