@@ -47,9 +47,6 @@ namespace bolt {
         Real cut = 0.0;
     };
 
-    // The keyed numbers the roulette draws (a value of the space of core/keyed.hpp's Purpose).
-    constexpr std::uint64_t PURPOSE_ROULETTE = 11;
-
     // The random numbers a glTF surface draws a direction with: the technique and the
     // direction (docs/implementation.md 13.1).
     struct ScatterKey {

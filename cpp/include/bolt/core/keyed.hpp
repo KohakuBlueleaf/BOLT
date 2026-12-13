@@ -48,6 +48,8 @@ namespace bolt {
         // The offset of a pencil's lattice along its two coordinates (docs/implementation.md 7.2).
         PURPOSE_PENCIL_SHIFT_A = 9,
         PURPOSE_PENCIL_SHIFT_B = 10,
+        // Whether the reference path continues after an event.
+        PURPOSE_ROULETTE = 11,
     };
 
 }  // namespace bolt
