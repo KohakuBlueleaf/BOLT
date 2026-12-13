@@ -44,6 +44,21 @@ writes the same batch files (and `BASE_roulette.txt`), so `read_combine` adds th
 scene it does not read (a medium, a transmitting surface other than the smooth dielectric, more than 8 lamps without
 geometry). The device module is found at the path the build compiled in, or at `BOLT_OPTIX_PTX_FILE`.
 
+The device programs are built as five modules (variants), each holding a set of features of a scene: the law (smooth-shaded
+normals, the rough laws, the clear coat), textures, sharp events (mirrors, smooth dielectrics), partial coverage, lamps
+without geometry, plane-mates. The host reads the features from the scene and loads the first variant that holds them (it
+prints which); the variants and what they hold are listed in `cpp/src/pathtracer/optix/CMakeLists.txt`, and the design is
+at the head of `device_programs.cu`. A picture is the same in every variant that holds the scene's features (bit for bit).
+The rate, in segments a second on one RTX 3090 (steady launches, N = 3), at 960 x 540 and at 1920 x 1080:
+
+| variant | holds | scenes | 960 x 540 | 1920 x 1080 |
+| --- | --- | --- | --- | --- |
+| 0 | none | `enclosure`, `big_lamp`, `slit`, `small_lamp`, `three_rooms`, `two_boxes`, `two_lamps` | 1.4e9 to 1.7e9 | 1.3e9 to 1.7e9 |
+| 32 | plane-mates | `steps`, the dining room's two views | 1.0e9 to 1.3e9 | 1.0e9 to 1.2e9 |
+| 33 | law, plane-mates | `blog_bleed`, `blog_ladder`, `blog_nextroom` | 4.9e8 to 5.0e8 | 4.4e8 to 4.6e8 |
+| 37 | law, sharp events, plane-mates | `blog_mirror`, `blog_spheres` | 3.7e8 to 4.6e8 | 3.4e8 to 4.2e8 |
+| 63 | all | `workshop`, `reading_room`, `arcade` | 1.9e8 | 1.7e8 to 1.9e8 |
+
 The property programs of the reference path tracer (a furnace, an invariance, the particles' ledger, a medium's
 furnace; `apps/pathtracer/properties/`) are in "Property programs" below.
 

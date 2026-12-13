@@ -116,7 +116,17 @@ continues apart from the first version.
 
 ## The implementation
 
-- **CPU only.** The C++ has no GPU code; the renderer for GPUs is a separate repository.
+- **CPU only, but for one optional module.** The C++ has no GPU code except the OptiX realisation of the reference path
+  tracer (`cpp/src/pathtracer/optix`, `BOLT_WITH_OPTIX`, off by default); the renderer for GPUs is a separate repository.
+- **The OptiX realisation.** It refuses a medium, a transmitting surface other than the smooth dielectric, and more than 8
+  lamps without geometry. Its rate on one RTX 3090 (segments a second, 960 x 540) is 1.4e9 to 1.7e9 in the scenes of the
+  lean variant (no law, no sharp events, no coverage), 1.0e9 to 1.3e9 with plane-mates, 4.9e8 to 5.0e8 with the law
+  (`blog_bleed`), 3.7e8 to 4.6e8 with sharp events (`blog_spheres`, `blog_mirror`) and 1.9e8 in `workshop`,
+  `reading_room` and `arcade` (the table is in `cpp/README.md`). Two ways to raise the rate of the general body are known
+  and not taken: lines of different length brought together by a continuation queue (a body that follows each line in a
+  loop of its own ran 1.1 to 3 times slower on the scenes with glass, mirrors and coverage, because the lanes of a warp wait
+  for the longest line), and the path state of the one-segment body held as scalars instead of structs (the body spends
+  about 180 local-memory thread operations a ray on it in `blog_spheres`).
 - **Speed.** Every stage has one realisation, the plainest that is exact or converges to the exact value; speed is
   whatever that costs. The first version is judged by its pictures and counts (`results.md`), not by time. A
   `read_scene room 160 90` takes about 40 seconds in double precision on 8 cores; the larger scenes take many minutes.
@@ -130,5 +140,5 @@ continues apart from the first version.
 ## Directions
 
 The directions that follow are the ones the list above names: the missing materials and media, the glass cut, sharing
-operators between cells, the numerics table's remaining literals, the choice and the text of the read-out, and the GPU
-renderer built on this algorithm.
+operators between cells, the numerics table's remaining literals, the choice and the text of the read-out, the two
+speed-ups of the OptiX realisation's general body, and the GPU renderer built on this algorithm.
