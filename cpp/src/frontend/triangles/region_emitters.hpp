@@ -97,8 +97,9 @@ namespace bolt {
 
             // A LOWER bound, per unit solid angle at x (the cell's frame), of the density with which the source's
             // `toward(x, u)` proposes a point: share_k / omega_k(x) of the emitter k it draws, the least over the
-            // emitters that x is strictly in front of (the others are drawn with no point: they emit nothing toward
-            // x, Source::toward_complete's note). 0 where it is not proved: x not finite, an emitter that x is in
+            // emitters that x is strictly in front of: an emitter facing away from x proposes nothing toward x (toward
+            // draws it with density 0 and no point) and a straight ray from x cannot meet its emission, so it has no
+            // proposal density to bound. 0 where it is not proved: x not finite, an emitter that x is in
             // front of whose solid angle has no draw.
             //   Up to kExactMax emitters: the least of the emitters' own share / omega, the numbers `toward` reports
             //   (the same call), less 64 eps of it.
