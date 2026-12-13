@@ -113,9 +113,9 @@ namespace bolt {
                 std::vector<Real> arrived, arrived_x, arrived_z;
                 std::vector<Colour> rays_x;
                 // THE TERMS ACCUMULATED, by arriving state, for the rounding bounds of the kind's own tests (nothing
-                // below changes a sum): the number of additions and subtractions made into the arrival weights
-                // arrived_x / arrived_z (an arrival the law gave no answer for is added and taken out again) and the
-                // sum of the magnitudes of those terms, the number of terms accumulated into the sums of the lines'
+                // below changes a sum): the number of additions made into the arrival weights arrived_x /
+                // arrived_z (only the arrivals the law answers are added) and the sum of the magnitudes of those
+                // terms, the number of terms accumulated into the sums of the lines'
                 // weights (`rays_x`, `law_x` for the arrivals from an in-entry; `law` for those from inside), and the
                 // largest rounding allowance of the arrival response's own passivity test.
                 std::vector<long> x_den_ops, z_den_ops, x_num_terms, z_num_terms;
@@ -731,18 +731,25 @@ namespace bolt {
                                      Vec3 other, Real w, const Line* entering, const Answer* known, bool from_entry,
                                      int start_piece) {
                 c.arrivals += 1;
-                c.arrived[static_cast<std::size_t>(a)] += w;
-                if (from_entry) {
-                    c.arrived_x[static_cast<std::size_t>(a)] += w;
-                    c.x_den_ops[static_cast<std::size_t>(a)] += 1;
-                    c.x_den_mass[static_cast<std::size_t>(a)] += w;
-                } else {
-                    c.arrived_z[static_cast<std::size_t>(a)] += w;
-                    c.z_den_ops[static_cast<std::size_t>(a)] += 1;
-                    c.z_den_mass[static_cast<std::size_t>(a)] += w;
-                }
+                // The arrival weights count only the arrivals the law answers (an arrival it gives no answer for is not
+                // one of those the matrix is the mean over: its weight would stay in the denominator and the column
+                // would lose that light with no entry in the ledger): it is added when the answer is known, never added
+                // and taken out again (the net of the two is rounding, relative to the magnitudes that were added).
+                const auto book = [&]() {
+                    c.arrived[static_cast<std::size_t>(a)] += w;
+                    if (from_entry) {
+                        c.arrived_x[static_cast<std::size_t>(a)] += w;
+                        c.x_den_ops[static_cast<std::size_t>(a)] += 1;
+                        c.x_den_mass[static_cast<std::size_t>(a)] += w;
+                    } else {
+                        c.arrived_z[static_cast<std::size_t>(a)] += w;
+                        c.z_den_ops[static_cast<std::size_t>(a)] += 1;
+                        c.z_den_mass[static_cast<std::size_t>(a)] += w;
+                    }
+                };
                 const Patch& P = patches.patch(patch);
                 if (P.uniform) {
+                    book();
                     c.albedo[static_cast<std::size_t>(a)] =
                         c.albedo[static_cast<std::size_t>(a)] + w * albedo_at(piece, point);
                     return;
@@ -751,22 +758,10 @@ namespace bolt {
                 if (known) {
                     ans = *known;
                 } else if (!event_at(c, piece, point, other, travel, entering, start_piece, &ans)) {
-                    // The law gave no answer for this arrival: it is not one of the arrivals the
-                    // matrix is the mean over (its weight would stay in the denominator and the
-                    // column would lose that light with no entry in the ledger).
-                    c.arrived[static_cast<std::size_t>(a)] -= w;
-                    if (from_entry) {
-                        c.arrived_x[static_cast<std::size_t>(a)] -= w;
-                        c.x_den_ops[static_cast<std::size_t>(a)] += 1;
-                        c.x_den_mass[static_cast<std::size_t>(a)] += w;
-                    } else {
-                        c.arrived_z[static_cast<std::size_t>(a)] -= w;
-                        c.z_den_ops[static_cast<std::size_t>(a)] += 1;
-                        c.z_den_mass[static_cast<std::size_t>(a)] += w;
-                    }
                     c.law_lost += 1;
                     return;
                 }
+                book();
                 // The response's split BY SCALE (5.5): the narrow density lines go by lines where the
                 // light comes from an in-entry (the relation carries them), so B_x holds the wide
                 // density only; light from inside the cell has no lines that start there, so B_z
@@ -2255,10 +2250,10 @@ namespace bolt {
                 // the unit roundoff of the type (Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., 3.1
                 // and 4.2); so the relative error of the numerator, of non-negative terms, is at most gamma_(2 n) (n
                 // terms, each the product of the weights and one addition) and its entries' sum adds gamma_(entries);
-                // the denominator D is accumulated by additions AND by subtractions (an arrival the law gave no answer
-                // for is added and taken out again), so its error is gamma_ops times the sum M of the MAGNITUDES of the
-                // terms, relative to D that is gamma_ops M / D, which is large where what is taken out is much
-                // more than what is left (the number of lines does not bound it; M / D does). The partial sums of the
+                // the denominator D is accumulated by additions (of the arrivals the law answers; before they were
+                // added and taken out again, which left M / D large), so its error is gamma_ops times the sum M of the
+                // MAGNITUDES of the terms, relative to D that is gamma_ops M / D (M = D where every term is a
+                // non-negative addition: the number of terms bounds it). The partial sums of the
                 // collectors add one term each. The kind keeps its allowance of TEST_ULPS_PER_TERM units of the last
                 // place for each term (16 u: sixteen times the bound of the sum itself, for the tabulated weights'
                 // own rounding), and counts the terms as they were accumulated. A column is a mean of the arrivals'
