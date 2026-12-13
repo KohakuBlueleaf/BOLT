@@ -26,3 +26,9 @@ bolt_app(pathtracer rough_entry_truth bolt_pathtracer bolt_scene bolt_backend_as
          bolt_frontend_triangles)
 bolt_property(pathtracer/properties shading_control bolt_pathtracer)
 bolt_app(pathtracer reference_store bolt_pathtracer)
+
+# The OptiX realisation of the control (optional: needs a CUDA toolkit and the OptiX SDK's headers).
+option(BOLT_WITH_OPTIX "Build the OptiX realisation of the reference tracer" OFF)
+if(BOLT_WITH_OPTIX)
+    include(${BOLT_ROOT}/src/pathtracer/optix/CMakeLists.txt)
+endif()

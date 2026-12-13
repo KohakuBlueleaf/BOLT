@@ -1,0 +1,628 @@
+#include "bolt/pathtracer/optix/optix_control.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <stdexcept>
+
+#include <cuda_runtime.h>
+#include <optix.h>
+#include <optix_function_table_definition.h>
+#include <optix_stack_size.h>
+#include <optix_stubs.h>
+
+#include "bolt/core/numerics.hpp"
+#include "bolt/frontend/triangles/ownership.hpp"
+#include "bolt/frontend/triangles/surface_law.hpp"
+#include "bolt/material/dielectric.hpp"
+#include "bolt/material/gltf.hpp"
+#include "bolt/pathtracer/control.hpp"
+#include "bolt/pathtracer/optix/device_scene.h"
+#include "bolt/scene/texture.hpp"
+
+namespace bolt {
+
+    using namespace optix_control;
+
+    namespace {
+
+        void check_cuda(cudaError_t e, const char* what) {
+            if (e != cudaSuccess) {
+                throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
+            }
+        }
+
+        void check_optix(OptixResult r, const char* what) {
+            if (r != OPTIX_SUCCESS) {
+                throw std::runtime_error(std::string(what) + ": " + optixGetErrorName(r));
+            }
+        }
+
+        template <class T> T* upload(const std::vector<T>& v, const char* what) {
+            T* d = nullptr;
+            const std::size_t bytes = std::max<std::size_t>(v.size(), 1) * sizeof(T);
+            check_cuda(cudaMalloc(reinterpret_cast<void**>(&d), bytes), what);
+            if (!v.empty()) {
+                check_cuda(cudaMemcpy(d, v.data(), v.size() * sizeof(T), cudaMemcpyHostToDevice), what);
+            }
+            return d;
+        }
+
+        float3 to3(Vec3 v) {
+            return make_float3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
+        }
+        float4 to4(Vec3 v) {
+            return make_float4(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z), 0.0f);
+        }
+
+        // The triangles of the scene's materials that are used.
+        std::vector<char> used_materials(const Scene& s) {
+            std::vector<char> used(s.materials.size(), 0);
+            for (const Triangle& t : s.triangles) {
+                used[static_cast<std::size_t>(t.material)] = 1;
+            }
+            return used;
+        }
+
+        // The closed footprints of two triangles of one plane meet: a corner of one in the other or two edges cross,
+        // in the frame of the first.
+        bool footprints_meet(const Triangle& a, const Triangle& b, const Frame& f) {
+            auto flat = [&](Vec3 p) { return Vec2{dot(p - a.p[0], f.t1), dot(p - a.p[0], f.t2)}; };
+            const std::array<Vec2, 3> ca{flat(a.p[0]), flat(a.p[1]), flat(a.p[2])},
+                cb{flat(b.p[0]), flat(b.p[1]), flat(b.p[2])};
+            auto inside = [](Vec2 q, const std::array<Vec2, 3>& c) {
+                const Real area = cross(c[1] - c[0], c[2] - c[0]);
+                const Real sign = area > 0.0 ? 1.0 : -1.0;
+                for (int k = 0; k < 3; ++k) {
+                    if (sign * cross(c[(k + 1) % 3] - c[k], q - c[k]) < 0.0) {
+                        return false;
+                    }
+                }
+                return area != 0.0;
+            };
+            for (const Vec2& q : ca) {
+                if (inside(q, cb)) {
+                    return true;
+                }
+            }
+            for (const Vec2& q : cb) {
+                if (inside(q, ca)) {
+                    return true;
+                }
+            }
+            auto crosses = [](Vec2 p, Vec2 q, Vec2 r, Vec2 s) {
+                const Real d1 = cross(q - p, r - p), d2 = cross(q - p, s - p), d3 = cross(s - r, p - r),
+                           d4 = cross(s - r, q - r);
+                return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0)) && d1 != 0 && d2 != 0 && d3 != 0 && d4 != 0;
+            };
+            for (int i = 0; i < 3; ++i) {
+                for (int j = 0; j < 3; ++j) {
+                    if (crosses(ca[static_cast<std::size_t>(i)], ca[static_cast<std::size_t>((i + 1) % 3)],
+                                cb[static_cast<std::size_t>(j)], cb[static_cast<std::size_t>((j + 1) % 3)])) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        std::string read_file(const std::string& path) {
+            std::ifstream in(path, std::ios::binary);
+            if (!in) {
+                throw std::runtime_error("cannot read the device programs " + path);
+            }
+            std::ostringstream s;
+            s << in.rdbuf();
+            return s.str();
+        }
+
+        template <class T> struct Record {
+            alignas(OPTIX_SBT_RECORD_ALIGNMENT) char header[OPTIX_SBT_RECORD_HEADER_SIZE];
+            T data;
+        };
+        struct Empty {};
+
+    }  // namespace
+
+    std::string unread_by_optix_control(const Scene& scene) {
+        if (!scene.media.empty()) {
+            return "scene " + scene.name + ": a participating medium: the device side has no medium";
+        }
+        const std::vector<char> used = used_materials(scene);
+        for (std::size_t m = 0; m < scene.materials.size(); ++m) {
+            if (!used[m]) {
+                continue;
+            }
+            const Material& x = scene.materials[m];
+            if (x.gltf && x.transmission > 0.0 && !is_smooth_dielectric(x)) {
+                return "scene " + scene.name + ": material " + std::to_string(m) +
+                       " is a frosted dielectric (a transmitting surface other than the smooth one): the device side "
+                       "has none";
+            }
+        }
+        return "";
+    }
+
+    struct OptixControl::Impl {
+        int width = 0, height = 0;
+        OptixDeviceContext context = nullptr;
+        OptixModule module = nullptr;
+        OptixPipeline pipeline = nullptr;
+        OptixProgramGroup raygen = nullptr, miss = nullptr, hit = nullptr;
+        OptixShaderBindingTable sbt{};
+        CUdeviceptr gas_buffer = 0;
+        OptixTraversableHandle handle = 0;
+        std::vector<void*> allocations;
+        LaunchParams params{};
+        double* d_sum = nullptr;
+        double* d_sumsq = nullptr;
+        double* d_cut = nullptr;
+        double* d_dropped = nullptr;
+        unsigned long long* d_paths = nullptr;
+        unsigned long long* d_segments = nullptr;
+        CUdeviceptr d_params = 0;
+        long samples = 0;
+        double seconds = 0.0;
+        double per_sample_seconds = 0.0;
+
+        template <class T> T* keep(const std::vector<T>& v, const char* what) {
+            T* d = upload(v, what);
+            allocations.push_back(d);
+            return d;
+        }
+    };
+
+    OptixControl::OptixControl(const Scene& scene, int device) : impl_(std::make_unique<Impl>()) {
+        const std::string unread = unread_by_optix_control(scene);
+        if (!unread.empty()) {
+            throw std::invalid_argument(unread);
+        }
+        Impl& im = *impl_;
+        im.width = scene.camera.width;
+        im.height = scene.camera.height;
+        check_cuda(cudaSetDevice(device), "cudaSetDevice");
+        check_cuda(cudaFree(nullptr), "cudaFree");
+        check_optix(optixInit(), "optixInit");
+        OptixDeviceContextOptions options{};
+        check_optix(optixDeviceContextCreate(nullptr, &options, &im.context), "optixDeviceContextCreate");
+
+        // The tracer's own data: frames, plane groups, the emitters and their cumulative areas, the cut of the chains.
+        const ControlTracer tracer(scene);
+        const std::size_t n = scene.triangles.size();
+        DevScene& ds = im.params.scene;
+        ds.triangle_count = static_cast<int>(n);
+        std::vector<float4> corners(3 * n), frames(3 * n), normals(3 * n, make_float4(0, 0, 0, 0));
+        std::vector<float2> uvs(3 * n);
+        std::vector<float4> tangents(3 * n, make_float4(0, 0, 0, 0));
+        std::vector<unsigned char> tangent_flag(n, 0);
+        std::vector<int> material(n), plane(n);
+        std::vector<unsigned char> flags(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const Triangle& t = scene.triangles[i];
+            for (std::size_t k = 0; k < 3; ++k) {
+                corners[3 * i + k] = to4(t.p[k]);
+                uvs[3 * i + k] = make_float2(static_cast<float>(t.uv[k].x), static_cast<float>(t.uv[k].y));
+                if (t.smooth()) {
+                    normals[3 * i + k] = to4(t.normal[k]);
+                }
+                if (t.has_tangent()) {
+                    tangents[3 * i + k] =
+                        make_float4(static_cast<float>(t.tangent[k].x), static_cast<float>(t.tangent[k].y),
+                                    static_cast<float>(t.tangent[k].z), static_cast<float>(t.tangent_w[k]));
+                    tangent_flag[i] = 1;
+                }
+            }
+            const Frame& f = tracer.frames()[i];
+            frames[3 * i] = to4(f.m);
+            frames[3 * i + 1] = to4(f.t1);
+            frames[3 * i + 2] = to4(f.t2);
+            material[i] = t.material;
+            plane[i] = tracer.planes()[i];
+            flags[i] = static_cast<unsigned char>((t.two_sided ? 1 : 0) | (t.smooth() ? 2 : 0));
+        }
+        // The other-facing triangles of each plane group whose footprint meets a triangle's (the two depths of
+        // docs/implementation.md 2): usually none.
+        std::vector<std::vector<int>> mates(n);
+        {
+            std::map<int, std::vector<int>> groups;
+            for (std::size_t i = 0; i < n; ++i) {
+                groups[plane[i]].push_back(static_cast<int>(i));
+            }
+            for (const auto& [id, members] : groups) {
+                static_cast<void>(id);
+                if (members.size() < 2) {
+                    continue;
+                }
+                const Vec3 ref = tracer.frames()[static_cast<std::size_t>(members[0])].m;
+                std::vector<int> front, back;
+                for (int i : members) {
+                    (dot(tracer.frames()[static_cast<std::size_t>(i)].m, ref) >= 0.0 ? front : back).push_back(i);
+                }
+                if (front.empty() || back.empty()) {
+                    continue;
+                }
+                auto box = [&](int i) {
+                    const Triangle& t = scene.triangles[static_cast<std::size_t>(i)];
+                    std::array<Vec3, 2> b{t.p[0], t.p[0]};
+                    for (const Vec3& p : t.p) {
+                        b[0] = {std::min(b[0].x, p.x), std::min(b[0].y, p.y), std::min(b[0].z, p.z)};
+                        b[1] = {std::max(b[1].x, p.x), std::max(b[1].y, p.y), std::max(b[1].z, p.z)};
+                    }
+                    return b;
+                };
+                for (int a : front) {
+                    const auto ba = box(a);
+                    for (int b : back) {
+                        const auto bb = box(b);
+                        if (ba[0].x > bb[1].x || bb[0].x > ba[1].x || ba[0].y > bb[1].y || bb[0].y > ba[1].y ||
+                            ba[0].z > bb[1].z || bb[0].z > ba[1].z) {
+                            continue;
+                        }
+                        if (footprints_meet(scene.triangles[static_cast<std::size_t>(a)],
+                                            scene.triangles[static_cast<std::size_t>(b)],
+                                            tracer.frames()[static_cast<std::size_t>(a)])) {
+                            mates[static_cast<std::size_t>(a)].push_back(b);
+                            mates[static_cast<std::size_t>(b)].push_back(a);
+                        }
+                    }
+                }
+            }
+        }
+        std::vector<int> mate_start(n + 1, 0), mate_list;
+        for (std::size_t i = 0; i < n; ++i) {
+            std::sort(mates[i].begin(), mates[i].end());
+            mate_start[i + 1] = mate_start[i] + static_cast<int>(mates[i].size());
+            mate_list.insert(mate_list.end(), mates[i].begin(), mates[i].end());
+        }
+        // Materials and textures.
+        std::vector<DevMaterial> mats(scene.materials.size());
+        for (std::size_t m = 0; m < mats.size(); ++m) {
+            const Material& x = scene.materials[m];
+            DevMaterial& d = mats[m];
+            d.rho = to3(x.rho);
+            d.emitted = to3(x.emitted);
+            d.attenuation = to3(x.attenuation);
+            d.ior = static_cast<float>(x.ior);
+            d.opacity_cutoff = static_cast<float>(x.opacity.cutoff);
+            d.opacity_factor = static_cast<float>(x.opacity.factor);
+            d.opacity_mode = x.opacity.mode == AlphaMode::MASK ? 1 : x.opacity.mode == AlphaMode::BLEND ? 2 : 0;
+            d.opacity_texture = x.opacity.texture;
+            d.base_texture = x.base_texture;
+            d.mirror = is_sharp(x) ? 1 : 0;
+            d.smooth_glass = is_smooth_dielectric(x) ? 1 : 0;
+            d.rough_law = x.gltf && !is_smooth_dielectric(x) ? 1 : 0;
+            d.metallic = static_cast<float>(x.metallic);
+            d.roughness = static_cast<float>(x.roughness);
+            d.coat_factor = static_cast<float>(x.coat.factor);
+            d.coat_roughness = static_cast<float>(x.coat.roughness);
+            d.coat_factor_texture = x.coat.factor_texture;
+            d.coat_roughness_texture = x.coat.roughness_texture;
+            d.normal_texture = x.normal.present() ? x.normal.texture : -1;
+            d.normal_scale = static_cast<float>(x.normal.scale);
+        }
+        std::vector<DevTexture> texs(scene.textures.size());
+        std::vector<unsigned char> texels;
+        for (std::size_t t = 0; t < texs.size(); ++t) {
+            const Texture& x = scene.textures[t];
+            DevTexture& d = texs[t];
+            d.offset = static_cast<std::int64_t>(texels.size());
+            d.width = x.image.width;
+            d.height = x.image.height;
+            d.channels = x.image.channels;
+            d.wrap_u = x.wrap_u == Wrap::CLAMP ? 1 : x.wrap_u == Wrap::MIRROR ? 2 : 0;
+            d.wrap_v = x.wrap_v == Wrap::CLAMP ? 1 : x.wrap_v == Wrap::MIRROR ? 2 : 0;
+            d.nearest = x.nearest ? 1 : 0;
+            texels.insert(texels.end(), x.image.bytes.begin(), x.image.bytes.end());
+        }
+        std::vector<float> srgb(256);
+        for (int k = 0; k < 256; ++k) {
+            srgb[static_cast<std::size_t>(k)] = static_cast<float>(srgb_to_linear(k));
+        }
+        // The emitters of the connection.
+        std::vector<float> light_cdf;
+        for (Real c : tracer.light_cdf()) {
+            light_cdf.push_back(static_cast<float>(c));
+        }
+        ds.light_count = static_cast<int>(tracer.light_triangles().size());
+        // The lamps with no geometry.
+        std::vector<DevPoint> points;
+        for (const PointLamp& p : scene.points) {
+            points.push_back({to3(p.position), to3(p.intensity)});
+        }
+        std::vector<DevSpot> spots;
+        for (const SpotLamp& s : scene.spots) {
+            spots.push_back({to3(s.position), to3(s.axis), to3(s.intensity), static_cast<float>(s.inner_angle),
+                             static_cast<float>(s.outer_angle)});
+        }
+        std::vector<DevDirectional> dirs;
+        for (const DirectionalLamp& d : scene.directionals) {
+            dirs.push_back({to3(d.direction), to3(d.irradiance), static_cast<float>(d.half_angle)});
+        }
+        std::vector<float> sky_rgb, sky_cdf;
+        for (Real v : scene.sky.rgb) {
+            sky_rgb.push_back(static_cast<float>(v));
+        }
+        for (Real v : tracer.lamps().sky_cdf()) {
+            sky_cdf.push_back(static_cast<float>(v));
+        }
+        ds.corners = im.keep(corners, "corners");
+        ds.frames = im.keep(frames, "frames");
+        ds.normals = im.keep(normals, "normals");
+        ds.uvs = im.keep(uvs, "uvs");
+        ds.tangents = im.keep(tangents, "tangents");
+        ds.tangent_flag = im.keep(tangent_flag, "tangent flags");
+        {
+            const RoughTableData rt = rough_table_data();
+            auto table = [&](const Real* p, std::size_t count) {
+                std::vector<float> v(count);
+                for (std::size_t k = 0; k < count; ++k) {
+                    v[k] = static_cast<float>(p[k]);
+                }
+                return v;
+            };
+            const std::size_t nn = static_cast<std::size_t>(rt.nodes) * static_cast<std::size_t>(rt.nodes);
+            ds.rough_a1 = im.keep(table(rt.a1, nn), "a1");
+            ds.rough_a5 = im.keep(table(rt.a5, nn), "a5");
+            ds.rough_cumulative = im.keep(table(rt.cumulative, nn), "cumulative");
+            ds.rough_mean1 = im.keep(table(rt.mean1, static_cast<std::size_t>(rt.nodes)), "mean1");
+            ds.rough_mean5 = im.keep(table(rt.mean5, static_cast<std::size_t>(rt.nodes)), "mean5");
+            ds.rough_total = im.keep(table(rt.total, static_cast<std::size_t>(rt.nodes)), "total");
+        }
+        ds.material = im.keep(material, "material");
+        ds.plane = im.keep(plane, "plane");
+        ds.flags = im.keep(flags, "flags");
+        ds.mate_start = im.keep(mate_start, "mate_start");
+        ds.mates = im.keep(mate_list, "mates");
+        ds.materials = im.keep(mats, "materials");
+        ds.textures = im.keep(texs, "textures");
+        ds.texels = im.keep(texels, "texels");
+        ds.srgb = im.keep(srgb, "srgb");
+        ds.lights = im.keep(tracer.light_triangles(), "lights");
+        ds.light_cdf = im.keep(light_cdf, "light_cdf");
+        ds.light_of = im.keep(tracer.light_index(), "light_of");
+        ds.point_count = static_cast<int>(points.size());
+        ds.spot_count = static_cast<int>(spots.size());
+        ds.directional_count = static_cast<int>(dirs.size());
+        ds.points = im.keep(points, "points");
+        ds.spots = im.keep(spots, "spots");
+        ds.directionals = im.keep(dirs, "directionals");
+        ds.sky_width = scene.sky.empty() ? 0 : scene.sky.width;
+        ds.sky_height = scene.sky.empty() ? 0 : scene.sky.height;
+        ds.sky_rgb = im.keep(sky_rgb, "sky");
+        ds.sky_cdf = im.keep(sky_cdf, "sky cdf");
+        ds.environment = to3(scene.environment);
+        DevCamera& cam = im.params.camera;
+        cam.eye = to3(scene.camera.eye);
+        cam.forward = to3(scene.camera.forward);
+        cam.right = to3(scene.camera.right);
+        cam.up = to3(scene.camera.up);
+        cam.tan_half_x = static_cast<float>(scene.camera.tan_half_x);
+        cam.tan_half_y = static_cast<float>(scene.camera.tan_half_y);
+        cam.width = scene.camera.width;
+        cam.height = scene.camera.height;
+        im.params.sharp_cut = tracer.sharp_cut();
+        im.params.roulette_from = ROULETTE_FROM_DEFAULT;
+        im.params.rough_alpha_min = static_cast<float>(numerics().rough_alpha_min);
+        im.params.bend_cosine = static_cast<float>(numerics().shading_bend_cosine);
+        im.params.raise_fraction = static_cast<float>(numerics().shading_raise_fraction);
+        im.params.raise_height = static_cast<float>(numerics().shading_raise_height);
+
+        // The acceleration structure over the triangles.
+        CUdeviceptr vertices = reinterpret_cast<CUdeviceptr>(ds.corners);
+        OptixBuildInput input{};
+        input.type = OPTIX_BUILD_INPUT_TYPE_TRIANGLES;
+        input.triangleArray.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;
+        input.triangleArray.vertexStrideInBytes = sizeof(float4);
+        input.triangleArray.numVertices = static_cast<unsigned>(3 * n);
+        input.triangleArray.vertexBuffers = &vertices;
+        const unsigned geometry_flags = OPTIX_GEOMETRY_FLAG_NONE;
+        input.triangleArray.flags = &geometry_flags;
+        input.triangleArray.numSbtRecords = 1;
+        OptixAccelBuildOptions build{};
+        build.buildFlags = OPTIX_BUILD_FLAG_PREFER_FAST_TRACE;
+        build.operation = OPTIX_BUILD_OPERATION_BUILD;
+        OptixAccelBufferSizes sizes{};
+        check_optix(optixAccelComputeMemoryUsage(im.context, &build, &input, 1, &sizes),
+                    "optixAccelComputeMemoryUsage");
+        CUdeviceptr temp = 0;
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&temp), sizes.tempSizeInBytes), "gas temp");
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.gas_buffer), sizes.outputSizeInBytes), "gas");
+        check_optix(optixAccelBuild(im.context, nullptr, &build, &input, 1, temp, sizes.tempSizeInBytes, im.gas_buffer,
+                                    sizes.outputSizeInBytes, &im.handle, nullptr, 0),
+                    "optixAccelBuild");
+        check_cuda(cudaDeviceSynchronize(), "gas build");
+        cudaFree(reinterpret_cast<void*>(temp));
+        im.params.handle = im.handle;
+
+        // The pipeline.
+        OptixModuleCompileOptions module_options{};
+        module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
+        module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
+        OptixPipelineCompileOptions pipeline_options{};
+        pipeline_options.usesMotionBlur = 0;
+        pipeline_options.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
+        pipeline_options.numPayloadValues = 3;
+        pipeline_options.numAttributeValues = 2;
+        pipeline_options.exceptionFlags = OPTIX_EXCEPTION_FLAG_NONE;
+        pipeline_options.pipelineLaunchParamsVariableName = "params";
+        pipeline_options.usesPrimitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
+        const std::string ptx = read_file(BOLT_OPTIX_PTX);
+        char log[4096];
+        std::size_t log_size = sizeof log;
+        check_optix(optixModuleCreate(im.context, &module_options, &pipeline_options, ptx.c_str(), ptx.size(), log,
+                                      &log_size, &im.module),
+                    (std::string("optixModuleCreate: ") + log).c_str());
+        OptixProgramGroupOptions group_options{};
+        auto make_group = [&](OptixProgramGroupDesc desc, OptixProgramGroup* out) {
+            log_size = sizeof log;
+            check_optix(optixProgramGroupCreate(im.context, &desc, 1, &group_options, log, &log_size, out),
+                        (std::string("optixProgramGroupCreate: ") + log).c_str());
+        };
+        OptixProgramGroupDesc desc{};
+        desc.kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
+        desc.raygen.module = im.module;
+        desc.raygen.entryFunctionName = "__raygen__control";
+        make_group(desc, &im.raygen);
+        desc = {};
+        desc.kind = OPTIX_PROGRAM_GROUP_KIND_MISS;
+        desc.miss.module = im.module;
+        desc.miss.entryFunctionName = "__miss__none";
+        make_group(desc, &im.miss);
+        desc = {};
+        desc.kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
+        desc.hitgroup.moduleCH = im.module;
+        desc.hitgroup.entryFunctionNameCH = "__closesthit__nearest";
+        desc.hitgroup.moduleAH = im.module;
+        desc.hitgroup.entryFunctionNameAH = "__anyhit__skip_plane";
+        make_group(desc, &im.hit);
+        OptixProgramGroup groups[3] = {im.raygen, im.miss, im.hit};
+        OptixPipelineLinkOptions link{};
+        link.maxTraceDepth = 1;
+        log_size = sizeof log;
+        check_optix(optixPipelineCreate(im.context, &pipeline_options, &link, groups, 3, log, &log_size, &im.pipeline),
+                    (std::string("optixPipelineCreate: ") + log).c_str());
+        OptixStackSizes stack{};
+        for (OptixProgramGroup g : groups) {
+            check_optix(optixUtilAccumulateStackSizes(g, &stack, im.pipeline), "optixUtilAccumulateStackSizes");
+        }
+        unsigned dc_traversal = 0, dc_state = 0, continuation = 0;
+        check_optix(optixUtilComputeStackSizes(&stack, 1, 0, 0, &dc_traversal, &dc_state, &continuation),
+                    "optixUtilComputeStackSizes");
+        check_optix(optixPipelineSetStackSize(im.pipeline, dc_traversal, dc_state, continuation, 1),
+                    "optixPipelineSetStackSize");
+        Record<Empty> rg, ms, hg;
+        check_optix(optixSbtRecordPackHeader(im.raygen, &rg), "pack raygen");
+        check_optix(optixSbtRecordPackHeader(im.miss, &ms), "pack miss");
+        check_optix(optixSbtRecordPackHeader(im.hit, &hg), "pack hit");
+        auto put = [&](const void* p, std::size_t bytes) {
+            void* d = nullptr;
+            check_cuda(cudaMalloc(&d, bytes), "sbt");
+            check_cuda(cudaMemcpy(d, p, bytes, cudaMemcpyHostToDevice), "sbt");
+            im.allocations.push_back(d);
+            return reinterpret_cast<CUdeviceptr>(d);
+        };
+        im.sbt.raygenRecord = put(&rg, sizeof rg);
+        im.sbt.missRecordBase = put(&ms, sizeof ms);
+        im.sbt.missRecordStrideInBytes = sizeof ms;
+        im.sbt.missRecordCount = 1;
+        im.sbt.hitgroupRecordBase = put(&hg, sizeof hg);
+        im.sbt.hitgroupRecordStrideInBytes = sizeof hg;
+        im.sbt.hitgroupRecordCount = 1;
+
+        // The sums.
+        const std::size_t pixels = static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height);
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_sum), 3 * pixels * sizeof(double)), "sum");
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_sumsq), 3 * pixels * sizeof(double)), "sumsq");
+        check_cuda(cudaMemset(im.d_sum, 0, 3 * pixels * sizeof(double)), "sum");
+        check_cuda(cudaMemset(im.d_sumsq, 0, 3 * pixels * sizeof(double)), "sumsq");
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_cut), sizeof(double)), "cut");
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_dropped), sizeof(double)), "dropped");
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_paths), sizeof(unsigned long long)), "paths");
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_segments), sizeof(unsigned long long)), "segments");
+        check_cuda(cudaMemset(im.d_cut, 0, sizeof(double)), "cut");
+        check_cuda(cudaMemset(im.d_dropped, 0, sizeof(double)), "dropped");
+        check_cuda(cudaMemset(im.d_paths, 0, sizeof(unsigned long long)), "paths");
+        check_cuda(cudaMemset(im.d_segments, 0, sizeof(unsigned long long)), "segments");
+        im.params.sum = im.d_sum;
+        im.params.sumsq = im.d_sumsq;
+        im.params.cut = im.d_cut;
+        im.params.dropped = im.d_dropped;
+        im.params.paths = im.d_paths;
+        im.params.segments = im.d_segments;
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_params), sizeof(LaunchParams)), "params");
+    }
+
+    OptixControl::~OptixControl() {
+        if (!impl_) {
+            return;
+        }
+        Impl& im = *impl_;
+        for (void* p : im.allocations) {
+            cudaFree(p);
+        }
+        cudaFree(im.d_sum);
+        cudaFree(im.d_sumsq);
+        cudaFree(im.d_cut);
+        cudaFree(im.d_dropped);
+        cudaFree(im.d_paths);
+        cudaFree(im.d_segments);
+        cudaFree(reinterpret_cast<void*>(im.d_params));
+        cudaFree(reinterpret_cast<void*>(im.gas_buffer));
+        if (im.pipeline) {
+            optixPipelineDestroy(im.pipeline);
+        }
+        if (im.raygen) {
+            optixProgramGroupDestroy(im.raygen);
+        }
+        if (im.miss) {
+            optixProgramGroupDestroy(im.miss);
+        }
+        if (im.hit) {
+            optixProgramGroupDestroy(im.hit);
+        }
+        if (im.module) {
+            optixModuleDestroy(im.module);
+        }
+        if (im.context) {
+            optixDeviceContextDestroy(im.context);
+        }
+    }
+
+    void OptixControl::set_roulette_from(int n) {
+        impl_->params.roulette_from = n;
+    }
+
+    void OptixControl::render(int first_sample, int samples, double launch_seconds) {
+        Impl& im = *impl_;
+        int done = 0;
+        while (done < samples) {
+            int batch = 1;
+            if (im.per_sample_seconds > 0.0) {
+                batch = std::max(1, static_cast<int>(launch_seconds / im.per_sample_seconds));
+            }
+            batch = std::min(batch, samples - done);
+            im.params.first_sample = first_sample + done;
+            im.params.samples = batch;
+            check_cuda(cudaMemcpy(reinterpret_cast<void*>(im.d_params), &im.params, sizeof(LaunchParams),
+                                  cudaMemcpyHostToDevice),
+                       "params");
+            const auto t0 = std::chrono::steady_clock::now();
+            check_optix(optixLaunch(im.pipeline, nullptr, im.d_params, sizeof(LaunchParams), &im.sbt,
+                                    static_cast<unsigned>(im.width), static_cast<unsigned>(im.height), 1),
+                        "optixLaunch");
+            check_cuda(cudaDeviceSynchronize(), "launch");
+            const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            im.seconds += secs;
+            im.per_sample_seconds = secs / batch;
+            done += batch;
+            im.samples += batch;
+        }
+    }
+
+    OptixSums OptixControl::sums() const {
+        const Impl& im = *impl_;
+        OptixSums out;
+        out.width = im.width;
+        out.height = im.height;
+        out.samples = im.samples;
+        const std::size_t count = 3 * static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height);
+        out.sum.resize(count);
+        out.sumsq.resize(count);
+        check_cuda(cudaMemcpy(out.sum.data(), im.d_sum, count * sizeof(double), cudaMemcpyDeviceToHost), "sum");
+        check_cuda(cudaMemcpy(out.sumsq.data(), im.d_sumsq, count * sizeof(double), cudaMemcpyDeviceToHost), "sumsq");
+        check_cuda(cudaMemcpy(&out.cut, im.d_cut, sizeof(double), cudaMemcpyDeviceToHost), "cut");
+        check_cuda(cudaMemcpy(&out.dropped, im.d_dropped, sizeof(double), cudaMemcpyDeviceToHost), "dropped");
+        check_cuda(cudaMemcpy(&out.paths, im.d_paths, sizeof(unsigned long long), cudaMemcpyDeviceToHost), "paths");
+        check_cuda(cudaMemcpy(&out.segments, im.d_segments, sizeof(unsigned long long), cudaMemcpyDeviceToHost),
+                   "segments");
+        out.seconds = im.seconds;
+        return out;
+    }
+
+}  // namespace bolt

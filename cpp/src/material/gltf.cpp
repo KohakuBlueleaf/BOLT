@@ -486,6 +486,11 @@ namespace bolt {
         return {bilinear(t.a1, x, y), bilinear(t.a5, x, y)};
     }
 
+    RoughTableData rough_table_data() {
+        const Tables& t = tables();
+        return {NODES, t.a1.data(), t.a5.data(), t.mean1.data(), t.mean5.data(), t.cumulative.data(), t.total.data()};
+    }
+
     LayerAlbedo layer_mean(Real roughness) {
         const Tables& t = tables();
         const Real y = axis(roughness);

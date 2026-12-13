@@ -2238,7 +2238,7 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
 **The control's walk ends by an unbiased roulette** (the cell-free reference tracer). After every
 event, a smoothing one or a sharp one, let `w` be the largest channel of the weight the path
 carries after it. The first `N` events of a path never end by the roulette (`N` is the argument
-`--roulette-from`, default 0 until the measured table chooses); the largest channel of the weight after event `N` is `w_N` (1 for
+`--roulette-from`, default 3: the best of N = 3, 4, 5 by the time for 1 % a pixel in the measured table); the largest channel of the weight after event `N` is `w_N` (1 for
 `N = 0`, the weight a path starts with). From event `N + 1` on the path goes on with probability
 `q = min(1, w / w_N)`, decided by one more keyed number of the sample (its event and purpose), and
 with the weight `weight / q`, so that after a roulette the weight's largest channel is `w_N` and it

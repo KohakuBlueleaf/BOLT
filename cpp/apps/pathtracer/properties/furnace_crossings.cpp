@@ -28,7 +28,7 @@ using bolt::setup::sci;
 
 namespace {
 
-    int roulette_from = 0;  // the roulette's N (argument 4)
+    int roulette_from = ROULETTE_FROM_DEFAULT;  // the roulette's N (argument 4)
 
     struct Variant {
         const char* name;
@@ -103,7 +103,7 @@ static int program_main(int argc, char** argv) {
     const int w = argc > 3 ? std::atoi(argv[1]) : 96;
     const int h = argc > 3 ? std::atoi(argv[2]) : 54;
     const int spp = argc > 3 ? std::atoi(argv[3]) : 64;
-    roulette_from = argc > 4 ? std::atoi(argv[4]) : 0;
+    roulette_from = argc > 4 ? std::atoi(argv[4]) : ROULETTE_FROM_DEFAULT;
     const Variant variants[] = {{"plate_mask", "a perforated plate in the plane of the back wall"},
                                 {"plate_blend", "the plate with BLEND coverage 0.5"},
                                 {"sheet_blend", "a two-sided BLEND sheet free in the room"},

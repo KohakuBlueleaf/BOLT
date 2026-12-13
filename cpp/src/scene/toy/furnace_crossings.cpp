@@ -135,13 +135,39 @@ namespace bolt {
         quad(s, {X1, Y0, Z0}, h * Y, d * Z, -1.0 * X, m_room);
         quad(s, {X0, Y0, Z0}, w * X, h * Y, Z, m_room);
         quad(s, {X0, Y0, Z1}, w * X, h * Y, -1.0 * Z, m_room);
+        if (variant == "glass_floor") {
+            const int g = glass(s);
+            box(s, {-0.9, Y0, -1.2}, {-0.3, 0.6, -0.6}, g, 0);  // on the floor only
+        } else if (variant == "glass_wall") {
+            const int g = glass(s);
+            box(s, {0.9, 0.3, -1.2}, {X1, 0.9, -0.6}, g, 0);  // against the side wall only
+        } else if (variant == "glass_air") {
+            const int g = glass(s);
+            box(s, {-0.9, 0.3, -1.2}, {-0.3, 0.9, -0.6}, g, 0);  // free in the room
+        }
+        if (variant == "glass_two_air") {
+            const int g = glass(s);
+            box(s, {-0.9, 0.3, -1.2}, {-0.3, 0.9, -0.6}, g, 0);
+            box(s, {0.3, 0.3, -1.2}, {0.9, 0.9, -0.6}, g, 1);
+        }
+        if (variant == "glass_floor_air") {
+            const int g = glass(s);
+            box(s, {-0.9, Y0, -1.2}, {-0.3, 0.6, -0.6}, g, 0);
+            box(s, {0.3, 0.3, -1.2}, {0.9, 0.9, -0.6}, g, 1);
+        } else if (variant == "glass_wall_air") {
+            const int g = glass(s);
+            box(s, {0.9, 0.3, -1.2}, {X1, 0.9, -0.6}, g, 0);
+            box(s, {-0.9, 0.3, -1.2}, {-0.3, 0.9, -0.6}, g, 1);
+        }
         if (variant == "glass_blocks") {
             const int g = glass(s);
             box(s, {-0.9, Y0, -1.2}, {-0.3, 0.6, -0.6}, g, 0);  // on the floor: its bottom face in the floor's plane
             box(s, {0.9, 0.3, -1.2}, {X1, 0.9, -0.6}, g, 1);    // against the side wall
         } else if (variant == "glass_ball") {
             ball(s, {0.0, 0.8, -0.8}, 0.5, glass(s), 0, 32, 64);
-        } else if (variant != "empty" && variant != "plate_mask" && variant != "plate_blend" &&
+        } else if (variant != "empty" && variant != "glass_floor" && variant != "glass_wall" && variant != "glass_air" &&
+                   variant != "glass_floor_air" && variant != "glass_wall_air" && variant != "glass_two_air" &&
+                   variant != "plate_mask" && variant != "plate_blend" &&
                    variant != "sheet_blend") {
             throw std::invalid_argument("toy_furnace_crossings: unknown variant " + variant);
         }

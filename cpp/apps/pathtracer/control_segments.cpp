@@ -1,7 +1,7 @@
 // The control's segments a pixel at a number of samples: the control's own estimator over
 // a tracer that counts its calls (the continuation and the shadow rays apart), for a cost
 // line beside a picture of the field read.
-// Usage: control_segments [--roulette-from=N] SCENE WIDTH HEIGHT SAMPLES
+// Usage: control_segments [--roulette-from=N (default ROULETTE_FROM_DEFAULT, 3)] SCENE WIDTH HEIGHT SAMPLES
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -58,7 +58,7 @@ static int run(int argc, char** argv) {
             nullptr)) {
         return 2;
     }
-    int roulette_from = 0;
+    int roulette_from = ROULETTE_FROM_DEFAULT;
     {
         int kept = 1;
         for (int i = 1; i < argc; ++i) {

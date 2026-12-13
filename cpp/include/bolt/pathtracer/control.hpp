@@ -17,6 +17,11 @@
 
 namespace bolt {
 
+    // The roulette's N when a program is not given one: the best of N = 3, 4, 5 by the time for 1 % a pixel in the
+    // measured table (docs/implementation.md 7). The one place the number is written.
+    inline constexpr int ROULETTE_FROM_DEFAULT = 3;
+
+
     // "" when the control reads everything the scene has; else the sentence the control (and
     // reference_store, before it makes a file) refuses with. It reads the lamps with no
     // geometry and the sky map (1.3), opacity (13.5), the clear coat over a Lambert or a
@@ -155,6 +160,13 @@ namespace bolt {
         // coat, a shading normal): its paths also end by the weight they carry
         // (docs/implementation.md 7).
         bool cuts_by_weight() const { return cuts_by_weight_; }
+        // The data a second realisation of this tracer reads: the emitters the connection draws (their triangles, their
+        // cumulative areas, and per triangle its index among them or -1) and the count of sharp events a passage may
+        // hold.
+        const std::vector<int>& light_triangles() const { return lights_; }
+        const std::vector<Real>& light_cdf() const { return cdf_; }
+        const std::vector<int>& light_index() const { return light_of_; }
+        int sharp_cut() const { return sharp_cut_; }
         // The walk's cut: walk_cut of the scene's largest albedo.
         int cut() const { return cut_; }
         // The ties decided so far: two events in one plane facing opposite ways.
@@ -224,7 +236,7 @@ namespace bolt {
         std::vector<Real> source_cdf_;
         int cut_ = 1, sharp_cut_ = 1;
         bool cuts_by_weight_ = false;
-        int roulette_from_ = 0;
+        int roulette_from_ = ROULETTE_FROM_DEFAULT;
         mutable std::atomic<long> plane_ties_{0};
         mutable std::atomic<long> dropped_{0};
         mutable std::atomic<Real> dropped_weight_{0.0};

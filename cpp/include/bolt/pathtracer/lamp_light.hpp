@@ -29,6 +29,8 @@ namespace bolt {
 
         // The lamps, in the order: the point lamps, the spots, the directional lamps, the sky
         // map (the constant environment is not one of them: a line finds it, 4.1).
+        // The cumulative weights of the sky's pixels (the channels' sum times the solid angle).
+        const std::vector<Real>& sky_cdf() const { return sky_cdf_; }
         int count() const { return points_ + spots_ + directionals_ + (sky_ ? 1 : 0); }
         // True for a lamp no line meets: a point, a spot, a directional lamp of half angle 0.
         bool delta(int l) const;

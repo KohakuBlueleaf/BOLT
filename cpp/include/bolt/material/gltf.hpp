@@ -96,4 +96,13 @@ namespace bolt {
     // exact over the interpolation.
     LayerAlbedo layer_mean(Real roughness);
 
+    // The law's tables as the law reads them (13.1), for a realisation that holds its own copy: 48 x 48 values A1 and
+    // A5 (row j the roughness node (j / 47)^2, column i the cosine node (i / 47)^2), their means over the cosine by
+    // roughness node, the scatter density's cumulative by node (48 x 48) and its total by roughness node.
+    struct RoughTableData {
+        int nodes;
+        const Real *a1, *a5, *mean1, *mean5, *cumulative, *total;
+    };
+    RoughTableData rough_table_data();
+
 }  // namespace bolt
