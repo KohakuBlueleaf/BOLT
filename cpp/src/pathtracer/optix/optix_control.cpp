@@ -210,6 +210,7 @@ namespace bolt {
         DevScene& ds = im.params.scene;
         ds.triangle_count = static_cast<int>(n);
         std::vector<float4> corners(3 * n), frames(3 * n), normals(3 * n, make_float4(0, 0, 0, 0));
+        std::vector<float4> tri_box(2 * n);
         std::vector<float2> uvs(3 * n);
         std::vector<float4> tangents(3 * n, make_float4(0, 0, 0, 0));
         std::vector<unsigned char> tangent_flag(n, 0);
@@ -374,6 +375,17 @@ namespace bolt {
         for (Real v : tracer.lamps().sky_cdf()) {
             sky_cdf.push_back(static_cast<float>(v));
         }
+        for (std::size_t i = 0; i < n; ++i) {
+            float3 lo = make_float3(corners[3 * i].x, corners[3 * i].y, corners[3 * i].z), hi = lo;
+            for (int k = 1; k < 3; ++k) {
+                const float4 c = corners[3 * i + k];
+                lo = make_float3(std::min(lo.x, c.x), std::min(lo.y, c.y), std::min(lo.z, c.z));
+                hi = make_float3(std::max(hi.x, c.x), std::max(hi.y, c.y), std::max(hi.z, c.z));
+            }
+            tri_box[2 * i] = make_float4(lo.x, lo.y, lo.z, 0.0f);
+            tri_box[2 * i + 1] = make_float4(hi.x, hi.y, hi.z, 0.0f);
+        }
+        ds.tri_box = im.keep(tri_box, "tri_box");
         ds.corners = im.keep(corners, "corners");
         ds.frames = im.keep(frames, "frames");
         ds.normals = im.keep(normals, "normals");

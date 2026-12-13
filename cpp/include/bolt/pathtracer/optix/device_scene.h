@@ -54,6 +54,8 @@ namespace bolt::optix_control {
         // Per triangle: three corners (float4, w unused), the frame (m, t1, t2 as float4), the corners' normals
         // (float4 x 3, all 0 for a flat triangle), the texture coordinates (float2 x 3).
         const float4* corners;
+        const float4*
+            tri_box;  // two a triangle: the corners' minimum and maximum (a prefilter for the plane-mates' test)
         const float4* frames;
         const float4* normals;
         const float2* uvs;

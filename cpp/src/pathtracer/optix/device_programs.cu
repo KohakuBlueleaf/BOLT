@@ -59,6 +59,15 @@ namespace {
 
     // The closed 2D test of the point x in triangle k (frontend/triangles/primitive.cpp's point_in_triangle_2d in the
     // triangle's own frame).
+    // A cheap necessary condition for in_triangle: x within the triangle's bounding box, widened by far more than the
+    // test's own rounding (the test is in the triangle's plane; the point lies in it to a rounding).
+    __device__ __forceinline__ bool in_box(int k, float3 x) {
+        const float4 lo = params.scene.tri_box[2 * k], hi = params.scene.tri_box[2 * k + 1];
+        const float m = 1.0e-4f * (1.0f + fmaxf(fabsf(x.x), fmaxf(fabsf(x.y), fabsf(x.z))));
+        return x.x >= lo.x - m && x.x <= hi.x + m && x.y >= lo.y - m && x.y <= hi.y + m && x.z >= lo.z - m &&
+               x.z <= hi.z + m;
+    }
+
     __device__ bool in_triangle(int k, float3 x) {
         const float3 p0 = corner(k, 0), p1 = corner(k, 1), p2 = corner(k, 2);
         const Frame3 f = frame_of(k);
@@ -391,7 +400,7 @@ namespace {
             // that face the other way and hold the origin (section 2).
             for (int s = params.scene.mate_start[from.past]; s < params.scene.mate_start[from.past + 1]; ++s) {
                 const int k = params.scene.mates[s];
-                if (!in_triangle(k, o)) {
+                if (!in_box(k, o) || !in_triangle(k, o)) {
                     continue;
                 }
                 const bool bk = dot(d, normal_m(k)) > 0.0f;
@@ -421,7 +430,7 @@ namespace {
         const int mates_end = params.scene.mate_start[hit + 1];
         for (int s = params.scene.mate_start[hit]; s < mates_end; ++s) {
             const int k = params.scene.mates[s];
-            if (!in_triangle(k, x)) {
+            if (!in_box(k, x) || !in_triangle(k, x)) {
                 continue;
             }
             const bool bk = dot(d, normal_m(k)) > 0.0f;
