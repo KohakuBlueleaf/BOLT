@@ -1670,6 +1670,113 @@ namespace bolt {
             Real relative_pdf;  // area density times triangle area
         };
 
+        // On a long bin the uniform envelope can spend all 16 attempts far from
+        // the receiver. Split across its length at the receiver, then warp each
+        // triangle by reciprocal vertex distances. No visibility or law queries.
+        struct ChordPiece {
+            Triangle3 direction;
+            Vec3 inverse;
+            Real bound, weight;
+        };
+
+        bool chord_point(const Triangle3& v, Vec3 n, Real span, Real scale, Real upper, std::uint64_t key,
+                         int s, std::size_t k, ReadStats* stats, AreaPoint& result) {
+            int a = 0, b = 1;
+            for (int i = 1; i < 3; ++i) {
+                if (length(v[i] - v[(i + 1) % 3]) == span) {
+                    a = i;
+                    b = (i + 1) % 3;
+                }
+            }
+            const Vec3 axis = (1 / span) * (v[b] - v[a]);
+            const int c = 3 - a - b;
+            ChordPiece pieces[3];
+            int count = 0;
+            Real total = 0;
+            const auto add = [&](Vec3 p, Vec3 q, Vec3 r, Real fraction) {
+                if (fraction == 0) {
+                    return true;
+                }
+                const Vec3 inv{1 / length(p), 1 / length(q), 1 / length(r)};
+                const Triangle3 t{inv.x * p, inv.y * q, inv.z * r};
+                // For barycentrics u, z = sum u_i t_i. Then |z| is at least
+                // its projection on any unit axis, and |n.z| <= |z|.
+                const Real xy = dot(t[0], t[1]), yz = dot(t[1], t[2]), zx = dot(t[2], t[0]);
+                const Vec3 pair = xy <= yz && xy <= zx ? t[0] + t[1] : (yz <= zx ? t[1] + t[2] : t[2] + t[0]);
+                if (!(length(pair) > Real(0.5))) {
+                    return false;
+                }
+                const Vec3 pole = normalize(pair);
+                const Real d = std::min({dot(t[0], pole), dot(t[1], pole), dot(t[2], pole)});
+                if (!(d > Real(0.4))) {
+                    return false;
+                }
+                const Real bound = Real(1.00001) / (d * d * d);
+                const Real weight = fraction * inv.x * inv.y * inv.z * bound;
+                if (!(weight > 0 && total + weight > total)) {
+                    return false;
+                }
+                pieces[count++] = {t, inv, bound, weight};
+                total += weight;
+                return true;
+            };
+            if (dot(axis, v[a]) < 0 && dot(axis, v[b]) > 0) {
+                if (dot(axis, v[c]) < 0) {
+                    std::swap(a, b);
+                }
+                const Real x = dot(axis, v[a]), y = dot(axis, v[b]), z = dot(axis, v[c]);
+                const Real u = x / (x - y), w = x / (x - z);
+                const Vec3 p = (1 - u) * v[a] + u * v[b], q = (1 - w) * v[a] + w * v[c];
+                if (!add(v[a], p, q, u * w) || !add(p, v[b], v[c], 1 - u) || !add(p, v[c], q, u * (1 - w))) {
+                    return false;
+                }
+            } else if (!add(v[a], v[b], v[c], 1)) {
+                return false;
+            }
+            if (!(scale * total >= Real(0.99) && scale * total < Real(0.75) * upper)) {
+                return false;
+            }
+            for (int j = 0; j < count; ++j) {
+                if (pieces[j].weight < 64 * std::numeric_limits<Real>::epsilon() * total) {
+                    return false;
+                }
+            }
+            // Map u to y=z/D, D=sum u_i/r_i. Its area Jacobian relative to
+            // the piece is 1/(D^3 prod r_i); thus the projected target divided
+            // by proposal density is scale * total * |n.z|/(bound |z|^4).
+            for (int i = 0; i <= 16; ++i) {
+                const std::uint64_t tag = 0x43484f5200ULL + 4 * i;
+                const Real pick = keyed_uniform(key, s, k, tag) * total;
+                int j = 0;
+                Real end = pieces[0].weight;
+                while (j + 1 < count && pick >= end) {
+                    end += pieces[++j].weight;
+                }
+                const auto& p = pieces[j];
+                const Real r = std::sqrt(keyed_uniform(key, s, k, tag + 1)), t = keyed_uniform(key, s, k, tag + 2);
+                const Vec3 u{1 - r, r * (1 - t), r * t};
+                const Vec3 z = u.x * p.direction[0] + u.y * p.direction[1] + u.z * p.direction[2];
+                const Real D = dot(u, p.inverse);
+                if (i == 16) {
+                    // Independent full-support draw, not the last rejected point.
+                    result = {(1 / D) * z, p.bound * D * D * D / total};
+                    return true;
+                }
+                if (stats) {
+                    ++stats->area_proposals;
+                }
+                const Real z2 = dot(z, z), density = std::abs(dot(n, z)) / (z2 * z2);
+                if (keyed_uniform(key, s, k, tag + 3) * p.bound < density) {
+                    if (stats) {
+                        ++stats->area_accepted;
+                    }
+                    result = {(1 / D) * z, scale * density * D * D * D};
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // Projected solid angle on both sides of the shading horizon. A uniform
         // component when the triangle straddles the horizon also covers kernels
         // whose support there differs from a Lambertian. No visibility probes.
@@ -1723,6 +1830,11 @@ namespace bolt {
             const Real upper = base + scale * std::min(rmin, std::max(-low, high)) / (rmin * rmin * rmin * rmin);
             if (!(upper > 0 && std::isfinite(upper))) {
                 return fresh();
+            }
+            AreaPoint chord;
+            if (!crosses && upper > 4 && span * span > 8 * twice &&
+                chord_point(v, n, span, scale, upper, key, s, k, stats, chord)) {
+                return chord;
             }
             for (int i = 0; i < 16; ++i) {
                 if (stats) {
