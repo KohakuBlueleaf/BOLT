@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <tuple>
 #include <stdexcept>
@@ -692,6 +693,32 @@ namespace bolt {
                 default:
                     return false;
             }
+        }
+
+        // The bound of the density of the metallic-roughness law's line 0 (docs/implementation.md 13.1): the density
+        // surface_line_kernel returns there is `rough_response(material, law, wo, wi).pdf`, the law's whole mixture
+        // as `rough_sample` draws it: p(wi) = s_r G1(mu_o) D(h) / (4 mu_o) + s_m (1 - A1(mu_i)) mu_i / (pi N) +
+        // s_d mu_i / pi, the shares s of the three techniques at mu_o = law_normal . wo (an event's own numbers).
+        // Each term has its supremum over wi: the reflections' at h = n, where D = 1 / (pi alpha^2) and the direction
+        // exists whenever mu_o > 0; the multiple-scattering technique's over its table (a cubic on each interval);
+        // the cosine technique's 1 / pi at mu_i = 1. The sum of the suprema is at least the supremum of the sum.
+        // `rough_density_bound` computes it in the type; it is then multiplied by 1 + 64 eps (eps the type's machine
+        // epsilon: 7.6e-6 in single and 1.4e-14 in double precision), above the rounding of the evaluation of the
+        // density that it bounds. Fixed by (the event, i): the law's normal and the viewer, never a direction.
+        std::optional<LineDensityBound> surface_line_density_bound(const MetSurface& s, int i) {
+            if (i != 0 || s.kind != SurfaceKind::ROUGH || !surface_line_connectable(s, i)) {
+                return std::nullopt;
+            }
+            const Real mu_o = dot(-1.0 * s.along, s.law.m);
+            if (!(mu_o > 0.0)) {
+                return std::nullopt;
+            }
+            const Real bound = rough_density_bound(s.material, mu_o);
+            const Real slack = 1.0 + 64.0 * std::numeric_limits<Real>::epsilon();
+            if (!(bound > 0.0) || !std::isfinite(bound)) {
+                return std::nullopt;
+            }
+            return LineDensityBound{bound * slack, 1};
         }
 
         std::optional<KernelValue> surface_line_kernel(const MetSurface& s, const RegionContent& content, const Handle&,

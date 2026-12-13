@@ -95,6 +95,25 @@ namespace bolt {
             Source source(std::shared_ptr<const EmitterSet> self) const;
             void describe(Abilities* abilities) const;
 
+            // A LOWER bound, per unit solid angle at x (the cell's frame), of the density with which the source's
+            // `toward(x, u)` proposes a point: share_k / omega_k(x) of the emitter k it draws, the least over the
+            // emitters that x is strictly in front of (the others are drawn with no point: they emit nothing toward
+            // x, Source::toward_complete's note). 0 where it is not proved: x not finite, an emitter that x is in
+            // front of whose solid angle has no draw.
+            //   Up to kExactMax emitters: the least of the emitters' own share / omega, the numbers `toward` reports
+            //   (the same call), less 64 eps of it.
+            //   More: a best-first refinement over a tree of the emitters (boxes of at most four emitters a leaf):
+            //   a node's bound is max(least share / (2 pi + d), 1 / (1 / (least share-per-area x r^2) + d / least
+            //   share)), r the distance from x to the node's box and d = 4 eps the allowance for the reported
+            //   solid angle's absolute error (omega_k <= area_k / r_k^2 + d; the reported value of
+            //   triangle_point_seen has an absolute error of at most 1.5 eps in every case measured); the node of the
+            //   least bound is replaced by its children, a leaf by the exact values of its emitters, at most
+            //   kRefine times; the least value on the heap is the answer, less 64 eps of it. A call costs O(kRefine
+            //   log n); the bound is the exact least once the node of the least bound is an emitter's own value.
+            Real density_lower(Vec3 x) const;
+            static constexpr std::size_t kExactMax = 32;
+            static constexpr int kRefine = 48;
+
         private:
             // The emitter chosen by the number x (cumulative power) and the number
             // remapped to [0, 1) within it.
@@ -104,6 +123,17 @@ namespace bolt {
             // The cumulative power (the sum of the channels), by emitter, over the total.
             std::vector<Real> cumulative_;
             Real total_ = 0.0;
+            // The share of each emitter (the cumulative's difference as `toward` has it) and the tree of the emitters
+            // (boxes, least share, least share per unit of area): density_lower's data.
+            std::vector<Real> share_;
+            struct Node {
+                Vec3 lo{}, hi{};
+                Real share_min = 0.0, per_area_min = 0.0;
+                int left = -1, right = -1, first = 0, count = 0;
+            };
+            int build_node(int first, int count);
+            std::vector<Node> nodes_;
+            std::vector<int> order_;
         };
 
     }  // namespace detail

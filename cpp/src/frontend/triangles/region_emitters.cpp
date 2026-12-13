@@ -63,6 +63,135 @@ namespace bolt {
             for (Real& c : cumulative_) {
                 c /= total_;
             }
+            for (std::size_t k = 0; k < list_.size(); ++k) {
+                share_.push_back(k == 0 ? cumulative_[0] : cumulative_[k] - cumulative_[k - 1]);
+            }
+            if (list_.size() > kExactMax) {
+                order_.resize(list_.size());
+                for (std::size_t k = 0; k < order_.size(); ++k) {
+                    order_[k] = static_cast<int>(k);
+                }
+                build_node(0, static_cast<int>(list_.size()));
+            }
+        }
+
+        int EmitterSet::build_node(int first, int count) {
+            const int self = static_cast<int>(nodes_.size());
+            nodes_.emplace_back();
+            const Real inf = std::numeric_limits<Real>::infinity();
+            Vec3 lo{inf, inf, inf}, hi{-inf, -inf, -inf};
+            Real share_min = inf, per_area_min = inf;
+            for (int t = first; t < first + count; ++t) {
+                const std::size_t k = static_cast<std::size_t>(order_[static_cast<std::size_t>(t)]);
+                share_min = std::min(share_min, share_[k]);
+                per_area_min = std::min(per_area_min, share_[k] / list_[k].area);
+                for (const Vec3& p : list_[k].p) {
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+            nodes_[static_cast<std::size_t>(self)].lo = lo;
+            nodes_[static_cast<std::size_t>(self)].hi = hi;
+            nodes_[static_cast<std::size_t>(self)].share_min = share_min;
+            nodes_[static_cast<std::size_t>(self)].per_area_min = per_area_min;
+            nodes_[static_cast<std::size_t>(self)].first = first;
+            nodes_[static_cast<std::size_t>(self)].count = count;
+            if (count <= 4) {
+                return self;
+            }
+            // Split at the median of the emitters' first corners along the box's longest axis.
+            const Vec3 e = hi - lo;
+            const int axis = e.x >= e.y && e.x >= e.z ? 0 : (e.y >= e.z ? 1 : 2);
+            auto coordinate = [&](int k) {
+                const Vec3& p = list_[static_cast<std::size_t>(k)].p[0];
+                return axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
+            };
+            const int half = count / 2;
+            std::nth_element(order_.begin() + first, order_.begin() + first + half, order_.begin() + first + count,
+                             [&](int a, int b) { return coordinate(a) < coordinate(b); });
+            const int left = build_node(first, half);
+            const int right = build_node(first + half, count - half);
+            nodes_[static_cast<std::size_t>(self)].left = left;
+            nodes_[static_cast<std::size_t>(self)].right = right;
+            return self;
+        }
+
+        Real EmitterSet::density_lower(Vec3 x) const {
+            const Real eps = std::numeric_limits<Real>::epsilon();
+            const Real inf = std::numeric_limits<Real>::infinity();
+            if (list_.empty() || !std::isfinite(x.x) || !std::isfinite(x.y) || !std::isfinite(x.z)) {
+                return 0.0;
+            }
+            // Lowers *least to emitter k's reported density; false when x is in front of it and it has no draw (not
+            // proved).
+            auto exact = [&](std::size_t k, Real* least) {
+                const Emitter& e = list_[k];
+                Vec3 point{};
+                Real omega = 0.0;
+                if (triangle_point_seen(e.p, x, {0.5, 0.5}, &point, &omega)) {
+                    *least = std::min(*least, share_[k] / omega);
+                } else if (dot(cross(e.p[1] - e.p[0], e.p[2] - e.p[0]), x - e.p[0]) > 0.0) {
+                    return false;
+                }
+                return true;
+            };
+            const Real keep = 1.0 - 64.0 * eps;
+            if (list_.size() <= kExactMax) {
+                Real least = inf;
+                for (std::size_t k = 0; k < list_.size(); ++k) {
+                    if (!exact(k, &least)) {
+                        return 0.0;
+                    }
+                }
+                return std::isfinite(least) ? keep * least : Real(0.0);
+            }
+            const Real allowance = 4.0 * eps;
+            auto node_bound = [&](const Node& n) {
+                const Real dx = std::max({n.lo.x - x.x, x.x - n.hi.x, Real(0.0)});
+                const Real dy = std::max({n.lo.y - x.y, x.y - n.hi.y, Real(0.0)});
+                const Real dz = std::max({n.lo.z - x.z, x.z - n.hi.z, Real(0.0)});
+                Real b = n.share_min / (2.0 * PI + allowance);
+                const Real near = n.per_area_min * (dx * dx + dy * dy + dz * dz);
+                if (near > 0.0) {
+                    b = std::max<Real>(b, 1.0 / (1.0 / near + allowance / n.share_min));
+                }
+                return b;
+            };
+            struct Item {
+                Real value;
+                int node;  // -1: an emitters' exact value
+            };
+            std::vector<Item> heap;
+            auto later = [](const Item& a, const Item& b) { return a.value > b.value; };
+            auto push = [&](Item it) {
+                heap.push_back(it);
+                std::push_heap(heap.begin(), heap.end(), later);
+            };
+            push({node_bound(nodes_[0]), 0});
+            for (int step = 0; step < kRefine; ++step) {
+                std::pop_heap(heap.begin(), heap.end(), later);
+                const Item top = heap.back();
+                heap.pop_back();
+                if (top.node < 0) {
+                    return std::isfinite(top.value) ? keep * top.value : Real(0.0);
+                }
+                const Node& n = nodes_[static_cast<std::size_t>(top.node)];
+                if (n.left < 0) {
+                    Real least = inf;
+                    for (int t = n.first; t < n.first + n.count; ++t) {
+                        if (!exact(static_cast<std::size_t>(order_[static_cast<std::size_t>(t)]), &least)) {
+                            return 0.0;
+                        }
+                    }
+                    push({least, -1});
+                } else {
+                    push({node_bound(nodes_[static_cast<std::size_t>(n.left)]), n.left});
+                    push({node_bound(nodes_[static_cast<std::size_t>(n.right)]), n.right});
+                }
+            }
+            std::pop_heap(heap.begin(), heap.end(), later);
+            const Real value = heap.back().value;
+            return std::isfinite(value) ? keep * value : Real(0.0);
         }
 
         std::string toward_gap_of(const Scene& scene, const RegionContent& content, const EmitterSet& emitters,

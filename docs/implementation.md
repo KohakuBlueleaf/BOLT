@@ -1395,6 +1395,31 @@ owned pieces that lie in a face).
   not at all; a mirror that does not emit, a covered surface that does not emit and any number of
   non-emitting surfaces are no reason. It does not say that the connection is visible, nor anything of other
   cells: a cell without an emitting piece has no source and no certificate.
+- **The two density bounds** (`RayPart::line_density_bound`, `Source::toward_density_lower`; what a connection's decision
+  reads, both optional, both fixed by their arguments alone). (1) The bound of a ray slot's density: `line_density_bound`
+  gives, for the metallic-roughness law's line 0 only (one complete lobe, `slots` 1; with a clear coat over the base too:
+  the slot's density is the base's law's, the coat's lobe is another slot, which has none), the supremum of the density
+  `line_kernel` returns over every direction, `rough_density_bound` (13.1): the law's whole mixture, each technique at
+  its own supremum by its share at `mu_o = n . wo` (`n` the law's normal, the shading normal where there is one, as the
+  line draws): the reflections' `G1(mu_o) / (4 pi alpha^2 mu_o)` (`D` is largest at `h = n`, `1 / (pi alpha^2)`, and the
+  direction that reflects `wo` about `n` is above the side whenever `mu_o > 0`: this is the supremum itself), the
+  multiple-scattering technique's supremum over its tabulated shape (the shape is linear in `sqrt(mu_i)` between the
+  tables' nodes: a cubic on each interval, taken at its ends and its stationary point), the cosine technique's `1 / pi`;
+  the sum of the three suprema, multiplied by `1 + 64 eps` (`eps` the type's machine epsilon: the evaluation of the
+  density rounds, in either type, below that). Not given (nullopt): a coat's lobe, a frosted dielectric's draw, a slot the
+  kind does not support, an event whose viewer is not above the law's normal, a medium's scattering. The bound is exact
+  as a bound of the law: it holds of the density that is evaluated only where the law's density is evaluated without
+  cancellation (13.1, the GGX term). (2) The bound of the source's proposal density: `toward_density_lower(x)`, given
+  with `toward_complete` only, is a lower bound, per unit solid angle at `x`, of the density `toward(x, u)` reports,
+  `share_k / omega_k(x)` (the emitter's share of the power over the solid angle it subtends at `x`, the numbers
+  `toward` has), the least over the emitters that `x` is strictly in front of: the others are drawn with no point and
+  emit nothing toward `x` (the certificate's support). Up to 32 emitters the least of the emitters' own reported values
+  (less `64 eps` of it); more, a best-first refinement over a tree of the emitters (a node's bound `max(least share /
+  (2 pi + d), 1 / (1 / (least share per area x r^2) + d / least share))`, `r` the distance from `x` to the node's box,
+  `d = 4 eps` the allowance for the absolute error of the reported solid angle), the node of the least bound replaced
+  by its children and a leaf by its emitters' exact values, at most 48 times: the answer is the least bound then left
+  and is exact once it is an emitter's own. 0 where it is not proved (`x` not finite, an emitter that `x` is in front of
+  with no solid angle).
 - **The field part** is not given: the framework's builder makes it from the ray part
   (declaration: rays only; the content id is a hash of every number that decides the ray part,
   so regions of equal content and geometry are built once). No closed form is made.

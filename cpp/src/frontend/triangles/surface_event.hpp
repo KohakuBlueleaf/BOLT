@@ -171,6 +171,13 @@ namespace bolt {
                                                        const Handle& handle, int i, const Toward& to);
         // Whether the slot is supported (surface_line_kernel is not nullopt).
         bool surface_line_connectable(const MetSurface& surface, int i);
+        // A bound of the density `surface_line_kernel(.., i, ..)` returns, over every direction (RayPart::
+        // line_density_bound), for the one slot whose density is a single complete law: the metallic-roughness law's
+        // line 0, its whole mixture counted (the reflections, the multiple-scattering technique, the cosine
+        // technique, each by its share at the event's cosine). std::nullopt for every other slot (a coat's lobe, a
+        // frosted dielectric's draw, an unsupported slot) and where the viewer is not above the law's normal.
+        // The derivation and the rounding are in surface_event.cpp.
+        std::optional<LineDensityBound> surface_line_density_bound(const MetSurface& surface, int i);
 
     }  // namespace detail
 

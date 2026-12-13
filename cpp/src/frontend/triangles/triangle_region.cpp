@@ -388,6 +388,21 @@ namespace bolt {
         };
     }
 
+    LobeBoundFn TriangleRegion::lobe_bound_of() const {
+        const std::shared_ptr<const Parts> p = parts_;
+        return [p](const Handle& h, int line, Real* upper) {
+            if (is_scatter(h)) {
+                return false;
+            }
+            const std::optional<LineDensityBound> b = surface_line_density_bound(met_surface(*p->scene, p->content, h), line);
+            if (!b) {
+                return false;
+            }
+            *upper = b->upper;
+            return true;
+        };
+    }
+
     EventStartFn TriangleRegion::event_start() const {
         const std::shared_ptr<const Parts> p = parts_;
         return [p](int piece) {
@@ -458,6 +473,11 @@ namespace bolt {
             // The certificate: the source toward stands for all and only the surface emission a line can meet here
             // (region_emitters.hpp, toward_gap_of: the conditions; empty: all hold).
             c.source.toward_complete = p->toward_gap.empty();
+            // Given with the certificate only: a lower bound of the density with which `toward` proposes a point.
+            if (c.source.toward_complete) {
+                const std::shared_ptr<const detail::EmitterSet> emitters = p->emitters;
+                c.source.toward_density_lower = [emitters](Vec3 x) { return emitters->density_lower(x); };
+            }
         }
 
         c.rays.answer = [p](const Line& line, Receiver&) { return p->answer(line); };
@@ -483,6 +503,14 @@ namespace bolt {
                 return std::nullopt;
             }
             return surface_line_kernel(met_surface(*p->scene, p->content, h), p->content, h, i, to);
+        };
+        // A bound of that density over every direction (RayPart::line_density_bound): the metallic-roughness law's
+        // line 0 only (surface_line_density_bound); nullopt elsewhere, the cell proves none.
+        c.rays.line_density_bound = [p](const Handle& h, int i) -> std::optional<LineDensityBound> {
+            if (is_scatter(h)) {
+                return std::nullopt;
+            }
+            return surface_line_density_bound(met_surface(*p->scene, p->content, h), i);
         };
         c.rays.transmit = [p](const LineSegment& s) {
             const Real pass = p->content.passes(s);

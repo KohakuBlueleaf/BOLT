@@ -532,6 +532,61 @@ namespace bolt {
         return r;
     }
 
+    namespace {
+
+        // The supremum over the cosine mu_i in (0, 1] of the scatter technique's density
+        // (1 - A1(mu_i)) mu_i / (pi N): A1 is bilinear in (sqrt(mu_i), sqrt(roughness)) over the table's nodes, so at the
+        // roughness it is linear in x = 47 sqrt(mu_i) between two nodes, and on one interval the numerator
+        // (p + q x) (x / 47)^2 is a cubic whose largest value on the interval is at an end or at the root
+        // x = -2p / (3q) of its derivative: the exact supremum, over the intervals.
+        Real scatter_density_sup(Real roughness) {
+            const Real total = scatter_total(roughness);
+            if (!(total > 0.0)) {
+                return 0.0;
+            }
+            const Tables& t = tables();
+            const Real y = axis(roughness);
+            const int j = std::min(NODES - 2, static_cast<int>(y));
+            const Real fy = y - j;
+            auto one_minus_a1 = [&](int i) {
+                return 1.0 - ((1.0 - fy) * t.a1[static_cast<std::size_t>(j * NODES + i)] +
+                              fy * t.a1[static_cast<std::size_t>((j + 1) * NODES + i)]);
+            };
+            const Real scale = 1.0 / static_cast<Real>(NODES - 1);
+            Real best = 0.0;
+            for (int i = 0; i + 1 < NODES; ++i) {
+                const Real g0 = one_minus_a1(i), g1 = one_minus_a1(i + 1);
+                const Real q = g1 - g0, p = g0 - q * static_cast<Real>(i);
+                auto at = [&](Real x) { return (p + q * x) * (x * scale) * (x * scale); };
+                best = std::max({best, at(static_cast<Real>(i)), at(static_cast<Real>(i + 1))});
+                if (q != 0.0) {
+                    const Real x = -2.0 * p / (3.0 * q);
+                    if (x > static_cast<Real>(i) && x < static_cast<Real>(i + 1)) {
+                        best = std::max(best, at(x));
+                    }
+                }
+            }
+            return best / (PI * total);
+        }
+
+    }  // namespace
+
+    Real rough_density_bound(const Material& m, Real cos_o) {
+        if (!(cos_o > 0.0)) {
+            return 0.0;
+        }
+        const Layers l = layers_of(m);
+        const Shares share = shares_of(l, cos_o);
+        // The reflections: G1(mu_o) D(h) / (4 mu_o) with D at most its value at h = n, 1 / (pi alpha^2) (the direction
+        // that reflects wo about n is above the side whenever mu_o > 0, so this is the supremum).
+        Real bound = share.specular * smith_g1(cos_o, l.a2) / (4.0 * PI * l.a2 * cos_o);
+        if (share.scatter > 0.0) {
+            bound += share.scatter * scatter_density_sup(l.roughness);
+        }
+        // The cosine technique: mu_i / pi at most 1 / pi.
+        return bound + share.diffuse / PI;
+    }
+
     LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
         LawSample out;
         const Real co = dot(side.m, wo);

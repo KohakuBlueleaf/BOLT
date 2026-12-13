@@ -37,6 +37,12 @@ namespace bolt {
     // either direction is below the side.
     LawResponse rough_response(const Material& m, const Frame& side, Vec3 wo, Vec3 wi);
 
+    // The supremum, over every direction wi, of `rough_response(m, side, wo, wi).pdf` for a viewer at cos_o = side.m . wo:
+    // the sum of the three techniques' own suprema, each weighted by its share as the law draws it: the reflections'
+    // G1(mu_o) / (4 pi alpha^2 mu_o) (D's maximum at h = n), the scatter technique's exact supremum over its tabulated
+    // shape, the cosine technique's 1 / pi. Exact arithmetic: the caller rounds up. 0 where cos_o <= 0.
+    Real rough_density_bound(const Material& m, Real cos_o);
+
     // Draws wi by the mixture of 13.1: u_lobe chooses the technique, u the direction.
     LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u);
 

@@ -25,6 +25,7 @@
 
 #include "bolt/frontend/common/event_place.hpp"
 #include "bolt/frontend/common/lobe_kernel.hpp"
+#include "bolt/frontend/common/lobe_bound.hpp"
 #include "bolt/frontend/common/lobe_budget.hpp"
 #include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
@@ -69,6 +70,10 @@ namespace bolt {
         // The continuous response of an event's ray line toward a direction (lobe_kernel.hpp): what the formula kind
         // reads to answer `line_kernel`; false for a medium's collision and for the lines that are no lobe.
         LobeKernelFn lobe_kernel_of() const;
+        // A bound of that density over every direction (lobe_bound.hpp): what the formula kind reads to answer
+        // `line_density_bound`; false for a medium's collision and for every line that is not the metallic-roughness
+        // law's whole lobe.
+        LobeBoundFn lobe_bound_of() const;
         // The handle of a line that starts on a piece's surface (event_place.hpp), for the formula kind's tables.
         EventStartFn event_start() const;
 
