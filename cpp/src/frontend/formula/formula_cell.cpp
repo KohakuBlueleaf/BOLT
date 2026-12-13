@@ -803,6 +803,10 @@ namespace bolt {
         // The base kind's `line_kernel` answers the base's own slots; this cell's public ray slots are numbered
         // by its own lattice, so the inherited answer is dropped (empty: the cell cannot say) until the cell gives its own.
         cell.rays.line_kernel = nullptr;
+        // The base kind's certificate of its source (`Source::toward_complete`) was proved for the base's own answer; this
+        // cell changes that answer (its passage scales an event's value), so the certificate is not carried over until
+        // this kind proves it for its own answer.
+        cell.source.toward_complete = false;
         // The cell's finished ray part (set at the end): the account of the certificates asks its answers and
         // densities.
         const auto final_rays = std::make_shared<RayPart>();
