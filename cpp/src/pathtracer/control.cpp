@@ -497,7 +497,7 @@ namespace bolt {
     }
 
     PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, const Resume& start, Real depth, Real branch, int target,
-                                       Real carried, int target_piece) const {
+                                       Real carried, int target_piece, Roulette* roulette) const {
         Resume from = start;
         Passage pass;
         // Inside a body (13.2), and the number of branches drawn on this passage.
@@ -520,19 +520,20 @@ namespace bolt {
         // line ends.
         int rouletted = 0;
         auto ends_by_roulette = [&] {
-            if (!(carried > 0.0)) {
+            if (!(carried > 0.0) || roulette == nullptr) {
                 return false;
             }
             const Real w = carried * std::max({pass.weight.x, pass.weight.y, pass.weight.z});
-            if (w >= 1.0) {
+            const Real q = roulette_survival(*roulette, w);
+            if (q >= 1.0) {
                 return false;
             }
             const Real u = keyed_uniform(static_cast<std::uint64_t>(branch * Real(16777216.0)),
                                          static_cast<std::uint64_t>(1 + rouletted++), 0, PURPOSE_ROULETTE);
-            if (!(u < w)) {
+            if (!(u < q)) {
                 return true;
             }
-            pass.weight = (Real(1.0) / w) * pass.weight;
+            pass.weight = (Real(1.0) / q) * pass.weight;
             return false;
         };
         // The stop of a chain of sharp events: the line is absorbed and the weight it held is booked.
@@ -686,12 +687,13 @@ namespace bolt {
         return resume_after(piece, d);
     }
 
-    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth, Real branch) const {
-        return trace_ray(o, d, Resume(), depth, branch, -1, Real(1.0));
+    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth, Real branch, Roulette* roulette) const {
+        return trace_ray(o, d, Resume(), depth, branch, -1, Real(1.0), -1, roulette);
     }
 
-    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth, Real branch, Real carried) const {
-        return trace_ray(from.surface.point, d, resume_from(from, d), depth, branch, -1, carried);
+    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth, Real branch, Real carried,
+                                        Roulette* roulette) const {
+        return trace_ray(from.surface.point, d, resume_from(from, d), depth, branch, -1, carried, -1, roulette);
     }
 
     PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {

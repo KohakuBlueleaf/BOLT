@@ -1,12 +1,13 @@
 // The control's segments a pixel at a number of samples: the control's own estimator over
 // a tracer that counts its calls (the continuation and the shadow rays apart), for a cost
 // line beside a picture of the field read.
-// Usage: control_segments SCENE WIDTH HEIGHT SAMPLES
+// Usage: control_segments [--roulette-from=N] SCENE WIDTH HEIGHT SAMPLES
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <stdexcept>
 #include <cstdlib>
+#include <cstring>
 
 #include "bolt/pathtracer/control.hpp"
 #include "bolt/scene/named_scenes.hpp"
@@ -23,15 +24,17 @@ namespace {
         mutable std::atomic<long> segments{0};
         // The control's own calls, as the estimator makes them for the control (the branch's keyed number, the
         // weight the path carries for the roulette): each counted as one segment.
-        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0) const {
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
+                               Roulette* roulette = nullptr) const {
             segments += 1;
-            return tr.trace_camera(o, d, depth, branch);
+            return tr.trace_camera(o, d, depth, branch, roulette);
         }
         PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                             Real carried = 0.0) const {
+                             Real carried = 0.0, Roulette* roulette = nullptr) const {
             segments += 1;
-            return tr.trace_from(from, d, depth, branch, carried);
+            return tr.trace_from(from, d, depth, branch, carried, roulette);
         }
+        int roulette_from() const { return tr.roulette_from(); }
         PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {
             segments += 1;
             return tr.shadow_from(from, d, to);
@@ -49,9 +52,23 @@ namespace {
 }  // namespace
 
 static int run(int argc, char** argv) {
-    if (!bolt::setup::take_arguments(argc, argv, {"SCENE WIDTH HEIGHT SAMPLES [cam=...]", 4, {"cam"}, {}, false},
-                                     nullptr)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv,
+            {"[--roulette-from=N] SCENE WIDTH HEIGHT SAMPLES [cam=...]", 4, {"cam"}, {"roulette-from"}, false},
+            nullptr)) {
         return 2;
+    }
+    int roulette_from = 0;
+    {
+        int kept = 1;
+        for (int i = 1; i < argc; ++i) {
+            if (std::strncmp(argv[i], "--roulette-from=", 16) == 0) {
+                roulette_from = std::atoi(argv[i] + 16);
+            } else {
+                argv[kept++] = argv[i];
+            }
+        }
+        argc = kept;
     }
     const std::string camera_key = take_camera_key(argc, argv);
     if (argc != 5) {
@@ -63,7 +80,8 @@ static int run(int argc, char** argv) {
         apply_camera_key(scene, camera_key, std::atoi(argv[2]), std::atoi(argv[3]));
     }
     const int samples = std::atoi(argv[4]);
-    const ControlTracer control(scene);
+    ControlTracer control(scene);
+    control.set_roulette_from(roulette_from);
     const Counting counting{control};
     const auto t0 = std::chrono::steady_clock::now();
     const Rendering r = render(counting, scene.camera, samples);

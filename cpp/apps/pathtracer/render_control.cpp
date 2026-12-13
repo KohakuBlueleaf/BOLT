@@ -9,11 +9,12 @@
 // the last interval and over the whole run, and the expected end (the whole run's rate
 // held), so that a long run's end can be told. SCENE is any name (the scenes', the kit's, the toys') or
 // a glTF path; `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera as read_scene's key does.
-// --events=N cuts the walk after N surface vertices (1: the emission seen and the direct light at the first one; 2: one
-// bounce more; 0, the default: the scene's own cut). A BATCH of a reference: --batch=BASE (the picture's files BASE.npy
-// (the mean), BASE_sumsq.npy (a channel's sum of squares of the samples) and BASE_samples.txt, the batch format
-// read_combine adds up) and --first-sample=N (the number of the first sample: batches with other first samples are
-// independent); the progress line also gives the pixel-samples a second.
+// --roulette-from=N (default 0): the first N events of a path never end by the roulette (docs/implementation.md 7); the
+// batch writes N to BASE_roulette.txt. --events=N cuts the walk after N surface vertices (1: the emission seen and the
+// direct light at the first one; 2: one bounce more; 0, the default: the scene's own cut). A BATCH of a reference:
+// --batch=BASE (the picture's files BASE.npy (the mean), BASE_sumsq.npy (a channel's sum of squares of the samples) and
+// BASE_samples.txt, the batch format read_combine adds up) and --first-sample=N (the number of the first sample:
+// batches with other first samples are independent); the progress line also gives the pixel-samples a second.
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -84,20 +85,21 @@ namespace {
 
 static int run(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    if (!bolt::setup::take_arguments(argc, argv,
-                                     {"[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] SCENE WIDTH "
-                                      "HEIGHT SAMPLES [ROW0 ROW1] [cam=...]",
-                                      6,
-                                      {"cam"},
-                                      {"progress", "batch", "events", "first-sample"}},
-                                     nullptr)) {
+    if (!bolt::setup::take_arguments(
+            argc, argv,
+            {"[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] [--roulette-from=N] SCENE WIDTH "
+             "HEIGHT SAMPLES [ROW0 ROW1] [cam=...]",
+             6,
+             {"cam"},
+             {"progress", "batch", "events", "first-sample", "roulette-from"}},
+            nullptr)) {
         return 2;
     }
     // --progress=SECONDS is taken out of the arguments (30 s if not given).
     Real every = 30.0;
     int kept = 1;
     std::string batch_base;
-    int first_sample = 0, cut_events = 0;
+    int first_sample = 0, cut_events = 0, roulette_from = 0;
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "--progress=", 11) == 0) {
             every = std::atof(argv[i] + 11);
@@ -105,6 +107,8 @@ static int run(int argc, char** argv) {
             batch_base = argv[i] + 8;
         } else if (std::strncmp(argv[i], "--events=", 9) == 0) {
             cut_events = std::atoi(argv[i] + 9);
+        } else if (std::strncmp(argv[i], "--roulette-from=", 16) == 0) {
+            roulette_from = std::atoi(argv[i] + 16);
         } else if (std::strncmp(argv[i], "--first-sample=", 15) == 0) {
             first_sample = std::atoi(argv[i] + 15);
         } else {
@@ -143,7 +147,8 @@ static int run(int argc, char** argv) {
     }
     const int samples = std::atoi(argv[4]);
     const auto t0 = std::chrono::steady_clock::now();
-    const ControlTracer tracer(scene);
+    ControlTracer tracer(scene);
+    tracer.set_roulette_from(roulette_from);
     std::atomic<long> done{0};
     std::atomic<bool> finished{false};
     const long pixels = static_cast<long>(scene.camera.width) * scene.camera.height;
@@ -173,6 +178,7 @@ static int run(int argc, char** argv) {
         write_npy(batch_base + ".npy", r.mean, shape);
         write_npy(batch_base + "_sumsq.npy", sumsq, shape);
         std::ofstream(batch_base + "_samples.txt") << samples << "\n";
+        std::ofstream(batch_base + "_roulette.txt") << roulette_from << "\n";
         // The weight the stop of the sharp chains absorbed (a cut of the walk) and the camera weight it is
         // reckoned against (1 a path): both sums, so batches add.
         std::ofstream(batch_base + "_cut.txt") << std::setprecision(17) << r.stats.cut << " " << r.stats.paths << "\n";
@@ -187,9 +193,9 @@ static int run(int argc, char** argv) {
             batch_base.c_str(), samples, first_sample, secs, static_cast<Real>(pixels) * samples / secs,
             m / static_cast<Real>(r.mean.size()), m > 0.0 ? e / m : 0.0,
             m > 0.0 ? e / m * std::sqrt(static_cast<Real>(samples)) : 0.0);
-        std::printf(
-            "batch cut: %.3e of the camera weight absorbed by the stop of the sharp chains (%.6g over %ld paths)\n",
-            r.stats.cut / static_cast<Real>(r.stats.paths), r.stats.cut, r.stats.paths);
+        std::printf("batch roulette from event %d; batch cut: %.3e of the camera weight absorbed by the stop of the "
+                    "sharp chains (%.6g over %ld paths)\n",
+                    roulette_from, r.stats.cut / static_cast<Real>(r.stats.paths), r.stats.cut, r.stats.paths);
         return 0;
     }
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_control" + rows;

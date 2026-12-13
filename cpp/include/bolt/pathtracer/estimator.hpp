@@ -47,6 +47,30 @@ namespace bolt {
         Real cut = 0.0;
     };
 
+    // The state of a path's roulette (docs/implementation.md 7): `from` N, the first N events never end by it; `events`
+    // the events counted so far (every smoothing event and every sharp event of a passage); `reference` w_N, the
+    // largest channel of the weight when the roulette began (1 for N = 0).
+    struct Roulette {
+        int from = 0;
+        int events = 0;
+        Real reference = 1.0;
+    };
+
+    // Counts one event whose weight has the largest channel w and returns the probability q with which the path
+    // survives it: 1 while the event is one of the first N (the weight after event N is kept as the reference), else
+    // min(1, w / reference). The caller draws one keyed number u and, if u < q, divides the weight by q.
+    inline Real roulette_survival(Roulette& r, Real w) {
+        r.events += 1;
+        if (r.events < r.from) {
+            return 1.0;
+        }
+        if (r.events == r.from) {
+            r.reference = w;
+            return 1.0;
+        }
+        return w >= r.reference ? Real(1.0) : w / r.reference;
+    }
+
     // The random numbers a glTF surface draws a direction with: the technique and the
     // direction (docs/implementation.md 13.1).
     struct ScatterKey {
@@ -173,16 +197,22 @@ namespace bolt {
         // that follows the sharp surfaces by the control's lines: with w the largest channel, the path goes
         // on with probability min(1, w) and the weight divided by it, so the weight never falls below 1.
         // True when the path ends.
+        Roulette roulette;
+        if constexpr (has_branch<Tracer>) {
+            roulette.from = tr.roulette_from();
+            roulette.reference = roulette.from == 0 ? Real(1.0) : Real(0.0);
+        }
         auto ends_by_roulette = [&](int event) {
             if constexpr (has_branch<Tracer>) {
                 const Real w = std::max({weight.x, weight.y, weight.z});
-                if (w >= 1.0) {
+                const Real q = roulette_survival(roulette, w);
+                if (q >= 1.0) {
                     return false;
                 }
-                if (!(u(event, PURPOSE_ROULETTE) < w)) {
+                if (!(u(event, PURPOSE_ROULETTE) < q)) {
                     return true;
                 }
-                weight = (Real(1.0) / w) * weight;
+                weight = (Real(1.0) / q) * weight;
             }
             return false;
         };
@@ -231,7 +261,7 @@ namespace bolt {
         auto follow = [&](const PathEvent& from, Vec3 d, int event) {
             if constexpr (has_branch<Tracer>) {
                 return tr.trace_from(from, d, flight(event), u(event, PURPOSE_BRANCH),
-                                     std::max({weight.x, weight.y, weight.z}));
+                                     std::max({weight.x, weight.y, weight.z}), &roulette);
             } else {
                 return tr.trace_from(from, d, flight(event));
             }
@@ -241,7 +271,7 @@ namespace bolt {
         PathEvent ev = [&] {
             const Vec3 d0 = camera_direction(cam, i, j);
             if constexpr (has_branch<Tracer>) {
-                return tr.trace_camera(cam.eye, d0, flight(0), u(0, PURPOSE_BRANCH));
+                return tr.trace_camera(cam.eye, d0, flight(0), u(0, PURPOSE_BRANCH), &roulette);
             } else {
                 return tr.trace_camera(cam.eye, d0, flight(0));
             }

@@ -2237,9 +2237,15 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
 
 **The control's walk ends by an unbiased roulette** (the cell-free reference tracer). After every
 event, a smoothing one or a sharp one, let `w` be the largest channel of the weight the path
-carries. If `w < 1` the path goes on with probability `q = w`, decided by one more keyed number of
-the sample (its event and purpose), and with the weight `weight / q`, so that after a roulette the
-weight's largest channel is 1 and it never falls below 1. The expectation of everything the path
+carries after it. The first `N` events of a path never end by the roulette (`N` is the argument
+`--roulette-from`, default 0); the largest channel of the weight after event `N` is `w_N` (1 for
+`N = 0`, the weight a path starts with). From event `N + 1` on the path goes on with probability
+`q = min(1, w / w_N)`, decided by one more keyed number of the sample (its event and purpose), and
+with the weight `weight / q`, so that after a roulette the weight's largest channel is `w_N` and it
+never falls below it. The events are counted in the order the path meets them: every smoothing
+event and every sharp event of a passage (a mirror, a smooth dielectric's branch) is one, a free
+passage through a partly covered surface is none. For `N = 0` this is the rule with `w_N = 1`: the
+weight never falls below 1. The expectation of everything the path
 adds afterwards is unchanged (what it would have added with weight `w` is `q` times what it adds with
 weight `w / q`): the picture's mean is the integral with nothing cut, and the cost of a path is its
 expected number of events, `1 / (1 - rho)` for a diffuse walk, not the `N` below. There is no

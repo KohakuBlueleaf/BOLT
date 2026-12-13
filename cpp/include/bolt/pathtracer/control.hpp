@@ -58,7 +58,8 @@ namespace bolt {
         // starts; at each sharp event the line then survives by the unbiased roulette on that
         // weight times its own (survives with probability min(1, w), continues with weight / q).
         PathEvent trace_ray(Vec3 o, Vec3 d, const Resume& from, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                            int target = -1, Real carried = 0.0, int target_piece = -1) const;
+                            int target = -1, Real carried = 0.0, int target_piece = -1,
+                            Roulette* roulette = nullptr) const;
         // True if triangle i is a sharp surface: a mirror (cells/surface_law) or a smooth
         // dielectric.
         bool sharp(int i) const;
@@ -91,9 +92,14 @@ namespace bolt {
         Real coverage(int i, Vec3 p) const;
         // The body's volume factor over a segment of length l inside triangle i's glass.
         Colour glass_volume(int i, Real length) const;
-        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0) const;
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
+                               Roulette* roulette = nullptr) const;
         PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                             Real carried = 0.0) const;
+                             Real carried = 0.0, Roulette* roulette = nullptr) const;
+        // The roulette's N (docs/implementation.md 7): the first N events of a path never end by it. A count a program
+        // takes (--roulette-from): the value here is the one in force, set before a picture is made.
+        int roulette_from() const { return roulette_from_; }
+        void set_roulette_from(int n) { roulette_from_ = n; }
         // Where a line leaving the event `from` along d starts relative to its plane.
         Resume resume_from(const PathEvent& from, Vec3 d) const;
         // The same for a line that goes on along d_out from its event at triangle i: it meets the surfaces
@@ -218,6 +224,7 @@ namespace bolt {
         std::vector<Real> source_cdf_;
         int cut_ = 1, sharp_cut_ = 1;
         bool cuts_by_weight_ = false;
+        int roulette_from_ = 0;
         mutable std::atomic<long> plane_ties_{0};
         mutable std::atomic<long> dropped_{0};
         mutable std::atomic<Real> dropped_weight_{0.0};
