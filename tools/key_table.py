@@ -15,7 +15,7 @@ no path of the machine stands in the file. Run it after a key is added or change
 With --programs the fourth column (the usage) of each row of the programs table between
     <!-- BEGIN programs -->   and   <!-- END programs -->
 is replaced by what the program itself prints when it is given an option it does not take (its usage line after
-`[--dtype=fp64|fp32] [--numerics=FILE]`); a row whose program is not in BUILD_FOLDER is reported and left.
+`[--dtype=fp32|fp64] [--numerics=FILE]`); a row whose program is not in BUILD_FOLDER is reported and left.
 """
 import argparse
 import os
@@ -60,7 +60,7 @@ def table(program):
 def usage_of(program):
     run = subprocess.run([program, '--no-such-option'], capture_output=True, text=True)
     for line in run.stderr.split('\n'):
-        m = re.match(r'^usage: \S+ \[--dtype=fp64\|fp32\](?: \[--numerics=FILE\])? (.*)$', line)
+        m = re.match(r'^usage: \S+ \[--dtype=fp32\|fp64\](?: \[--numerics=FILE\])? (.*)$', line)
         if m:
             return m.group(1)
     return None

@@ -75,8 +75,8 @@ namespace bolt::setup {
     }  // namespace entry_detail
 
     inline int run_program(int (*body)(int, char**), int argc, char** argv) {
-        bool single = false;
-        entry_detail::program_name() = arguments_detail::stem_of(argv[0], &single);
+        std::string dtype;
+        entry_detail::program_name() = arguments_detail::stem_of(argv[0], &dtype);
         std::set_terminate(entry_detail::terminate_with_sentence);
         try {
             return body(argc, argv);

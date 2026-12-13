@@ -2,7 +2,7 @@
 // before it reads an argument, so that an argument the program does not take is refused, never ignored.
 //
 // The order of a command line, stated once:
-//     NAME [--dtype=fp64|fp32] [--numerics=FILE] POSITIONAL ... [key=value ...]
+//     NAME [--dtype=fp32|fp64] [--numerics=FILE] POSITIONAL ... [key=value ...]
 // `--dtype=` is the launcher's and must be the first argument; `--numerics=` is the program's (numerics_from_args)
 // and must be the first argument after it. The positional arguments and the keys follow, in any mixture.
 //
@@ -61,17 +61,17 @@ namespace bolt::setup {
 
     namespace arguments_detail {
 
-        // The program's name: the base name of its path without the type's suffix; `fp32` if it is the single
-        // precision build.
-        inline std::string stem_of(const char* argv0, bool* single) {
+        // The program's name: the base name of its path without the type's suffix; `dtype` the suffix ("fp32" or
+        // "fp64"; empty if the program was started by a path without one).
+        inline std::string stem_of(const char* argv0, std::string* dtype) {
             std::string s = argv0;
             const std::size_t slash = s.rfind('/');
             s = slash == std::string::npos ? s : s.substr(slash + 1);
-            *single = false;
+            dtype->clear();
             for (const char* suffix : {".fp64", ".fp32"}) {
                 const std::string t = suffix;
                 if (s.size() > t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0) {
-                    *single = t == ".fp32";
+                    *dtype = t.substr(1);
                     s.erase(s.size() - t.size());
                 }
             }
@@ -112,10 +112,11 @@ namespace bolt::setup {
             return row[b.size()];
         }
 
-        // The command line with the argument `skip` taken out and `first` put first, as the user types it.
-        inline std::string corrected_line(const std::string& stem, bool single, const std::string& first, int argc,
-                                          char** argv, int skip) {
-            std::string line = stem + (single ? " --dtype=fp32" : "") + " " + first;
+        // The command line with the argument `skip` taken out and `first` put first, as the user types it (the
+        // type the program runs in is named when the program knows it).
+        inline std::string corrected_line(const std::string& stem, const std::string& dtype, const std::string& first,
+                                          int argc, char** argv, int skip) {
+            std::string line = stem + (dtype.empty() ? "" : " --dtype=" + dtype) + " " + first;
             for (int k = 1; k < argc; ++k) {
                 if (k != skip) {
                     line += std::string(" ") + argv[k];
@@ -151,8 +152,8 @@ namespace bolt::setup {
     // and keys, or refuses them: false, the sentence and the usage on the error stream, and the program returns 2.
     inline bool take_arguments(int argc, char** argv, const ArgumentSpec& spec, Arguments* out) {
         using namespace arguments_detail;
-        bool single = false;
-        const std::string stem = stem_of(argv[0], &single);
+        std::string dtype;
+        const std::string stem = stem_of(argv[0], &dtype);
         std::string refusal;
         Arguments got;
         for (int k = 1; k < argc && refusal.empty(); ++k) {
@@ -165,10 +166,10 @@ namespace bolt::setup {
                     refusal =
                         "--numerics= is taken only as the first argument (after --dtype=), so that it is not "
                         "ignored: " +
-                        corrected_line(stem, single, eq == std::string::npos ? "--numerics=FILE" : a, argc, argv, k);
+                        corrected_line(stem, dtype, eq == std::string::npos ? "--numerics=FILE" : a, argc, argv, k);
                 } else if (name == "dtype") {
                     refusal = "--dtype= is taken by the launcher, as the first argument: " +
-                              corrected_line(stem, false, eq == std::string::npos ? "--dtype=fp32" : a, argc, argv, k);
+                              corrected_line(stem, "", eq == std::string::npos ? "--dtype=fp32" : a, argc, argv, k);
                 } else if (std::find(spec.options.begin(), spec.options.end(), name) != spec.options.end()) {
                     if (eq == std::string::npos) {
                         refusal = "the option --" + name + " needs a value: --" + name + "=VALUE";
@@ -195,7 +196,7 @@ namespace bolt::setup {
             }
         }
         if (!refusal.empty()) {
-            std::fprintf(stderr, "%s: %s\nusage: %s [--dtype=fp64|fp32]%s %s\n%s\n", stem.c_str(), refusal.c_str(),
+            std::fprintf(stderr, "%s: %s\nusage: %s [--dtype=fp32|fp64]%s %s\n%s\n", stem.c_str(), refusal.c_str(),
                          stem.c_str(), spec.numerics ? " [--numerics=FILE]" : "", spec.usage.c_str(),
                          exit_codes_text());
             return false;

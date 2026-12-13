@@ -1,7 +1,9 @@
-// The launcher of a program (docs/implementation.md 0.1): reads --dtype=fp64|fp32 from
-// its first argument (default fp64; given anywhere else it is refused), removes it and
-// runs the sibling binary of that type (NAME.fp64 or NAME.fp32, next to this one) with
-// the rest. One source for every program; the program's name is BOLT_APP_NAME.
+// The launcher of a program (docs/implementation.md 0.1): reads --dtype=fp32|fp64 from
+// its first argument (default fp32, the type of practical use; fp64 is the research
+// build and only when asked for; given anywhere else it is refused), removes it and runs
+// the sibling binary of that type (NAME.fp32 or NAME.fp64, next to this one) with the
+// rest. A type whose binary was not built is said so and the exit is non-zero: nothing
+// runs in another type. One source for every program; the program's name is BOLT_APP_NAME.
 #include <unistd.h>
 
 #include <cerrno>
@@ -12,7 +14,7 @@
 #include <vector>
 
 int main(int argc, char** argv) {
-    std::string dtype = "fp64";
+    std::string dtype = "fp32";
     std::vector<char*> rest;
     rest.push_back(nullptr);  // the program's own path, set below
     const std::string flag = "--dtype=";
@@ -38,7 +40,7 @@ int main(int argc, char** argv) {
         rest.push_back(argv[k]);
     }
     if (dtype != "fp64" && dtype != "fp32") {
-        std::fprintf(stderr, "%s: --dtype=%s is not a type; the types are fp64 and fp32\n", BOLT_APP_NAME,
+        std::fprintf(stderr, "%s: --dtype=%s is not a type; the types are fp32 and fp64\n", BOLT_APP_NAME,
                      dtype.c_str());
         return 2;
     }
@@ -50,7 +52,10 @@ int main(int argc, char** argv) {
     }
     const std::string sibling = (self.parent_path() / (std::string(BOLT_APP_NAME) + "." + dtype)).string();
     if (!std::filesystem::exists(sibling)) {
-        std::fprintf(stderr, "%s: there is no %s build of this program (yet)\n", BOLT_APP_NAME, dtype.c_str());
+        std::fprintf(stderr, "%s: there is no %s build of this program (%s)\n", BOLT_APP_NAME, dtype.c_str(),
+                     dtype == "fp64" ? "the double-precision programs are built only with the CMake option "
+                                       "-DBOLT_RESEARCH_FP64=ON; nothing is run in another type"
+                                     : "it is not built; nothing is run in another type");
         return 2;
     }
     rest[0] = const_cast<char*>(sibling.c_str());
