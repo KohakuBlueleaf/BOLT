@@ -112,6 +112,14 @@ namespace bolt {
                 std::vector<SinkEntry> sinks;
                 std::vector<Real> arrived, arrived_x, arrived_z;
                 std::vector<Colour> rays_x;
+                // THE TERMS ACCUMULATED, by arriving state, for the rounding bounds of the kind's own tests (nothing
+                // below changes a sum): the number of additions and subtractions made into the arrival weights
+                // arrived_x / arrived_z (an arrival the law gave no answer for is added and taken out again) and the
+                // sum of the magnitudes of those terms, the number of terms accumulated into the sums of the lines'
+                // weights (`rays_x`, `law_x` for the arrivals from an in-entry; `law` for those from inside), and the
+                // largest rounding allowance of the arrival response's own passivity test.
+                std::vector<long> x_den_ops, z_den_ops, x_num_terms, z_num_terms;
+                std::vector<Real> x_den_mass, z_den_mass, response_allowance;
                 // The material's accounts over the arrivals whose lobes all have budgets: the arrival
                 // weight, the lattice's excess and shortfall against the budgets, the quadrature
                 // loss, the largest sum of branches and budgets, and the first fault of the response's tests.
@@ -431,6 +439,13 @@ namespace bolt {
             for (Collector& c : collectors) {
                 c.arrived.assign(static_cast<std::size_t>(nA), 0.0);
                 c.rays_x.resize(static_cast<std::size_t>(nA));
+                c.x_den_ops.assign(static_cast<std::size_t>(nA), 0);
+                c.z_den_ops.assign(static_cast<std::size_t>(nA), 0);
+                c.x_num_terms.assign(static_cast<std::size_t>(nA), 0);
+                c.z_num_terms.assign(static_cast<std::size_t>(nA), 0);
+                c.x_den_mass.assign(static_cast<std::size_t>(nA), 0.0);
+                c.z_den_mass.assign(static_cast<std::size_t>(nA), 0.0);
+                c.response_allowance.assign(static_cast<std::size_t>(nA), 0.0);
                 c.arrived_x.assign(static_cast<std::size_t>(nA), 0.0);
                 c.arrived_z.assign(static_cast<std::size_t>(nA), 0.0);
                 c.albedo.assign(static_cast<std::size_t>(nA), Colour{});
@@ -719,8 +734,12 @@ namespace bolt {
                 c.arrived[static_cast<std::size_t>(a)] += w;
                 if (from_entry) {
                     c.arrived_x[static_cast<std::size_t>(a)] += w;
+                    c.x_den_ops[static_cast<std::size_t>(a)] += 1;
+                    c.x_den_mass[static_cast<std::size_t>(a)] += w;
                 } else {
                     c.arrived_z[static_cast<std::size_t>(a)] += w;
+                    c.z_den_ops[static_cast<std::size_t>(a)] += 1;
+                    c.z_den_mass[static_cast<std::size_t>(a)] += w;
                 }
                 const Patch& P = patches.patch(patch);
                 if (P.uniform) {
@@ -738,8 +757,12 @@ namespace bolt {
                     c.arrived[static_cast<std::size_t>(a)] -= w;
                     if (from_entry) {
                         c.arrived_x[static_cast<std::size_t>(a)] -= w;
+                        c.x_den_ops[static_cast<std::size_t>(a)] += 1;
+                        c.x_den_mass[static_cast<std::size_t>(a)] += w;
                     } else {
                         c.arrived_z[static_cast<std::size_t>(a)] -= w;
+                        c.z_den_ops[static_cast<std::size_t>(a)] += 1;
+                        c.z_den_mass[static_cast<std::size_t>(a)] += w;
                     }
                     c.law_lost += 1;
                     return;
@@ -769,6 +792,7 @@ namespace bolt {
                         if (from_entry && !density) {
                             Colour& rx = c.rays_x[static_cast<std::size_t>(a)];
                             rx = rx + w * line.weight;
+                            c.x_num_terms[static_cast<std::size_t>(a)] += 1;
                             represented = represented + line.weight;
                             // (the account only: where the line goes after the first event needs no state of this cell)
                             const int far_side = dot(line.direction, pc.frame.m) >= 0.0 ? 1 : -1;
@@ -803,9 +827,11 @@ namespace bolt {
                         if (from_entry) {
                             Colour& vx = c.law_x[key];
                             vx = vx + w * line.weight;
+                            c.x_num_terms[static_cast<std::size_t>(a)] += 1;
                         } else {
                             Colour& v = c.law[key];
                             v = v + w * line.weight;
+                            c.z_num_terms[static_cast<std::size_t>(a)] += 1;
                         }
                     }
                 }
@@ -832,7 +858,11 @@ namespace bolt {
                                                                  P.frame.m, nullptr, &bits, nullptr, lobe, &other);
                         const Colour total_second = stored_total(second);
                         const Colour expected_whole = r.branch_sum + r.budget;
-                        const Real tol_shift = TEST_ULPS_PER_TERM * static_cast<Real>(counts.l_u * counts.l_u + 4) *
+                        // (the stored totals add up the weights of ALL the lines of the response: the branches, the
+                        // wide density lines and the lattice of every narrow lobe, so the terms are those lines)
+                        const Real tol_shift = TEST_ULPS_PER_TERM *
+                                               static_cast<Real>(second.branches.size() + second.density.size() +
+                                                                 second.narrow.size() + 4) *
                                                std::numeric_limits<Real>::epsilon();
                         const bool second_whole =
                             !(second.dropped.x > 0.0 || second.dropped.y > 0.0 || second.dropped.z > 0.0 ||
@@ -878,6 +908,8 @@ namespace bolt {
                                      static_cast<Real>(r.density.size() + r.narrow.size() + r.branches.size() + 4) *
                                      std::numeric_limits<Real>::epsilon();
                     const Colour gap = represented + lost + r.dropped - expected;
+                    c.response_allowance[static_cast<std::size_t>(a)] =
+                        std::max(c.response_allowance[static_cast<std::size_t>(a)], tol);
                     if (c.response_fault.empty()) {
                         if (!(top <= 1.0 + tol) || !(expected.x >= 0.0 && expected.y >= 0.0 && expected.z >= 0.0)) {
                             c.response_fault = "the response of an arrival at state " + std::to_string(a) +
@@ -1396,6 +1428,13 @@ namespace bolt {
             std::vector<Real> arrived_x(static_cast<std::size_t>(nA), 0.0),
                 arrived_z(static_cast<std::size_t>(nA), 0.0);
             std::map<std::uint64_t, Colour> law, law_x;
+            // The terms accumulated into the sums of each arriving state (the collectors' counts, summed; the
+            // sum of the collectors' partial sums adds one term for each collector).
+            std::vector<long> x_den_ops(static_cast<std::size_t>(nA), 0), z_den_ops(static_cast<std::size_t>(nA), 0),
+                x_num_terms(static_cast<std::size_t>(nA), 0), z_num_terms(static_cast<std::size_t>(nA), 0);
+            std::vector<Real> x_den_mass(static_cast<std::size_t>(nA), 0.0),
+                z_den_mass(static_cast<std::size_t>(nA), 0.0), response_allowance(static_cast<std::size_t>(nA), 0.0);
+            const long collector_count = static_cast<long>(collectors.size());
             tau.first_rays.assign(static_cast<std::size_t>(nA), Colour{});
             for (Collector& c : collectors) {
                 tau.lines += c.lines;
@@ -1469,6 +1508,14 @@ namespace bolt {
                     rx = rx + c.rays_x[static_cast<std::size_t>(a)];
                     arrived_x[static_cast<std::size_t>(a)] += c.arrived_x[static_cast<std::size_t>(a)];
                     arrived_z[static_cast<std::size_t>(a)] += c.arrived_z[static_cast<std::size_t>(a)];
+                    const std::size_t i = static_cast<std::size_t>(a);
+                    x_den_ops[i] += c.x_den_ops[i];
+                    z_den_ops[i] += c.z_den_ops[i];
+                    x_num_terms[i] += c.x_num_terms[i];
+                    z_num_terms[i] += c.z_num_terms[i];
+                    x_den_mass[i] += c.x_den_mass[i];
+                    z_den_mass[i] += c.z_den_mass[i];
+                    response_allowance[i] = std::max(response_allowance[i], c.response_allowance[i]);
                 }
                 c = Collector{};
             }
@@ -2201,6 +2248,34 @@ namespace bolt {
                 // The material's matrix: per channel non-negative, a column at most 1, and what a source
                 // sends (the out-entries and the arrivals through B) at most 1.
                 const auto channel = [](const Colour& c, int q) { return q == 0 ? c.x : q == 1 ? c.y : c.z; };
+                // THE ROUNDING BOUND OF A COLUMN. The sum of the column of arriving state a of B_x (with the first rays
+                // R) or of B_z is (the sum, over the arrivals at a, of their weight times the weights of their lines)
+                // over the net arrival weight D, accumulated in the type. A sum of m terms added one after the other
+                // has the computed value (sum of t_k (1 + d_k)) with |d_k| <= m u / (1 - m u) = gamma_m, u = eps / 2
+                // the unit roundoff of the type (Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., 3.1
+                // and 4.2); so the relative error of the numerator, of non-negative terms, is at most gamma_(2 n) (n
+                // terms, each the product of the weights and one addition) and its entries' sum adds gamma_(entries);
+                // the denominator D is accumulated by additions AND by subtractions (an arrival the law gave no answer
+                // for is added and taken out again), so its error is gamma_ops times the sum M of the MAGNITUDES of the
+                // terms, relative to D that is gamma_ops M / D, which is large where what is taken out is much
+                // more than what is left (the number of lines does not bound it; M / D does). The partial sums of the
+                // collectors add one term each. The kind keeps its allowance of TEST_ULPS_PER_TERM units of the last
+                // place for each term (16 u: sixteen times the bound of the sum itself, for the tabulated weights'
+                // own rounding), and counts the terms as they were accumulated. A column is a mean of the arrivals'
+                // response sums, each at most 1 plus the allowance of the passivity test of the arrival.
+                const auto column_tolerance = [&](int a, bool x, std::size_t entries) {
+                    const std::size_t i = static_cast<std::size_t>(a);
+                    const Real net = x ? arrived_x[i] : arrived_z[i];
+                    const Real ops = static_cast<Real>((x ? x_den_ops[i] : z_den_ops[i]) + collector_count + 1);
+                    const Real mass = x ? x_den_mass[i] : z_den_mass[i];
+                    const Real terms = static_cast<Real>((x ? x_num_terms[i] : z_num_terms[i]) +
+                                                         collector_count * (static_cast<long>(entries) + 1));
+                    Real count = 2.0 * terms + static_cast<Real>(entries) + 3.0;
+                    if (net > 0.0) {
+                        count += ops * std::max<Real>(1.0, mass / net);
+                    }
+                    return TEST_ULPS_PER_TERM * count * eps + response_allowance[i];
+                };
                 for (int which = 0; which < 2 && fault.empty(); ++which) {
                     const auto& matrix = which == 0 ? tau.matrix_x : tau.matrix_z;
                     for (int a = 0; a < nA && fault.empty(); ++a) {
@@ -2216,8 +2291,7 @@ namespace bolt {
                             }
                             column = column + b;
                         }
-                        const Real tol = TEST_ULPS_PER_TERM *
-                                         static_cast<Real>(matrix[static_cast<std::size_t>(a)].size() + 2) * eps;
+                        const Real tol = column_tolerance(a, which == 0, matrix[static_cast<std::size_t>(a)].size());
                         for (int q = 0; q < 3; ++q) {
                             if (!(channel(column, q) <= 1.0 + tol)) {
                                 fail(std::string("the column of B_") + (which == 0 ? "x" : "z") +
@@ -2243,8 +2317,17 @@ namespace bolt {
                             sent = sent + col.arrive_tau[k] * b;
                         }
                     }
-                    const Real tol =
-                        TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive.size() + col.out.size() + 2) * eps;
+                    // What the column's transfers, sink and loss add up to (the test above), the columns of B and of
+                    // the first rays that it takes weights of (their own bounds), and the additions of this sum.
+                    Real tol = TEST_ULPS_PER_TERM * static_cast<Real>(col.arrive.size() + col.out.size() + 2) * eps;
+                    Real outer_terms = static_cast<Real>(col.out.size() + 2);
+                    Real worst_column = 0.0;
+                    for (std::size_t k = 0; k < col.arrive.size(); ++k) {
+                        const std::size_t entries = matrix[static_cast<std::size_t>(col.arrive[k])].size();
+                        outer_terms += static_cast<Real>(entries + 2);
+                        worst_column = std::max(worst_column, column_tolerance(col.arrive[k], s < nin, entries));
+                    }
+                    tol += TEST_ULPS_PER_TERM * 2.0 * outer_terms * eps + worst_column;
                     for (int q = 0; q < 3; ++q) {
                         if (!(channel(sent, q) <= 1.0 + tol)) {
                             fail("what " + where(s) + " sends (exits and B S) is " + std::to_string(channel(sent, q)) +
