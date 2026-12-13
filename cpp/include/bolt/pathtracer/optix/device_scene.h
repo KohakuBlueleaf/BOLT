@@ -112,13 +112,10 @@ namespace bolt::optix_control {
         int sharp_cut;              // sharp_cut_: the count of sharp events a passage may hold
         float bend_cosine, raise_fraction, raise_height;  // numerics' shading members
         float rough_alpha_min;
-        int ladder;        // measurement switches of the speed ladder: 1 traversal ceiling, 2 no any-hit, 4 visibility
-                           // shadows
-        int ladder_lines;  // the ceiling's lines a path
-        double* sum;       // per pixel and channel: the sum of the samples
-        double* sumsq;     // per pixel and channel: the sum of their squares
-        double* cut;       // one: the weight the stop of the sharp chains absorbed
-        double* dropped;   // one: the weight of the branches dropped at smooth normals
+        double* sum;                   // per pixel and channel: the sum of the samples
+        double* sumsq;                 // per pixel and channel: the sum of their squares
+        double* cut;                   // one: the weight the stop of the sharp chains absorbed
+        double* dropped;               // one: the weight of the branches dropped at smooth normals
         unsigned long long* paths;     // one: the paths started
         unsigned long long* segments;  // one: the segments traced
     };

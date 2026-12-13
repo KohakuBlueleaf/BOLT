@@ -39,7 +39,10 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   unified cells; `backend/<stage>/` the stages from unified cells to pixels, including
   nothing of `frontend/`, `scene/`, `material/` or `pathtracer/` (`tools/backend_includes.py` tests it, by hand);
   `pathtracer/` the reference path tracer and its stored reference of a scene: a module beside the front end
-  and the back end, belonging to neither.
+  and the back end, belonging to neither. `pathtracer/optix/` is the one place with CUDA and OptiX: a
+  realisation of the control's estimator on NVIDIA GPUs, optional (CMake option `BOLT_WITH_OPTIX`, off by
+  default, `OptiX_INSTALL_DIR` given by the user), certified against the CPU control by the same keyed numbers
+  (same keys, same picture to single precision) and refusing by name a scene it does not read.
 - One responsibility a module; a folder holds about a dozen files at most. A file holds one
   scoped thing and its name says what; content that should be separate is not coupled in
   one file; there is no cap on a file's size. One program, one check a file.

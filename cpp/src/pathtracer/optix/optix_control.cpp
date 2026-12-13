@@ -175,7 +175,7 @@ namespace bolt {
         double per_sample_seconds = 0.0;
         double steady_seconds = 0.0;
         unsigned long long steady_segments = 0, segments_before = 0;
-        int launches = 0, fixed_batch = 0;
+        int launches = 0;
 
         template <class T> T* keep(const std::vector<T>& v, const char* what) {
             T* d = upload(v, what);
@@ -196,12 +196,6 @@ namespace bolt {
         check_cuda(cudaFree(nullptr), "cudaFree");
         check_optix(optixInit(), "optixInit");
         OptixDeviceContextOptions options{};
-        if (std::getenv("BOLT_OPTIX_INFO")) {
-            options.logCallbackFunction = [](unsigned level, const char* tag, const char* message, void*) {
-                std::printf("[OptiX %u %s] %s\n", level, tag, message);
-            };
-            options.logCallbackLevel = 4;
-        }
         check_optix(optixDeviceContextCreate(nullptr, &options, &im.context), "optixDeviceContextCreate");
 
         // The tracer's own data: frames, plane groups, the emitters and their cumulative areas, the cut of the chains.
@@ -484,30 +478,6 @@ namespace bolt {
         ds.big_base = im.keep(big_base, "big_base");
         ds.cell_off = im.keep(cell_off, "cell_off");
         ds.cell_list = im.keep(cell_list, "cell_list");
-        if (std::getenv("BOLT_OPTIX_INFO")) {
-            std::printf(
-                "BIG: %zu triangles with a cell grid, %zu cell offsets, %zu cell entries\n",
-                static_cast<std::size_t>(std::count_if(big_base.begin(), big_base.end(), [](int b) { return b >= 0; })),
-                cell_off.size(), cell_list.size());
-        }
-        if (std::getenv("BOLT_OPTIX_INFO")) {
-            std::size_t with = 0, total = mate_list.size(), cells = 0;
-            for (std::size_t i = 0; i < n; ++i) {
-                with += mates[i].empty() ? 0 : 1;
-                cells += static_cast<std::size_t>(__builtin_popcountll(mate_mask[i]));
-            }
-            std::printf(
-                "MATES: %zu triangles of %zu have mates, %zu entries (mean %.1f, longest %zu), mean cells marked %.1f "
-                "of 64\n",
-                with, n, total, with ? static_cast<double>(total) / static_cast<double>(with) : 0.0,
-                [&] {
-                    std::size_t m = 0;
-                    for (auto& v : mates)
-                        m = std::max(m, v.size());
-                    return m;
-                }(),
-                with ? static_cast<double>(cells) / static_cast<double>(with) : 0.0);
-        }
         ds.corners = im.keep(corners, "corners");
         ds.frames = im.keep(frames, "frames");
         ds.normals = im.keep(normals, "normals");
@@ -566,11 +536,6 @@ namespace bolt {
         im.params.sharp_cut = tracer.sharp_cut();
         im.params.roulette_from = ROULETTE_FROM_DEFAULT;
         im.params.rough_alpha_min = static_cast<float>(numerics().rough_alpha_min);
-        im.params.ladder = std::getenv("BOLT_OPTIX_LADDER") ? std::atoi(std::getenv("BOLT_OPTIX_LADDER")) : 0;
-        im.params.ladder_lines =
-            std::getenv("BOLT_OPTIX_LADDER_LINES") ? std::atoi(std::getenv("BOLT_OPTIX_LADDER_LINES")) : 6;
-        im.fixed_batch =
-            std::getenv("BOLT_OPTIX_LAUNCH_SAMPLES") ? std::atoi(std::getenv("BOLT_OPTIX_LAUNCH_SAMPLES")) : 0;
         im.params.bend_cosine = static_cast<float>(numerics().shading_bend_cosine);
         im.params.raise_fraction = static_cast<float>(numerics().shading_raise_fraction);
         im.params.raise_height = static_cast<float>(numerics().shading_raise_height);
@@ -606,9 +571,6 @@ namespace bolt {
         OptixModuleCompileOptions module_options{};
         module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
         module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
-        if (const char* r = std::getenv("BOLT_OPTIX_MAXREG")) {
-            module_options.maxRegisterCount = std::atoi(r);
-        }
         OptixPipelineCompileOptions pipeline_options{};
         pipeline_options.usesMotionBlur = 0;
         pipeline_options.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
@@ -660,11 +622,6 @@ namespace bolt {
         unsigned dc_traversal = 0, dc_state = 0, continuation = 0;
         check_optix(optixUtilComputeStackSizes(&stack, 1, 0, 0, &dc_traversal, &dc_state, &continuation),
                     "optixUtilComputeStackSizes");
-        if (std::getenv("BOLT_OPTIX_INFO")) {
-            std::printf("STACK: dc_traversal %u dc_state %u continuation %u (raygen cssRG %u, anyhit %u, closesthit "
-                        "%u, miss %u)\n",
-                        dc_traversal, dc_state, continuation, stack.cssRG, stack.cssAH, stack.cssCH, stack.cssMS);
-        }
         check_optix(optixPipelineSetStackSize(im.pipeline, dc_traversal, dc_state, continuation, 1),
                     "optixPipelineSetStackSize");
         Record<Empty> rg, ms, hg;
@@ -754,9 +711,7 @@ namespace bolt {
         int done = 0;
         while (done < samples) {
             int batch = 1;
-            if (im.fixed_batch > 0) {
-                batch = im.fixed_batch;
-            } else if (im.per_sample_seconds > 0.0) {
+            if (im.per_sample_seconds > 0.0) {
                 batch = std::max(1, static_cast<int>(launch_seconds / im.per_sample_seconds));
             }
             batch = std::min(batch, samples - done);

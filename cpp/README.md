@@ -35,6 +35,15 @@ chain links it. What uses it, from outside `pathtracer/`:
   (`pathtracer/control.hpp`, `world.hpp`, `estimator.hpp`) and from the stored reference of a scene
   (`particles.hpp`, `reference_scene.hpp`, `reference_store.hpp`).
 
+`pathtracer/optix/` (CMake option `BOLT_WITH_OPTIX`, off by default; `-DOptiX_INSTALL_DIR=<the OptiX SDK>`) realises the
+control's estimator on NVIDIA GPUs with OptiX, in single precision on the device: the same estimator and the same keyed
+numbers as the CPU control, so a picture of the same samples agrees with `render_control` to single precision (the
+certificate: `render_control_optix` against `render_control.fp64` on the same samples). The program `render_control_optix`
+takes the arguments of `render_control` that it can (`--batch`, `--first-sample`, `--roulette-from`, `--device`) and
+writes the same batch files (and `BASE_roulette.txt`), so `read_combine` adds them to the CPU's. It refuses by name a
+scene it does not read (a medium, a transmitting surface other than the smooth dielectric, more than 8 lamps without
+geometry). The device module is found at the path the build compiled in, or at `BOLT_OPTIX_PTX_FILE`.
+
 The property programs of the reference path tracer (a furnace, an invariance, the particles' ledger, a medium's
 furnace; `apps/pathtracer/properties/`) are in "Property programs" below.
 
@@ -124,7 +133,7 @@ keys of `apps/common/read_keys.hpp` (below). The last column marks the programs 
 | `read_combine` | `backend/read` | the batches of a reference read made apart (`read_scene batch=B read=lines`) averaged into one reference with its standard error by pixel | `WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]` | |
 | `read_stats` | `backend/read` | the statistics of one configuration: R runs of `read_scene` with different `batch=` against the reference's batches, read by pixel | `WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]` | |
 | `read_table` | `backend/read` | error against cost beside path tracing: for a list of pictures with their cost files, the error against the reference split by scale | `WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...` | |
-| `render_control` | `pathtracer` | the control: path tracing over one list of all surfaces; SCENE is any name or a glTF path, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera, `--events=N` cuts the walk after N surface vertices (0, the default: the scene's own cut), and `--batch=BASE --first-sample=N` writes a batch (`BASE.npy`, `BASE_sumsq.npy`, `BASE_samples.txt`) that `read_combine` adds up with the others into a reference | `[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1] [cam=...]` | |
+| `render_control` | `pathtracer` | the control: path tracing over one list of all surfaces; SCENE is any name or a glTF path, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera, `--events=N` cuts the walk after N surface vertices (0, the default: the scene's own cut), `--roulette-from=N` lets the first N events of a path never end by the unbiased roulette (default 3), and `--batch=BASE --first-sample=N` writes a batch (`BASE.npy`, `BASE_sumsq.npy`, `BASE_samples.txt`) that `read_combine` adds up with the others into a reference | `[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] [--roulette-from=N] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1] [cam=...]` | |
 | `render_traced` | `pathtracer` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES [cam=...]` | |
 | `control_segments` | `pathtracer` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line; takes `cam=` as `render_control` does | `SCENE WIDTH HEIGHT SAMPLES [cam=...]` | |
 | `stage_times` | `pathtracer` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES [cam=...]` | |
