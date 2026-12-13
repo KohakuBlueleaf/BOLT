@@ -36,7 +36,8 @@ namespace bolt {
     // lines only (never drawn by next-event estimation: a shadow ray does not pass a
     // sharp surface), so a line counts it whenever it meets it. `gltf`: the surface of
     // the glTF 2.0 material model (docs/implementation.md 13), `rho` its base colour;
-    // it does not emit.
+    // it may emit as well (the file's emissive factor times its strength): an emitting
+    // surface that is not a Lambert one is met by lines only, as an emitting mirror is.
     struct Material {
         Colour rho;
         Colour emitted;
