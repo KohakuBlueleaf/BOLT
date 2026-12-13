@@ -1369,11 +1369,28 @@ owned pieces that lie in a face).
   point (solid-angle measure: bounded however close the emitter is), density 0 where the point
   is not in front. A mirror that emits is met by lines only (11): its emission is the value of
   its event, it is no source.
+- **The certificate of the source** (`Source::toward_complete`): the cell declares that the reachable part of its
+  `toward` represents exactly once all and only the SURFACE emission a straight line can meet in the cell (the
+  emission in `EVENT.value`), with the same support, sides, coverage and radiance. A line meets the emission of a
+  piece at its event: `surface_cover(piece, point, side) x weight x emitted`, for a material of any kind, from the
+  front always and from the back where the cell's piece is met from behind and the parent triangle is two-sided; the
+  source draws the Lambert pieces of emission above 0, one emitter a piece and a side, with the material's radiance
+  times the content's coverage function at the drawn point (the function `surface_cover` calls), over the whole
+  triangle seen from a receiver strictly in front of the side. The cell gives the certificate exactly when it can
+  prove that from its own content (`toward_incomplete`, region_emitters.hpp `toward_gap_of`): it does not when a piece that emits is a mirror, a rough,
+  a glass or a frosted surface (its emission is the value of its event and no emitter), when a channel of an
+  emission is negative, when a medium of the region emits (a collision puts volume emission in the value), when the
+  sides differ (a two-sided surface lying in a face and partly covered is met from behind at its face: the event
+  of its back carries the emission, the list has no back emitter, the back's light belongs to the cell across), when
+  a radiance, an area, a corner or the coverage of an emitter is not the piece's, or when a piece is drawn twice or
+  not at all; a mirror that does not emit, a covered surface that does not emit and any number of
+  non-emitting surfaces are no reason. It does not say that the connection is visible, nor anything of other
+  cells: a cell without an emitting piece has no source and no certificate.
 - **The field part** is not given: the framework's builder makes it from the ray part
   (declaration: rays only; the content id is a hash of every number that decides the ray part,
   so regions of equal content and geometry are built once). No closed form is made.
-- **Not here**: a two-sided surface lying in a face, a two-sided emitter's back as
-  a source, a mirror emitter seen by a connected line, a rough surface that emits.
+- **Not here**: a mirror emitter, a rough or a transmitting surface that emits, as a source (the emission of
+  such a surface is the value of its event only; the cell then gives no certificate).
 
 ### 5.5 The cell in its mathematical form (`frontend/formula`)
 

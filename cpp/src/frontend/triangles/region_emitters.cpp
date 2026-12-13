@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 
 #include "surface_event.hpp"
 #include "bolt/core/squares.hpp"
@@ -61,6 +62,88 @@ namespace bolt {
                 c /= total_;
             }
         }
+
+        std::string toward_gap_of(const Scene& scene, const RegionContent& content, const EmitterSet& emitters,
+                                      bool medium_emits) {
+            if (medium_emits) {
+                return "the region's medium emits: a collision carries the emission in EVENT.value, which toward does not "
+                       "draw (it is volume emission, not the surface's)";
+            }
+            const std::vector<Piece>& pieces = content.pieces();
+            const std::vector<Emitter>& list = emitters.list();
+            std::string reason;
+            // What the list draws, by piece: the front emitters and the back emitters.
+            std::vector<int> front(pieces.size(), 0), back(pieces.size(), 0);
+            for (const Emitter& e : list) {
+                (e.back ? back : front)[static_cast<std::size_t>(e.piece)] += 1;
+            }
+            bool any_emission = false;
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                const Piece& pc = pieces[i];
+                const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+                const bool event_emits = m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0;
+                const bool listed = channel_sum(m.emitted) > 0.0;
+                if (!event_emits && !listed) {
+                    if (front[i] != 0 || back[i] != 0) {
+                        return "piece " + std::to_string(i) + " is drawn by toward and its material emits nothing";
+                    }
+                    continue;
+                }
+                any_emission = true;
+                if (m.emitted.x < 0.0 || m.emitted.y < 0.0 || m.emitted.z < 0.0) {
+                    return "piece " + std::to_string(i) + ": a negative channel of the emission (the event's and the list's "
+                           "tests of 'emits' differ)";
+                }
+                const SurfaceKind kind = surface_kind(m);
+                if (kind != SurfaceKind::LAMBERT) {
+                    static const char* const names[] = {"Lambert", "mirror", "rough (metallic-roughness)", "glass",
+                                                        "frosted glass"};
+                    return "piece " + std::to_string(i) + " emits and is a " + names[static_cast<int>(kind)] +
+                           " surface: a line meets its emission in EVENT.value, toward draws Lambert emitters only";
+                }
+                // The sides. The event of a line that meets the piece from behind carries emission iff the piece
+                // is met from behind (the cell's piece is two-sided) and surface_cover is not dead there (the
+                // parent triangle is two-sided: `dead = back && !parent.two_sided && !transmits`).
+                const bool parent_two_sided = scene.triangles[static_cast<std::size_t>(pc.triangle)].two_sided;
+                const bool back_events = pc.two_sided && parent_two_sided;
+                if (front[i] != 1) {
+                    return "piece " + std::to_string(i) + ": its front is drawn " + std::to_string(front[i]) +
+                           " times (the line meets the front once)";
+                }
+                if (back[i] != (back_events ? 1 : 0)) {
+                    return "piece " + std::to_string(i) + ": the line meets its back " +
+                           (back_events ? "with emission" : "without emission") + " and toward draws it " +
+                           std::to_string(back[i]) + " times" +
+                           (pc.face >= 0 ? " (a two-sided surface lying in a face and partly covered is met from behind at the "
+                                           "face: the back's emission belongs to the cell across)"
+                                         : "");
+                }
+                // The emitters of the piece: the material's radiance, the piece's area and corners, the coverage.
+                for (const Emitter& e : list) {
+                    if (e.piece != static_cast<int>(i)) {
+                        continue;
+                    }
+                    const std::array<Vec3, 3> want = e.back ? std::array<Vec3, 3>{pc.p[0], pc.p[2], pc.p[1]} : pc.p;
+                    bool same = e.radiance.x == m.emitted.x && e.radiance.y == m.emitted.y && e.radiance.z == m.emitted.z &&
+                                e.area == pc.area;
+                    for (int k = 0; k < 3; ++k) {
+                        const std::size_t c = static_cast<std::size_t>(k);
+                        same = same && e.p[c].x == want[c].x && e.p[c].y == want[c].y && e.p[c].z == want[c].z;
+                    }
+                    if (!same) {
+                        return "piece " + std::to_string(i) + ": the emitter's radiance, area or corners are not the piece's";
+                    }
+                    if (static_cast<bool>(e.cover) != m.opacity.partial()) {
+                        return "piece " + std::to_string(i) + ": the coverage of the emitter and of the event differ";
+                    }
+                }
+            }
+            if (!any_emission || list.empty()) {
+                return "no piece of the cell emits: there is no source toward";
+            }
+            return "";
+        }
+
 
         int EmitterSet::pick(Real x, Real* within) const {
             const std::size_t i = static_cast<std::size_t>(std::min<std::ptrdiff_t>(

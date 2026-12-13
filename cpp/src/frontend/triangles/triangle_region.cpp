@@ -136,6 +136,8 @@ namespace bolt {
         std::vector<std::vector<BodySection>> bodies;
         bool has_bodies = false;
         std::uint64_t id = 0;
+        // Why the certificate of the source (Source::toward_complete) is not given, or "" (region_emitters.hpp).
+        std::string toward_gap;
 
         // The pieces of a dielectric are met from both sides (the back of a closed mesh is its
         // inside): they are two-sided in the cell. A transmitting surface that is not built is
@@ -176,6 +178,8 @@ namespace bolt {
             for (const std::vector<BodySection>& face : bodies) {
                 has_bodies = has_bodies || !face.empty();
             }
+            const bool medium_emits = medium && (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 || medium->emitted.z > 0.0);
+            toward_gap = toward_gap_of(*scene, content, *emitters, medium_emits);
         }
 
         // The material of the glass body the line is inside at its start, or -1: a line that
@@ -373,6 +377,10 @@ namespace bolt {
         };
     }
 
+    const std::string& TriangleRegion::toward_incomplete() const {
+        return parts_->toward_gap;
+    }
+
     int TriangleRegion::piece_count() const {
         return static_cast<int>(parts_->content.pieces().size());
     }
@@ -428,6 +436,9 @@ namespace bolt {
             c.abilities.set(Ability::ANALYTIC_SOURCE);
             p->emitters->describe(&c.abilities);
             c.source = p->emitters->source(p->emitters);
+            // The certificate: the source toward stands for all and only the surface emission a line can meet here
+            // (region_emitters.hpp, toward_gap_of: the conditions; empty: all hold).
+            c.source.toward_complete = p->toward_gap.empty();
         }
 
         c.rays.answer = [p](const Line& line, Receiver&) { return p->answer(line); };

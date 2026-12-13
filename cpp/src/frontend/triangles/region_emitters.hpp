@@ -19,6 +19,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "region_content.hpp"
@@ -47,6 +48,39 @@ namespace bolt {
             std::array<Vec3, 3> p;
             Vec3 normal{};
         };
+
+        class EmitterSet;
+
+        // THE CERTIFICATE (Source::toward_complete): "" when the reachable part of the emitters' `toward`
+        // represents exactly once all and only the SURFACE emission a straight line can meet in the cell, else
+        // the sentence that says which piece or what breaks it. What a line meets is the cell's answer
+        // (triangle_region.cpp): at a surface of the piece i, from the front or the back, an EVENT whose value is
+        // surface_cover(piece, point, side) x weight x emitted, for a material of any kind; the emitters are
+        // the Lambert pieces of emitted channel sum > 0, one emitter a piece and a side. The conditions,
+        // each judged from the content itself (not from a count):
+        //   1. a medium that emits is no surface emission but its collisions put it in EVENT.value (the answer
+        //      of a scattering): the statement "all and only the surface emission" is then about a value that
+        //      holds more than the surface's: not certified;
+        //   2. no channel of an emission is negative (the event's test `any channel > 0` and the list's `sum > 0`
+        //      then name the same pieces);
+        //   3. every piece that emits is a LAMBERT surface (a mirror, a rough, a glass or a frosted surface that
+        //      emits is met by a line with its emission as the value and is no emitter of the source);
+        //   4. its SIDES: the front always (a line meets the front of the piece and the event carries
+        //      `emitted`); the back iff the piece is met from behind (the cell's piece is two-sided) and the
+        //      back does not absorb (`surface_cover`: the PARENT triangle is two-sided: a one-sided
+        //      parent's back, met only when the piece is forced two-sided by partial coverage, has
+        //      cover 0). The list holds a back emitter iff the parent is two-sided and the piece lies in no face.
+        //      The two must agree (a two-sided parent's piece lying in a face and partly covered is met from
+        //      behind at its face and its event carries the back's emission, the list has no back emitter: not
+        //      certified);
+        //   5. the emitter's radiance is the material's, its area the piece's, its corners the piece's (the
+        //      side's order), its coverage function present exactly when the material is partly covered (then
+        //      it is the content's `cover`, the function the event's surface_cover calls), once a piece and a side.
+        // The support of the draw is the whole triangle of the emitter (the solid-angle sampler of the
+        // triangle seen from x covers all of it where x is strictly in front; a receiver behind or in the plane
+        // of the emitter's side has no draw from that side: it sees no front of it).
+        std::string toward_gap_of(const Scene& scene, const RegionContent& content, const EmitterSet& emitters,
+                                      bool medium_emits);
 
         class EmitterSet {
         public:

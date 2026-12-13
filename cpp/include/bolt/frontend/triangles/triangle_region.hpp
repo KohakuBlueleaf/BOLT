@@ -20,6 +20,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "bolt/frontend/common/event_place.hpp"
@@ -52,6 +53,10 @@ namespace bolt {
         // The unified cell. Its closures share the region's content with this object
         // and with every other cell made from it.
         UnifiedCell unified_cell() const;
+
+        // Why the cell's source does not carry the certificate `toward_complete` (the sentence of the piece or the
+        // content that breaks it), or "" when it does (frontend/triangles/region_emitters.hpp lists the conditions).
+        const std::string& toward_incomplete() const;
 
         // The budgets of the law's lobes at an event of this region (lobe_budget.hpp): what the
         // formula kind reads to build a passive response; an empty answer (false) for a medium's
