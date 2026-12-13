@@ -3,7 +3,7 @@
 ## The method
 
 **The picture.** Each of the eighteen pictures is made by `read_scene` at its defaults at 1920 x 1080
-(`../tools/render_gallery.sh`); the program also writes the run's cost (`..._cost.txt`).
+(`../tools/render_gallery.sh`, which takes `--size WxH` for a smaller try); the program also writes the run's cost (`..._cost.txt`).
 
 **The reference.** The cell-free path tracer: `render_control SCENE WIDTH HEIGHT SAMPLES [cam=...]
 --batch=BASE --first-sample=N` traces the scene's own triangles and materials with no cell, and writes a
@@ -26,8 +26,8 @@ The reference is brought to the picture's size by a box filter. A cell that show
 because the picture or its reference is not there; a picture with a value that is not finite is marked so.
 
 **The tools.** `../tools/results_table.py RUN_FOLDER REF_FOLDER --segments SEGMENTS_FOLDER --into ../README.md --into results.md`
-fills the tables between the marker comments of each file; `../tools/gallery.py` makes the JPEG pictures.
-`../tools/reference_segments.sh` runs `control_segments` for the eighteen at 480 x 270. All take every path as an
+fills the tables between the marker comments of each file (without `--into` it prints the table; `--tag T` reads a run made with `read_scene`'s key `tag=T`, `--names a,b` takes only those pictures; a picture or a reference that is not there shows `-`); `../tools/gallery.py` makes the JPEG pictures.
+`../tools/reference_segments.sh BUILD_FOLDER OUT_FOLDER [DINING_GLTF] [NAME ...]` runs `control_segments` for the eighteen at 480 x 270 (the dining room's two pictures only with the glTF file). All take every path as an
 argument. The traced segments a pixel of a picture are the frame's and the read's segments over the picture's
 pixels, so they fall as a picture grows (the frame's are made once for the scene); path tracing's a pixel at one
 sample do not.

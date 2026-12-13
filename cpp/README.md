@@ -86,13 +86,14 @@ of areas in `CMakeLists.txt`.
 
 ## Programs
 
-Every program is registered by `bolt_app` in its area's build list. A program is built for both
-real types (see Build and run) and writes under `cpp/out/`. The table is ordered by the chain:
-the base, the front end's kinds, the back end's stages, then the reference path tracer. The last column
-marks the programs outside `pathtracer/` that use it
-(`uses pathtracer`). The usage is the line the program prints when it is given the wrong arguments;
-`%s` is the program's name. The programs that take `key=value` pairs and name a "key table"
-share the keys of `apps/common/read_keys.hpp` (below).
+Every program is registered by `bolt_app` in its area's build list. A program is built for both real types (see
+Build and run) and writes under `cpp/out/`. The table is ordered by the chain: the base, the front end's kinds, the
+back end's stages, then the reference path tracer. The usage column is what the program itself prints when it is
+given an argument it does not take (`tools/key_table.py --programs` writes it into this table, so it is the
+program's own text); every program takes `[--dtype=fp64|fp32] [--numerics=FILE]` before it, in that order, and ends
+with the exit codes of "Build and run". The programs that take `key=value` pairs and name a "key table" share the
+keys of `apps/common/read_keys.hpp` (below). The last column marks the programs outside `pathtracer/` that use it
+(`uses pathtracer`).
 
 | program | area | what it does | usage | chain |
 | --- | --- | --- | --- | --- |
@@ -105,30 +106,31 @@ share the keys of `apps/common/read_keys.hpp` (below).
 | `render_sources` | `frontend/empty` | the whole chain on an arrangement under the empty space's sources (point, spot, directional, constant, map, sky), each read against the rays-only truth | `LAYOUT SOURCES WIDTH HEIGHT [key=value ...]` | |
 | `fog_kind` | `frontend/medium` | the medium kind of cell in the room under the lamp against its references (the reference path tracer's picture of the scene `fog`, the hand-written scattering box), through the frame and the read | `WIDTH HEIGHT SAMPLES [key=value ...]` | uses pathtracer |
 | `render_table` | `frontend/table` | the table kind in a scene: the hand-made room's floor tabulated on its own bins into a table cell, the whole chain on that room and beside it on the hand-made room | `WIDTH HEIGHT [table_only] [key=value ...]` | |
-| `interface_dump` | `backend/interface` | the scene's interface (faces, parts, pieces, entries, the hand-over) written to files | `interface_dump SCENE n K [m] [OUT]` | |
-| `empty_table` | `backend/empty` | the empty space's table by geometry, from the interface's files alone, written to files | `empty_table SCENE n K [OUT [s [c]]]` | |
+| `interface_dump` | `backend/interface` | the scene's interface (faces, parts, pieces, entries, the hand-over) written to files | `SCENE n K [m] [OUT]` | |
+| `empty_table` | `backend/empty` | the empty space's table by geometry, from the interface's files alone, written to files | `SCENE n K [OUT [s [c]]]` | |
 | `trace_handmade` | `backend/carry` | the rays-only walk on a hand-written arrangement: every operator followed by lines alone, the truth the other stages are held to | `NAME WIDTH HEIGHT SAMPLES [N K]` | |
 | `arrangement_legal` | `backend/carry` | the legality of every cell of a hand-written arrangement, as the arrangement gives them, on their own entries | `NAME` | |
 | `ray_form_truth` | `backend/carry` | the cells' ray form against cell-free particles, by face, no camera and no read (the cell-free side is read from a stored reference) | `SCENE [key=value ...]` | uses pathtracer |
 | `reference_variants` | `backend/carry` | the path tracer's own picture of the scenes the hand-written arrangements are held to (a program that knows nothing of unified cells) | `NAME WIDTH HEIGHT SAMPLES` | uses pathtracer |
 | `solve_truth` | `backend/lamp` | the solve against lamp particles on a scene, with no read-out: one table of rows, each independent of the others | `SCENE [key=value ...]` | |
-| `pencil_camera` | `backend/pencil` | use (a): the map of a scene from its camera by both realisations (by lines, by raster), the comparison and the counts | `SCENE WIDTH HEIGHT [glass=1] [tag=NAME]` | |
-| `pencil_light` | `backend/pencil` | use (b): a point light's, a spot's or a directional light's pencil, and the lit-or-shadowed picture at the camera's first hits by the map's look-up against the general path | `SCENE WIDTH HEIGHT [light=point\|spot\|directional] [size=N] [pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]` | |
-| `pencil_lamp_end` | `backend/pencil` | use (c): the power a light's regular lattice lays on each piece its lines meet first, by the map against the same by lines | `SCENE WIDTH HEIGHT [light=point\|spot\|directional] [size=N] [pos=x,y,z] [dir=x,y,z] [outer=DEG] [glass=1] [tag=NAME]` | |
+| `pencil_camera` | `backend/pencil` | use (a): the map of a scene from its camera by both realisations (by lines, by raster), the comparison and the counts Keys: `glass=1` (the scene's glass is traced), `tag=NAME` (added to the file names). | `SCENE WIDTH HEIGHT [glass=...] [tag=...]` | |
+| `pencil_light` | `backend/pencil` | use (b): a point light's, a spot's or a directional light's pencil, and the lit-or-shadowed picture at the camera's first hits by the map's look-up against the general path Keys: `light=point\|spot\|directional` (default point), `pos=x,y,z` (default: in front of the brightest emitter), `dir=x,y,z` (the way a spot points or a directional light travels), `outer=DEG` (a spot's outer angle, default 40), `size=N` (the lattice side, default 128), `glass=1`, `tag=NAME`. | `SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]` | |
+| `pencil_lamp_end` | `backend/pencil` | use (c): the power a light's regular lattice lays on each piece its lines meet first, by the map against the same by lines Keys: `light=point\|spot\|directional` (default point), `pos=x,y,z` (default: in front of the brightest emitter), `dir=x,y,z` (the way a spot points or a directional light travels), `outer=DEG` (a spot's outer angle, default 40), `size=N` (the lattice side, default 128), `glass=1`, `tag=NAME`. | `SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]` | |
 | `render_unified` | `backend/read` | the whole chain on a hand-written arrangement: assemble, operators, lamp side, solve, then the read for every boundary of a list, beside the rays-only truth's picture | `ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] [key=value ...]` | |
-| `read_scene` | `backend/read` | the read of a scene by carriers: the scene cut into cells, the field solved, the camera read by look-up or by lines, with the predicted size of each class of error per pixel | `[--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]` | |
-| `read_bench` | `backend/read` | the bench of the read's forms: one frame built and solved once, the read made on it many times, one setting each | `SCENE WIDTH HEIGHT ref=SETTING list='SETTING;SETTING;...' [box=x0,y0,x1,y1]` and the key table | |
+| `read_scene` | `backend/read` | the read of a scene by carriers: the scene cut into cells, the field solved, the camera read by look-up or by lines, with the predicted size of each class of error per pixel | `SCENE WIDTH HEIGHT [key=value ...]` | |
+| `read_bench` | `backend/read` | the bench of the read's forms: one frame built and solved once, the read made on it many times, one setting each | `SCENE WIDTH HEIGHT ref=SETTING list='SETTING;SETTING;...' [box=x0,y0,x1,y1]` | |
 | `read_combine` | `backend/read` | the batches of a reference read made apart (`read_scene batch=B read=lines`) averaged into one reference with its standard error by pixel | `WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]` | |
 | `read_stats` | `backend/read` | the statistics of one configuration: R runs of `read_scene` with different `batch=` against the reference's batches, read by pixel | `WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]` | |
 | `read_table` | `backend/read` | error against cost beside path tracing: for a list of pictures with their cost files, the error against the reference split by scale | `WIDTH HEIGHT ref=BASE [lowpass=4] pic=LABEL:BASE ...` | |
-| `render_control` | `pathtracer` | the control: path tracing over one list of all surfaces; SCENE is any name or a glTF path, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera, and `--batch=BASE --first-sample=N` writes a batch (`BASE.npy`, `BASE_sumsq.npy`, `BASE_samples.txt`) that `read_combine` adds up with the others into a reference | `[--numerics=FILE] [--progress=SECONDS] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1]` | |
-| `render_traced` | `pathtracer` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES` | |
-| `control_segments` | `pathtracer` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line; takes `cam=` as `render_control` does | `SCENE WIDTH HEIGHT SAMPLES` | |
-| `stage_times` | `pathtracer` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES` | |
-| `render_reference` | `pathtracer` | the reference picture: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES` | |
-| `render_reference_caustic` | `pathtracer` | the reference with the caustic's truth: the traced estimator without the family seen directly, plus that family by light tracing | `[--numerics=FILE] SCENE WIDTH HEIGHT SAMPLES PARTICLES` | |
-| `rough_entry_truth` | `pathtracer` | a third count of the flux by entry (the adjoint count, by the path tracer's own estimate) and the weights of the rough law's draw | `rough_entry_truth SCENE [key=value ...]` | |
-| `reference_store` | `pathtracer` | makes the reference of a scene once: the cell-free particles' crossings of every region face, written to a store that the other programs read | `[--numerics=FILE] SCENE OUT [particles=N] [batches=B] [first=F]` | |
+| `render_control` | `pathtracer` | the control: path tracing over one list of all surfaces; SCENE is any name or a glTF path, `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera, and `--batch=BASE --first-sample=N` writes a batch (`BASE.npy`, `BASE_sumsq.npy`, `BASE_samples.txt`) that `read_combine` adds up with the others into a reference | `[--progress=SECONDS] [--batch=BASE] [--events=N] [--first-sample=N] SCENE WIDTH HEIGHT SAMPLES [ROW0 ROW1] [cam=...]` | |
+| `render_traced` | `pathtracer` | the traced estimator: the control's estimator with every ray followed through the cells | `SCENE WIDTH HEIGHT SAMPLES [cam=...]` | |
+| `control_segments` | `pathtracer` | the control's segments a pixel at a number of samples (continuation and shadow rays apart), for a cost line; takes `cam=` as `render_control` does | `SCENE WIDTH HEIGHT SAMPLES [cam=...]` | |
+| `stage_times` | `pathtracer` | the time of each stage of a reference picture and the walk's count of segments and primitive tests | `SCENE WIDTH HEIGHT SAMPLES [cam=...]` | |
+| `render_reference` | `pathtracer` | the reference picture: the traced estimator with each pixel's standard error | `SCENE WIDTH HEIGHT SAMPLES [cam=...]` | |
+| `render_reference_caustic` | `pathtracer` | the reference with the caustic's truth: the traced estimator without the family seen directly, plus that family by light tracing | `SCENE WIDTH HEIGHT SAMPLES PARTICLES [cam=...]` | |
+| `rough_entry_truth` | `pathtracer` | a third count of the flux by entry (the adjoint count, by the path tracer's own estimate) and the weights of the rough law's draw | `SCENE [key=value ...]` | |
+| `reference_store` | `pathtracer` | makes the reference of a scene once: the cell-free particles' crossings of every region face, written to a store that the other programs read | `SCENE OUT [particles=N] [batches=B] [first=F] [key=value ...]` | |
+<!-- END programs -->
 
 ## Build and run
 
@@ -142,7 +144,9 @@ code uses the standard library and OpenMP only; `cpp/CMakeLists.txt` requires Op
 
 The first two lines build every library, program and check; `ctest` runs the checks. A single
 program is built with its target, for example `cmake --build cpp/out/build --target read_scene`.
-The programs are in the build folder, `cpp/out/build/`.
+The programs are in the build folder, `cpp/out/build/`. On 8 cores the target `read_scene` (with the libraries it
+needs, for both real types) builds in about 3 minutes and the whole tree in about 7 minutes, with no error and no
+warning (measured from a clean clone of the tracked files, with other work running on the same machine).
 
 Every program is built for both real types as `NAME.fp64` and `NAME.fp32`, and `NAME` is a
 launcher: `NAME --dtype=fp64|fp32 ...` (default `fp64`) runs the one asked for. `--numerics=FILE` (the first argument of the program, after
@@ -150,6 +154,12 @@ the launcher has taken `--dtype`) sets thresholds; `configs/numerics_fp32.txt` a
 root is an example to start from in single precision. The order is `NAME [--dtype=...] [--numerics=FILE]
 POSITIONAL ... [key=value ...]`; an argument a program does not take (an option out of its place, an unknown key,
 a positional argument too many) is refused with one sentence, never ignored (`apps/common/arguments.hpp`).
+
+**Exit codes.** Every program ends with one of four: 0, it ran; 2, an argument it does not take was refused (above);
+3, `PROGRAM: refused: <sentence>`, the input was refused (a scene that is not a legal framing, a file that is missing,
+a name that is unknown), with the stage the program was in; 4, `PROGRAM: failed: <sentence>`, anything else that went
+wrong, and `out of memory under the memory limit` when memory ran out (a run under `ulimit -v`). A program never ends
+in an abort: `apps/common/entry.hpp` wraps the body of every program. The usage text of every program says the codes.
 
 Outputs go under `cpp/out/`, which is not tracked.
 
@@ -210,7 +220,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `read` | `lookup` | lookup \| lines: the read |
 | `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
 | `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
-| `gather` | `raster` | raster \| lines (this default, raster, is the programs' own; ReadOptions' own is lines, the reference): how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference) |
+| `gather` | `raster` | raster \| lines \| rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
 | `gform` | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
 | `gdetect` | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
 | `gm` | `2` | the form lines: gm x gm regular lines inside a cut node |
@@ -219,7 +229,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `gk` | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
 | `gr` | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
 | `nodes` | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
-| `patch` | `16` | the split of a visible patch's per-patch list |
+| `patch` | `16` | the split of a visible patch's per-patch list (0: none) |
 | `edge` | `1` | 0 \| 1: the reader's edge handling of the patches |
 | `recon` | `1` | the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison) |
 | `lat` | `1` | lines a pixel side: N x N regular lines a pixel (read=lookup) |
@@ -243,6 +253,8 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `ep` | `4` | the kind's emitters are P x P cone pencils a piece (0: lines) |
 | `breport` | `0` | 1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part) |
 | `bsweeps` | `1024` | the most sweeps of the formula kind's balance of its tables |
+| `certify` | `1` | 1: a formula cell certifies its plain diffuse surface points (Ability::DIFFUSE_SURFACE_POINT); 0: no certificate, the cell as it was |
+| `bfine` | `0` | with breport: the points along the polar angle of the fine quadrature of the law's integral printed beside each lobe's budget (0: none; 512: about a second an arrival) |
 | `order` | `2` | the kind's first-moment correction order and the frame's number of corrections |
 | `tent` | `1` | 1: the direction tent of the formula kind |
 | `handon` | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
@@ -375,6 +387,7 @@ code has none, the row says so and gives what the builder makes.
 | `touch_glass_g0`, `touch_glass_g3`, `touch_glass_g5` | the exact-contact scenes, kind 0: a closed room with one ceiling lamp panel and a glass block on a diffuse pedestal, touching (g0) or a gap apart (g3, g5, the gap smaller) |
 | `touch_emit_g0`, `touch_emit_g3`, `touch_emit_g5` | the same, kind 1: an emitting slab under a diffuse board |
 | `touch_mask_g0`, `touch_mask_g3`, `touch_mask_g5` | the same, kind 2: a card with an opacity mask (a lattice of round holes) in front of the back wall |
+| `cert_mixed`, `cert_sheet`, `cert_zero`, `cert_close` | the scenes of the certificate of a diffuse surface point, one class of its account each: a textured box, a coated ball, a pane of glass and the ceiling panel (nothing certified but the walls); a thin two-sided diffuse sheet in a cell of its own; a wall with a zero reflectance channel; two drums 2 cm apart and a thin wall in one cell |
 | `blog_mirror` | no comment in the code: a room with a lamp, a mirror ball and a cube |
 | `blog_bleed` | no comment in the code: a room with coloured walls and a lamp, a white box and a white ball |
 | `blog_nextroom` | no comment in the code: two rooms in a row, the wall across them with a doorway, a lamp in the far room, a crate and two balls |

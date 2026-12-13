@@ -19,6 +19,11 @@ program is built with its target, for example `cmake --build cpp/out/build --tar
 (which builds the libraries it needs for both real types). The programs are in the build folder,
 `cpp/out/build/`. `cpp/out/` is not tracked.
 
+On 8 cores the target `read_scene` (with the libraries it needs, for both real types) builds in about 3 minutes and
+the whole tree in about 7 minutes, with no error and no warning (measured from a clean clone of the tracked files,
+with other work running on the same machine). `read_scene room 160 90` then takes about 40 seconds in double
+precision and about 25 in single precision on 8 cores.
+
 ## The two real types and the numerics file
 
 Every program is built twice, `NAME.fp64` (double precision) and `NAME.fp32` (single precision), and
@@ -28,10 +33,11 @@ number of the code is a `Real` of that type (`cpp/include/bolt/core/real.hpp`).
 Every threshold that exists because of rounding or truncation is a named member of the numerics table
 (`cpp/include/bolt/core/numerics.hpp`) with one written default under each type. A program takes
 `--numerics=FILE` as its first argument (after the launcher has taken `--dtype`): a file of lines
-`name = value`. `../configs/numerics_fp32.txt` is an example to start from in single precision, and in practice
-the file to use: with the written defaults `read_scene --dtype=fp32` refused every scene it was tried on (`room`,
-`box`, `small_lamp`, `blog_mirror`, `toy_uniform`: the scene's ownership check refuses at single precision), and with
-`--dtype=fp32 --numerics=../configs/numerics_fp32.txt` `room` and `small_lamp` ran. A
+`name = value`. `configs/numerics_fp32.txt` (at the root of the repository) is an example to start from in single
+precision, and in practice the file to use: with the written defaults `read_scene --dtype=fp32 room 160 90` is refused
+by the scene's ownership check at single precision (`refused: scene room: triangles 11 and 14 lie in one plane, face
+the same way and overlap`, exit code 3), and with `--dtype=fp32 --numerics=configs/numerics_fp32.txt` (run from the
+root) `room`, `toy_uniform`, `blog_mirror`, `cell_turned` and `blog_phen_spheres` render (`limits.md`). A
 picture's `.numerics` file records the type and the thresholds in force, in the same format.
 
 The order of a command line is `NAME [--dtype=fp64|fp32] [--numerics=FILE] POSITIONAL ... [key=value ...]`:
@@ -78,6 +84,23 @@ the memory ran out (a run under `ulimit -v` ends so). A program never ends in an
 
 There is no tool in the tree that makes a PNG from a result; the `.ppm` opens in common image tools, and
 `../tools/gallery.py` writes JPEG files from the `.npy` pictures with one stated exposure rule.
+
+## Pictures of a few scenes, in minutes
+
+The tools of `../tools/` (they need Python with NumPy and Pillow) turn runs into pictures and a table. Two code scenes
+at a small size, from the root of a clone:
+
+    tools/render_gallery.sh --size 160x90 cpp/out/build gallery_run small_lamp steps
+    python3 tools/gallery.py gallery_run gallery_pictures
+
+`render_gallery.sh` runs `read_scene` at its defaults once a scene into `gallery_run/<scene>/` (a `run.log` and the
+files above); with no scene names it makes the gallery's pictures, at 1920 x 1080 unless `--size` says otherwise
+(the dining room's two pictures need `--dining FILE`, a glTF file that is not in this repository). The two scenes
+above take about two minutes on 8 cores. `gallery.py` writes `gallery_pictures/<scene>.jpg` with one tone rule (its
+text says it). `results_table.py RUN_FOLDER REFERENCE_FOLDER` prints a table of each picture against a reference
+picture (the mean over the reference's mean and the error of blocks of 8 x 8 pixels): the references are the
+cell-free path tracer's (`render_control`, `read_combine`; `results.md` says how they are made), a folder one
+`<scene>_<W>x<H>/` a picture, and a picture with no reference shows `-`.
 
 ## The cost table
 

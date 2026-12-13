@@ -40,9 +40,9 @@ claimed. The programs and their arguments are in [`../cpp/README.md`](../cpp/REA
 | [`field_in.md`](field_in.md) | a relation line that lands on an in-entry: the equation of `implementation.md` 6.4, 6.6 and 6.7 for a cell with no ray part, and the ledger and the check that tell it. |
 | [`furnace.md`](furnace.md) | the direct term of a finite bin (`implementation.md` 7.1, `formulation.md` 9.3.1): who owns the emission met by a camera or by a push, a triangular bin as a finite measure, the visibility on its support, its finite penumbra. |
 | [`transport_binding.md`](transport_binding.md) | binding and transporting fields: only finite coefficients, a column conditioned on not continuing, the retained measure and the conditional centroid, the particle comparisons' classes, the parallel source's lattice, the launch ledger. |
-| [`getting_started.md`](getting_started.md) | prerequisites, build, the two real types and the numerics file, the programs one runs first, what a run writes and how to look at it, the cost table's columns. |
+| [`getting_started.md`](getting_started.md) | prerequisites, build (with its time), the two real types and the numerics file, the order of a command line and the exit codes, the programs one runs first, what a run writes and how to look at it, pictures of a few scenes in minutes, the cost table's columns. |
 | [`architecture.md`](architecture.md) | the chain as data flow, the answer of each kind of cell to each question of the cell contract, the folder rules. |
 | [`cells.md`](cells.md) | how a kind of cell is written. |
 | [`scenes.md`](scenes.md) | the named scenes, the toy scenes with their closed forms, what of glTF is read and what is not. |
 | [`results.md`](results.md) | the eighteen pictures against their reference and the toy scenes against their closed forms, with the method. |
-| [`limits.md`](limits.md) | known limits and the directions that follow from them. |
+| [`limits.md`](limits.md) | what is not built, what is refused, what is known not to work as it should (with the numbers and the runs they are from), the read-out's place, and the directions that follow. |

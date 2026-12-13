@@ -41,17 +41,18 @@ From the root of a clone; a C++20 compiler with OpenMP and CMake 3.22 or newer o
 
 The last command reads the scene `room` into a picture of 160 x 90 pixels and writes it, with its
 by-products, under `cpp/out/`: `room_lookup_map.ppm` is the picture to look at (a standard binary
-PPM), `room_lookup_map.npy` the same in linear radiance (NumPy). `cpp/README.md` has the file list,
+PPM), `room_lookup_map.npy` the same in linear radiance (NumPy). The target `read_scene` builds in about three minutes on 8 cores and the run takes under a minute. `cpp/README.md` has the file list,
 the keys of the program and the names of every scene; [`docs/getting_started.md`](docs/getting_started.md)
 goes on from here.
 
-The eighteen pictures of the gallery, at 1920 x 1080, in one command (the dining room is a glTF file,
-with its `.regions` file beside it, that you give the path of; the other seventeen are scenes of the code):
+A few of the gallery's pictures at a small size, in about two minutes (the tools need Python with NumPy and Pillow):
 
-    tools/render_gallery.sh cpp/out/build gallery_run PATH/TO/dining.gltf
-    python3 tools/gallery.py gallery_run docs/pictures
+    tools/render_gallery.sh --size 160x90 cpp/out/build gallery_run small_lamp steps
+    python3 tools/gallery.py gallery_run gallery_pictures
 
-`tools/gallery.py` needs Python with NumPy and Pillow.
+The eighteen pictures of the gallery, at 1920 x 1080, are `tools/render_gallery.sh --dining PATH/TO/dining.gltf cpp/out/build
+gallery_run` and the same `gallery.py` (the dining room is a glTF file with its `.regions` file beside it, which is
+not in this repository; the other seventeen are scenes of the code, and without `--dining` the script makes those).
 
 ## How it works
 
@@ -114,7 +115,7 @@ picture with the standard error of each pixel.
 | --- | --- |
 | `cpp/` | the implementation of the algorithm in C++ on the CPU, written from `docs/formulation.md` and `docs/implementation.md`: a front end (a folder a kind of cell), the unified cell, a back end (a folder a stage), the reference path tracer, with the programs and the checks of each; [`cpp/README.md`](cpp/README.md) has the folders, the programs and the keys |
 | `docs/` | the formulation, the cell contract and the specification of the C++ implementation, and the guides: an index with a reading order in [`docs/README.md`](docs/README.md), then getting started, architecture, how to write a kind of cell, the scenes, the results and the limits |
-| `tools/` | Python and shell tools for the gallery and the results table: `render_gallery.sh`, `gallery.py`, `results_table.py` |
+| `tools/` | Python and shell tools: `render_gallery.sh` and `gallery.py` (the gallery's pictures), `results_table.py` with `pictures.py` and `reference_segments.sh` (the results table), `key_table.py` (the key and program tables of `cpp/README.md`) |
 | `configs/` | an example numerics file (`numerics_fp32.txt`): thresholds to start from in single precision, used as `--dtype=fp32 --numerics=FILE` (see `cpp/README.md`) |
 | `reference/` | the reference implementation of the algorithm in Python, on toy scenes |
 | `studies/` | one folder per result the articles quote: the question, the method, the figure, how to run it |
@@ -133,9 +134,10 @@ What the tree holds, as it stands:
   C++ has no GPU code. The Python reference (`reference/`) is a separate implementation on toy
   scenes.
 - The kinds of cell of the front end (`cpp/src/frontend/`) are: the triangle kind and its formula
-  form, the analytic kind (a plane or a sphere), the emitter kind (a source only), the medium kind
-  (a homogeneous medium), the table kind (an operator on its own bins only), and the empty space
-  with its sources; the hand-written cells beside them serve to test the back end.
+  form (the one `read_scene` uses by default), the analytic kind (a plane or a sphere), the emitter kind
+  (a source only), the medium kind (a homogeneous medium), the table kind (an operator on its own bins
+  only), and the empty space with its sources; the hand-written cells beside them serve to test the
+  back end.
 - The back end (`cpp/src/backend/`) has one folder a stage: interface, empty, assembly, carry,
   channels, solve, lamp, read, with the frame that runs them and the pencil of regular lines.
 - Both real types are built from the same source: every program is built for double precision
@@ -143,7 +145,10 @@ What the tree holds, as it stands:
 - `cpp/src/pathtracer/` holds the reference path tracer and its stored reference of a scene: the
   reference that several programs and checks hold the new chain against.
 
-What does not work, and what is left, is in [`docs/limits.md`](docs/limits.md).
+The first version is a clear, workable rendering and its mathematical meaning, not the lowest error: the
+pictures are within a few percent of the reference on simple scenes and visibly off on some (a scene's mean
+10 % too bright, grain on glass, a toy scene 74 % low), and the read-out is a baseline whose research continues
+apart. What does not work, and what is left, is in [`docs/limits.md`](docs/limits.md).
 
 ## Licence
 
@@ -152,4 +157,4 @@ attribution, for non-commercial purposes.
 
 ## How to cite
 
-*The citation entry stands here when the paper's reference exists.*
+There is no citation yet: it will stand here when the paper's reference exists. Until then, cite the repository by its name, BOLT: Blockwise Operator Light Transport.

@@ -30,7 +30,7 @@ The cell must be a **legal operator** (`unified/legal.hpp`, run by the programs 
   emit items; no operator creates light.
 - **Abilities** (`abilities`): a flag exists only where a shortcut across the cell's boundary is mathematically
   the same as the general path (`LENDS_TRIANGLES`, `PASSES_UNCHANGED`, `FLAT_MIRRORS`, `ANALYTIC_SOURCE`,
-  `ANALYTIC_KERNEL`, `SOURCE_FIELD`, `SOURCE_ONLY`, `PRIVATE_UNKNOWNS`, `EMPTY`, `DIFFUSE_SURFACE_POINT`); every stage that uses a
+  `ANALYTIC_KERNEL`, `SOURCE_FIELD`, `SOURCE_ONLY`, `PRIVATE_UNKNOWNS`, `EMPTY`, `DIFFUSE_SURFACE_POINT`: the certificate that an event is a plain diffuse surface point, which the read uses to compute the incident integral once per surface point); every stage that uses a
   shortcut has an identity that it equals the general path.
 - **Callbacks** (`callbacks`): private items the cell declares by name, each saying when it runs (once before
   the loop, inside it, once after it), what it takes and which named products it makes. The back end calls by

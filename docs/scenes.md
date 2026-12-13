@@ -20,9 +20,14 @@ code's own comments):
   `workshop`;
 - the toy scenes (below).
 
+Four scenes hold the surfaces that the formula kind's certificate of a diffuse surface point (key `certify`,
+`cells.md`) accounts for, one class each: `cert_mixed` (no certificate anywhere but the walls: a textured box, a coated
+ball, a pane of glass and the stage's ceiling panel), `cert_sheet` (a thin two-sided diffuse sheet in a cell of its own),
+`cert_zero` (a wall with a zero reflectance channel) and `cert_close` (two drums 2 cm apart and a thin wall, in one cell).
+
 The eighteen pictures of the gallery are `blog_mirror`, `blog_spheres`, `blog_bleed`, `two_boxes`,
 `two_lamps`, `steps`, `enclosure`, `big_lamp`, `small_lamp`, `blog_ladder`, the dining room from two
-cameras (a glTF file), `slit`, `three_rooms`, `blog_nextroom`, `workshop`, `arcade` and `reading_room`.
+cameras (a glTF file that is not in this repository: a scene of one's own in the same form works the same way, see "glTF" below), `slit`, `three_rooms`, `blog_nextroom`, `workshop`, `arcade` and `reading_room`.
 
 A scene comes with its regions: cutting a found scene into cells is not part of the algorithm
 (`implementation.md` 1.2).
