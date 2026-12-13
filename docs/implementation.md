@@ -18,9 +18,13 @@ that is checked without looking at a picture. Speed is whatever that costs.
    square's boundary, the weight at which a walk or a chain of sharp events is cut, the
    tolerance an identity is held to) is a NAMED member of one structure
    (`core/numerics.hpp`), says in one line what it guards and relative to what, and is used
-   by name: no such literal stands in the code or in a check. Every threshold has one
-   written default, the same under every type. The user chooses the type with
-   `--dtype=fp64|fp32` (default `fp64`) and any threshold with `--numerics=FILE` (lines
+   by name: no such literal stands in the code or in a check. Every threshold has a
+   written default under each type: a literal under double precision; under single precision the
+   literal itself where the threshold is no rounding threshold (a weight, a share, a count), and
+   otherwise a stated formula of the type's epsilon (the table in `core/numerics.cpp`). Single
+   precision is the type of use and the default, double precision the research type, built only
+   with the CMake option `BOLT_RESEARCH_FP64` and run only when asked for. The user chooses the type
+   with `--dtype=fp32|fp64` (default `fp32`) and any threshold with `--numerics=FILE` (lines
    `name = value`) at start-up, in the order `--dtype=`, `--numerics=`, the positional arguments, the keys; an
    argument a program does not take is refused with one sentence, never ignored; nothing is rescaled for the user. A product's header
    records the type and the values that made it. Statistical bounds (a number of standard

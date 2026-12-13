@@ -78,12 +78,16 @@ Each of these is a refusal the code makes where it is met.
   few lines that meet the mirrored lamp make one run's value unsteady, and it is not a converged value.
 - **Sources as rays.** `sources=rays` (the comparison setting, every source carried as rays) does not finish on
   `big_lamp` within 2400 s (main-651), and on `slit` it ends out of memory at the lamp end under a 25 GB limit.
-- **Single precision.** `--dtype=fp32` with the written defaults refuses `room` at the ownership check ("triangles 11 and
-  14 lie in one plane, face the same way and overlap": the thresholds of a type are one written default each); with the
-  example numerics file (`../configs/numerics_fp32.txt`) the seven scenes tried render (tag main-664, 240 x 135: `room` in
-  4 s, `cell_instances` in 182 s). At the same size the mean agrees with double precision within 0.4 % in the scenes
-  compared (`cell_turned` -0.2 %, `cell_instances` -0.3 %), except `blog_bleed`, 2 % darker than in double precision; the
-  cause is not located.
+- **Single precision.** Single precision is the type of use: a program runs in it with no option and no numerics file, and the
+  thresholds that guard rounding are formulas of the type's epsilon (`cpp/src/core/numerics.cpp`; `configs/numerics_fp32.txt`
+  is them as a file). They are not tuned for a scene: a scene whose cutting or ownership check is refused at single precision
+  is reported as refused, and nothing moves to double precision by itself (double precision is the research type, built only
+  with `-DBOLT_RESEARCH_FP64=ON` and run with `--dtype=fp64`). The thresholds are a stated rule (the square root of epsilon for the
+  tolerances of geometric tests), not a derivation: the scenes `two_lamps`, `two_boxes`, `blog_spheres`, `slit`, `blog_bleed`
+  and `blog_nextroom` run to the end with them at 160 x 90 (tag main-664, 240 x 135, with the example file of that tag, the
+  same values: the seven scenes tried render, `room` in 4 s, `cell_instances` in 182 s; the mean agrees with double precision within 0.4 % in the scenes compared
+  (`cell_turned` -0.2 %, `cell_instances` -0.3 %), except `blog_bleed`, 2 % darker than in double precision; the cause is not
+  located).
 - **Reproducibility.** The programs are not bit-reproducible from run to run: parallel sums are added in the threads'
   order, so two runs of one program differ by about 1e-16 relative in a picture (the mean of `room` at 96 x 54 differs in
   its last digits). A comparison is within that, never bit for bit.

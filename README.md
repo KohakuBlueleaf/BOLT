@@ -39,6 +39,10 @@ From the root of a clone; a C++20 compiler with OpenMP and CMake 3.22 or newer o
     cmake --build cpp/out/build --target read_scene -j 8
     cpp/out/build/read_scene room 160 90
 
+The programs run in single precision, the type of use, and need no option for it. Double precision is for research
+and is built only when asked for (`-DBOLT_RESEARCH_FP64=ON` on the first line, which also builds the implementation
+checks); then `read_scene --dtype=fp64 ...` runs it.
+
 The last command reads the scene `room` into a picture of 160 x 90 pixels and writes it, with its
 by-products, under `cpp/out/`: `room_lookup_map.ppm` is the picture to look at (a standard binary
 PPM), `room_lookup_map.npy` the same in linear radiance (NumPy). The target `read_scene` builds in about three minutes on 8 cores and the run takes under a minute. `cpp/README.md` has the file list,
@@ -115,8 +119,8 @@ picture with the standard error of each pixel.
 | --- | --- |
 | `cpp/` | the implementation of the algorithm in C++ on the CPU, written from `docs/formulation.md` and `docs/implementation.md`: a front end (a folder a kind of cell), the unified cell, a back end (a folder a stage), the reference path tracer, with the programs and the checks of each; [`cpp/README.md`](cpp/README.md) has the folders, the programs and the keys |
 | `docs/` | the formulation, the cell contract and the specification of the C++ implementation, and the guides: an index with a reading order in [`docs/README.md`](docs/README.md), then getting started, architecture, how to write a kind of cell, the scenes, the results and the limits |
-| `tools/` | Python and shell tools: `render_gallery.sh` and `gallery.py` (the gallery's pictures), `results_table.py` with `pictures.py` and `reference_segments.sh` (the results table), `key_table.py` (the key and program tables of `cpp/README.md`), `format.sh` (the code's layout, by `.clang-format`) |
-| `configs/` | an example numerics file (`numerics_fp32.txt`): thresholds to start from in single precision, used as `--dtype=fp32 --numerics=FILE` (see `cpp/README.md`) |
+| `tools/` | Python and shell tools: `render_gallery.sh` and `gallery.py` (the gallery's pictures), `results_table.py` with `pictures.py` and `reference_segments.sh` (the results table), `key_table.py` (the key and program tables of `cpp/README.md`), `numerics_example.py` (keeps `configs/numerics_fp32.txt` equal to the single-precision defaults), `format.sh` (the code's layout, by `.clang-format`) |
+| `configs/` | an example numerics file (`numerics_fp32.txt`): the single-precision defaults as a file to copy and edit, used as `--numerics=FILE` (see `cpp/README.md`) |
 | `reference/` | the reference implementation of the algorithm in Python, on toy scenes |
 | `studies/` | one folder per result the articles quote: the question, the method, the figure, how to run it |
 | `blog/` | will hold the article, in Traditional Chinese and in English; the tree holds only its readme now |
@@ -140,8 +144,9 @@ What the tree holds, as it stands:
   back end.
 - The back end (`cpp/src/backend/`) has one folder a stage: interface, empty, assembly, carry,
   channels, solve, lamp, read, with the frame that runs them and the pencil of regular lines.
-- Both real types are built from the same source: every program is built for double precision
-  (`fp64`) and single precision (`fp32`), and the user picks one at start-up.
+- Both real types are built from the same source. Single precision (`fp32`) is the type of use: it is what is built
+  by default and what a program runs in when nothing is asked. Double precision (`fp64`) is for research: it is built
+  only with `-DBOLT_RESEARCH_FP64=ON` and run only with `--dtype=fp64`; nothing ever moves to it by itself.
 - `cpp/src/pathtracer/` holds the reference path tracer and its stored reference of a scene: the
   reference that several programs hold the new chain against.
 

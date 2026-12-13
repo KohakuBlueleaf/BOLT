@@ -38,7 +38,7 @@ chain links it. What uses it, from outside `pathtracer/`:
 `pathtracer/optix/` (CMake option `BOLT_WITH_OPTIX`, off by default; `-DOptiX_INSTALL_DIR=<the OptiX SDK>`) realises the
 control's estimator on NVIDIA GPUs with OptiX, in single precision on the device: the same estimator and the same keyed
 numbers as the CPU control, so a picture of the same samples agrees with `render_control` to single precision (the
-certificate: `render_control_optix` against `render_control.fp64` on the same samples). The program `render_control_optix`
+certificate: `render_control_optix` against `render_control.fp64` on the same samples; it is built on the double-precision libraries and needs `-DBOLT_RESEARCH_FP64=ON`). The program `render_control_optix`
 takes the arguments of `render_control` that it can (`--batch`, `--first-sample`, `--roulette-from`, `--device`) and
 writes the same batch files (and `BASE_roulette.txt`), so `read_combine` adds them to the CPU's. It refuses by name a
 scene it does not read (a medium, a transmitting surface other than the smooth dielectric, more than 8 lamps without
@@ -116,7 +116,7 @@ Every program is registered by `bolt_app` in its area's build list. A program is
 Build and run) and writes under `cpp/out/`. The table is ordered by the chain: the base, the front end's kinds, the
 back end's stages, then the reference path tracer. The usage column is what the program itself prints when it is
 given an argument it does not take (`tools/key_table.py --programs` writes it into this table, so it is the
-program's own text); every program takes `[--dtype=fp64|fp32] [--numerics=FILE]` before it, in that order, and ends
+program's own text); every program takes `[--dtype=fp32|fp64] [--numerics=FILE]` before it, in that order, and ends
 with the exit codes of "Build and run". The programs that take `key=value` pairs and name a "key table" share the
 keys of `apps/common/read_keys.hpp` (below). The last column marks the programs outside `pathtracer/` that use it
 (`uses pathtracer`).
@@ -164,7 +164,7 @@ Verifying content is of three natures, kept apart (`../CLAUDE.md`): implementati
 experiments. A **property check** is a program under `apps/<path>/properties/` that measures and prints a property that
 holds for every scene of a class and ends with status 0 when it ran: it is read as numbers, it is not a test and not in
 `ctest`. (A **toy experiment**, a small scene with a closed-form expectation, is a scene of `src/scene/toy/`: see "The
-scenes".) The property programs (built for double precision only, as `bolt_property` in the build list, with no launcher):
+scenes".) The property programs (built for double precision only, as `bolt_property` in the build list, with no launcher, and only with `-DBOLT_RESEARCH_FP64=ON`):
 
 | program | area | the property it measures |
 | --- | --- | --- |
@@ -206,19 +206,29 @@ code uses the standard library and OpenMP only; `cpp/CMakeLists.txt` requires Op
 
     cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release
     cmake --build cpp/out/build -j 8
+
+The default build is single precision, the type of use: every library and program as `NAME.fp32`, with the launcher
+`NAME` and what the programs need to run. It holds no implementation check and no property program (they are
+double-precision programs). Double precision is for research and is built only when asked for; the checks and the
+property programs are built and run so:
+
+    cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release -DBOLT_RESEARCH_FP64=ON
+    cmake --build cpp/out/build -j 8
     ctest --test-dir cpp/out/build
 
-The first two lines build every library, program and check; `ctest` runs the implementation checks. A single
-program is built with its target, for example `cmake --build cpp/out/build --target read_scene`.
-The programs are in the build folder, `cpp/out/build/`. On 8 cores the target `read_scene` (with the libraries it
-needs, for both real types) builds in about 3 minutes and the whole tree in about 7 minutes, with no error and no
-warning (measured from a clean clone of the tracked files, with other work running on the same machine).
+The option adds the libraries and programs as `NAME.fp64`, the property programs and the implementation checks
+(`ctest` runs the checks). A single program is built with its target, for example
+`cmake --build cpp/out/build --target read_scene`. The programs are in the build folder, `cpp/out/build/`. On 8 cores
+the target `read_scene` (with the libraries it needs) builds in about 3 minutes in the default build (about twice as
+long for both types) and the whole tree in about 7 minutes, with no error and no warning (measured from a clean clone
+of the tracked files, with other work running on the same machine).
 
-Every program is built for both real types as `NAME.fp64` and `NAME.fp32`, and `NAME` is a
-launcher: `NAME --dtype=fp64|fp32 ...` (default `fp64`) runs the one asked for. `--numerics=FILE` (the first argument of the program, after
-the launcher has taken `--dtype`) sets thresholds; `configs/numerics_fp32.txt` at the repository
-root is an example to start from in single precision. The order is `NAME [--dtype=...] [--numerics=FILE]
-POSITIONAL ... [key=value ...]`; an argument a program does not take (an option out of its place, an unknown key,
+`NAME` is a launcher: `NAME --dtype=fp32|fp64 ...` (default `fp32`) runs the type asked for, and a type that was not
+built is said so (with the option to build it) and the exit is non-zero; no program runs in another type than the
+one asked for or retries in one. `--numerics=FILE` (the first argument of the program, after the launcher has taken
+`--dtype`) sets thresholds; the single-precision thresholds are the program's own defaults and need no file, and
+`configs/numerics_fp32.txt` at the repository root is those defaults as a file, an example to copy and edit. The order
+is `NAME [--dtype=...] [--numerics=FILE] POSITIONAL ... [key=value ...]`; an argument a program does not take (an option out of its place, an unknown key,
 a positional argument too many) is refused with one sentence, never ignored (`apps/common/arguments.hpp`).
 
 **Exit codes.** Every program ends with one of four: 0, it ran; 2, an argument it does not take was refused (above);
@@ -244,7 +254,7 @@ end, solves the field with the back end, and writes the picture. From the root o
     cmake --build cpp/out/build --target read_scene -j 8
     cpp/out/build/read_scene room 160 90
 
-The usage is `read_scene [--dtype=fp64|fp32] [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]`; with no argument
+The usage is `read_scene [--dtype=fp32|fp64] [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]`; with no argument
 it prints the usage and the whole key table below. `SCENE` is a scene name (next section) or the
 path of a glTF file (`.gltf` or `.glb`, with a `.regions` file of the same name beside it);
 `WIDTH` and `HEIGHT` are the picture's size in pixels. The program says when each stage begins
@@ -259,7 +269,7 @@ the scene's file stem, the read, the arrival and the keys `tag` and `batch`. For
 
 | file | what it holds |
 | --- | --- |
-| `room_lookup_map.npy` | the picture: linear radiance, height x width x 3, rows from the top, NumPy `.npy` (`<f8` for `fp64`, `<f4` for `fp32`) |
+| `room_lookup_map.npy` | the picture: linear radiance, height x width x 3, rows from the top, NumPy `.npy` (`<f4` for `fp32`, the default; `<f8` for `fp64`) |
 | `room_lookup_map.ppm` | the same picture to look at: binary PPM (P6), 8 bits, clipped to [0, 1] and displayed with gamma 2.2 |
 | `room_lookup_map.numerics` | the real type and the numerical thresholds in force, in the format `--numerics=FILE` reads |
 | `room_lookup_map_error.npy` | per pixel and channel, the standard error of the mean over the repetitions (0 where nothing was made by lines with a random number) |

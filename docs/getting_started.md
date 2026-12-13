@@ -14,34 +14,43 @@ From the root of a clone:
     cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release
     cmake --build cpp/out/build -j 8
 
-builds every library, program and check; `ctest --test-dir cpp/out/build` runs the implementation checks (the
-material laws against quadrature and closed forms). One
+builds every library and program in single precision, the type of use. One
 program is built with its target, for example `cmake --build cpp/out/build --target read_scene`
-(which builds the libraries it needs for both real types). The programs are in the build folder,
+(which builds the libraries it needs). The programs are in the build folder,
 `cpp/out/build/`. `cpp/out/` is not tracked.
 
-On 8 cores the target `read_scene` (with the libraries it needs, for both real types) builds in about 3 minutes and
-the whole tree in about 7 minutes, with no error and no warning (measured from a clean clone of the tracked files,
-with other work running on the same machine). `read_scene room 160 90` then takes about 40 seconds in double
-precision and about 25 in single precision on 8 cores.
+Double precision is for research and is built only when asked for. Its build adds the programs as `NAME.fp64`, the
+property programs and the implementation checks (the material laws against quadrature and closed forms), which are
+double-precision programs and so exist only in it:
+
+    cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release -DBOLT_RESEARCH_FP64=ON
+    cmake --build cpp/out/build -j 8
+    ctest --test-dir cpp/out/build
+
+On 8 cores the target `read_scene` (with the libraries it needs) builds in about 3 minutes in the default build (about
+twice as long with the option) and the whole tree in about 7 minutes with it, with no error and no warning (measured
+from a clean clone of the tracked files, with other work running on the same machine). `read_scene room 160 90` then
+takes about 25 seconds in single precision on 8 cores (about 40 in double precision).
 
 ## The two real types and the numerics file
 
-Every program is built twice, `NAME.fp64` (double precision) and `NAME.fp32` (single precision), and
-`NAME` is a launcher: `NAME --dtype=fp64|fp32 ...` (default `fp64`) runs the one asked for. Every real
-number of the code is a `Real` of that type (`cpp/include/bolt/core/real.hpp`).
+Single precision (`NAME.fp32`) is the type of use: a program runs in it when no type is asked for, and the default
+build makes it. Double precision (`NAME.fp64`) is for research: it exists only in a build made with
+`-DBOLT_RESEARCH_FP64=ON` and runs only when asked for. `NAME` is a launcher: `NAME --dtype=fp32|fp64 ...` (default
+`fp32`) runs the one asked for; if that type was not built, the launcher says so and the exit is non-zero, and
+nothing is run in another type. Every real number of the code is a `Real` of that type
+(`cpp/include/bolt/core/real.hpp`).
 
 Every threshold that exists because of rounding or truncation is a named member of the numerics table
-(`cpp/include/bolt/core/numerics.hpp`) with one written default under each type. A program takes
-`--numerics=FILE` as its first argument (after the launcher has taken `--dtype`): a file of lines
-`name = value`. `configs/numerics_fp32.txt` (at the root of the repository) is an example to start from in single
-precision, and in practice the file to use: with the written defaults `read_scene --dtype=fp32 room 160 90` is refused
-by the scene's ownership check at single precision (`refused: scene room: triangles 11 and 14 lie in one plane, face
-the same way and overlap`, exit code 3), and with `--dtype=fp32 --numerics=configs/numerics_fp32.txt` (run from the
-root) `room`, `toy_uniform`, `blog_mirror`, `cell_turned` and `blog_phen_spheres` render (`limits.md`). A
-picture's `.numerics` file records the type and the thresholds in force, in the same format.
+(`cpp/include/bolt/core/numerics.hpp`) with a written default under each type; under single precision the defaults
+that guard rounding are stated in the table (`cpp/src/core/numerics.cpp`) as a formula of the type's epsilon, so a
+program runs in single precision with no file. A program takes `--numerics=FILE` as its first argument (after the
+launcher has taken `--dtype`): a file of lines `name = value` that sets the thresholds it names.
+`configs/numerics_fp32.txt` (at the root of the repository) is the single-precision defaults as such a file, an
+example to copy and edit. A picture's `.numerics` file records the type and the thresholds in force, in the same
+format.
 
-The order of a command line is `NAME [--dtype=fp64|fp32] [--numerics=FILE] POSITIONAL ... [key=value ...]`:
+The order of a command line is `NAME [--dtype=fp32|fp64] [--numerics=FILE] POSITIONAL ... [key=value ...]`:
 `--dtype=` is the launcher's and `--numerics=` the program's, each only at its own place. A program never
 ignores an argument it does not take: a `--option` anywhere else (`--numerics=` after a positional argument, for
 one), a `key=value` with a key the program does not know and one positional argument too many are each refused
@@ -77,7 +86,7 @@ the memory ran out (a run under `ulimit -v` ends so). A program never ends in an
 | file | what it holds |
 | --- | --- |
 | `room_lookup_map.ppm` | the picture to look at: binary PPM (P6), 8 bits, clipped to [0, 1] and displayed with gamma 2.2 |
-| `room_lookup_map.npy` | the same picture in linear radiance, height x width x 3, rows from the top (NumPy `<f8`, or `<f4` for `fp32`) |
+| `room_lookup_map.npy` | the same picture in linear radiance, height x width x 3, rows from the top (NumPy `<f4`, or `<f8` for `fp64`) |
 | `room_lookup_map.numerics` | the real type and the thresholds in force |
 | `room_lookup_map_error.npy` | per pixel and channel, the standard error of the mean over the repetitions |
 | `room_lookup_map_cost.txt` | the counts of the run by class |
