@@ -14,15 +14,6 @@ extern "C" {
 __constant__ LaunchParams params;
 }
 
-#ifdef BOLT_LADDER_INLINE
-#define BOLT_NEAREST_ATTR
-#else
-#define BOLT_NEAREST_ATTR __noinline__
-#endif
-
-// P2 switches (measurement only): params.ladder bits 16 no connection at all, 32 connection not traced, 64 every
-// surface Lambert, 128 no texture and no normal map, 256 the keyed numbers by a cheap 32-bit hash, 512 no roulette (a
-// path ends after ladder_lines events), 1024 print the sizes once.
 namespace {
 
     constexpr float INFINITE = 3.0e38f;
@@ -152,7 +143,7 @@ namespace {
     // The coverage of triangle i at the point p (13.5; pathtracer/point_data.cpp point_coverage).
     __device__ __noinline__ float coverage(int i, float3 p) {
         const DevMaterial& m = material_of(i);
-        if (m.opacity_mode == 0 || (params.ladder & 128)) {
+        if (m.opacity_mode == 0) {
             return 1.0f;
         }
         const float ta =
@@ -269,7 +260,7 @@ namespace {
                           w.z * f3(params.scene.normals[3 * i + 2]));
         }
         const DevMaterial& m = material_of(i);
-        if (m.normal_texture >= 0 && !(params.ladder & 128)) {
+        if (m.normal_texture >= 0) {
             float3 tangent = make_float3(0, 0, 0);
             float sign = 1.0f;
             if (params.scene.tangent_flag[i] & 1) {
@@ -328,23 +319,10 @@ namespace {
     };
 
     __device__ float kuni(std::uint64_t stream, std::uint64_t sample, std::uint64_t event, std::uint64_t purpose) {
-        if (params.ladder & 256) {
-            unsigned h = static_cast<unsigned>(stream) * 0x9e3779b1u ^ static_cast<unsigned>(sample) * 0x85ebca6bu ^
-                         static_cast<unsigned>(event) * 0xc2b2ae35u ^ static_cast<unsigned>(purpose) * 0x27d4eb2fu;
-            h ^= h >> 15;
-            h *= 0x2c1b3c6du;
-            h ^= h >> 12;
-            h *= 0x297a2d39u;
-            h ^= h >> 15;
-            return static_cast<float>(h >> 8) * (1.0f / 16777216.0f);
-        }
         return keyed_uniform(stream, sample, event, purpose);
     }
 
     __device__ float roulette_survival(Roulette& r, float w) {
-        if (params.ladder & 512) {
-            return 1.0f;
-        }
         r.events += 1;
         if (!(w > 0.0f)) {
             return 0.0f;
@@ -379,7 +357,6 @@ namespace {
 
     struct Ctx {
         std::uint64_t stream, sample;
-        unsigned long long segments = 0;
         double dropped = 0.0;
     };
 
@@ -395,19 +372,17 @@ namespace {
         e.point = p;
         const float3 mm = normal_m(i);
         e.normal = back ? -mm : mm;
-        e.rho = (m.base_texture < 0 || (params.ladder & 128)) ? m.rho : base_colour(i, barycentric(i, p));
+        e.rho = m.base_texture < 0 ? m.rho : base_colour(i, barycentric(i, p));
         e.emitted = m.emitted;
         e.piece = i;
         e.back = back;
-        e.lambert = (params.ladder & 64) || !smooth(i) && !m.rough_law &&
-                                                !(m.coat_factor > 0.0f || m.coat_factor_texture >= 0) &&
-                                                m.normal_texture < 0;
+        e.lambert =
+            !smooth(i) && !m.rough_law && !(m.coat_factor > 0.0f || m.coat_factor_texture >= 0) && m.normal_texture < 0;
         return e;
     }
 
     // ---- the nearest surface of a line ------------------------------------------------------------------------
-    __device__ BOLT_NEAREST_ATTR int nearest(Ctx& c, float3 o, float3 d, const Resume& from, float& t, bool& back) {
-        c.segments += 1;
+    __device__ __forceinline__ int nearest(float3 o, float3 d, const Resume& from, float& t, bool& back) {
         int hit = -1;
         bool hit_back = false;
         t = INFINITE;
@@ -433,8 +408,7 @@ namespace {
         }
         unsigned p0 = __float_as_uint(INFINITE), p1 = 0xffffffffu, p2 = static_cast<unsigned>(from.plane);
         optixTrace(params.handle, o, d, 0.0f, 1.0e30f, 0.0f, OptixVisibilityMask(255),
-                   (from.plane >= 0 && !(params.ladder & 2)) ? OPTIX_RAY_FLAG_NONE : OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0,
-                   1, 0, p0, p1, p2);
+                   from.plane >= 0 ? OPTIX_RAY_FLAG_NONE : OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0, p0, p1, p2);
         if (p1 == 0xffffffffu) {
             back = false;
             return -1;
@@ -544,193 +518,33 @@ namespace {
                            expf(-m.attenuation.z * length));
     }
 
-    // ---- the line (pathtracer/control.cpp trace_ray) ----------------------------------------------------------------
-    __device__ BOLT_NEAREST_ATTR void trace_ray(Ctx& c, Event& out, float3 o, float3 d, Resume from, float branch,
-                                                int target, float carried, int target_piece, Roulette* roulette) {
-        Passage pass;
-        bool inside = false;
-        int drawn = 0, rouletted = 0;
-        float run = 0.0f;
-        const bool shadow = target >= 0;
-        auto next_branch = [&]() {
-            const float u = drawn == 0 ? branch
-                                       : kuni(static_cast<std::uint64_t>(branch * 16777216.0f),
-                                              static_cast<std::uint64_t>(drawn), 0, PURPOSE_BRANCH);
-            ++drawn;
-            return u;
-        };
-        auto ends_by_roulette = [&]() {
-            if (!(carried > 0.0f) || roulette == nullptr) {
-                return false;
-            }
-            const float w = carried * maxc(pass.weight);
-            const float q = roulette_survival(*roulette, w);
-            if (q >= 1.0f) {
-                return false;
-            }
-            const float u = kuni(static_cast<std::uint64_t>(branch * 16777216.0f),
-                                 static_cast<std::uint64_t>(1 + rouletted++), 0, PURPOSE_ROULETTE);
-            if (!(u < q)) {
-                return true;
-            }
-            pass.weight = (1.0f / q) * pass.weight;
-            return false;
-        };
-        auto stopped = [&]() {
-            Event e;
-            e.kind = ABSORBED;
-            e.passage = pass;
-            e.cut = carried * maxc(pass.weight);
-            return e;
-        };
-        auto absorbed = [&]() {
-            Event e;
-            e.kind = ABSORBED;
-            e.passage = pass;
-            return e;
-        };
-        while (true) {
-            float t;
-            bool back = false;
-            const int i = nearest(c, o, d, from, t, back);
-            if (i < 0) {
-                Event e;
-                e.passage = pass;
-                e.along = d;
-                {
-                    out = e;
-                    return;
-                }
-            }
-            const float a = coverage(i, o + t * d);
-            if (a < 1.0f) {
-                bool passes;
-                if (shadow) {
-                    passes = !(plane_of(i) == target && (!back || i == target_piece));
-                    if (passes) {
-                        pass.weight = (1.0f - a) * pass.weight;
-                    }
-                } else {
-                    passes = !(next_branch() < a);
-                }
-                if (passes) {
-                    run += t;
-                    o = o + t * d;
-                    from = resume_after(i, d);
-                    continue;
-                }
-            }
-            const float segment = run + t;
-            if (material_of(i).smooth_glass) {
-                if (pass.sharp >= params.sharp_cut) {
-                    {
-                        out = stopped();
-                        return;
-                    }
-                }
-                if (inside) {
-                    pass.weight = pass.weight * volume_factor(material_of(i), segment);
-                }
-                const float u = next_branch();
-                const GlassBranch b = glass_branch(i, back, d, u, o + t * d);
-                if (b.dropped) {
-                    c.dropped += carried * maxc(pass.weight);
-                    {
-                        out = absorbed();
-                        return;
-                    }
-                }
-                pass.weight = pass.weight * b.weight;
-                pass.sharp += 1;
-                inside = b.inside;
-                if (ends_by_roulette()) {
-                    {
-                        out = absorbed();
-                        return;
-                    }
-                }
-                o = o + t * d;
-                from = resume_after(i, b.direction);
-                d = b.direction;
-                run = 0.0f;
-                continue;
-            }
-            if (shadow && !is_sharp_triangle(i)) {
-                // A shadow line ends at the first surface that is not passed: only its piece, side and passage are
-                // read.
-                Event e;
-                e.kind = (back && !two_sided(i)) ? ABSORBED : SURFACE;
-                e.piece = i;
-                e.back = back;
-                e.passage = pass;
-                e.along = d;
-                {
-                    out = e;
-                    return;
-                }
-            }
-            Event e = surface_event(i, o + t * d, back);
-            if (e.kind != SURFACE || !is_sharp_triangle(i)) {
-                e.passage = pass;
-                e.along = d;
-                {
-                    out = e;
-                    return;
-                }
-            }
-            if (pass.sharp >= params.sharp_cut) {
-                {
-                    out = stopped();
-                    return;
-                }
-            }
-            pass.emitted = pass.emitted + pass.weight * e.emitted;
-            pass.weight = pass.weight * e.rho;
-            pass.sharp += 1;
-            if (ends_by_roulette()) {
-                {
-                    out = absorbed();
-                    return;
-                }
-            }
-            o = e.point;
-            bool dropped = false;
-            d = mirror_branch(i, o, e.normal, d, &dropped);
-            if (dropped) {
-                c.dropped += carried * maxc(pass.weight);
-                {
-                    out = absorbed();
-                    return;
-                }
-            }
-            from = resume_after(i, d);
-            run = 0.0f;
-        }
+    // ---- the line, one trace a step (pathtracer/control.cpp trace_ray and unoccluded; the loop is in raygen)
+    // ---------
+    __device__ __forceinline__ float branch_number(float branch, int& drawn) {
+        const float u = drawn == 0 ? branch
+                                   : kuni(static_cast<std::uint64_t>(branch * 16777216.0f),
+                                          static_cast<std::uint64_t>(drawn), 0, PURPOSE_BRANCH);
+        ++drawn;
+        return u;
     }
 
-    // A connection from the event along d over t_max: 0 where a surface stands in the way, else 1 - a of every partly
-    // covered surface crossed (the control's unoccluded, no media).
-    __device__ __noinline__ float3 unoccluded(Ctx& c, float3 point, int piece, float3 d, float t_max) {
-        float3 o = point;
-        Resume resume = piece < 0 ? Resume() : resume_after(piece, d);
-        float keep = 1.0f, left = t_max;
-        while (true) {
-            float t;
-            bool back = false;
-            const int i = nearest(c, o, d, resume, t, back);
-            if (i < 0 || !(t < left)) {
-                break;
-            }
-            const float a = coverage(i, o + t * d);
-            if (!(a < 1.0f)) {
-                return make_float3(0, 0, 0);
-            }
-            keep *= 1.0f - a;
-            left -= t;
-            o = o + t * d;
-            resume = resume_after(i, d);
+    __device__ __forceinline__ bool ends_by_roulette(Roulette* roulette, float carried, float branch, Passage& pass,
+                                                     int& rouletted) {
+        if (!(carried > 0.0f) || roulette == nullptr) {
+            return false;
         }
-        return make_float3(keep, keep, keep);
+        const float w = carried * maxc(pass.weight);
+        const float q = roulette_survival(*roulette, w);
+        if (q >= 1.0f) {
+            return false;
+        }
+        const float u = kuni(static_cast<std::uint64_t>(branch * 16777216.0f),
+                             static_cast<std::uint64_t>(1 + rouletted++), 0, PURPOSE_ROULETTE);
+        if (!(u < q)) {
+            return true;
+        }
+        pass.weight = (1.0f / q) * pass.weight;
+        return false;
     }
 
     // ---- next-event estimation toward the emitters (pathtracer/control.cpp light, light_pdf; primitive.cpp)
@@ -1345,10 +1159,10 @@ namespace {
             const float3 w = barycentric(i, at.point);
             law.coat.factor = m.coat_factor;
             law.coat.roughness = m.coat_roughness;
-            if (m.coat_factor_texture >= 0 && !(params.ladder & 128)) {
+            if (m.coat_factor_texture >= 0) {
                 law.coat.factor *= texture_at(m.coat_factor_texture, uv_at(i, w), false).x;
             }
-            if (m.coat_roughness_texture >= 0 && !(params.ladder & 128)) {
+            if (m.coat_roughness_texture >= 0) {
                 law.coat.roughness *= texture_at(m.coat_roughness_texture, uv_at(i, w), false).y;
             }
             law.coated = law.coat.factor > 0.0f;
@@ -1464,218 +1278,220 @@ namespace {
         return out;
     }
 
-    // ---- one path (pathtracer/estimator.hpp estimate_path, Direct::NEXT_EVENT, Count::ALL) -------------------------
+    // ---- one event of a path (pathtracer/estimator.hpp estimate_path, Direct::NEXT_EVENT, Count::ALL)
+    // ------------------ The state of a path between its lines; it lives in memory and is touched once an event, never
+    // across a trace.
+    struct PathState {
+        float3 L, weight;
+        Roulette roulette;
+        bool combined;
+        float walk_pdf;
+        float3 from_point;
+        int left_piece;
+        int k;
+    };
+
+    constexpr int MAX_LAMPS = 8;
+
+    // What an event leaves for the lines that follow it: its connections' contributions and where their lines go, then
+    // the next line of the walk.
+    struct Conn {
+        float3 pend;
+        bool has_shadow;
+        float3 shadow_dir;
+        int shadow_piece;
+        int lamps_used;
+        float3 lamp_add[MAX_LAMPS], lamp_dir[MAX_LAMPS];
+        float lamp_dist[MAX_LAMPS];
+        float3 point;
+        int piece;
+        bool ended;
+        float3 d;
+        Resume next_resume;
+        float next_branch_u;
+        float carried;
+    };
+
     __device__ bool lights_is_piece(const Event& e, int light_piece) {
         return e.kind == SURFACE && e.passage.sharp == 0 && (!e.back || e.piece == light_piece) && e.piece >= 0 &&
                plane_of(e.piece) == plane_of(light_piece);
     }
 
-    __device__ float3 estimate_path(Ctx& c, int pi, int pj) {
-        const DevCamera& cam = params.camera;
-        float3 L = make_float3(0, 0, 0), weight = make_float3(1, 1, 1);
+    // The event at the end of a walk line: books its emission, draws its connections and its direction. False where the
+    // path ends here (st.L is then its value); true with `cn` set where the connections' lines and the next line
+    // follow.
+    __device__ __noinline__ bool process_event(Ctx& c, PathState& st, const Event& ev, Conn& cn) {
         auto u = [&](int event, std::uint64_t purpose) {
             return kuni(c.stream, c.sample, static_cast<std::uint64_t>(event), purpose);
         };
-        bool combined = false;
-        float walk_pdf = 0.0f;
-        float3 from_point = make_float3(0, 0, 0);
-        int left_piece = -1;
-        const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
-        const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
-        const float3 d0 = normalize(cam.forward + xx * cam.right - yy * cam.up);
-        Roulette roulette;
-        roulette.from = params.roulette_from;
-        roulette.reference = roulette.from == 0 ? 1.0f : 0.0f;
-        Event ev;
-        trace_ray(c, ev, cam.eye, d0, Resume(), u(0, PURPOSE_BRANCH), -1, 1.0f, -1, &roulette);
+        const int k = st.k;
         const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
-        for (int k = 0;; ++k) {
-            c.dropped += 0.0;
-            if ((params.ladder & 512) && k >= params.ladder_lines) {
-                return L;
-            }
-            // the weight a chain of sharp events was stopped with is booked
-            if (ev.cut > 0.0f) {
-                atomicAdd(params.cut, static_cast<double>(ev.cut));
-            }
-            const Passage& ps = ev.passage;
-            L = L + weight * ps.emitted;
-            weight = weight * ps.weight;
-            if (ev.kind != SURFACE) {
-                if (ev.kind == SINK) {
-                    L = L + weight * params.scene.environment;
-                    const bool whole = k == 0 || ps.sharp > 0;
-                    for (int l = 0; l < lamp_count(); ++l) {
-                        if (lamp_delta(l) || (!whole && !combined)) {
-                            continue;
-                        }
-                        float w = 1.0f;
-                        if (!whole) {
-                            const float pl = lamp_pdf(l, ev.along);
-                            w = walk_pdf * walk_pdf / (walk_pdf * walk_pdf + pl * pl);
-                        }
-                        L = L + (w * weight) * lamp_radiance(l, ev.along);
+        // the st.weight a chain of sharp events was stopped with is booked
+        if (ev.cut > 0.0f) {
+            atomicAdd(params.cut, static_cast<double>(ev.cut));
+        }
+        const Passage& ps = ev.passage;
+        st.L = st.L + st.weight * ps.emitted;
+        st.weight = st.weight * ps.weight;
+        if (ev.kind != SURFACE) {
+            if (ev.kind == SINK) {
+                st.L = st.L + st.weight * params.scene.environment;
+                const bool whole = k == 0 || ps.sharp > 0;
+                for (int l = 0; l < lamp_count(); ++l) {
+                    if (lamp_delta(l) || (!whole && !st.combined)) {
+                        continue;
                     }
-                }
-                return L;
-            }
-            // A surface in the plane of the event the line left, facing the other way: the walk's own hit (docs 2).
-            const bool gap = k > 0 && ps.sharp == 0 && left_piece >= 0 && plane_of(left_piece) == plane_of(ev.piece);
-            if (k == 0 || ps.sharp > 0 || gap) {
-                L = L + weight * ev.emitted;
-            } else if (combined && ps.sharp == 0) {
-                const float pl = light_pdf(ev, from_point);
-                const float cw = walk_pdf * walk_pdf / (walk_pdf * walk_pdf + pl * pl);
-                L = L + (cw * weight) * ev.emitted;
-            }
-            const bool lambert = ev.lambert;
-            const float3 wo = -ev.along;
-            PointLaw law;  // the law at this event, built once for the connection, the lamps and the direction
-            if (!lambert) {
-                law = law_at(ev, wo);
-            }
-            // 1. What the event's connections would add if nothing stood in the way, and where their lines go: nothing
-            // of the event is live across a trace (only these small records), the traces come last.
-            float3 pend =
-                make_float3(0, 0, 0);  // the emitter's connection: its contribution before the line's passage weight
-            bool has_shadow = false;
-            float3 shadow_dir = make_float3(0, 0, 0);
-            int shadow_piece = -1;
-            if (area > 0.0f && !(params.ladder & 16)) {
-                const LightPoint lp = light(u(k, PURPOSE_EMITTER),
-                                            make_float2(u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)), ev.point);
-                if (lp.weight > 0.0f) {
-                    const float3 wn = lp.direction;
-                    float cos_p = 0.0f;
-                    Response r;
-                    if (lambert) {
-                        cos_p = dot(ev.normal, wn);
-                    } else {
-                        r = respond(law, wo, wn);
-                        cos_p = r.pdf > 0.0f ? r.cosine : 0.0f;
+                    float w = 1.0f;
+                    if (!whole) {
+                        const float pl = lamp_pdf(l, ev.along);
+                        w = st.walk_pdf * st.walk_pdf / (st.walk_pdf * st.walk_pdf + pl * pl);
                     }
-                    if (cos_p > 0.0f) {
-                        has_shadow = true;
-                        shadow_dir = wn;
-                        shadow_piece = lp.piece;
-                        if (lambert) {
-                            pend = (cos_p * lp.weight / PI_F * 1.0f) * (weight * (ev.rho * lp.emitted));
-                        } else {
-                            const float pl = 1.0f / lp.weight;
-                            const float w = pl * pl / (pl * pl + r.pdf * r.pdf);
-                            pend = (cos_p * lp.weight * w) * (weight * (r.f * lp.emitted));
-                        }
-                    }
+                    st.L = st.L + (w * st.weight) * lamp_radiance(l, ev.along);
                 }
             }
-            constexpr int MAX_LAMPS = 8;
-            float3 lamp_add[MAX_LAMPS], lamp_dir[MAX_LAMPS];
-            float lamp_dist[MAX_LAMPS];
-            int lamps_used = 0;
-            for (int l = 0; l < ((params.ladder & 16) ? 0 : lamp_count()); ++l) {
-                const bool delta = lamp_delta(l);
-                const std::uint64_t slot = (static_cast<std::uint64_t>(l + 1) << 32) | static_cast<std::uint64_t>(k);
-                const LampDraw ld = lamp_toward(l, ev.point,
-                                                make_float2(kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_U),
-                                                            kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_V)));
-                if (!(ld.value.x > 0.0f || ld.value.y > 0.0f || ld.value.z > 0.0f)) {
-                    continue;
-                }
+            return false;
+        }
+        // A surface in the plane of the event the line left, facing the other way: the walk's own hit (docs 2).
+        const bool gap = k > 0 && ps.sharp == 0 && st.left_piece >= 0 && plane_of(st.left_piece) == plane_of(ev.piece);
+        if (k == 0 || ps.sharp > 0 || gap) {
+            st.L = st.L + st.weight * ev.emitted;
+        } else if (st.combined && ps.sharp == 0) {
+            const float pl = light_pdf(ev, st.from_point);
+            const float cw = st.walk_pdf * st.walk_pdf / (st.walk_pdf * st.walk_pdf + pl * pl);
+            st.L = st.L + (cw * st.weight) * ev.emitted;
+        }
+        const bool lambert = ev.lambert;
+        const float3 wo = -ev.along;
+        PointLaw law;  // the law at this event, built once for the connection, the lamps and the direction
+        if (!lambert) {
+            law = law_at(ev, wo);
+        }
+        // 1. What the event's connections would add if nothing stood in the way, and where their lines go: nothing
+        // of the event is live across a trace (only these small records), the traces come last.
+        float3 pend =
+            make_float3(0, 0, 0);  // the emitter's connection: its contribution before the line's passage st.weight
+        bool has_shadow = false;
+        float3 shadow_dir = make_float3(0, 0, 0);
+        int shadow_piece = -1;
+        if (area > 0.0f) {
+            const LightPoint lp =
+                light(u(k, PURPOSE_EMITTER), make_float2(u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)), ev.point);
+            if (lp.weight > 0.0f) {
+                const float3 wn = lp.direction;
                 float cos_p = 0.0f;
                 Response r;
                 if (lambert) {
-                    cos_p = dot(ev.normal, ld.direction);
+                    cos_p = dot(ev.normal, wn);
                 } else {
-                    r = respond(law, wo, ld.direction);
+                    r = respond(law, wo, wn);
                     cos_p = r.pdf > 0.0f ? r.cosine : 0.0f;
                 }
-                if (!(cos_p > 0.0f)) {
-                    continue;
-                }
-                if (lambert) {
-                    lamp_add[lamps_used] = (cos_p / PI_F) * (weight * (ev.rho * ld.value));
-                } else {
-                    const float w = !delta ? ld.pdf * ld.pdf / (ld.pdf * ld.pdf + r.pdf * r.pdf) : 1.0f;
-                    lamp_add[lamps_used] = (cos_p * w) * (weight * (r.f * ld.value));
-                }
-                lamp_dir[lamps_used] = ld.direction;
-                lamp_dist[lamps_used] = ld.distance;
-                ++lamps_used;
-            }
-            // 2. The continuation: the direction, the roulette, the next line's start.
-            const float3 point = ev.point;
-            const int piece = ev.piece;
-            const bool back = ev.back;
-            float3 d = make_float3(0, 0, 0);
-            float next_pdf = 0.0f;
-            bool ended = false;
-            if (lambert) {
-                weight = weight * ev.rho;
-            } else {
-                const Scatter sc = scatter(law, wo, u(k, PURPOSE_LOBE),
-                                           make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
-                if (!(sc.pdf > 0.0f)) {
-                    ended = true;
-                } else {
-                    weight = weight * sc.weight;
-                    d = sc.direction;
-                    next_pdf = sc.pdf;
-                }
-            }
-            if (!ended) {
-                const float q = roulette_survival(roulette, maxc(weight));
-                if (q < 1.0f) {
-                    if (!(u(k, PURPOSE_ROULETTE) < q)) {
-                        ended = true;
+                if (cos_p > 0.0f) {
+                    has_shadow = true;
+                    shadow_dir = wn;
+                    shadow_piece = lp.piece;
+                    if (lambert) {
+                        pend = (cos_p * lp.weight / PI_F * 1.0f) * (st.weight * (ev.rho * lp.emitted));
                     } else {
-                        weight = (1.0f / q) * weight;
+                        const float pl = 1.0f / lp.weight;
+                        const float w = pl * pl / (pl * pl + r.pdf * r.pdf);
+                        pend = (cos_p * lp.weight * w) * (st.weight * (r.f * lp.emitted));
                     }
                 }
             }
-            Resume next_resume;
-            float next_branch_u = 0.0f;
-            if (!ended) {
-                if (lambert) {
-                    const Frame3 f = frame_of(piece);
-                    d = lambert_direction(f, back, make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
-                    combined = false;
-                } else {
-                    combined = true;
-                    from_point = point;
-                    walk_pdf = next_pdf;
-                }
-                next_resume = resume_from(ev, d);
-                next_branch_u = u(k + 1, PURPOSE_BRANCH);
-            }
-            // 3. The connections' lines (the event is needed only for the line's origin and its side).
-            if (has_shadow) {
-                Event shadow;
-                bool reached;
-                if (params.ladder & 32) {
-                    reached = true;
-                } else {
-                    trace_ray(c, shadow, point, shadow_dir, resume_after(piece, shadow_dir), 0.0f,
-                              plane_of(shadow_piece), 0.0f, shadow_piece, nullptr);
-                    reached = lights_is_piece(shadow, shadow_piece);
-                }
-                if (reached) {
-                    L = L + pend * shadow.passage.weight;
-                }
-            }
-            for (int m = 0; m < lamps_used; ++m) {
-                const float3 seen = (params.ladder & 32) ? make_float3(1, 1, 1)
-                                                         : unoccluded(c, point, piece, lamp_dir[m], lamp_dist[m]);
-                if (!(seen.x > 0.0f)) {
-                    continue;
-                }
-                L = L + lamp_add[m] * seen;
-            }
-            if (ended) {
-                return L;
-            }
-            left_piece = piece;
-            trace_ray(c, ev, point, d, next_resume, next_branch_u, -1, maxc(weight), -1, &roulette);
         }
+        int lamps_used = 0;
+        for (int l = 0; l < lamp_count(); ++l) {
+            const bool delta = lamp_delta(l);
+            const std::uint64_t slot = (static_cast<std::uint64_t>(l + 1) << 32) | static_cast<std::uint64_t>(k);
+            const LampDraw ld = lamp_toward(l, ev.point,
+                                            make_float2(kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_U),
+                                                        kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_V)));
+            if (!(ld.value.x > 0.0f || ld.value.y > 0.0f || ld.value.z > 0.0f)) {
+                continue;
+            }
+            float cos_p = 0.0f;
+            Response r;
+            if (lambert) {
+                cos_p = dot(ev.normal, ld.direction);
+            } else {
+                r = respond(law, wo, ld.direction);
+                cos_p = r.pdf > 0.0f ? r.cosine : 0.0f;
+            }
+            if (!(cos_p > 0.0f)) {
+                continue;
+            }
+            if (lambert) {
+                cn.lamp_add[lamps_used] = (cos_p / PI_F) * (st.weight * (ev.rho * ld.value));
+            } else {
+                const float w = !delta ? ld.pdf * ld.pdf / (ld.pdf * ld.pdf + r.pdf * r.pdf) : 1.0f;
+                cn.lamp_add[lamps_used] = (cos_p * w) * (st.weight * (r.f * ld.value));
+            }
+            cn.lamp_dir[lamps_used] = ld.direction;
+            cn.lamp_dist[lamps_used] = ld.distance;
+            ++lamps_used;
+        }
+        // 2. The continuation: the direction, the st.roulette, the next line's start.
+        const float3 point = ev.point;
+        const int piece = ev.piece;
+        const bool back = ev.back;
+        float3 d = make_float3(0, 0, 0);
+        float next_pdf = 0.0f;
+        bool ended = false;
+        if (lambert) {
+            st.weight = st.weight * ev.rho;
+        } else {
+            const Scatter sc =
+                scatter(law, wo, u(k, PURPOSE_LOBE), make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
+            if (!(sc.pdf > 0.0f)) {
+                ended = true;
+            } else {
+                st.weight = st.weight * sc.weight;
+                d = sc.direction;
+                next_pdf = sc.pdf;
+            }
+        }
+        if (!ended) {
+            const float q = roulette_survival(st.roulette, maxc(st.weight));
+            if (q < 1.0f) {
+                if (!(u(k, PURPOSE_ROULETTE) < q)) {
+                    ended = true;
+                } else {
+                    st.weight = (1.0f / q) * st.weight;
+                }
+            }
+        }
+        Resume next_resume;
+        float next_branch_u = 0.0f;
+        if (!ended) {
+            if (lambert) {
+                const Frame3 f = frame_of(piece);
+                d = lambert_direction(f, back, make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
+                st.combined = false;
+            } else {
+                st.combined = true;
+                st.from_point = point;
+                st.walk_pdf = next_pdf;
+            }
+            next_resume = resume_from(ev, d);
+            next_branch_u = u(k + 1, PURPOSE_BRANCH);
+        }
+        cn.pend = pend;
+        cn.has_shadow = has_shadow;
+        cn.shadow_dir = shadow_dir;
+        cn.shadow_piece = shadow_piece;
+        cn.lamps_used = lamps_used;
+        cn.point = point;
+        cn.piece = piece;
+        cn.ended = ended;
+        cn.d = d;
+        cn.next_resume = next_resume;
+        cn.next_branch_u = next_branch_u;
+        cn.carried = maxc(st.weight);
+        if (!ended) {
+            st.left_piece = piece;
+        }
+        return true;
     }
 
 }  // namespace
@@ -1689,57 +1505,285 @@ extern "C" __global__ void __raygen__control() {
     const std::size_t pixel = static_cast<std::size_t>(pj) * params.camera.width + pi;
     const std::uint64_t stream = static_cast<std::uint64_t>(pj) * static_cast<std::uint64_t>(params.camera.width) +
                                  static_cast<std::uint64_t>(pi);
-    if ((params.ladder & 1024) && pi == 0 && pj == 0) {
-        printf("SIZES Event %d Passage %d Ctx %d Resume %d LightPoint %d Response %d Scatter %d DevMaterial %d\n",
-               (int)sizeof(Event), (int)sizeof(Passage), (int)sizeof(Ctx), (int)sizeof(Resume), (int)sizeof(LightPoint),
-               (int)sizeof(Response), (int)sizeof(Scatter), (int)sizeof(DevMaterial));
-    }
     Ctx c;
     c.stream = stream;
     double s0 = 0.0, s1 = 0.0, s2 = 0.0, q0 = 0.0, q1 = 0.0, q2 = 0.0;
-    if (params.ladder & 1) {
-        // The traversal ceiling (measurement only): the camera's lines and ladder_lines bounces a path by closest-hit
-        // alone, directions about the normal by the keyed hash; no law, no connection.
-        for (int s = 0; s < params.samples; ++s) {
-            c.sample = static_cast<std::uint64_t>(params.first_sample + s);
-            const DevCamera& cam = params.camera;
-            const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
-            const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
-            float3 o = cam.eye, d = normalize(cam.forward + xx * cam.right - yy * cam.up);
-            for (int k = 0; k < params.ladder_lines; ++k) {
-                unsigned p0 = __float_as_uint(INFINITE), p1 = 0xffffffffu, p2 = 0xffffffffu;
-                optixTrace(params.handle, o, d, 1.0e-4f, 1.0e30f, 0.0f, OptixVisibilityMask(255),
-                           OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0, p0, p1, p2);
-                c.segments += 1;
-                if (p1 == 0xffffffffu) {
+    unsigned long long segments = 0;
+
+    const DevCamera& cam = params.camera;
+    const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
+    const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
+    const float3 d0 = normalize(cam.forward + xx * cam.right - yy * cam.up);
+
+    // ONE loop and ONE trace site for the whole pixel: every iteration traces one segment of one line, whatever the
+    // line is (the walk's, the connection to an emitter, the connection to a lamp), and a path that ends starts the
+    // thread's next sample at once, so the threads of a warp are at the same site together. What lives across the trace
+    // is the line's own state (below); the path's state and the event's connections live in memory and are touched once
+    // an event.
+    enum { PH_WALK = 0, PH_AREA = 1, PH_LAMP = 2 };
+    PathState st;
+    Conn cn;
+    Event res;
+    int phase = PH_WALK;
+    float3 o = make_float3(0, 0, 0), d = make_float3(0, 0, 1);
+    Resume from;
+    float branch = 0.0f, carried = 0.0f;
+    int target = -1, target_piece = -1;
+    Passage pass;
+    bool inside = false;
+    int drawn = 0, rouletted = 0;
+    float run = 0.0f, keep = 1.0f, left = 0.0f;
+    int lamp_m = 0;
+    int sample_index = 0;
+    bool new_sample = true;
+    while (true) {
+        if (new_sample) {
+            if (sample_index >= params.samples) {
+                break;
+            }
+            c.sample = static_cast<std::uint64_t>(params.first_sample + sample_index);
+            st.L = make_float3(0, 0, 0);
+            st.weight = make_float3(1, 1, 1);
+            st.roulette = Roulette();
+            st.roulette.from = params.roulette_from;
+            st.roulette.reference = st.roulette.from == 0 ? 1.0f : 0.0f;
+            st.combined = false;
+            st.walk_pdf = 0.0f;
+            st.from_point = make_float3(0, 0, 0);
+            st.left_piece = -1;
+            st.k = 0;
+            phase = PH_WALK;
+            o = cam.eye;
+            d = d0;
+            from = Resume();
+            branch = kuni(c.stream, c.sample, 0, PURPOSE_BRANCH);
+            carried = 1.0f;
+            target = -1;
+            target_piece = -1;
+            pass = Passage();
+            inside = false;
+            drawn = 0;
+            rouletted = 0;
+            run = 0.0f;
+            new_sample = false;
+        }
+        float t;
+        bool back = false;
+        const int i = nearest(o, d, from, t, back);
+        ++segments;
+        bool done = false;
+        if (phase == PH_LAMP) {
+            // unoccluded: 0 where a surface stands in the way, else 1 - a of every partly covered surface crossed
+            if (i < 0 || !(t < left)) {
+                done = true;
+            } else {
+                const float a = coverage(i, o + t * d);
+                if (!(a < 1.0f)) {
+                    keep = 0.0f;
+                    done = true;
+                } else {
+                    keep *= 1.0f - a;
+                    left -= t;
+                    o = o + t * d;
+                    from = resume_after(i, d);
+                }
+            }
+        } else {
+            const bool shadow = phase == PH_AREA;
+            Roulette* rptr = phase == PH_WALK ? &st.roulette : nullptr;
+            do {
+                if (i < 0) {
+                    res = Event();
+                    res.passage = pass;
+                    res.along = d;
+                    done = true;
                     break;
                 }
-                const int hit = static_cast<int>(p1);
-                const float3 x = o + __uint_as_float(p0) * d;
-                float3 n = normal_m(hit);
-                if (dot(n, d) > 0.0f) {
-                    n = -1.0f * n;
+                const float a = coverage(i, o + t * d);
+                if (a < 1.0f) {
+                    bool passes;
+                    if (shadow) {
+                        passes = !(plane_of(i) == target && (!back || i == target_piece));
+                        if (passes) {
+                            pass.weight = (1.0f - a) * pass.weight;
+                        }
+                    } else {
+                        passes = !(branch_number(branch, drawn) < a);
+                    }
+                    if (passes) {
+                        run += t;
+                        o = o + t * d;
+                        from = resume_after(i, d);
+                        break;
+                    }
                 }
-                const float3 f = frame_of(hit).t1;
-                d = lambert_direction(Frame3{f, cross(n, f), n}, false,
-                                      make_float2(kuni(stream, c.sample, k, PURPOSE_DIRECTION_U),
-                                                  kuni(stream, c.sample, k, PURPOSE_DIRECTION_V)));
-                o = x;
+                const float segment = run + t;
+                if (material_of(i).smooth_glass) {
+                    if (pass.sharp >= params.sharp_cut) {
+                        res = Event();
+                        res.kind = ABSORBED;
+                        res.passage = pass;
+                        res.cut = carried * maxc(pass.weight);
+                        done = true;
+                        break;
+                    }
+                    if (inside) {
+                        pass.weight = pass.weight * volume_factor(material_of(i), segment);
+                    }
+                    const float ub = branch_number(branch, drawn);
+                    const GlassBranch b = glass_branch(i, back, d, ub, o + t * d);
+                    if (b.dropped) {
+                        c.dropped += carried * maxc(pass.weight);
+                        res = Event();
+                        res.kind = ABSORBED;
+                        res.passage = pass;
+                        done = true;
+                        break;
+                    }
+                    pass.weight = pass.weight * b.weight;
+                    pass.sharp += 1;
+                    inside = b.inside;
+                    if (ends_by_roulette(rptr, carried, branch, pass, rouletted)) {
+                        res = Event();
+                        res.kind = ABSORBED;
+                        res.passage = pass;
+                        done = true;
+                        break;
+                    }
+                    o = o + t * d;
+                    from = resume_after(i, b.direction);
+                    d = b.direction;
+                    run = 0.0f;
+                    break;
+                }
+                if (shadow && !is_sharp_triangle(i)) {
+                    // A shadow line ends at the first surface that is not passed: only its piece, side and passage are
+                    // read.
+                    res = Event();
+                    res.kind = (back && !two_sided(i)) ? ABSORBED : SURFACE;
+                    res.piece = i;
+                    res.back = back;
+                    res.passage = pass;
+                    res.along = d;
+                    done = true;
+                    break;
+                }
+                Event e = surface_event(i, o + t * d, back);
+                if (e.kind != SURFACE || !is_sharp_triangle(i)) {
+                    e.passage = pass;
+                    e.along = d;
+                    res = e;
+                    done = true;
+                    break;
+                }
+                if (pass.sharp >= params.sharp_cut) {
+                    res = Event();
+                    res.kind = ABSORBED;
+                    res.passage = pass;
+                    res.cut = carried * maxc(pass.weight);
+                    done = true;
+                    break;
+                }
+                pass.emitted = pass.emitted + pass.weight * e.emitted;
+                pass.weight = pass.weight * e.rho;
+                pass.sharp += 1;
+                if (ends_by_roulette(rptr, carried, branch, pass, rouletted)) {
+                    res = Event();
+                    res.kind = ABSORBED;
+                    res.passage = pass;
+                    done = true;
+                    break;
+                }
+                o = e.point;
+                bool dropped = false;
+                d = mirror_branch(i, o, e.normal, d, &dropped);
+                if (dropped) {
+                    c.dropped += carried * maxc(pass.weight);
+                    res = Event();
+                    res.kind = ABSORBED;
+                    res.passage = pass;
+                    done = true;
+                    break;
+                }
+                from = resume_after(i, d);
+                run = 0.0f;
+            } while (false);
+        }
+        if (!done) {
+            continue;
+        }
+        // The line is finished: what it was for, then the next line (or the end of the path).
+        bool path_ended = false, start_area = false;
+        int lamp_next = 0;
+        if (phase == PH_WALK) {
+            if (!process_event(c, st, res, cn)) {
+                path_ended = true;
+            } else if (cn.has_shadow) {
+                start_area = true;
+            }
+        } else if (phase == PH_AREA) {
+            if (lights_is_piece(res, cn.shadow_piece)) {
+                st.L = st.L + cn.pend * res.passage.weight;
+            }
+        } else {
+            if (keep > 0.0f) {
+                st.L = st.L + cn.lamp_add[lamp_m] * make_float3(keep, keep, keep);
+            }
+            lamp_next = lamp_m + 1;
+        }
+        if (!path_ended) {
+            if (start_area) {
+                phase = PH_AREA;
+                o = cn.point;
+                d = cn.shadow_dir;
+                from = resume_after(cn.piece, d);
+                branch = 0.0f;
+                carried = 0.0f;
+                target = plane_of(cn.shadow_piece);
+                target_piece = cn.shadow_piece;
+                pass = Passage();
+                inside = false;
+                drawn = 0;
+                rouletted = 0;
+                run = 0.0f;
+            } else if (lamp_next < cn.lamps_used) {
+                phase = PH_LAMP;
+                lamp_m = lamp_next;
+                o = cn.point;
+                d = cn.lamp_dir[lamp_m];
+                from = resume_after(cn.piece, d);
+                keep = 1.0f;
+                left = cn.lamp_dist[lamp_m];
+            } else if (cn.ended) {
+                path_ended = true;
+            } else {
+                phase = PH_WALK;
+                st.k += 1;
+                o = cn.point;
+                d = cn.d;
+                from = cn.next_resume;
+                branch = cn.next_branch_u;
+                carried = cn.carried;
+                target = -1;
+                target_piece = -1;
+                pass = Passage();
+                inside = false;
+                drawn = 0;
+                rouletted = 0;
+                run = 0.0f;
             }
         }
-        atomicAdd(params.segments, c.segments);
-        atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
-        return;
-    }
-    for (int s = 0; s < params.samples; ++s) {
-        c.sample = static_cast<std::uint64_t>(params.first_sample + s);
-        const float3 v = estimate_path(c, pi, pj);
-        s0 += v.x;
-        s1 += v.y;
-        s2 += v.z;
-        q0 += static_cast<double>(v.x) * v.x;
-        q1 += static_cast<double>(v.y) * v.y;
-        q2 += static_cast<double>(v.z) * v.z;
+        if (path_ended) {
+            const float3 v = st.L;
+            s0 += v.x;
+            s1 += v.y;
+            s2 += v.z;
+            q0 += static_cast<double>(v.x) * v.x;
+            q1 += static_cast<double>(v.y) * v.y;
+            q2 += static_cast<double>(v.z) * v.z;
+            ++sample_index;
+            new_sample = true;
+        }
     }
     params.sum[3 * pixel] += s0;
     params.sum[3 * pixel + 1] += s1;
@@ -1747,7 +1791,7 @@ extern "C" __global__ void __raygen__control() {
     params.sumsq[3 * pixel] += q0;
     params.sumsq[3 * pixel + 1] += q1;
     params.sumsq[3 * pixel + 2] += q2;
-    atomicAdd(params.segments, c.segments);
+    atomicAdd(params.segments, segments);
     atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
     if (c.dropped != 0.0) {
         atomicAdd(params.dropped, c.dropped);
