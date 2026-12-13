@@ -87,6 +87,8 @@ namespace bolt {
         LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge = true, int patch_split = 0,
                   DirectOptions direct = DirectOptions{});
 
+        void index_cost(ReadStats& stats) const;
+
         // The counts of the direct term's forms so far (all threads).
         DirectCounts direct_counts() const {
             return {tally_summed_.load(), tally_cut_.load(), tally_undecided_.load(), tally_lines_.load()};
@@ -178,6 +180,8 @@ namespace bolt {
         };
         std::vector<std::vector<Bin>> bins_;
         std::vector<std::array<Vec3, 3>> opaque_support_;
+        // Consecutive runs only: the clipping order and its work limit are observable.
+        std::vector<std::array<Vec3, 2>> support_boxes_;
         // Cells too large for the support budget retain one conservative bound, not their mesh.
         struct Bound {
             Vec3 centre;

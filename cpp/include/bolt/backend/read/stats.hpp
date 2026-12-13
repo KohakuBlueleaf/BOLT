@@ -113,6 +113,7 @@ namespace bolt {
         // By cell: the events read by look-up, the events read by lines, the camera lines that
         // ended on the faces of a cell with no ray part (or that gives the field only).
         std::vector<long> lookup_by_cell, fallback_by_cell, face_by_cell;
+        long long index_vertices = 0, index_boxes = 0, index_bytes = 0, box_tests = 0, box_skipped = 0;
 
         template <class T> static void add_to(std::vector<T>& a, const std::vector<T>& b) {
             a.resize(std::max(a.size(), b.size()), 0);
@@ -165,6 +166,11 @@ namespace bolt {
             medium_probes += o.medium_probes;
             support_triangles += o.support_triangles;
             support_bounds += o.support_bounds;
+            index_vertices += o.index_vertices;
+            index_boxes += o.index_boxes;
+            index_bytes += o.index_bytes;
+            box_tests += o.box_tests;
+            box_skipped += o.box_skipped;
             support_requests += o.support_requests;
             support_success += o.support_success;
             area_proposals += o.area_proposals;

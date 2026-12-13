@@ -11,6 +11,43 @@
 
 namespace bolt {
 
+    namespace {
+        constexpr std::size_t RUN = 16;
+        using SupportBox = std::array<Vec3, 2>;
+
+        std::vector<SupportBox> support_boxes(const std::vector<std::array<Vec3, 3>>& triangles) {
+            std::vector<SupportBox> boxes;
+            if (triangles.size() < RUN) {
+                return boxes;
+            }
+            boxes.reserve((triangles.size() + RUN - 1) / RUN);
+            for (std::size_t start = 0; start < triangles.size(); start += RUN) {
+                Vec3 lo = triangles[start][0], hi = lo;
+                bool valid = true;
+                for (std::size_t i = start; i < std::min(start + RUN, triangles.size()); ++i) {
+                    for (Vec3 p : triangles[i]) {
+                        valid = valid && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+                        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                    }
+                }
+                if (!valid) {
+                    const Real inf = std::numeric_limits<Real>::infinity();
+                    lo = {-inf, -inf, -inf};
+                    hi = {inf, inf, inf};
+                }
+                boxes.push_back({lo, hi});
+            }
+            return boxes;
+        }
+    }  // namespace
+
+    void LightMaps::index_cost(ReadStats& stats) const {
+        stats.index_vertices += support_boxes_.empty() ? 0 : 3 * opaque_support_.size();
+        stats.index_boxes += support_boxes_.size();
+        stats.index_bytes += support_boxes_.capacity() * sizeof(SupportBox) + sizeof(support_boxes_);
+    }
+
     LightMaps::LightMaps(const Carrier& carrier, const std::vector<ReadLightMap>& maps, bool edge, int patch_split,
                          DirectOptions direct)
         : carrier_(carrier), maps_(static_cast<std::size_t>(carrier.count())),
@@ -186,6 +223,26 @@ namespace bolt {
                     }
                 }
                 make_bins(cell, bins_[i]);
+            }
+        }
+        if (complete_support_ && edge_ramp_ && direct_.form == DirectForm::RAMP && opaque_support_.size() >= RUN) {
+            const auto reachable = [&](int c) {
+                const auto i = static_cast<std::size_t>(c);
+                const auto& pencils = carrier.cell(c).source.pencils;
+                for (std::size_t k = 0; k < bins_[i].size(); ++k) {
+                    if (!bins_[i][k].shaped || pencils[k].shape != SourcePencil::Shape::HEMISPHERE) {
+                        continue;
+                    }
+                    const auto& face = maps_[i][k]->pencil.views.front();
+                    if (opaque_support_.size() + excluded_.size() <=
+                        static_cast<std::size_t>(face.width) * face.height) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (std::any_of(cells_.begin(), cells_.end(), reachable)) {
+                support_boxes_ = support_boxes(opaque_support_);
             }
         }
         if (patch_split_ > 0) {
@@ -1338,7 +1395,8 @@ namespace bolt {
 
         // Subtract the union of opaque shadows from the emitter bin (furnace.md).
         bool lit_pieces(const std::array<Vec3, 3>& bin, Vec3 x, const std::vector<std::array<Vec3, 3>>& support,
-                        std::size_t budget, std::vector<LitPolygon>& pieces, ReadStats* stats) {
+                        std::size_t budget, std::vector<LitPolygon>& pieces, ReadStats* stats,
+                        const std::vector<SupportBox>& boxes) {
             // Publish only a complete subtraction. A rejected attempt must not
             // leave fragments for a later moment or uncertain-area split.
             pieces.clear();
@@ -1356,10 +1414,25 @@ namespace bolt {
             std::vector<LitPolygon> live;
             live.emplace_back(bin.begin(), bin.end());
             const Real round = numerics().gather_in_face;
-            for (const auto& t : support) {
-                if (live.empty()) {
-                    break;
+            for (std::size_t next = 0; next < support.size() && !live.empty();) {
+                // A strict gap implies the existing scalar gap for every member.
+                // No sorting, no consumption of the clipping budget on box rejects.
+                if (!boxes.empty() && next % RUN == 0) {
+                    const auto& box = boxes[next / RUN];
+                    if (stats) {
+                        ++stats->box_tests;
+                    }
+                    if (box[1].x < lo.x || box[0].x > hi.x || box[1].y < lo.y || box[0].y > hi.y || box[1].z < lo.z ||
+                        box[0].z > hi.z) {
+                        const auto skip = std::min(RUN, support.size() - next);
+                        if (stats) {
+                            stats->box_skipped += skip;
+                        }
+                        next += skip;
+                        continue;
+                    }
                 }
+                const auto& t = support[next++];
                 if (stats != nullptr) {
                     ++stats->support_triangles;
                 }
@@ -1778,7 +1851,7 @@ namespace bolt {
                 const std::size_t budget = static_cast<std::size_t>(face.width) * face.height;
                 const bool clipped = finite && complete_support_ && edge_ramp_ && direct_.form == DirectForm::RAMP &&
                                      opaque_support_.size() + excluded_.size() <= budget &&
-                                     lit_pieces(bin.vertex, xw, opaque_support_, budget, pieces, stats);
+                                     lit_pieces(bin.vertex, xw, opaque_support_, budget, pieces, stats, support_boxes_);
                 // Only the surviving convex polygons can see an omitted cell.
                 // A rejected fragment invalidates the whole certificate; never
                 // mix a partial moment with the original full-bin fallback.

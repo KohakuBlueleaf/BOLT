@@ -9,7 +9,8 @@ namespace bolt {
     namespace {
 
         OpCount area_geometry(const ReadStats& s) {
-            return s.support_triangles + s.shadow_clip_edges + s.support_bounds;
+            return s.support_triangles + s.shadow_clip_edges + s.support_bounds + s.index_vertices + s.index_boxes +
+                   s.box_tests;
         }
 
         OpCount area_samples(const ReadStats& s) {
@@ -282,6 +283,11 @@ namespace bolt {
                          "AREA VISIBILITY WORK: candidate triangles SPACE %lld PIXEL %lld; shadow clip edges SPACE "
                          "%lld PIXEL %lld\n",
                          b.support_triangles, s.support_triangles, b.shadow_clip_edges, s.shadow_clip_edges);
+            std::fprintf(out,
+                         "AREA INDEX: vertices %lld boxes %lld bytes %lld; tests SPACE %lld PIXEL %lld; skipped "
+                         "triangles SPACE %lld PIXEL %lld\n",
+                         b.index_vertices, b.index_boxes, b.index_bytes, b.box_tests, s.box_tests, b.box_skipped,
+                         s.box_skipped);
             std::fprintf(out,
                          "AREA VISIBILITY BOUNDS: SPACE %lld PIXEL %lld; resolved SPACE %lld/%lld PIXEL %lld/%lld\n",
                          b.support_bounds, s.support_bounds, b.support_success, b.support_requests, s.support_success,

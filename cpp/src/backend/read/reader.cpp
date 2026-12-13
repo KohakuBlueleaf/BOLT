@@ -224,6 +224,7 @@ namespace bolt {
     Reader::Reader(const Carrier& carrier, const ReadInputs& inputs, const ReadOptions& options)
         : carrier_(carrier), in_(inputs), options_(options), connector_(carrier),
           lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split, options.direct) {
+        lights_.index_cost(build_stats_);
         if (!in_.scene || !in_.solution) {
             throw std::invalid_argument("read: the scene and the solution are given");
         }
@@ -1134,6 +1135,8 @@ namespace bolt {
                 r.stats->medium_probes += bare_counts.medium_probes;
                 r.stats->support_triangles += bare_counts.support_triangles;
                 r.stats->support_bounds += bare_counts.support_bounds;
+                r.stats->box_tests += bare_counts.box_tests;
+                r.stats->box_skipped += bare_counts.box_skipped;
                 r.stats->support_requests += bare_counts.support_requests;
                 r.stats->support_success += bare_counts.support_success;
                 r.stats->area_draws += bare_counts.area_draws;
@@ -2270,6 +2273,7 @@ namespace bolt {
     void Reader::build_gather(const CarryCamera& camera) {
         field_.reset();
         build_stats_ = ReadStats{};
+        lights_.index_cost(build_stats_);
         if (options_.gather != GatherMode::RASTER || options_.push < 1) {
             return;
         }
