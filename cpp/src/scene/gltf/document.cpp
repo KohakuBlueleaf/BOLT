@@ -1,4 +1,4 @@
-#include "gltf_document.hpp"
+#include "document.hpp"
 
 #include <cmath>
 #include <cstring>

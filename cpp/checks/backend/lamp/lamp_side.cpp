@@ -53,7 +53,7 @@
 #include "bolt/backend/solve/solve.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
-#include "bolt/frontend/handmade/empty_space.hpp"
+#include "bolt/frontend/handmade/handmade_empty_space.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/lamp/particle_tally.hpp"

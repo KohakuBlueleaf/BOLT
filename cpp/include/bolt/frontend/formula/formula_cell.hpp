@@ -37,8 +37,8 @@
 #pragma once
 
 #include "bolt/frontend/formula/formula_constants.hpp"
-#include "bolt/frontend/formula/event_place.hpp"
-#include "bolt/frontend/formula/lobe_budget.hpp"
+#include "bolt/frontend/common/event_place.hpp"
+#include "bolt/frontend/common/lobe_budget.hpp"
 
 #include <memory>
 #include <string>

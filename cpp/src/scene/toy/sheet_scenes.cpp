@@ -9,7 +9,7 @@
 #include <utility>
 #include "bolt/core/squares.hpp"
 #include "kit.hpp"
-#include "toy_parts.hpp"
+#include "parts.hpp"
 
 namespace bolt {
 

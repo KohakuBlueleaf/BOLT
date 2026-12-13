@@ -13,7 +13,7 @@
 #include "bolt/core/squares.hpp"
 #include "bolt/frontend/handmade/box.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
-#include "bolt/frontend/handmade/empty_space.hpp"
+#include "bolt/frontend/handmade/handmade_empty_space.hpp"
 #include "bolt/unified/legal.hpp"
 
 namespace handmade_check {

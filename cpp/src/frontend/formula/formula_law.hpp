@@ -9,7 +9,7 @@
 
 #include <vector>
 
-#include "bolt/frontend/formula/lobe_budget.hpp"
+#include "bolt/frontend/common/lobe_budget.hpp"
 #include "bolt/unified/ray_part.hpp"
 
 namespace bolt {

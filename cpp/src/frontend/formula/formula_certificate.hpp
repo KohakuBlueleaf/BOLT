@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "formula_patches.hpp"
-#include "bolt/frontend/formula/event_place.hpp"
+#include "bolt/frontend/common/event_place.hpp"
 #include "bolt/frontend/formula/formula_cell.hpp"
 #include "bolt/unified/abilities.hpp"
 #include "bolt/unified/entries.hpp"

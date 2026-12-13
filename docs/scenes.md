@@ -13,9 +13,9 @@ code's own comments):
 - the scenes of `cpp/include/bolt/scene/scenes.hpp` (section 10 of `implementation.md`; built in `cpp/src/scene/rooms/`, a
   family a file, found by name in `scene_registry.cpp`): `room`, `box`,
   `sphere`, the lamp, mirror, glass and rough-surface scenes, `grid_K`, `furnace`;
-- the scene kit (`cpp/src/scene/kit/`: `kit_material_scenes.cpp`, `kit_cell_scenes.cpp`, `kit_glass_contact_scenes.cpp`,
-  `kit_lamp_scenes.cpp`, `kit_blog_scenes.cpp`, and in `complex/` `kit_reading_room.cpp`, `kit_arcade.cpp`, `kit_workshop.cpp`; the names are
-  in `kit_names.cpp`): the stage with its diffuse trio, the
+- the scene kit (`cpp/src/scene/kit/`: `material_scenes.cpp`, `cell_scenes.cpp`, `glass_contact_scenes.cpp`,
+  `lamp_scenes.cpp`, `blog_scenes.cpp`, and in `complex/` `kit_reading_room.cpp`, `kit_arcade.cpp`, `kit_workshop.cpp`; the names are
+  in `names.cpp`): the stage with its diffuse trio, the
   materials, the cell scenes, the touching contents, the lamps without geometry, and `reading_room`, `arcade`,
   `workshop`;
 - the toy scenes (below).
@@ -34,7 +34,7 @@ A scene comes with its regions: cutting a found scene into cells is not part of 
 
 ## The toy scenes
 
-(`cpp/src/scene/toy/`: the scenes by family, `toy_expected.cpp` the closed forms, `toy_measured.cpp` the measure, `toy_registry.cpp` the names.)
+(`cpp/src/scene/toy/`: the scenes by family, `expected.cpp` the closed forms, `measured.cpp` the measure, `registry.cpp` the names.)
 
 `cpp/include/bolt/scene/toy_scenes.hpp`: hand-made scenes of a few surfaces whose right answer is known in
 closed form. Each is run like any other scene (by `read_scene` and `read_bench`; no check program) and

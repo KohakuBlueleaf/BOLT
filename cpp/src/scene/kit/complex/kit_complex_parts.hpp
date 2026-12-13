@@ -6,7 +6,7 @@
 #include <cmath>
 #include "bolt/scene/vertex_normals.hpp"
 #include "kit.hpp"
-#include "kit_props.hpp"
+#include "props.hpp"
 
 namespace bolt {
 

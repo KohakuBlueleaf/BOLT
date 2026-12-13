@@ -19,7 +19,7 @@
 #include "bolt/scene/lamp_rules.hpp"
 #include "bolt/scene/material_rules.hpp"
 #include "bolt/scene/scenes.hpp"
-#include "gltf_document.hpp"
+#include "document.hpp"
 
 namespace bolt {
 

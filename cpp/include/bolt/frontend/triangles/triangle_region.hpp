@@ -22,8 +22,8 @@
 #include <memory>
 #include <vector>
 
-#include "bolt/frontend/formula/event_place.hpp"
-#include "bolt/frontend/formula/lobe_budget.hpp"
+#include "bolt/frontend/common/event_place.hpp"
+#include "bolt/frontend/common/lobe_budget.hpp"
 #include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/geometry/polygon.hpp"

@@ -1,6 +1,6 @@
 // The parts the scenes of the scene kit are built from (private to the scene module): the room of the
 // research scenes, the stage of the feature scenes, the lamp, the balls and the colours, and the builders that
-// kit_names.cpp calls by name.
+// names.cpp calls by name.
 #pragma once
 
 #include "bolt/scene/kit_scenes.hpp"

@@ -5,7 +5,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
 #include "bolt/backend/solve/operators.hpp"
-#include "bolt/frontend/handmade/empty_space.hpp"
+#include "bolt/frontend/handmade/handmade_empty_space.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
 
 namespace bolt {

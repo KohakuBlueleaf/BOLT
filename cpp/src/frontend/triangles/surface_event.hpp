@@ -139,7 +139,7 @@ namespace bolt {
         LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i,
                               Vec2 u);
         // The BUDGET of the event's line i (made once) and the law's weight of each draw of `us` before a draw the
-        // shading normal drops is zeroed (frontend/formula/lobe_budget.hpp): true for a density lobe, with the
+        // shading normal drops is zeroed (frontend/common/lobe_budget.hpp): true for a density lobe, with the
         // law's own integral of that part of f cos as its flux (a Lambert surface, the metallic-roughness law's
         // reflected part and diffuse base, the clear coat's lobe and the base under the coat with the coat's
         // attenuation inside the integral, the frosted dielectric's draw); false for a branch (a mirror, a smooth

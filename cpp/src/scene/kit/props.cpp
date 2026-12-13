@@ -1,4 +1,4 @@
-#include "kit_props.hpp"
+#include "props.hpp"
 
 #include <algorithm>
 #include <cmath>
