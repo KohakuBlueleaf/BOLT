@@ -800,6 +800,9 @@ namespace bolt {
 
         UnifiedCell cell = std::move(lines);
         cell.abilities.set(Ability::PRIVATE_UNKNOWNS);
+        // The base kind's `line_kernel` answers the base's own slots; this cell's public ray slots are numbered
+        // by its own lattice, so the inherited answer is dropped (empty: the cell cannot say) until the cell gives its own.
+        cell.rays.line_kernel = nullptr;
         // The cell's finished ray part (set at the end): the account of the certificates asks its answers and
         // densities.
         const auto final_rays = std::make_shared<RayPart>();
