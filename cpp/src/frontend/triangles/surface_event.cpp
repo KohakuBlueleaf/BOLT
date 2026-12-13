@@ -587,7 +587,11 @@ namespace bolt {
                 }
                 case SurfaceKind::FROSTED: {
                     if (i != 0) {
-                        return false;
+                        // The line after the lobe (the field-law line) has weight 0: a line of weight 0 has a known
+                        // budget, 0, so that the arrival is known whole and under the passivity test.
+                        *budget = Colour{};
+                        raw->assign(us.size(), Colour{});
+                        return true;
                     }
                     Colour b{};
                     if (cos_o > 0.0) {
@@ -606,6 +610,13 @@ namespace bolt {
                     break;
                 }
                 default:
+                    // A mirror's and a glass's field-law line has weight 0 (their response is their branches): a line of weight 0
+                    // has a known budget, 0, so the arrival is known whole; a branch is no lobe.
+                    if (field_line) {
+                        *budget = Colour{};
+                        raw->assign(us.size(), Colour{});
+                        return true;
+                    }
                     return false;
             }
             raw->resize(us.size());

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -59,6 +60,23 @@ namespace bolt {
         // in the cell's frame, and what its last `express` bound it to (the entries, the
         // patches, the operator): the ray part's answers read the patches from here.
         struct State {
+            ~State() {
+                if (counts.report && events > 0) {
+                    std::fprintf(stderr,
+                                 "formula events of cell '%s' (the answers to real lines, a camera's, a lamp's, the relation's): %ld surface events, "
+                                 "%ld of them at a point no patch holds (the base's own answer): %ld on the back of a piece lying in a face (no patch by "
+                                 "construction: the back is a piece of its own), %ld where no entry piece was found for a piece lying in a face, %ld at a "
+                                 "border where the entry piece found holds no fragment of the piece, %ld other\n%s",
+                                 name.c_str(), events.load(), events_no_patch.load(), events_back_in_face.load(), events_no_entry.load(),
+                                 events_border.load(), events_other.load(), no_patch_text.c_str());
+                }
+            }
+            // The account of the real events (breport): how many events, how many at a point no patch holds.
+            mutable std::atomic<long> events{0}, events_no_patch{0}, events_no_entry{0}, events_back_in_face{0},
+                events_border{0}, events_other{0};
+            mutable std::mutex no_patch_lock;
+            mutable std::string no_patch_text;
+            mutable int no_patch_shown = 0;
             std::shared_ptr<const Scene> scene;
             std::string name;
             // The budgets of the law's lobes (empty: the law gives none and the estimates stand).
@@ -963,6 +981,31 @@ namespace bolt {
             const int side = a.visibility.side;
             const int p = patches.find(piece, side, a.point, entry_piece);
             const int n = a.lines;
+            if (st.counts.report) {
+                ++st.events;
+                if (p < 0) {
+                    ++st.events_no_patch;
+                    if (pc.face >= 0 && side < 0) {
+                        ++st.events_back_in_face;
+                    } else if (pc.face >= 0 && entry_piece < 0) {
+                        ++st.events_no_entry;
+                    } else if (pc.face >= 0) {
+                        ++st.events_border;
+                    } else {
+                        ++st.events_other;
+                    }
+                    std::lock_guard<std::mutex> guard(st.no_patch_lock);
+                    if (st.no_patch_shown < 6) {
+                        ++st.no_patch_shown;
+                        char buf[512];
+                        std::snprintf(buf, sizeof buf,
+                                      "    event at no patch: piece %d (face %d), side %+d, entry piece %d, line start %d, point (%.6f %.6f %.6f), direction (%.4f %.4f %.4f)\n",
+                                      piece, pc.face, side, entry_piece, static_cast<int>(line.start), double(a.point.x), double(a.point.y),
+                                      double(a.point.z), double(line.direction.x), double(line.direction.y), double(line.direction.z));
+                        st.no_patch_text += buf;
+                    }
+                }
+            }
             if (p < 0) {
                 // No patch holds the point: the answer is the base's own, with the base's lines and
                 // their numbering (the handle names no split: `line` gives the base's line i).

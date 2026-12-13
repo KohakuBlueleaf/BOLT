@@ -341,6 +341,8 @@ namespace bolt {
                             f.normal = pc.frame.m;
                             S.by_entry[entry_key(static_cast<int>(j), e)].push_back(
                                 static_cast<int>(S.fragments.size()));
+                            // (a surface lying in a face: its fragments, over all entry pieces, by piece)
+                            S.piece_fragments[j].push_back(static_cast<int>(S.fragments.size()));
                             S.by_piece[e].push_back(static_cast<int>(S.fragments.size()));
                             S.signs.push_back({});
                             box_signs.push_back({});
@@ -1601,16 +1603,40 @@ namespace bolt {
             const Piece& pc = (*pieces_)[static_cast<std::size_t>(piece)];
             int fragment = -1;
             if (pc.face >= 0) {
+                const Vec2 st = geometry_->faces[static_cast<std::size_t>(pc.face)].coords(point);
                 const auto it = S.by_entry.find(entry_key(piece, entry_piece));
                 if (it == S.by_entry.end() || it->second.empty()) {
-                    return -1;
-                }
-                const Vec2 st = geometry_->faces[static_cast<std::size_t>(pc.face)].coords(point);
-                fragment = it->second.front();
-                for (const int f : it->second) {
-                    if (holds_half_open(S.fragments[static_cast<std::size_t>(f)].st, st)) {
-                        fragment = f;
-                        break;
+                    // The entry piece looked up holds no fragment of this piece: a point on the border of two entry pieces
+                    // that the lookup settled into the one that holds only a dropped sliver of the piece (or no entry piece
+                    // was found). The surface has patches there: the point is held by the fragment of the piece, over every
+                    // entry piece, that holds its face coordinates, else the nearest by centroid. A side that has no patch
+                    // by construction (the back of a surface lying in a face is a piece of its own) stays -1 below.
+                    for (const int f : S.piece_fragments[static_cast<std::size_t>(piece)]) {
+                        if (holds_half_open(S.fragments[static_cast<std::size_t>(f)].st, st)) {
+                            fragment = f;
+                            break;
+                        }
+                    }
+                    if (fragment < 0) {
+                        Real best = std::numeric_limits<Real>::infinity();
+                        for (const int f : S.piece_fragments[static_cast<std::size_t>(piece)]) {
+                            const Real d = length(S.fragments[static_cast<std::size_t>(f)].centroid - point);
+                            if (d < best) {
+                                best = d;
+                                fragment = f;
+                            }
+                        }
+                    }
+                    if (fragment < 0) {
+                        return -1;
+                    }
+                } else {
+                    fragment = it->second.front();
+                    for (const int f : it->second) {
+                        if (holds_half_open(S.fragments[static_cast<std::size_t>(f)].st, st)) {
+                            fragment = f;
+                            break;
+                        }
                     }
                 }
             } else {

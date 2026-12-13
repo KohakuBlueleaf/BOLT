@@ -179,7 +179,7 @@ namespace bolt {
             std::set<std::pair<int, int>> surfaces;  // (surface, side) of the certified events
             std::set<int> surface_numbers;
             std::string text;
-            int shown = 0, shown_differ = 0;
+            int shown = 0, shown_differ = 0, shown_no_patch = 0;
             char buf[512];
             for (int p = 0; p < patches.count(); ++p) {
                 const Patch& patch = patches.patch(p);
@@ -236,6 +236,27 @@ namespace bolt {
                                       a.handle.lines);
                         text += buf + line + "\n";
                     }
+                } else if (why == Reason::NO_PATCH && shown_no_patch < 4) {
+                    ++shown_no_patch;
+                    // WHERE THE LOOKUP FAILED: the piece, the face it lies in, the entry the arrival's direction finds there.
+                    const Piece& pc = (*c.pieces)[static_cast<std::size_t>(ep.piece)];
+                    int entry_piece = -1, in = -2;
+                    bool leaves = false;
+                    Vec2 st{};
+                    if (pc.face >= 0) {
+                        st = c.geometry->faces[static_cast<std::size_t>(pc.face)].coords(ep.point);
+                        in = c.locator->find(pc.face, st, ep.along, &leaves);
+                        entry_piece = in < 0 ? -1
+                                      : leaves ? c.entries->out_ref[static_cast<std::size_t>(in)].piece
+                                               : c.entries->in_ref[static_cast<std::size_t>(in)].piece;
+                    }
+                    std::snprintf(buf, sizeof buf,
+                                  "    no patch holds the point, probe %d: piece %d (face %d), side %+d, locator entry %d (%s), entry piece %d, face point (%.6f %.6f), "
+                                  "point (%.6f %.6f %.6f), arrival direction (%.4f %.4f %.4f); the patch's own leaving place is that point\n",
+                                  shown_no_patch, ep.piece, pc.face, ep.back ? -1 : 1, in, leaves ? "an out-entry" : "an in-entry", entry_piece, double(st.x),
+                                  double(st.y), double(ep.point.x), double(ep.point.y), double(ep.point.z), double(ep.along.x), double(ep.along.y),
+                                  double(ep.along.z));
+                    text += buf;
                 } else if (why == Reason::NORMALS_DIFFER && shown_differ < 2) {
                     ++shown_differ;
                     // WHAT THE KIND REALLY DOES where the law's cosine is above the surface and the side's below: its
