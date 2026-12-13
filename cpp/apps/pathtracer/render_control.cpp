@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <vector>
 #include <ctime>
 #include <string>
@@ -172,6 +173,9 @@ static int run(int argc, char** argv) {
         write_npy(batch_base + ".npy", r.mean, shape);
         write_npy(batch_base + "_sumsq.npy", sumsq, shape);
         std::ofstream(batch_base + "_samples.txt") << samples << "\n";
+        // The weight the stop of the sharp chains absorbed (a cut of the walk) and the camera weight it is
+        // reckoned against (1 a path): both sums, so batches add.
+        std::ofstream(batch_base + "_cut.txt") << std::setprecision(17) << r.stats.cut << " " << r.stats.paths << "\n";
         Real m = 0.0, e = 0.0;
         for (std::size_t k = 0; k < r.mean.size(); ++k) {
             m += r.mean[k];
@@ -183,6 +187,9 @@ static int run(int argc, char** argv) {
             batch_base.c_str(), samples, first_sample, secs, static_cast<Real>(pixels) * samples / secs,
             m / static_cast<Real>(r.mean.size()), m > 0.0 ? e / m : 0.0,
             m > 0.0 ? e / m * std::sqrt(static_cast<Real>(samples)) : 0.0);
+        std::printf(
+            "batch cut: %.3e of the camera weight absorbed by the stop of the sharp chains (%.6g over %ld paths)\n",
+            r.stats.cut / static_cast<Real>(r.stats.paths), r.stats.cut, r.stats.paths);
         return 0;
     }
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_control" + rows;

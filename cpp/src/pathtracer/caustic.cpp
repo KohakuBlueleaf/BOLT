@@ -92,9 +92,9 @@ namespace bolt {
                                                              {u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)});
                         // The branches a smooth dielectric on the way takes (13.2) are drawn
                         // by this particle's own number.
-                        const PathEvent e = control.trace_ray(
-                            lp.point, d, lamp ? -1 : control.planes()[static_cast<std::size_t>(lp.piece)],
-                            TRANSMITTANCE, u(PURPOSE_BRANCH));
+                        const PathEvent e =
+                            control.trace_ray(lp.point, d, lamp ? Resume() : control.resume_after(lp.piece, d),
+                                              TRANSMITTANCE, u(PURPOSE_BRANCH));
                         if (e.kind != PathEvent::SURFACE || e.passage.sharp == 0) {
                             continue;  // its first smoothing event met no sharp surface
                         }

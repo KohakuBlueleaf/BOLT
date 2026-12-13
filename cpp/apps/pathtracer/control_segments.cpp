@@ -21,13 +21,20 @@ namespace {
     struct Counting {
         const ControlTracer& tr;
         mutable std::atomic<long> segments{0};
-        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE) const {
+        // The control's own calls, as the estimator makes them for the control (the branch's keyed number, the
+        // weight the path carries for the roulette): each counted as one segment.
+        PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0) const {
             segments += 1;
-            return tr.trace_camera(o, d, depth);
+            return tr.trace_camera(o, d, depth, branch);
         }
-        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE) const {
+        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
+                             Real carried = 0.0) const {
             segments += 1;
-            return tr.trace_from(from, d, depth);
+            return tr.trace_from(from, d, depth, branch, carried);
+        }
+        PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {
+            segments += 1;
+            return tr.shadow_from(from, d, to);
         }
         Vec3 sample(const PathEvent& at, Vec2 u) const { return tr.sample(at, u); }
         Real response(const PathEvent& at, Vec3 toward) const { return tr.response(at, toward); }
@@ -62,10 +69,11 @@ static int run(int argc, char** argv) {
     const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     const Real pixels = static_cast<Real>(r.width) * r.height;
     const Real shadow = static_cast<Real>(r.stats.shadow_rays) / pixels;
-    std::printf("control %s %dx%d %d spp: a pixel %.1f segments (%.1f of them shadow rays); "
-                "%.1f s\n",
+    std::printf("control %s %dx%d %d spp: a pixel %.1f segments (%.1f of them shadow rays) per %d samples, %.1f a "
+                "sample; %.1f s; the sharp chains' stop absorbed %.3e of the camera weight\n",
                 scene.name.c_str(), r.width, r.height, samples, static_cast<Real>(counting.segments.load()) / pixels,
-                shadow, secs);
+                shadow, samples, static_cast<Real>(counting.segments.load()) / (pixels * samples), secs,
+                r.stats.cut / static_cast<Real>(r.stats.paths));
     return 0;
 }
 

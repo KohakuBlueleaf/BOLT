@@ -1,7 +1,8 @@
 // The control (docs/implementation.md 7, picture 1): path tracing over one list of all
 // surfaces, no cell. A ray's first event is the nearest triangle met for t > 0
-// strictly, skipping the plane the ray leaves (a ray leaving a plane meets nothing of
-// it again).
+// strictly. A ray that LEAVES a plane on the side it came from meets nothing of that plane
+// again; a ray that CROSSES a plane at a point meets, at that point, the surfaces of the
+// plane that stand after the one it met in the plane's order (docs/implementation.md 2).
 #pragma once
 
 #include <array>
@@ -24,6 +25,20 @@ namespace bolt {
     // normal map on a transmitting surface.
     std::string unread_by_control(const Scene& scene);
 
+    // Where a line starts relative to the plane of the surface of its last event
+    // (docs/implementation.md 2). `plane` is that plane (-1: none). The surfaces of a plane lie at two
+    // depths about it, each just behind its own plane: those that face one way at one depth, those that
+    // face the other way at the other. `past` -1: nothing of the plane is met again. `past` >= 0: the line
+    // goes on from triangle `past` toward the side `past` faces, so the surfaces of the plane that face
+    // the other way and hold the origin lie ahead of it: they are still to be met, at the origin.
+    struct Resume {
+        int plane = -1;
+        int past = -1;
+        Resume() = default;
+        Resume(int plane_) : plane(plane_) {}
+        Resume(int plane_, int past_) : plane(plane_), past(past_) {}
+    };
+
     class ControlTracer {
     public:
         explicit ControlTracer(const Scene& scene);
@@ -39,8 +54,11 @@ namespace bolt {
         // keyed number derived from `branch`) and passed otherwise; a shadow line (one drawn
         // to an emitter, whose plane is `target`; -1: no shadow line) passes it with the
         // weight 1 - a, but for the front of a surface in the plane `target`, which ends it.
-        PathEvent trace_ray(Vec3 o, Vec3 d, int skip, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                            int target = -1) const;
+        // `carried` (> 0): the largest channel of the weight the path carries where the line
+        // starts; at each sharp event the line then survives by the unbiased roulette on that
+        // weight times its own (survives with probability min(1, w), continues with weight / q).
+        PathEvent trace_ray(Vec3 o, Vec3 d, const Resume& from, Real depth = TRANSMITTANCE, Real branch = 0.0,
+                            int target = -1, Real carried = 0.0) const;
         // True if triangle i is a sharp surface: a mirror (cells/surface_law) or a smooth
         // dielectric.
         bool sharp(int i) const;
@@ -74,7 +92,13 @@ namespace bolt {
         // The body's volume factor over a segment of length l inside triangle i's glass.
         Colour glass_volume(int i, Real length) const;
         PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0) const;
-        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0) const;
+        PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
+                             Real carried = 0.0) const;
+        // Where a line leaving the event `from` along d starts relative to its plane.
+        Resume resume_from(const PathEvent& from, Vec3 d) const;
+        // The same for a line that goes on along d_out from its event at triangle i: it meets the surfaces
+        // of the plane that face the other way than i when d_out points to the side i faces.
+        Resume resume_after(int i, Vec3 d_out) const;
         // The shadow line from an event along d toward the emitter's point `to`: it passes the
         // partly covered surfaces on its way with their 1 - a and ends at the emitter's plane.
         PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const;
@@ -129,6 +153,10 @@ namespace bolt {
         int cut() const { return cut_; }
         // The ties decided so far: two events in one plane facing opposite ways.
         long plane_ties() const { return plane_ties_.load(); }
+        // The branches dropped so far because they leave on the wrong side of the geometric surface (13.4) and
+        // the weight (the largest channel of what the path carried, camera lines only) they took with them.
+        long dropped() const { return dropped_.load(); }
+        Real dropped_weight() const { return dropped_weight_.load(); }
         // The area of the emitters next-event estimation draws (the smoothing ones).
         Real total_light_area() const { return cdf_.empty() ? 0.0 : cdf_.back(); }
         // The sum over every emitter of its area times the channels' sum of its
@@ -142,9 +170,10 @@ namespace bolt {
         Colour environment() const { return scene_.environment; }
 
         // Of two events in one plane, the one met from behind comes first (section 2).
-        // The nearest triangle met by o + t d, t > 0, not of plane skip: its index (or
-        // -1), t and whether it was met from behind.
-        int nearest(Vec3 o, Vec3 d, int skip, Real& t, bool& back) const;
+        // The nearest triangle met by o + t d, t > 0, and the surfaces a crossing still owes at
+        // o (t = 0), none of a plane the line leaves: its index (or -1), t and whether it was met
+        // from behind.
+        int nearest(Vec3 o, Vec3 d, const Resume& from, Real& t, bool& back) const;
         // The event of meeting triangle i at p.
         PathEvent event(int i, Vec3 p, bool back) const;
 
@@ -172,7 +201,7 @@ namespace bolt {
         struct Group {
             Vec3 lo, hi;
             std::vector<int> triangles;
-            int mesh = 0;  // the index of its mesh in mesh_lo_, mesh_hi_
+            int mesh = 0;  // the index of its mesh in mesh_lo_, mesh_hi_; -1: a run of triangles of no closed mesh
         };
         std::vector<Group> groups_;
         std::vector<Vec3> mesh_lo_, mesh_hi_;
@@ -186,6 +215,8 @@ namespace bolt {
         int cut_ = 1, sharp_cut_ = 1;
         bool cuts_by_weight_ = false;
         mutable std::atomic<long> plane_ties_{0};
+        mutable std::atomic<long> dropped_{0};
+        mutable std::atomic<Real> dropped_weight_{0.0};
     };
 
 }  // namespace bolt

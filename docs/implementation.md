@@ -232,6 +232,24 @@ kit's `point_room`, `spot_room`, `sun_room` (a window cut into a wall, the sun o
   follows it, the one without cells too: of two events at the same distance in one plane, the
   one met from behind comes first. Two coincident surfaces that face the same way are one
   surface given twice and are refused at load.
+- **A line that leaves a surface meets the rest of the plane there.** A line meets a plane once, at one
+  point, and that point may hold several surfaces. Each lies just behind its own plane, so the surfaces
+  of a plane lie at two depths: those that face one way at one, those that face the other way at the
+  other (a box's bottom, facing down, lies above the floor's surface, facing up; a pegboard's back face,
+  facing the wall, lies in front of the wall's surface). A line that has met a surface `h` at the point
+  and goes on along `d` therefore finds the surfaces of that plane that face the other way than `h`
+  and hold the point AHEAD of it when `d` points to the side `h` faces, and nothing of the plane when
+  it points to the other side. It meets them at the point itself (the point lies in their triangle: a
+  test of the point, no ray, no offset), each once, and what it does there follows from that surface in
+  turn. So: a line that passes an uncovered point of a partly covered surface, is transmitted or
+  refracted by a dielectric, smooth or frosted, or crosses the boundary of a medium, goes on to the
+  surfaces ahead; a line that is scattered or reflected into the front of `h` meets the surfaces that
+  face the other way (the underside of a glass body standing on a floor, the back of a perforated plate
+  in front of the wall) from outside, and one that turns toward the back meets nothing of the plane. A
+  perforated board whose back face lies in the plane of the wall behind it shows the wall through its
+  holes; the light that leaves a glass body's bottom face meets the floor under it, and the light the
+  floor scatters up meets the glass. A shadow line is the same: the surfaces it still owes are met in
+  that order, a partly covered one with the weight `1 - a`, an opaque one ending it.
 
 ## 3. The interface: faces, parts, bins, entries
 
@@ -2202,7 +2220,25 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   - The lattice of directions is shifted for each pixel by a keyed offset, so that the place
     where lines change from reading to going on is never the same line for a row of pixels.
 
-**The walk's cut** (the control and the traced estimator). A path is cut after `N` events, `N`
+**The control's walk ends by an unbiased roulette** (the cell-free reference tracer). After every
+event, a smoothing one or a sharp one, let `w` be the largest channel of the weight the path
+carries. If `w < 1` the path goes on with probability `q = w`, decided by one more keyed number of
+the sample (its event and purpose), and with the weight `weight / q`, so that after a roulette the
+weight's largest channel is 1 and it never falls below 1. The expectation of everything the path
+adds afterwards is unchanged (what it would have added with weight `w` is `q` times what it adds with
+weight `w / q`): the picture's mean is the integral with nothing cut, and the cost of a path is its
+expected number of events, `1 / (1 - rho)` for a diffuse walk, not the `N` below. There is no
+cut by `rho_max` and no cut by weight in the control. Two things end a path otherwise: `--events=N`
+(a cut after `N` surface vertices, for comparisons with the cells' paths, reported as the weight
+it cut), and the stop of a chain of sharp events: a line whose weight does not fall (a drawn dielectric
+branch keeps 1; a line trapped by total reflection inside a body) cannot be ended by the roulette.
+It is absorbed at the `N`-th sharp event of a passage, `N` the least number with `rho_max^N <=
+sharp_chain_cut_weight` for the scene's largest albedo, and the weight it absorbs is TALLIED: the sum of
+the largest channel of the weight absorbed by the stop over the sum of the samples' camera weight (1 a
+sample), printed with the batch and kept beside it. A line trapped carries nothing out, so ending it
+is exact; a long chain that would have escaped is the only bias, and the tally bounds it.
+
+**The walk's cut** (the traced estimator, through the cells). A path is cut after `N` events, `N`
 the least number with `rho_max^N <= 1e-9` (`walk_cut_weight`) for the scene's largest albedo
 `rho_max` (the law's largest albedo for a surface of the metallic-roughness law, 13.1): what
 the cut leaves out of a path is at most its carried weight, `rho_max^N <= 1e-9`, times the
@@ -3484,10 +3520,11 @@ add.
 **Cases settled.** (1) A body whose faces are flat traps the line that enters it near the
 silhouette (it meets the faces inside past the critical angle, again and again): a smooth ball
 never does; such a ball's judged pixels are those met at a cosine of 0.5 or more, and shading
-normals (13.4) remove the trapping. (2) A smooth dielectric does not rest on a surface in the
-plane of one of its faces: a line leaving the face skips that plane (section 2), so the light
-that leaves a slab's bottom face never meets the floor beneath it; a scene keeps the two apart
-(a ball touches its floor in a point only). (3) The cell side of the glass is not built: a
+normals (13.4) remove the trapping. (2) A smooth dielectric on a surface in the
+plane of one of its faces: in the control a line that leaves the face goes on to meet the surfaces
+of that plane that face the other way and hold the point (section 2), so the light that leaves a slab's
+bottom face meets the floor beneath it and the light the floor scatters up meets the slab; the cells' side does not hold it (a cell skips the plane), and a scene for the
+cells keeps the two apart (a ball touches its floor in a point only). (3) The cell side of the glass is not built: a
 scene that holds it is refused by the cells, and the caustic's light tracer follows the pinhole's
 lines by the control. (4) The particles' ledger books the flux cut at the walk's cut in the
 region where it stands (a line trapped in a flat-faced body), so that a region's flux out less
@@ -3696,6 +3733,11 @@ partly covered one-sided surface is covered from behind too: the back of the cov
 absorbs as the back of every one-sided surface does, the empty part goes on). Not here: a
 coverage that varies inside a piece (it is the texture's at the point the line meets), MASK's
 anti-aliasing (coverage by area at the scale of a texel).
+
+**In the control** a line that passes an uncovered point of a partly covered surface CROSSES its
+plane: the surfaces of that plane that face the other way and hold the point lie ahead of it (section 2:
+a pegboard's back face lies in the plane of the wall behind it: through a hole the line meets the wall,
+and the light the wall scatters into the room meets the board's back face where it is partly covered). A shadow line is stopped by an opaque one of them.
 
 **Its kind of event** (docs 5.4): the surface's own event with every weight (its ray lines, its
 line of the cell's row, its kernel, its emission) times `a`, plus ONE ray line that goes on straight,

@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "bolt/frontend/triangles/cell.hpp"
@@ -41,7 +42,13 @@ namespace bolt {
         // False if the surface is of the glTF model (13.1): its law, not the albedo,
         // answers the event. Only a tracer that holds such surfaces sets it.
         bool lambert = true;
+        // The weight absorbed by the stop of a chain of sharp events (the largest channel of the
+        // path's weight there): 0 for any other end.
+        Real cut = 0.0;
     };
+
+    // The keyed numbers the roulette draws (a value of the space of core/keyed.hpp's Purpose).
+    constexpr std::uint64_t PURPOSE_ROULETTE = 11;
 
     // The random numbers a glTF surface draws a direction with: the technique and the
     // direction (docs/implementation.md 13.1).
@@ -161,10 +168,27 @@ namespace bolt {
         const std::uint64_t stream =
             static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(cam.width) + static_cast<std::uint64_t>(i);
         const std::uint64_t sample = static_cast<std::uint64_t>(s);
-        auto u = [&](int event, Purpose p) {
+        auto u = [&](int event, std::uint64_t p) {
             return keyed_uniform(stream, sample, static_cast<std::uint64_t>(event), p);
         };
         Colour L{}, weight{1.0, 1.0, 1.0};
+        // The unbiased roulette (docs/implementation.md 7) on the weight the path carries, for the tracer
+        // that follows the sharp surfaces by the control's lines: with w the largest channel, the path goes
+        // on with probability min(1, w) and the weight divided by it, so the weight never falls below 1.
+        // True when the path ends.
+        auto ends_by_roulette = [&](int event) {
+            if constexpr (has_branch<Tracer>) {
+                const Real w = std::max({weight.x, weight.y, weight.z});
+                if (w >= 1.0) {
+                    return false;
+                }
+                if (!(u(event, PURPOSE_ROULETTE) < w)) {
+                    return true;
+                }
+                weight = (Real(1.0) / w) * weight;
+            }
+            return false;
+        };
         // The glTF event the line now traced left from, when its hit of an emitter is
         // combined with next-event estimation (13.1): its point and the walk's density.
         bool combined = false;
@@ -187,7 +211,9 @@ namespace bolt {
         // as the cut's. Elsewhere the cut is the events' number alone: a mirror's weight
         // k leaves the pictures' identity A = k B to rounding.
         auto carried_out = [&](Colour w) {
-            if constexpr (has_law<Tracer>) {
+            if constexpr (has_branch<Tracer>) {
+                return false;  // the roulette ends the path
+            } else if constexpr (has_law<Tracer>) {
                 if (!tr.cuts_by_weight()) {
                     return false;
                 }
@@ -200,13 +226,15 @@ namespace bolt {
             return false;
         };
         const Real area = tr.total_light_area();
-        const int cut = cut_events > 0 ? cut_events : tr.cut();
+        // The control's walk ends by the roulette alone; a check's cut_events stays.
+        const int cut = cut_events > 0 ? cut_events : has_branch<Tracer> ? std::numeric_limits<int>::max() : tr.cut();
         auto flight = [&](int event) { return flight_depth(u(event, PURPOSE_FLIGHT)); };
         // The line leaving `from` along d for event number `event`: its keyed numbers
         // are the flight's and, for a tracer that has them, the branch's.
         auto follow = [&](const PathEvent& from, Vec3 d, int event) {
             if constexpr (has_branch<Tracer>) {
-                return tr.trace_from(from, d, flight(event), u(event, PURPOSE_BRANCH));
+                return tr.trace_from(from, d, flight(event), u(event, PURPOSE_BRANCH),
+                                     std::max({weight.x, weight.y, weight.z}));
             } else {
                 return tr.trace_from(from, d, flight(event));
             }
@@ -223,6 +251,8 @@ namespace bolt {
         // Sharp surfaces on the camera's side of D, the first smoothing vertex.
         const int camera_sharp = ev.passage.sharp;
         for (int k = 0; k < cut; ++k) {
+            // The weight a chain of sharp events was stopped with is booked (a cut of the walk).
+            stats.cut += ev.cut;
             // The sharp surfaces passed on the way (11): their emission (never drawn by
             // next-event estimation) counts; the line's weight takes the passage's.
             const Passage& ps = ev.passage;
@@ -358,7 +388,7 @@ namespace bolt {
             }
             if (lambert) {
                 weight = weight * at.rho;
-                if (carried_out(weight)) {
+                if (carried_out(weight) || ends_by_roulette(k)) {
                     return L;
                 }
                 if (k == cut - 1) {
@@ -377,7 +407,7 @@ namespace bolt {
                     return L;
                 }
                 weight = weight * sc.weight;
-                if (carried_out(weight)) {
+                if (carried_out(weight) || ends_by_roulette(k)) {
                     return L;
                 }
                 combined = direct == Direct::NEXT_EVENT;

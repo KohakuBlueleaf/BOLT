@@ -196,6 +196,22 @@ namespace bolt {
                 }
             }
         }
+        // The triangles of no closed mesh (a glTF's open surfaces) are culled the same way, by runs of CHUNK in
+        // index order, each in its box; such a group has no mesh (-1), so no mesh box decides for it.
+        for (std::size_t first = 0; first < loose_.size(); first += CHUNK) {
+            const std::size_t last = std::min(loose_.size(), first + CHUNK);
+            const Vec3 p0 = scene.triangles[static_cast<std::size_t>(loose_[first])].p[0];
+            Group g{p0, p0, {}, -1};
+            for (std::size_t k = first; k < last; ++k) {
+                g.triangles.push_back(loose_[k]);
+                for (const Vec3& p : scene.triangles[static_cast<std::size_t>(loose_[k])].p) {
+                    g.lo = {std::min(g.lo.x, p.x), std::min(g.lo.y, p.y), std::min(g.lo.z, p.z)};
+                    g.hi = {std::max(g.hi.x, p.x), std::max(g.hi.y, p.y), std::max(g.hi.z, p.z)};
+                }
+            }
+            groups_.push_back(std::move(g));
+        }
+        loose_.clear();
         // The point and spot lamps (1.3), after the emitters in the particles' source table.
         for (int k = 0; k < lamps_.inner_count(); ++k) {
             const Real power = lamps_.inner_power(k);
@@ -215,6 +231,9 @@ namespace bolt {
         }
         // A mesh's box holds its runs' boxes.
         for (const Group& g : groups_) {
+            if (g.mesh < 0) {
+                continue;
+            }
             const std::size_t m = static_cast<std::size_t>(g.mesh);
             if (mesh_lo_.size() <= m) {
                 mesh_lo_.resize(m + 1, g.lo);
@@ -227,20 +246,35 @@ namespace bolt {
         }
     }
 
-    int ControlTracer::nearest(Vec3 o, Vec3 d, int skip, Real& t, bool& back) const {
+    int ControlTracer::nearest(Vec3 o, Vec3 d, const Resume& from, Real& t, bool& back) const {
         t = std::numeric_limits<Real>::infinity();
         int hit = -1;
         bool hit_back = false;
         auto test = [&](int i) {
             const std::size_t k = static_cast<std::size_t>(i);
-            if (plane_[k] == skip) {
-                return;
-            }
-            Real ti;
-            if (!ray_triangle(o, d, scene_.triangles[k].p, ti)) {
-                return;
-            }
             const bool bi = dot(d, frame_[k].m) > 0.0;
+            Real ti;
+            if (plane_[k] == from.plane) {
+                // A line that meets nothing more of the plane skips it. Otherwise, at o itself (the origin
+                // is in the plane: no ray test, no offset), it meets the surfaces that face the other way
+                // than the triangle it came from and hold o: they lie ahead of it (section 2).
+                if (from.past < 0 || dot(frame_[k].m, frame_[static_cast<std::size_t>(from.past)].m) >= 0.0) {
+                    return;
+                }
+                const Frame& f = frame_[k];
+                const auto& p = scene_.triangles[k].p;
+                std::array<Vec2, 3> c;
+                for (int v = 0; v < 3; ++v) {
+                    c[static_cast<std::size_t>(v)] = {dot(p[static_cast<std::size_t>(v)] - p[0], f.t1),
+                                                      dot(p[static_cast<std::size_t>(v)] - p[0], f.t2)};
+                }
+                if (!point_in_triangle_2d({dot(o - p[0], f.t1), dot(o - p[0], f.t2)}, c)) {
+                    return;
+                }
+                ti = 0.0;
+            } else if (!ray_triangle(o, d, scene_.triangles[k].p, ti)) {
+                return;
+            }
             // Two events in one plane are at one distance (a ray meets a plane once):
             // of them the one met from behind comes first (docs/implementation.md 2:
             // each surface lies just behind its own plane), else the lower index.
@@ -267,12 +301,16 @@ namespace bolt {
         thread_local std::vector<signed char> mesh_met;
         mesh_met.assign(mesh_lo_.size(), -1);
         for (const Group& g : groups_) {
-            signed char& met = mesh_met[static_cast<std::size_t>(g.mesh)];
-            if (met < 0) {
-                met = may_meet(o, d, mesh_lo_[static_cast<std::size_t>(g.mesh)],
-                               mesh_hi_[static_cast<std::size_t>(g.mesh)])
-                          ? 1
-                          : 0;
+            signed char met = 1;
+            if (g.mesh >= 0) {
+                signed char& decided = mesh_met[static_cast<std::size_t>(g.mesh)];
+                if (decided < 0) {
+                    decided = may_meet(o, d, mesh_lo_[static_cast<std::size_t>(g.mesh)],
+                                       mesh_hi_[static_cast<std::size_t>(g.mesh)])
+                                  ? 1
+                                  : 0;
+                }
+                met = decided;
             }
             if (met == 1 && may_meet(o, d, g.lo, g.hi)) {
                 for (int i : g.triangles) {
@@ -458,7 +496,9 @@ namespace bolt {
         return e;
     }
 
-    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, int skip, Real depth, Real branch, int target) const {
+    PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, const Resume& start, Real depth, Real branch, int target,
+                                       Real carried) const {
+        Resume from = start;
         Passage pass;
         // Inside a body (13.2), and the number of branches drawn on this passage.
         bool inside = false;
@@ -476,10 +516,37 @@ namespace bolt {
             ++drawn;
             return u;
         };
+        // The unbiased roulette on the weight the path carries (see trace_ray's header): true when the
+        // line ends.
+        int rouletted = 0;
+        auto ends_by_roulette = [&] {
+            if (!(carried > 0.0)) {
+                return false;
+            }
+            const Real w = carried * std::max({pass.weight.x, pass.weight.y, pass.weight.z});
+            if (w >= 1.0) {
+                return false;
+            }
+            const Real u = keyed_uniform(static_cast<std::uint64_t>(branch * Real(16777216.0)),
+                                         static_cast<std::uint64_t>(1 + rouletted++), 0, PURPOSE_ROULETTE);
+            if (!(u < w)) {
+                return true;
+            }
+            pass.weight = (Real(1.0) / w) * pass.weight;
+            return false;
+        };
+        // The stop of a chain of sharp events: the line is absorbed and the weight it held is booked.
+        auto stopped = [&] {
+            PathEvent cut;
+            cut.kind = PathEvent::ABSORBED;
+            cut.passage = pass;
+            cut.cut = carried * std::max({pass.weight.x, pass.weight.y, pass.weight.z});
+            return cut;
+        };
         while (true) {
             Real t;
             bool back = false;
-            const int i = nearest(o, d, skip, t, back);
+            const int i = nearest(o, d, from, t, back);
             if (!scene_.media.empty()) {
                 // The media before the surface met (13).
                 if (depth < 0.0) {
@@ -519,7 +586,7 @@ namespace bolt {
                 if (passes) {
                     run += t;
                     o = o + t * d;
-                    skip = plane_[static_cast<std::size_t>(i)];
+                    from = resume_after(i, d);
                     continue;
                 }
             }
@@ -528,10 +595,7 @@ namespace bolt {
                 // A smooth dielectric (13.2): inside a body the segment takes the
                 // volume's factor; one branch is drawn by a keyed number.
                 if (pass.sharp >= sharp_cut_) {
-                    PathEvent cut;
-                    cut.kind = PathEvent::ABSORBED;
-                    cut.passage = pass;
-                    return cut;
+                    return stopped();
                 }
                 if (inside) {
                     pass.weight = pass.weight * glass_volume(i, segment);
@@ -541,6 +605,8 @@ namespace bolt {
                 if (b.dropped) {
                     // The branch leaves on the wrong side of the geometric surface:
                     // dropped, the line is absorbed.
+                    dropped_ += 1;
+                    dropped_weight_ += carried * std::max({pass.weight.x, pass.weight.y, pass.weight.z});
                     PathEvent lost;
                     lost.kind = PathEvent::ABSORBED;
                     lost.passage = pass;
@@ -549,9 +615,15 @@ namespace bolt {
                 pass.weight = pass.weight * b.weight;
                 pass.sharp += 1;
                 inside = b.inside;
+                if (ends_by_roulette()) {
+                    PathEvent ended;
+                    ended.kind = PathEvent::ABSORBED;
+                    ended.passage = pass;
+                    return ended;
+                }
                 o = o + t * d;
+                from = resume_after(i, b.direction);
                 d = b.direction;
-                skip = plane_[static_cast<std::size_t>(i)];
                 run = 0.0;
                 continue;
             }
@@ -571,55 +643,69 @@ namespace bolt {
                 return e;
             }
             if (pass.sharp >= sharp_cut_) {
-                // The (N + 1)-th sharp event of a passage: the line is cut (absorbed).
-                PathEvent cut;
-                cut.kind = PathEvent::ABSORBED;
-                cut.passage = pass;
-                return cut;
+                // The (N + 1)-th sharp event of a passage: the line is cut (absorbed), its weight booked.
+                return stopped();
             }
             pass.emitted = pass.emitted + pass.weight * e.surface.emitted;
             pass.weight = pass.weight * e.surface.rho;
             pass.sharp += 1;
+            if (ends_by_roulette()) {
+                PathEvent ended;
+                ended.kind = PathEvent::ABSORBED;
+                ended.passage = pass;
+                return ended;
+            }
             o = e.surface.point;
             bool dropped = false;
             d = mirror_branch(i, o, e.surface.normal, d, &dropped);
             if (dropped) {
+                dropped_ += 1;
+                dropped_weight_ += carried * std::max({pass.weight.x, pass.weight.y, pass.weight.z});
                 PathEvent lost;
                 lost.kind = PathEvent::ABSORBED;
                 lost.passage = pass;
                 return lost;
             }
-            skip = plane_[static_cast<std::size_t>(i)];
+            from = resume_after(i, d);
             run = 0.0;
         }
     }
 
-    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth, Real branch) const {
-        return trace_ray(o, d, -1, depth, branch);
+    Resume ControlTracer::resume_after(int i, Vec3 d_out) const {
+        const std::size_t k = static_cast<std::size_t>(i);
+        return dot(d_out, frame_[k].m) > 0.0 ? Resume(plane_[k], i) : Resume(plane_[k]);
     }
 
-    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth, Real branch) const {
+    Resume ControlTracer::resume_from(const PathEvent& from, Vec3 d) const {
         const int piece = from.surface.piece;
-        return trace_ray(from.surface.point, d, piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1, depth,
-                         branch);
+        if (piece < 0) {
+            return Resume();
+        }
+        return resume_after(piece, d);
+    }
+
+    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth, Real branch) const {
+        return trace_ray(o, d, Resume(), depth, branch, -1, Real(1.0));
+    }
+
+    PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth, Real branch, Real carried) const {
+        return trace_ray(from.surface.point, d, resume_from(from, d), depth, branch, -1, carried);
     }
 
     PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {
-        const int piece = from.surface.piece;
-        return trace_ray(from.surface.point, d, piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1,
-                         TRANSMITTANCE, 0.0, plane_[static_cast<std::size_t>(to.piece)]);
+        return trace_ray(from.surface.point, d, resume_from(from, d), TRANSMITTANCE, 0.0,
+                         plane_[static_cast<std::size_t>(to.piece)]);
     }
 
     Colour ControlTracer::unoccluded(const PathEvent& from, Vec3 d, Real t_max) const {
         Vec3 o = from.surface.point;
-        const int piece = from.surface.piece;
-        int skip = piece >= 0 ? plane_[static_cast<std::size_t>(piece)] : -1;
+        Resume resume = resume_from(from, d);
         Real keep = scene_.media.empty() ? Real(1.0) : transmittance(o, d, t_max);
         Real left = t_max;
         while (true) {
             Real t;
             bool back = false;
-            const int i = nearest(o, d, skip, t, back);
+            const int i = nearest(o, d, resume, t, back);
             if (i < 0 || !(t < left)) {
                 break;
             }
@@ -630,7 +716,7 @@ namespace bolt {
             keep *= 1.0 - a;
             left -= t;
             o = o + t * d;
-            skip = plane_[static_cast<std::size_t>(i)];
+            resume = resume_after(i, d);
         }
         return {keep, keep, keep};
     }

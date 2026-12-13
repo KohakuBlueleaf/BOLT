@@ -5,6 +5,7 @@ bolt_module(pathtracer bolt_frontend_triangles bolt_backend_interface bolt_mater
 bolt_property(pathtracer/properties invariance bolt_pathtracer)
 bolt_property(pathtracer/properties particles_ledger bolt_pathtracer)
 bolt_property(pathtracer/properties furnace bolt_pathtracer)
+bolt_property(pathtracer/properties furnace_crossings bolt_pathtracer bolt_scene)
 bolt_property(pathtracer/properties direct_forms bolt_pathtracer)
 bolt_property(pathtracer/properties environment bolt_pathtracer)
 bolt_property(pathtracer/properties medium bolt_pathtracer bolt_material bolt_scene)

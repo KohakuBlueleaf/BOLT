@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iomanip>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,9 @@ static int program_main(int argc, char** argv) {
     const std::string out = names[2];
     std::vector<Real> sum, sumsq;
     long total = 0;
+    // The weight the batches' sharp-chain stops absorbed and the paths it is reckoned against.
+    Real cut_sum = 0.0;
+    long cut_paths = 0;
     for (std::size_t b = 3; b < names.size(); ++b) {
         const std::vector<Real> mean = read_npy_f8(names[b] + ".npy");
         const std::vector<Real> sq = read_npy_f8(names[b] + "_sumsq.npy");
@@ -57,6 +61,12 @@ static int program_main(int argc, char** argv) {
             sumsq[k] += sq[k];
         }
         total += count;
+        Real c = 0.0;
+        long p = 0;
+        if (std::ifstream(names[b] + "_cut.txt") >> c >> p) {
+            cut_sum += c;
+            cut_paths += p;
+        }
     }
     std::vector<Real> mean(sum.size()), error(sum.size());
     const Real n = static_cast<Real>(total);
@@ -74,6 +84,9 @@ static int program_main(int argc, char** argv) {
     write_npy(out + ".npy", mean, shape);
     write_npy(out + "_error.npy", error, shape);
     std::ofstream(out + "_samples.txt") << total << "\n";
+    if (cut_paths > 0) {
+        std::ofstream(out + "_cut.txt") << std::setprecision(17) << cut_sum << " " << cut_paths << "\n";
+    }
     Real mean_error = 0.0;
     for (const Real e : error) {
         mean_error += e;

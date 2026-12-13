@@ -4,6 +4,8 @@
 //     (1 - rho), with no variance: every pixel of the control and of the traced
 //     estimator equals it to rounding (1e-12). A pixel that differs is a ray that
 //     reached the sink, a back face or a wrong owner.
+//     (The control's walk ends by the roulette, so its pixels are random: its picture's mean is judged against the
+//     uncut series Le / (1 - rho) within 4 standard errors; the traced estimator's pixels stay exact.)
 // (2) By next-event estimation (points uniform in the emitters' solid angle, bounded)
 //     the picture is Le (1 - rho^(N+1)) / (1 - rho) within its noise: the picture's
 //     mean within 4 standard errors (from 16 batch means), and channels beyond 4
@@ -47,6 +49,25 @@ namespace {
         std::printf("%-7s walk's own form: every pixel in [%.12f, %.12f]: largest excess "
                     "below %.2e, above %.2e  %s\n",
                     what, low, high, below, above, ok ? "ok" : "FAIL");
+        return ok;
+    }
+
+    // The control's walk ends by the roulette (docs/implementation.md 7): a pixel is a random number whose mean is the
+    // uncut series, so the picture's mean is judged against it within 4 standard errors.
+    bool judge_mean(const char* what, const Rendering& r, Real exact) {
+        Real mean = 0.0, var = 0.0;
+        for (std::size_t k = 0; k < r.mean.size(); ++k) {
+            mean += r.mean[k];
+            var += r.error[k] * r.error[k];
+        }
+        const Real n = static_cast<Real>(r.mean.size());
+        mean /= n;
+        const Real se = std::sqrt(var) / n;
+        const bool ok = std::abs(mean - exact) <= 4.0 * se;
+        std::printf(
+            "%-7s walk's own form, by the roulette: mean pixel %.6f against the uncut series %.6f (%+.2f standard "
+            "errors of %.2e)  %s\n",
+            what, mean, exact, (mean - exact) / se, se, ok ? "ok" : "FAIL");
         return ok;
     }
 
@@ -133,7 +154,7 @@ static int program_main(int argc, char** argv) {
     const int cut = walk_cut(rho);
     const Real walk_exact = le * (1.0 - std::pow(rho, cut)) / (1.0 - rho);
     std::printf("the walk's cut: N = %d (rho^N = %.3e)\n", cut, std::pow(rho, cut));
-    const bool a = judge("control", render(control, s.camera, spp, Direct::WALK), walk_exact);
+    const bool a = judge_mean("control", render(control, s.camera, spp, Direct::WALK), le / (1.0 - rho));
     const bool b = judge("traced", render(world, s.camera, spp, Direct::WALK), walk_exact);
     // Next-event estimation counts the camera's emission and one estimate at each of
     // the N events: N + 1 terms.
@@ -152,7 +173,7 @@ static int program_main(int argc, char** argv) {
         const ControlTracer pc(p);
         const World pw(p, make_cells(p, own_scene(p)));
         std::printf("%s (regions of planes):\n", name);
-        d = judge("control", render(pc, p.camera, spp, Direct::WALK), walk_exact) && d;
+        d = judge_mean("control", render(pc, p.camera, spp, Direct::WALK), le / (1.0 - rho)) && d;
         d = judge("traced", render(pw, p.camera, spp, Direct::WALK), walk_exact) && d;
     }
     // The mirror furnace (11): every surface, diffuse or mirror, emits Le and returns
@@ -168,7 +189,7 @@ static int program_main(int argc, char** argv) {
         const World pw(p, make_cells(p, own_scene(p)));
         std::printf("%s (mirrors, every surface emitting):\n", name);
         const Real high = le / (1.0 - rho);
-        e = judge_between("control", render(pc, p.camera, spp, Direct::WALK), walk_exact, high) && e;
+        e = judge_mean("control", render(pc, p.camera, spp, Direct::WALK), high) && e;
         e = judge_between("traced", render(pw, p.camera, spp, Direct::WALK), walk_exact, high) && e;
     }
     static_cast<void>(a && b && c && d && e);

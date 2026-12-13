@@ -28,6 +28,15 @@ namespace bolt {
     // The scene by name, for a picture of width x height; an unknown name throws std::invalid_argument.
     Scene toy_scene_by_name(const std::string& name, int width, int height);
 
+    // The furnace of crossings (for the control path tracer; no regions): a closed room [-1.5, 1.5] x [0, 2] x
+    // [-2, 1.5] whose every surface reflects `rho` and emits `e` in every channel, so that every camera line
+    // reads e / (1 - rho) whatever stands inside that loses nothing. `variant`: "empty"; "plate_mask" (a
+    // perforated two-sided plate 2 mm thick, MASK opacity by a holes texture, its back face in the plane of the back
+    // wall); "plate_blend" (the same plate with BLEND coverage 0.5); "glass_blocks" (a glass block (tint 0.999)
+    // standing on the floor, its bottom face in the floor's plane, and a second against the side wall); "glass_ball" (a
+    // glass ball (tint 0.999) with smooth normals, free in the room).
+    Scene toy_furnace_crossings(const std::string& variant, Real rho, Real e, int width, int height);
+
     // The closed form of the scene: its expected values; an unknown name throws std::invalid_argument.
     std::vector<ToyExpected> toy_expected(const std::string& name);
 

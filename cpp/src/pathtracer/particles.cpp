@@ -309,7 +309,7 @@ namespace bolt {
                     Colour flux;
                     Vec3 o, d;
                     int crossed = 0;  // the crossings reported so far of this particle
-                    int skip = -1;
+                    Resume skip;      // where the next line starts relative to the plane of its last event
                     if (source == Source::LAMPS) {
                         const LightPoint lp = tr.light_by_power(u(0, PURPOSE_EMITTER),
                                                                 {u(0, PURPOSE_EMITTER_U), u(0, PURPOSE_EMITTER_V)});
@@ -341,7 +341,7 @@ namespace bolt {
                             d = lamps.inner_direction(lp.cell, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
                         } else {
                             d = tr.sample(ev, {u(0, PURPOSE_DIRECTION_U), u(0, PURPOSE_DIRECTION_V)});
-                            skip = tr.planes()[static_cast<std::size_t>(lp.piece)];
+                            skip = tr.resume_after(lp.piece, d);
                         }
                     } else {
                         // The source by its power; its direction (the constant
@@ -393,7 +393,7 @@ namespace bolt {
                                 : branch ? sharp_branch(ev.surface.normal, d)
                                          : tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
                             drawn = false;
-                            skip = ev.surface.piece < 0 ? -1 : tr.planes()[static_cast<std::size_t>(ev.surface.piece)];
+                            skip = ev.surface.piece < 0 ? Resume() : tr.resume_after(ev.surface.piece, d);
                         }
                         Real t;
                         bool back = false;
@@ -413,8 +413,7 @@ namespace bolt {
                                 }
                                 before += t;
                                 hit_from = hit_from + t * d;
-                                const int through = tr.planes()[static_cast<std::size_t>(hit)];
-                                hit = tr.nearest(hit_from, d, through, t, back);
+                                hit = tr.nearest(hit_from, d, tr.resume_after(hit, d), t, back);
                                 if (hit < 0) {
                                     break;
                                 }
