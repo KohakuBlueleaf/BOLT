@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The key table of cpp/README.md, made from read_scene's own usage text.
+"""The key table and the usage column of the programs table of cpp/README.md, made from the programs' own text.
 
     python3 tools/key_table.py BUILD_FOLDER [--into cpp/README.md] [--marker keys]
+    python3 tools/key_table.py BUILD_FOLDER --programs --into cpp/README.md [--marker programs]
 
 `BUILD_FOLDER/read_scene` is run with no scene (it prints its usage and every key with its default as the
 parser takes it, and exits with status 2) and once more with `read=lines` (a default can depend on the read:
@@ -10,6 +11,11 @@ parser takes it, and exits with status 2) and once more with `read=lines` (a def
 of the file (`--marker NAME` changes the word `keys`); nothing else of the file is touched. Without --into the
 table is printed. A default that is an absolute path (the key `out`) is written from the folder `cpp/` down, so
 no path of the machine stands in the file. Run it after a key is added or changed.
+
+With --programs the fourth column (the usage) of each row of the programs table between
+    <!-- BEGIN programs -->   and   <!-- END programs -->
+is replaced by what the program itself prints when it is given an option it does not take (its usage line after
+`[--dtype=fp64|fp32] [--numerics=FILE]`); a row whose program is not in BUILD_FOLDER is reported and left.
 """
 import argparse
 import os
@@ -51,17 +57,55 @@ def table(program):
     return '\n'.join(out)
 
 
+def usage_of(program):
+    run = subprocess.run([program, '--no-such-option'], capture_output=True, text=True)
+    for line in run.stderr.split('\n'):
+        m = re.match(r'^usage: \S+ \[--dtype=fp64\|fp32\](?: \[--numerics=FILE\])? (.*)$', line)
+        if m:
+            return m.group(1)
+    return None
+
+
+def programs_table(build, text):
+    rows = []
+    for line in text.split('\n'):
+        m = re.match(r'^\| `(\w+)` \|', line)
+        if m:
+            cells = [c.strip() for c in re.split(r'(?<!\\)\|(?=(?:[^`]*`[^`]*`)*[^`]*$)', line.strip()[1:-1])]
+            usage = usage_of(os.path.join(build, m.group(1)))
+            if usage is None:
+                print('no usage from', m.group(1))
+            elif len(cells) == 5:
+                cells[3] = '`%s`' % usage.replace('|', '\\|')
+                line = '| ' + ' | '.join(cells).replace(' |  |', ' | |') + ' |'
+                line = line.replace('|  |', '| |')
+        rows.append(line)
+    return '\n'.join(rows)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('build')
     ap.add_argument('--into', default='')
-    ap.add_argument('--marker', default='keys')
+    ap.add_argument('--marker', default=None)
+    ap.add_argument('--programs', action='store_true')
     a = ap.parse_args()
+    a.marker = a.marker or ('programs' if a.programs else 'keys')
+    if a.programs and not a.into:
+        raise SystemExit('--programs rewrites a table in a file: give --into')
+    src = open(a.into).read() if a.into else ''
+    if a.programs:
+        pat = re.compile(r'(<!-- BEGIN %s -->\n)(.*?)(<!-- END %s -->)' % (re.escape(a.marker), re.escape(a.marker)), re.S)
+        m = pat.search(src)
+        if not m:
+            raise SystemExit('%s has no <!-- BEGIN %s --> / <!-- END %s --> pair' % (a.into, a.marker, a.marker))
+        open(a.into, 'w').write(src[:m.start(2)] + programs_table(a.build, m.group(2).rstrip('\n')) + '\n' + src[m.start(3):])
+        print('wrote', a.into)
+        return
     text = table(os.path.join(a.build, 'read_scene'))
     if not a.into:
         print(text)
         return
-    src = open(a.into).read()
     pat = re.compile(r'(<!-- BEGIN %s -->\n).*?(<!-- END %s -->)' % (re.escape(a.marker), re.escape(a.marker)), re.S)
     if not pat.search(src):
         raise SystemExit('%s has no <!-- BEGIN %s --> / <!-- END %s --> pair' % (a.into, a.marker, a.marker))
