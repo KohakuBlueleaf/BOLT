@@ -801,10 +801,17 @@ namespace bolt {
 
         UnifiedCell cell = std::move(lines);
         cell.abilities.set(Ability::PRIVATE_UNKNOWNS);
-        // The base kind's certificate of its source (`Source::toward_complete`) was proved for the base's own answer; this
-        // cell changes that answer (its passage scales an event's value), so the certificate is not carried over until
-        // this kind proves it for its own answer.
-        cell.source.toward_complete = false;
+        // The base kind's certificate of its source (`Source::toward_complete`) is proved for the base's own answer.
+        // This cell changes that answer on the path of an emission in ONE way: the medium's passage (below, a walk
+        // that uses the rows scales an event's value and an EMIT's radiance by e^(-sigma L); a walk by lines alone
+        // cuts the line at a collision), while the base's `toward` carries no passage and this cell's `transmit` none
+        // of the medium's. Where the region has no medium (extinction 0) the passage is 1, and nothing else of the
+        // answer's value, of `toward` or of the emitters is changed (the pencils and the emitter groups below concern
+        // `emit`): the base's proof stands and the certificate stays as the base gave it. With a medium it is
+        // withdrawn.
+        if (medium != nullptr && medium->extinction > 0.0) {
+            cell.source.toward_complete = false;
+        }
         // The cell's finished ray part (set at the end): the account of the certificates asks its answers and
         // densities.
         const auto final_rays = std::make_shared<RayPart>();
