@@ -172,7 +172,13 @@ namespace bolt {
                 *centroid = {0.0, 0.0};
                 return 0.0;
             }
-            return polygon_area_centroid(from, centroid);
+            // The overlap may be tiny compared with its distance from the face
+            // origin. Use the same local origin as signed_area to retain its moment.
+            const Vec2 origin = from.front();
+            for (Vec2& q : from) q = q - origin;
+            const Real a = polygon_area_centroid(from, centroid);
+            *centroid = *centroid + origin;
+            return a;
         }
 
         // The area of the convex `there` inside the convex counter-clockwise `poly`: with no
