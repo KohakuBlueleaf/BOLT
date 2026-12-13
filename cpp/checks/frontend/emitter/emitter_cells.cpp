@@ -13,7 +13,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/unified/legal.hpp"
-#include "frontend/emitter/emitter_scenes.hpp"
+#include "../../../apps/frontend/emitter/emitter_scenes.hpp"
 
 using namespace bolt;
 using namespace emitter_check;

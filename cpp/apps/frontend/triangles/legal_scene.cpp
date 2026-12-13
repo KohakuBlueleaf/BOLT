@@ -49,7 +49,7 @@
 #include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
-#include "common/triangle_scenes.hpp"
+#include "bolt/scene/triangle_scenes.hpp"
 #include "bolt/unified/build_field.hpp"
 #include "bolt/unified/legal.hpp"
 #include "../../common/arguments.hpp"

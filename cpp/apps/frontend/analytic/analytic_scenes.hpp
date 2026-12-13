@@ -11,7 +11,7 @@
 #include "bolt/frontend/handmade/arrangements.hpp"
 #include "bolt/frontend/handmade/cells.hpp"
 #include "bolt/scene/regions.hpp"
-#include "frontend/empty/empty_scenes.hpp"
+#include "../../common/empty_scenes.hpp"
 
 namespace analytic_check {
 
@@ -53,8 +53,8 @@ namespace analytic_check {
 
     // One analytic cell and the empty space `space`, the camera in front looking at the
     // middle of the region.
-    inline Arrangement alone(const UnifiedCell& cell, const EmptySpace& space,
-                             Vec3 eye, Vec3 target, int width, int height) {
+    inline Arrangement alone(const UnifiedCell& cell, const EmptySpace& space, Vec3 eye, Vec3 target, int width,
+                             int height) {
         Arrangement a;
         a.name = "alone";
         a.cells.push_back(wrap(cell));
@@ -80,8 +80,7 @@ namespace analytic_check {
     //   room_glass   the glass ball (index 1.5) in its box on the floor
     // all mirror_wall with the glass ball on its floor; the twin has all three The
     // numbers are the arrangements' own (the walls 0.2 thick, the room 4 x 3 x 5).
-    inline Arrangement original_room(const std::string& name, int width, int height,
-                                     const ArrangementCounts& counts) {
+    inline Arrangement original_room(const std::string& name, int width, int height, const ArrangementCounts& counts) {
         if (name != "all") {
             return make_arrangement(name, width, height, counts);
         }
@@ -92,10 +91,8 @@ namespace analytic_check {
         return a;
     }
 
-    inline Arrangement twin_room(const std::string& name, int width, int height,
-                                 const ArrangementCounts& counts) {
-        Arrangement a = make_arrangement(name == "all" ? "mirror_wall" : name, width,
-                                         height, counts);
+    inline Arrangement twin_room(const std::string& name, int width, int height, const ArrangementCounts& counts) {
+        Arrangement a = make_arrangement(name == "all" ? "mirror_wall" : name, width, height, counts);
         const bool floor = name == "room" || name == "all";
         const bool wall = name == "mirror_wall" || name == "all";
         const bool ball = name == "room_glass" || name == "all";
@@ -103,29 +100,23 @@ namespace analytic_check {
             PlaneSurface s;
             s.in_face = PLUS_Y;
             s.material = lambert({0.60, 0.55, 0.50});
-            a.cells[0] = wrap(AnalyticCell::plane(box_region({-0.2, -0.2, -0.2},
-                                                             {4.2, 0.0, 5.2}),
-                                                  counts.n, counts.K, s)
-                                  .unified());
+            a.cells[0] = wrap(
+                AnalyticCell::plane(box_region({-0.2, -0.2, -0.2}, {4.2, 0.0, 5.2}), counts.n, counts.K, s).unified());
         }
         if (wall) {
             PlaneSurface s;
             s.in_face = PLUS_Z;
             s.material = mirror({0.82, 0.84, 0.86});
-            a.cells.back() = wrap(AnalyticCell::plane(box_region({1.0, 0.6, -0.2},
-                                                                 {3.0, 2.25, 0.0}),
-                                                      counts.n, counts.K, s)
-                                      .unified());
+            a.cells.back() = wrap(
+                AnalyticCell::plane(box_region({1.0, 0.6, -0.2}, {3.0, 2.25, 0.0}), counts.n, counts.K, s).unified());
         }
         if (ball) {
             SphereSurface s;
             s.centre = {1.2, 0.5, 2.2};
             s.radius = 0.45;
             s.law = Glass{1.5};
-            const UnifiedCell c = AnalyticCell::sphere(box_region({0.7, 0.0, 1.7},
-                                                                  {1.7, 1.0, 2.7}),
-                                                       counts.n, counts.K, s)
-                                      .unified();
+            const UnifiedCell c =
+                AnalyticCell::sphere(box_region({0.7, 0.0, 1.7}, {1.7, 1.0, 2.7}), counts.n, counts.K, s).unified();
             if (name == "all") {
                 a.cells.push_back(wrap(c));
             } else {

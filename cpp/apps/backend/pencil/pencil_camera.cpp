@@ -16,7 +16,7 @@
 
 #include "bolt/backend/pencil/compare.hpp"
 #include "bolt/core/numerics.hpp"
-#include "common/pencil_scenes.hpp"
+#include "pencil_scenes.hpp"
 #include "pencil_common.hpp"
 #include "../../common/entry.hpp"
 

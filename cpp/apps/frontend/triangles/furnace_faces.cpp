@@ -38,7 +38,7 @@
 #include "bolt/material/clearcoat.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
-#include "common/triangle_scenes.hpp"
+#include "bolt/scene/triangle_scenes.hpp"
 #include "../../common/arguments.hpp"
 #include "../../common/entry.hpp"
 

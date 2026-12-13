@@ -16,8 +16,8 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/table/table_cell.hpp"
-#include "common/chain_run.hpp"
-#include "frontend/table/table_room.hpp"
+#include "../../common/chain_run.hpp"
+#include "table_room.hpp"
 #include "../../common/arguments.hpp"
 #include "../../common/entry.hpp"
 

@@ -28,7 +28,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/unified/legal.hpp"
-#include "frontend/empty/empty_scenes.hpp"
+#include "../../../apps/common/empty_scenes.hpp"
 
 using namespace bolt;
 using namespace empty_check;

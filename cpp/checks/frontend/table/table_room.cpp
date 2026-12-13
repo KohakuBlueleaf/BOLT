@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "bolt/core/numerics.hpp"
-#include "common/chain_run.hpp"
-#include "frontend/table/table_room.hpp"
+#include "../../../apps/common/chain_run.hpp"
+#include "../../../apps/frontend/table/table_room.hpp"
 
 using namespace bolt;
 

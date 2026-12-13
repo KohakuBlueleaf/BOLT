@@ -46,8 +46,8 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/empty/empty_space.hpp"
 #include "bolt/frontend/handmade/arrangements.hpp"
-#include "common/pencil_scenes.hpp"
-#include "frontend/empty/empty_scenes.hpp"
+#include "../../../apps/backend/pencil/pencil_scenes.hpp"
+#include "../../../apps/common/empty_scenes.hpp"
 
 using namespace bolt;
 

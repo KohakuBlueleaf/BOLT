@@ -4,7 +4,7 @@
 // followed by lines only), picture by picture and by blocks with standard errors.
 // Usage: render_sources LAYOUT SOURCES WIDTH HEIGHT [key=value ...]
 //   LAYOUT  floor | screen | corner;  SOURCES  point | spot | directional | constant |
-//   map | sky | all | mix (checks/frontend/empty/empty_scenes.hpp).
+//   map | sky | all | mix (apps/common/empty_scenes.hpp).
 // Keys: every count of common/chain_run.hpp (the values not given are printed in the
 // first line) and albedo (the screen's). Writes out/NAME_{truth,e0,edefault,einf}.
 // {npy,ppm,numerics} and their _error.npy, NAME = LAYOUT_SOURCES.
@@ -13,8 +13,8 @@
 #include <string>
 
 #include "bolt/core/numerics.hpp"
-#include "common/chain_run.hpp"
-#include "frontend/empty/empty_scenes.hpp"
+#include "../../common/chain_run.hpp"
+#include "../../common/empty_scenes.hpp"
 #include "../../common/arguments.hpp"
 #include "../../common/entry.hpp"
 

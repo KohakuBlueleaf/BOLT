@@ -15,8 +15,8 @@
 #include "bolt/backend/read/compare.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
-#include "common/chain_run.hpp"
-#include "frontend/emitter/emitter_scenes.hpp"
+#include "../../../apps/common/chain_run.hpp"
+#include "../../../apps/frontend/emitter/emitter_scenes.hpp"
 
 using namespace bolt;
 using namespace emitter_check;

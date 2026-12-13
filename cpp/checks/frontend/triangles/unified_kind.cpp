@@ -36,7 +36,7 @@
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "bolt/unified/legal.hpp"
-#include "common/triangle_scenes.hpp"
+#include "bolt/scene/triangle_scenes.hpp"
 
 using namespace bolt;
 

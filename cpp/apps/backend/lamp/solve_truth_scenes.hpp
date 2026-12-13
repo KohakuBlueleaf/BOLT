@@ -13,9 +13,9 @@
 #include <vector>
 
 #include "bolt/unified/unified_cell.hpp"
-#include "frontend/kinds_solve_scenes.hpp"
-#include "common/fog_room.hpp"
-#include "common/triangle_scenes.hpp"
+#include "kinds_solve_scenes.hpp"
+#include "../../common/fog_room.hpp"
+#include "bolt/scene/triangle_scenes.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 
 namespace solve_truth {
@@ -68,7 +68,7 @@ namespace solve_truth {
 
     inline std::vector<std::pair<std::string, SceneMaker>> extra_scenes() {
         std::vector<std::pair<std::string, SceneMaker>> list;
-        // The front end's kinds (checks/frontend/kinds_solve_scenes.hpp): the empty space with
+        // The front end's kinds (apps/backend/lamp/kinds_solve_scenes.hpp): the empty space with
         // each source, the table, the emitter, the analytic plane and spheres.
         for (const std::string& name : kinds_solve::names()) {
             list.push_back({name, [name](const SceneCounts& c) {
@@ -81,7 +81,7 @@ namespace solve_truth {
                                 return m;
                             }});
         }
-        // The fog room (checks/common/fog_room.hpp): the medium kind under the lamp.
+        // The fog room (apps/common/fog_room.hpp): the medium kind under the lamp.
         for (auto& e : std::vector<std::pair<std::string, SceneMaker>>{
                  {"fog_g0", fog_room_scene(1.2, 0.0)},
                  {"fog_g03", fog_room_scene(1.2, 0.3)},
@@ -97,7 +97,7 @@ namespace solve_truth {
                  {"fogk_thin_r16", fog_room_scene_k(0.2 / 1.5, 0.3, 16, 0)}}) {
             list.push_back(std::move(e));
         }
-        // The triangle kind's own scenes (checks/common/triangle_scenes.hpp): partly covered
+        // The triangle kind's own scenes (include/bolt/scene/triangle_scenes.hpp): partly covered
         // screens, clear-coated balls.
         for (const std::string& name : triangle_scenes::names()) {
             list.push_back({name, [name](const SceneCounts& c) {

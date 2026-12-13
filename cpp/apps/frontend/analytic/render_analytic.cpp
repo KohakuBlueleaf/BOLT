@@ -5,7 +5,7 @@
 // route), picture by picture and by blocks with standard errors.
 // Usage: render_analytic ROOM WIDTH HEIGHT [key=value ...]
 //   ROOM  room | mirror_wall | room_glass | all
-//   (checks/frontend/analytic/analytic_scenes.hpp).
+//   (apps/frontend/analytic/analytic_scenes.hpp).
 // Keys: every count of common/chain_run.hpp (the values not given are printed in the
 // first line). Writes out/analytic_ROOM_{truth,e0,edefault,einf}.{npy,ppm,numerics}
 // and their _error.npy.
@@ -14,8 +14,8 @@
 #include <string>
 
 #include "bolt/core/numerics.hpp"
-#include "common/chain_run.hpp"
-#include "frontend/analytic/analytic_scenes.hpp"
+#include "../../common/chain_run.hpp"
+#include "analytic_scenes.hpp"
 #include "../../common/arguments.hpp"
 #include "../../common/entry.hpp"
 

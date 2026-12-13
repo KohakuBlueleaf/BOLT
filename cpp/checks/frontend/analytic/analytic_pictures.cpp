@@ -15,7 +15,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/material/gltf.hpp"
-#include "frontend/analytic/analytic_scenes.hpp"
+#include "../../../apps/frontend/analytic/analytic_scenes.hpp"
 
 using namespace bolt;
 using namespace analytic_check;

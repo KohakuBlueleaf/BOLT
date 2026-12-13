@@ -34,7 +34,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/pathtracer/control.hpp"
 #include "bolt/io/npy.hpp"
-#include "common/fog_room.hpp"
+#include "../../common/fog_room.hpp"
 #include "../../common/arguments.hpp"
 #include "../../common/entry.hpp"
 

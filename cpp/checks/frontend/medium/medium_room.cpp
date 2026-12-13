@@ -27,7 +27,7 @@
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/pathtracer/control.hpp"
-#include "common/fog_room.hpp"
+#include "../../../apps/common/fog_room.hpp"
 
 using namespace bolt;
 

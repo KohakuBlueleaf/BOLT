@@ -5,7 +5,7 @@
 // only), picture by picture and by blocks with standard errors.
 // Usage: render_emitter LAYOUT KIND WIDTH HEIGHT [key=value ...]
 //   LAYOUT  floor | room;  KIND  face | half | volume
-//   (checks/frontend/emitter/emitter_scenes.hpp).
+//   (apps/frontend/emitter/emitter_scenes.hpp).
 //   The emitter's light is carried by its rays (the default) or by its field form
 //   (field_sources=1): one carrier a source, handed to the read.
 // Keys: every count of common/chain_run.hpp (the values not given are printed in the
@@ -16,8 +16,8 @@
 #include <string>
 
 #include "bolt/core/numerics.hpp"
-#include "common/chain_run.hpp"
-#include "frontend/emitter/emitter_scenes.hpp"
+#include "../../common/chain_run.hpp"
+#include "emitter_scenes.hpp"
 #include "../../common/arguments.hpp"
 #include "../../common/entry.hpp"
 

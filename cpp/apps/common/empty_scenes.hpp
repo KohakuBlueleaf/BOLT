@@ -79,8 +79,7 @@ namespace empty_check {
     }
     inline const ConstantEnvironment CONSTANT{{0.9, 0.8, 0.7}};
     inline EnvironmentMap make_map(bool sky) {
-        std::vector<Real> rgb(static_cast<std::size_t>(3) * MAP_WIDTH * MAP_HEIGHT,
-                0.0);
+        std::vector<Real> rgb(static_cast<std::size_t>(3) * MAP_WIDTH * MAP_HEIGHT, 0.0);
         for (int j = 0; j < MAP_HEIGHT; ++j) {
             for (int i = 0; i < MAP_WIDTH; ++i) {
                 const std::size_t p = static_cast<std::size_t>(3) * (j * MAP_WIDTH + i);
@@ -128,10 +127,8 @@ namespace empty_check {
     }
 
     // One slab of the box [lo, hi] whose face `face` carries a Lambert surface.
-    inline HandmadeCell slab(Vec3 lo, Vec3 hi, int face, Colour rho,
-                             const ArrangementCounts& counts) {
-        HandmadeCell h = diffuse_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho,
-                                      SlabParts::BOTH, counts.passage);
+    inline HandmadeCell slab(Vec3 lo, Vec3 hi, int face, Colour rho, const ArrangementCounts& counts) {
+        HandmadeCell h = diffuse_slab(0.5 * (hi - lo), counts.n, counts.K, face, rho, SlabParts::BOTH, counts.passage);
         h.cell.placement.origin = 0.5 * (lo + hi);
         return h;
     }
@@ -141,27 +138,21 @@ namespace empty_check {
     // screen the floor and the screen standing on it (of the given albedo; 0 is black);
     //   corner  the floor, two walls meeting at its far left corner, and the screen.
     // The empty space comes last. The camera looks down on the floor from the front.
-    inline Arrangement make_layout(const std::string& layout, const EmptySpace& space,
-                                   int width, int height,
-                                   const ArrangementCounts& counts,
-                                           Real screen_albedo) {
+    inline Arrangement make_layout(const std::string& layout, const EmptySpace& space, int width, int height,
+                                   const ArrangementCounts& counts, Real screen_albedo) {
         Arrangement a;
         a.name = layout;
         const bool corner = layout == "corner";
         if (corner) {
-            a.cells.push_back(slab({-3.2, -0.2, -3.2}, {3.0, 0.0, 3.0}, PLUS_Y,
-                    FLOOR_RHO, counts));
-            a.cells.push_back(slab({-3.0, 0.0, -3.2}, {3.0, 2.5, -3.0}, PLUS_Z,
-                    WALL_RHO, counts));
-            a.cells.push_back(slab({-3.2, 0.0, -3.2}, {-3.0, 2.5, 3.0}, PLUS_X,
-                    WALL_RHO, counts));
+            a.cells.push_back(slab({-3.2, -0.2, -3.2}, {3.0, 0.0, 3.0}, PLUS_Y, FLOOR_RHO, counts));
+            a.cells.push_back(slab({-3.0, 0.0, -3.2}, {3.0, 2.5, -3.0}, PLUS_Z, WALL_RHO, counts));
+            a.cells.push_back(slab({-3.2, 0.0, -3.2}, {-3.0, 2.5, 3.0}, PLUS_X, WALL_RHO, counts));
         } else {
-            a.cells.push_back(slab({-3.0, -0.2, -3.0}, {3.0, 0.0, 3.0}, PLUS_Y,
-                    FLOOR_RHO, counts));
+            a.cells.push_back(slab({-3.0, -0.2, -3.0}, {3.0, 0.0, 3.0}, PLUS_Y, FLOOR_RHO, counts));
         }
         if (layout == "screen" || corner) {
             a.cells.push_back(slab({-0.8, 0.0, 0.35}, {0.8, 1.0, 0.45}, PLUS_Z,
-                    Colour{screen_albedo, screen_albedo, screen_albedo}, counts));
+                                   Colour{screen_albedo, screen_albedo, screen_albedo}, counts));
         }
         HandmadeCell empty;
         empty.cell = space.unified();

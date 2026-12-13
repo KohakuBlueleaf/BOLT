@@ -33,7 +33,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
-#include "common/pencil_scenes.hpp"
+#include "../../../apps/backend/pencil/pencil_scenes.hpp"
 
 using namespace bolt;
 

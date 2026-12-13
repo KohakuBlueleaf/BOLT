@@ -20,41 +20,37 @@ namespace triangle_scenes {
     using namespace bolt;
 
     inline std::vector<std::string> names() {
-        return {"opacity_blend",      "opacity_mask",       "opacity_one_sided",   "opacity_opaque",   "opacity_clear",   "opacity_full",
-                "opacity_furnace",    "opacity_mask_furnace", "coat_diffuse_ball",
-                "coat_plastic_ball",  "coat_metal_ball",    "coat_furnace",
-                "coat_metal_furnace",  "mapped_plate",       "mapped_furnace",     "mapped_flat"};
+        return {"opacity_blend",      "opacity_mask",      "opacity_one_sided", "opacity_opaque",
+                "opacity_clear",      "opacity_full",      "opacity_furnace",   "opacity_mask_furnace",
+                "coat_diffuse_ball",  "coat_plastic_ball", "coat_metal_ball",   "coat_furnace",
+                "coat_metal_furnace", "mapped_plate",      "mapped_furnace",    "mapped_flat"};
     }
 
     // The ball of radius r (a closed mesh, one-sided, outward) centred at c, its tight region.
-    inline void add_sphere(Scene& s, const std::string& name, Vec3 c, Real r, int material,
-                           int n_lat = 24, int n_lon = 48) {
+    inline void add_sphere(Scene& s, const std::string& name, Vec3 c, Real r, int material, int n_lat = 24,
+                           int n_lon = 48) {
         const int mesh = static_cast<int>(s.regions.size());
         const Vec3 top = c + Vec3{0.0, r, 0.0}, bottom = c - Vec3{0.0, r, 0.0};
         const auto ring = [&](int i, int j) {
             const Real th = PI * i / n_lat, ph = 2.0 * PI * (j % n_lon) / n_lon;
-            return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th),
-                            -r * std::sin(th) * std::sin(ph)};
+            return c + Vec3{r * std::sin(th) * std::cos(ph), r * std::cos(th), -r * std::sin(th) * std::sin(ph)};
         };
         for (int j = 0; j < n_lon; ++j) {
             s.triangles.push_back({{top, ring(1, j), ring(1, j + 1)}, material, false, mesh});
-            s.triangles.push_back(
-                {{bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, material, false, mesh});
+            s.triangles.push_back({{bottom, ring(n_lat - 1, j + 1), ring(n_lat - 1, j)}, material, false, mesh});
             for (int i = 1; i < n_lat - 1; ++i) {
-                const Vec3 a = ring(i, j), b = ring(i, j + 1), cc = ring(i + 1, j + 1),
-                           d = ring(i + 1, j);
+                const Vec3 a = ring(i, j), b = ring(i, j + 1), cc = ring(i + 1, j + 1), d = ring(i + 1, j);
                 s.triangles.push_back({{a, d, cc}, material, false, mesh});
                 s.triangles.push_back({{a, cc, b}, material, false, mesh});
             }
         }
-        s.regions.push_back({name, c, {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}},
-                             {r, r, r}});
+        s.regions.push_back({name, c, {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}, {r, r, r}});
     }
 
     // A horizontal rectangle at height y over [x0, x1] x [z0, z1], two-sided or looking up, in a
     // thin region of its own; its texture coordinates run `repeat` times over it.
-    inline void add_screen(Scene& s, const std::string& name, Real y, Real x0, Real x1, Real z0,
-                           Real z1, int material, bool two_sided, Real repeat) {
+    inline void add_screen(Scene& s, const std::string& name, Real y, Real x0, Real x1, Real z0, Real z1, int material,
+                           bool two_sided, Real repeat) {
         const Vec3 a{x0, y, z0}, b{x1, y, z0}, c{x1, y, z1}, d{x0, y, z1};
         // (a, d, c) looks up (+y): (d - a) x (c - a) = (0,0,dz) x (dx,0,dz) = (0, dx dz, 0).
         Triangle t1{{a, d, c}, material, two_sided, -1};
@@ -63,7 +59,8 @@ namespace triangle_scenes {
         t2.uv = {Vec2{0, 0}, Vec2{repeat, repeat}, Vec2{repeat, 0}};
         s.triangles.push_back(t1);
         s.triangles.push_back(t2);
-        s.regions.push_back({name, {Real(0.5 * (x0 + x1)), y, Real(0.5 * (z0 + z1))},
+        s.regions.push_back({name,
+                             {Real(0.5 * (x0 + x1)), y, Real(0.5 * (z0 + z1))},
                              {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}},
                              {Real(0.5 * (x1 - x0)), Real(0.04), Real(0.5 * (z1 - z0))}});
     }
@@ -86,10 +83,9 @@ namespace triangle_scenes {
         const auto texel = [&](Real dx, Real dy) {
             const Real a = degrees * PI / 180.0;
             const Real x = std::sin(a) * dx, y = std::sin(a) * dy, z = std::cos(a);
-            return std::array<std::uint8_t, 3>{
-                static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (x + 1.0))),
-                static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (y + 1.0))),
-                static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (z + 1.0)))};
+            return std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (x + 1.0))),
+                                               static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (y + 1.0))),
+                                               static_cast<std::uint8_t>(std::lround(255.0 * 0.5 * (z + 1.0)))};
         };
         Texture t;
         t.image.channels = 3;
@@ -148,8 +144,7 @@ namespace triangle_scenes {
             s.materials.push_back(m);
             screen_material = static_cast<int>(s.materials.size()) - 1;
             const bool one_sided = name == "opacity_one_sided";
-            add_screen(s, "screen", 2.4, 1.0, 3.0, 1.5, 3.5, screen_material, !one_sided,
-                       mask ? 4.0 : 1.0);
+            add_screen(s, "screen", 2.4, 1.0, 3.0, 1.5, 3.5, screen_material, !one_sided, mask ? 4.0 : 1.0);
         } else if (name.rfind("coat", 0) == 0) {
             Material m;
             if (furnace) {
@@ -183,8 +178,7 @@ namespace triangle_scenes {
             // mapped_flat: the same plate and texture with the map's scale 0 (a flat map).
             m.normal.scale = name == "mapped_flat" ? 0.0 : 1.0;
             s.materials.push_back(m);
-            add_screen(s, "screen", 2.4, 1.0, 3.0, 1.5, 3.5, static_cast<int>(s.materials.size()) - 1,
-                       false, 1.0);
+            add_screen(s, "screen", 2.4, 1.0, 3.0, 1.5, 3.5, static_cast<int>(s.materials.size()) - 1, false, 1.0);
         }
         return s;
     }

@@ -10,7 +10,7 @@
 
 #include "bolt/backend/pencil/pencil.hpp"
 #include "bolt/core/squares.hpp"
-#include "common/pencil_scenes.hpp"
+#include "pencil_scenes.hpp"
 #include "pencil_common.hpp"
 
 namespace bolt {

@@ -31,38 +31,30 @@ namespace bolt {
     };
 
     inline bool ends_with_text(const std::string& s, const std::string& tail) {
-        return s.size() >= tail.size() &&
-               s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
+        return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
     }
 
     inline Scene load_pencil_scene(const std::string& name, int width, int height) {
         const std::vector<std::string> kit = kit_scene_names();
-        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() ||
-                            ends_with_text(name, ".gltf") ||
+        const bool is_kit = std::find(kit.begin(), kit.end(), name) != kit.end() || ends_with_text(name, ".gltf") ||
                             ends_with_text(name, ".glb");
-        return is_kit ? kit_scene_by_name(name, width, height)
-                      : scene_by_name(name, width, height);
+        return is_kit ? kit_scene_by_name(name, width, height) : scene_by_name(name, width, height);
     }
 
     // The scene's cells (n and K are the cells' bins, which a pencil does not use) and
     // its carrier; with `glass` the glass ball of the room's floor (a box standing on
     // the floor of the room scenes, 1 x 1 x 1 about (1.2, 0.5, 2.2)).
-    inline std::unique_ptr<PencilScene> make_pencil_scene(const std::string& name,
-                                                          int width, int height,
-                                                          bool glass, int n = 4,
-                                                          int K = 2) {
+    inline std::unique_ptr<PencilScene> make_pencil_scene(const std::string& name, int width, int height, bool glass,
+                                                          int n = 4, int K = 2) {
         auto out = std::make_unique<PencilScene>();
-        out->scene =
-            std::make_shared<const Scene>(load_pencil_scene(name, width, height));
+        out->scene = std::make_shared<const Scene>(load_pencil_scene(name, width, height));
         out->unified = unified_scene(out->scene, n, K);
         Vec3 lo{1e30, 1e30, 1e30}, hi{-1e30, -1e30, -1e30};
         for (const Region& r : out->scene->regions) {
             for (int f = 0; f < r.face_count(); ++f) {
                 for (const Vec3& p : r.polygon(f)) {
-                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y),
-                          std::min(lo.z, p.z)};
-                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y),
-                          std::max(hi.z, p.z)};
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                 }
             }
         }
@@ -87,15 +79,13 @@ namespace bolt {
         Real best = 0.0;
         Vec3 place = s.centre;
         for (const Triangle& t : s.scene->triangles) {
-            const Colour e =
-                s.scene->materials[static_cast<std::size_t>(t.material)].emitted;
+            const Colour e = s.scene->materials[static_cast<std::size_t>(t.material)].emitted;
             const Vec3 n = cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
             const Real area = 0.5 * length(n);
             const Real power = (e.x + e.y + e.z) * area;
             if (power > best && area > 0.0) {
                 best = power;
-                place = (1.0 / 3.0) * (t.p[0] + t.p[1] + t.p[2]) +
-                        std::sqrt(area) * normalize(n);
+                place = (1.0 / 3.0) * (t.p[0] + t.p[1] + t.p[2]) + std::sqrt(area) * normalize(n);
             }
         }
         return place;

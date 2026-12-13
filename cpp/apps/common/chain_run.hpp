@@ -55,8 +55,7 @@ namespace chain_run {
         for (int k = 1; k < argc; ++k) {
             const char* eq = std::strchr(argv[k], '=');
             if (eq) {
-                keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] =
-                    eq + 1;
+                keys[std::string(argv[k], static_cast<std::size_t>(eq - argv[k]))] = eq + 1;
             } else {
                 o.positional.push_back(argv[k]);
             }
@@ -102,14 +101,12 @@ namespace chain_run {
         std::printf("counts: e %g, g %d, gd %d, samples %d, truth %d, lamp lines %d "
                     "(d %d), n %d, K %d, assembly m %d q %d s %d, cuts %d events %d "
                     "steps, sources carried by %s\n",
-                    static_cast<double>(o.e), o.g, o.gd, o.samples, o.truth, o.lines,
-                    o.d, o.n, o.K, o.hm, o.q, o.s, o.events, o.steps,
-                    o.field_sources ? "their field form" : "their rays");
+                    static_cast<double>(o.e), o.g, o.gd, o.samples, o.truth, o.lines, o.d, o.n, o.K, o.hm, o.q, o.s,
+                    o.events, o.steps, o.field_sources ? "their field form" : "their rays");
     }
 
     inline Real seconds_since(std::chrono::steady_clock::time_point t0) {
-        return std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0)
-            .count();
+        return std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     }
 
     inline Real sum3(Colour c) {
@@ -128,10 +125,8 @@ namespace chain_run {
     inline CarryPicture truth_of(const BoundArrangement& b, const Options& o) {
         const Carrier carrier(b.pointers());
         const auto t0 = std::chrono::steady_clock::now();
-        const CarryPicture t =
-            carry_render(carrier, b.camera, o.truth, walk_of(o, 7));
-        std::printf("truth (the rays-only walk) %d spp: %.1f s\n", o.truth,
-                    seconds_since(t0));
+        const CarryPicture t = carry_render(carrier, b.camera, o.truth, walk_of(o, 7));
+        std::printf("truth (the rays-only walk) %d spp: %.1f s\n", o.truth, seconds_since(t0));
         return t;
     }
 
@@ -155,14 +150,12 @@ namespace chain_run {
                 Real d = 0.0, s2 = 0.0;
                 for (int j = by; j < by + block; ++j) {
                     for (int i = bx; i < bx + block; ++i) {
-                        const std::size_t p = static_cast<std::size_t>(3
-                                * (j * a.width + i));
+                        const std::size_t p = static_cast<std::size_t>(3 * (j * a.width + i));
                         d += ((a.mean[p] + a.mean[p + 1] + a.mean[p + 2]) -
-                              (b.mean[p] + b.mean[p + 1] + b.mean[p + 2])) / 3.0;
-                        const Real ea = (a.error[p] + a.error[p + 1]
-                                         + a.error[p + 2]) / 3.0;
-                        const Real eb = (b.error[p] + b.error[p + 1]
-                                         + b.error[p + 2]) / 3.0;
+                              (b.mean[p] + b.mean[p + 1] + b.mean[p + 2])) /
+                             3.0;
+                        const Real ea = (a.error[p] + a.error[p + 1] + a.error[p + 2]) / 3.0;
+                        const Real eb = (b.error[p] + b.error[p + 1] + b.error[p + 2]) / 3.0;
                         s2 += ea * ea + eb * eb;
                     }
                 }
@@ -172,8 +165,7 @@ namespace chain_run {
                 ++blocks;
             }
         }
-        return {std::sqrt(sum_d2 / blocks) / mean_b,
-                std::sqrt(sum_s2 / blocks) / mean_b};
+        return {std::sqrt(sum_d2 / blocks) / mean_b, std::sqrt(sum_s2 / blocks) / mean_b};
     }
 
     // The frame (backend/frame) on the bound arrangement: the lamp end, the loop and
@@ -192,39 +184,33 @@ namespace chain_run {
         lc.max_steps = o.steps;
         lc.stream = 1;
         lc.field_sources = o.field_sources != 0;
-        FrameResult frame =
-            run_frame_bound(std::move(b.cells), std::move(b.scene),
-                            std::move(b.operators), counts, standard_stages(lc));
+        FrameResult frame = run_frame_bound(std::move(b.cells), std::move(b.scene), std::move(b.operators), counts,
+                                            standard_stages(lc));
         const LampLedger& L = frame.products.get<LampLedger>(product::LAMP_LEDGER);
         const Real em = sum3(L.emitted);
         std::printf("lamp side: %ld lines, emitted %.4e: sink %.3f absorbed %.3f cut "
                     "%.3f lost %.3f S %.3f laid %.3f (closes to %+.1e)\n",
-                    L.lines, em, sum3(L.sink) / em, sum3(L.absorbed) / em,
-                    sum3(L.cut) / em, sum3(L.lost) / em, sum3(L.s_power()) / em,
-                    sum3(L.laid_in) / em, sum3(L.out() - L.emitted) / em);
+                    L.lines, em, sum3(L.sink) / em, sum3(L.absorbed) / em, sum3(L.cut) / em, sum3(L.lost) / em,
+                    sum3(L.s_power()) / em, sum3(L.laid_in) / em, sum3(L.out() - L.emitted) / em);
         const FieldSolution& solution = frame.solution();
         const FieldLedger& F = solution.ledger;
         const Real in = sum3(F.S + F.laid_in);
-        const DifferenceReport& report =
-            frame.products.get<DifferenceReport>(product::DIFFERENCES);
+        const DifferenceReport& report = frame.products.get<DifferenceReport>(product::DIFFERENCES);
         std::printf("solve: %d rounds, coarse block %d, residual %+.2e of the put in "
                     "%.4e; sink %.3f absorbed or taken %.3f; differences: %ld entries "
                     "overfilled (%ld beyond noise), %ld unreadable\n",
-                    solution.rounds, solution.coarse_block, sum3(F.residual) / in, in,
-                    sum3(F.sink) / in, sum3(F.absorbed + F.taken) / in,
-                    report.overfilled, report.beyond_noise, report.unreadable);
+                    solution.rounds, solution.coarse_block, sum3(F.residual) / in, in, sum3(F.sink) / in,
+                    sum3(F.absorbed + F.taken) / in, report.overfilled, report.beyond_noise, report.unreadable);
         return frame;
     }
 
     // One read of the solved field at e.
-    inline ReadPicture read_at(const FrameResult& frame, const CarryCamera& camera,
-                               Real e, const Options& o) {
+    inline ReadPicture read_at(const FrameResult& frame, const CarryCamera& camera, Real e, const Options& o) {
         ReadInputs inputs;
         inputs.scene = &frame.scene();
         inputs.solution = &frame.solution();
         // The carrier of each cell's source light is the lamp end's: the read gets it.
-        const auto& carriers = frame.products.get<std::vector<SourceCarrier>>(
-            product::SOURCE_CARRIERS);
+        const auto& carriers = frame.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS);
         for (const SourceCarrier c : carriers) {
             inputs.source_in_field.push_back(c == SourceCarrier::FIELD ? 1 : 0);
         }
@@ -242,21 +228,17 @@ namespace chain_run {
     // The read at e = 0, the default e and infinity against `truth`; the pictures go to
     // out/NAME_{truth,e0,edefault,einf}. The cost table of the frame is printed after
     // them with the read of the default e as its read row.
-    inline void read_chain(const FrameResult& frame, const CarryCamera& camera,
-                           const CarryPicture& truth, const std::string& name,
-                           const Options& o) {
+    inline void read_chain(const FrameResult& frame, const CarryCamera& camera, const CarryPicture& truth,
+                           const std::string& name, const Options& o) {
         const int width = camera.width, height = camera.height;
-        const std::vector<std::size_t> shape{static_cast<std::size_t>(height),
-                                             static_cast<std::size_t>(width), 3};
+        const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
         const std::string out = std::string(BOLT_OUT_DIR) + "/" + name;
         write_picture(out + "_truth", width, height, truth.mean);
         write_npy(out + "_truth_error.npy", truth.error, shape);
-        std::printf("%-15s %7s %10s %9s %8s %16s %7s %9s %10s %9s\n", "read", "time s",
-                    "dev", "dev/mean", "z (se)", "blocks > 3 se", "worst", "block rms",
-                    "(noise)", "reads");
+        std::printf("%-15s %7s %10s %9s %8s %16s %7s %9s %10s %9s\n", "read", "time s", "dev", "dev/mean", "z (se)",
+                    "blocks > 3 se", "worst", "block rms", "(noise)", "reads");
         const Real inf = std::numeric_limits<Real>::infinity();
-        const std::pair<std::string, Real> reads[] = {
-            {"e0", 0.0}, {"edefault", o.e}, {"einf", inf}};
+        const std::pair<std::string, Real> reads[] = {{"e0", 0.0}, {"edefault", o.e}, {"einf", inf}};
         ReadCost cost;
         for (const auto& [tag, e] : reads) {
             const auto t0 = std::chrono::steady_clock::now();
@@ -279,14 +261,13 @@ namespace chain_run {
             }
             std::printf("%-15s %7.1f %+10.2e %+8.3f%% %+8.2f %8d of %-5d %7.2f %8.3f%% "
                         "%8.3f%% %9ld\n",
-                        label, t, c.deviation, 100.0 * c.relative, c.z, c.beyond3,
-                        c.blocks, c.worst, 100.0 * rms.difference, 100.0 * rms.noise,
-                        picture.stats.reads);
+                        label, t, c.deviation, 100.0 * c.relative, c.z, c.beyond3, c.blocks, c.worst,
+                        100.0 * rms.difference, 100.0 * rms.noise, picture.stats.reads);
             write_picture(out + "_" + tag, width, height, picture.mean);
             write_npy(out + "_" + tag + "_error.npy", picture.error, shape);
         }
-        std::printf("pictures under %s_*\n\ncost by stage (the read row: e = %g)\n",
-                    out.c_str(), static_cast<double>(o.e));
+        std::printf("pictures under %s_*\n\ncost by stage (the read row: e = %g)\n", out.c_str(),
+                    static_cast<double>(o.e));
         print_cost_table(stdout, frame, &cost);
     }
 
