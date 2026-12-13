@@ -142,6 +142,13 @@ namespace bolt {
         // The number of emitters that have an analytic description (the ability's
         // data).
         int analytic_count = 0;
+        // Cell-local certificate for replacing direct surface hits. The
+        // reachable part of `toward` represents exactly once all and only
+        // the surface emission a straight ray can meet in this cell (EMIT
+        // radiance and the emission in EVENT.value), with matching support,
+        // sides, coverage and radiance. This does not certify visibility,
+        // other cells, or `toward_rays`. False if absent or unverified.
+        bool toward_complete = false;
 
         // A cell with no source is legal.
         bool present() const { return !field.empty() || emit || toward || sky; }
