@@ -1,9 +1,13 @@
 // The numerical thresholds (docs/implementation.md 0.1): every number that exists
 // because of rounding or truncation is a named member here, says what it guards and
-// relative to what, and is used by name. A member has one written default, under every
-// type: nothing is rescaled. A program sets any of them by --numerics=FILE; a product's
-// header records the type and the values that made it (numerics_text). Statistical
-// bounds and counts are not of this list.
+// relative to what, and is used by name. A member has a written default under each type:
+// under double precision a literal; under single precision (the type of use) the literal
+// itself when the member is no rounding threshold, otherwise a stated formula of the
+// type's epsilon (the table in numerics.cpp gives each member's rule): nothing is
+// rescaled at run time, and no program changes a value on its own. A program sets any of
+// them by --numerics=FILE (configs/numerics_fp32.txt is the single-precision defaults as
+// such a file); a product's header records the type and the values that made it
+// (numerics_text). Statistical bounds and counts are not of this list.
 #pragma once
 
 #include <string>
