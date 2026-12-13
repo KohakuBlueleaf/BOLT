@@ -804,16 +804,30 @@ namespace bolt {
 
                 // The SLIVER patches: a patch whose area is below numerics().patch_sliver_share of its
                 // largest neighbour's (a neighbour that shares an edge with it, on one side of one
-                // material, within one part of a face's entry pieces: never across a part's border or
-                // a contact line) is merged into that neighbour, the smallest first, a neighbour
-                // that has taken others counted with them. The cut by the lattice planes and the
-                // entry pieces leaves such patches, which have a full patch's reach over a small part
-                // of its area.
+                // material, within ONE BIN PART of a face's entry pieces: never across a bin's border,
+                // a part's border or a contact line) is merged into that neighbour, the smallest first, a
+                // neighbour that has taken others counted with them. The cut by the lattice planes and the
+                // entry pieces leaves such patches. A sliver that lies in another bin than its neighbour is
+                // a patch of its own, as the definition says (an interior patch is one connected piece of
+                // surface inside one face-bin part): what the merge protected against, a small patch
+                // taking a full patch's weight, cannot happen, for a patch is read by itself alone and its
+                // reach (its stencil and the extent of its slope's fit) is its own size, `half`, taken from its
+                // own fragments.
                 {
                     const std::size_t n = S.patches.size();
                     const std::vector<int> part = parts_of(S.patches);
+                    // The bin of a patch lying in a face: its entry piece (every fragment of one patch of a
+                    // surface in a face has the same one before the merge); -1 for a surface that lies in no face.
+                    std::vector<int> bin(n, -1);
+                    for (std::size_t q = 0; q < n; ++q) {
+                        const Fragment& f = S.fragments[static_cast<std::size_t>(S.patches[q].fragments.front())];
+                        if (pieces[static_cast<std::size_t>(f.piece)].face >= 0) {
+                            bin[q] = f.entry_piece;
+                        }
+                    }
                     const auto same_part = [&](std::size_t a, std::size_t b) {
-                        return part[a] < 0 || part[b] < 0 || part[a] == part[b];
+                        return (part[a] < 0 || part[b] < 0 || part[a] == part[b]) &&
+                               (bin[a] < 0 || bin[b] < 0 || bin[a] == bin[b]);
                     };
                     std::vector<Real> mass(n, 0.0);
                     for (std::size_t q = 0; q < n; ++q) {
