@@ -316,6 +316,15 @@ namespace bolt {
         // of the boxes crossed, the phase function toward the line included). Empty: no medium.
         std::function<void(Vec3, Vec3, Real, Colour, Receiver&)> medium_row;
 
+        // The continuous response represented by public ray slot i (0 <= i < answer.lines)
+        // toward a point or direction in the cell frame. Empty or nullopt: this entire
+        // slot is not connectible, independent of Toward. A supported slot returns a
+        // value even outside its support. Same segment convention as kernel.
+        // value includes this slot's share, cosine and attenuation as in line;
+        // density is the underlying law's solid-angle PDF, not a stored draw weight
+        // or the probability mass of a quadrature node.
+        std::function<std::optional<KernelValue>(const Handle&, int i, const Toward&)> line_kernel;
+
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.
         bool present() const { return static_cast<bool>(answer); }
     };
