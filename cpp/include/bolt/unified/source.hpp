@@ -149,6 +149,13 @@ namespace bolt {
         // sides, coverage and radiance. This does not certify visibility,
         // other cells, or `toward_rays`. False if absent or unverified.
         bool toward_complete = false;
+        // Optional: a conservative LOWER bound, per unit solid angle at x (the cell's frame, as toward's x), of
+        // the density with which `toward(x, u)` proposes a point, over every surface emission a straight ray
+        // from x can meet in this cell: the choice of the piece included, not conditioned on visibility nor
+        // on the piece drawn. 0 or an empty function: unknown. Rounded to the safe side (never above the true
+        // infimum) in either real type. It says nothing of `toward_rays` and does not replace
+        // `toward_complete`.
+        std::function<Real(Vec3 x)> toward_density_lower;
 
         // A cell with no source is legal.
         bool present() const { return !field.empty() || emit || toward || sky; }

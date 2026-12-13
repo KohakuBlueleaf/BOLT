@@ -277,6 +277,18 @@ namespace bolt {
         Colour albedo{};
     };
 
+    // A bound of the density of one public ray slot's law (RayPart::line_density_bound).
+    struct LineDensityBound {
+        // An upper bound, over every direction, of the density `line_kernel(handle, i, .)` returns: per unit
+        // solid angle, the whole continuous law's with the law's own mixing probabilities; not a value, not
+        // the probability of a stored direction, not divided by the slots.
+        Real upper = 0.0;
+        // How many public slots of this event hold that one complete lobe: 1 for a slot of its own, L for
+        // the L slots a lobe was expanded into (each holds 1/L of it). The slots of one lobe give the same
+        // bound and the same count.
+        int slots = 0;
+    };
+
     struct RayPart {
         // The line's first event (or its leaving the cell, or its end), the row of an
         // event written to the receiver.
@@ -324,6 +336,11 @@ namespace bolt {
         // density is the underlying law's solid-angle PDF, not a stored draw weight
         // or the probability mass of a quadrature node.
         std::function<std::optional<KernelValue>(const Handle&, int i, const Toward&)> line_kernel;
+        // Optional, beside line_kernel: a conservative bound of slot i's density (LineDensityBound), fixed by
+        // (handle, i) alone: never by a direction asked nor by what a line met. Empty or nullopt: the cell
+        // proves none and nothing is assumed. Rounded to the safe side (never below the true supremum) in
+        // either real type.
+        std::function<std::optional<LineDensityBound>(const Handle&, int i)> line_density_bound;
 
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.
         bool present() const { return static_cast<bool>(answer); }
