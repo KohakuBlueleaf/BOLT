@@ -1646,15 +1646,14 @@ extern "C" __global__ void __raygen__control() {
 
     float3 L = make_float3(0, 0, 0), weight = make_float3(1, 1, 1);
     float roulette_reference = 1.0f;
-    int k = 0, left_piece = -1;
+    int k = -1, left_piece = -1;  // k < 0: the next sample starts
     float3 o = make_float3(0, 0, 0), d = make_float3(0, 0, 1);
     Resume from;
     int sample_index = 0;
-    bool new_sample = true;
     while (true) {
         // What is read again after a trace comes from the launch index and the sample's number, not from registers
         // kept.
-        if (new_sample) {
+        if (k < 0) {
             if (sample_index >= params.samples) {
                 break;
             }
@@ -1670,7 +1669,6 @@ extern "C" __global__ void __raygen__control() {
             o = cam.eye;
             d = normalize(cam.forward + xx * cam.right - yy * cam.up);
             from = Resume();
-            new_sample = false;
         }
         // The walk line.
         float t;
@@ -1773,7 +1771,7 @@ extern "C" __global__ void __raygen__control() {
             params.sumsq[3 * pixel + 1] += static_cast<double>(L.y) * L.y;
             params.sumsq[3 * pixel + 2] += static_cast<double>(L.z) * L.z;
             ++sample_index;
-            new_sample = true;
+            k = -1;
         }
     }
     atomicAdd(params.segments, static_cast<unsigned long long>(segments));
