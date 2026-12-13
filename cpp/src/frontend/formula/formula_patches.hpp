@@ -245,29 +245,34 @@ namespace bolt {
             // The same, the fragment's piece (the surface's triangle), or -1.
             int in_face_piece(int entry_piece, Vec2 st) const;
 
-            // The support of every surface patch's reconstruction by what can be lit: `dark_leaving`
-            // (by leaving unknown, the cell's private set) is 1 where no light can ever arrive
-            // (the frame's structurally dark unknowns). A patch is DARK when all its leaving states
-            // are; a support then holds only patches of the patch's own kind and never reaches
-            // through one of the other kind. Called once before the solve; `neighbours` (the one list
-            // the reconstruction, the slopes and the neighbour table read) follows it.
+            // The support of every surface patch (its stencil) by what can be lit and what is covered:
+            // `dark_leaving` (by leaving unknown, the cell's private set) is 1 where no light can ever arrive
+            // (the frame's structurally dark unknowns). A patch is DARK when all its leaving states are; a support
+            // then holds only patches of the patch's own kind and never reaches through one of the other kind. The
+            // fragments of the dark patches that lie in a face are its COVERED parts (a wall's foot on a floor): a
+            // lit patch's support holds only the patches joined to it by OPEN surface within the reach (the shortest
+            // path over open surface between the centroids, straight where it is open and around the covered parts'
+            // corners where it is not: through a slit's opening within the reach it is in, around a wall beyond it
+            // is out; the neighbour of a neighbour is tested the same way). Called once before the solve;
+            // `neighbours` (the one list the slopes and the neighbour table read) follows it.
             void fix_support(const std::vector<char>& dark_leaving);
             // By patch: 1 where fix_support found it dark (empty before it).
             const std::vector<char>& dark_patches() const { return dark_; }
 
-            // The reconstruction of 9.3 at a point of patch `p`: its neighbours (Patch::
-            // neighbours) with non-negative weights that sum to one, continuous across the
-            // patches' borders: w_r = (1 - n_r^2)^2 for n_r < 1, n_r the norm of the point's offset
-            // from the patch's centroid along its two axes in units of twice its half widths (a box:
-            // the distance over its radius), normalised.
+            // The reconstruction of a point of patch `p`: a surface patch is read by ITSELF alone, weight 1 on p, so
+            // that its value at the point is its own mean and its own slope (below): the slope term integrates to zero
+            // over the patch (the centroid is the area centroid of its fragments), so the mean of the read over the
+            // patch is exactly its solved mean and no light moves from one patch to another. (A medium box keeps the
+            // blend of its neighbours' boxes: w_r = (1 - n_r^2)^2 for n_r < 1, n_r the distance of the point from the
+            // box's centroid over its radius, normalised.)
             void reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
             // The same over the support of the light rows (Patch::row_neighbours).
             void row_reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const;
 
-            // The LINEAR reconstruction (5.5): the same weights phi_r (a partition of unity) with
-            // the place of the point in each node's own frame, so that the read value is
+            // The LINEAR reconstruction (5.5): the weights phi_r (a partition of unity: for a surface patch the one
+            // node p with weight 1) with the place of the point in each node's own frame, so that the read value is
             //   u(x) = sum_r phi_r (u_r + g_r . (x - c_r)),
-            // exact for every linear field. `dx`, `dy` are (x - c_r) along the node's two surface
+            // exact for every linear field wherever g is exact. `dx`, `dy` are (x - c_r) along the node's two surface
             // axes (a node that is a box has none: 0).
             struct Node {
                 int patch = 0;
@@ -276,13 +281,15 @@ namespace bolt {
             void reconstruction_nodes(int p, Vec3 point, std::vector<Node>* out) const;
 
             // The slope of a uniform side's arrival (irradiance, by arriving state) along its two
-            // surface axes: the least-squares slope over its neighbours of the same connected
-            // surface (one-sided where they are missing; the direction no neighbour gives is 0),
-            // LIMITED by `monotone_scale` (core/slope_limit.hpp), ONE scale for the three channels:
-            // the linear light over the patch (its half widths about its centroid) stays within
-            // the range of the arrivals of the patch and of the neighbours the slope is taken
-            // from, so that a jump of the light has no slope (it is the lines' work). The entry of
-            // arriving state a and axis k is at 2 a + k.
+            // surface axes: the least-squares slope over its neighbours (Patch::neighbours: the patches joined to
+            // it by open surface within the reach; one-sided where they are missing; the direction no neighbour
+            // gives is 0), CONSTRAINED (no factor): the minimiser of the same least-squares residual subject to
+            // two sets of linear constraints per colour channel, the patch's own piece at each neighbour's centroid
+            // inside the range of the stencil's means (the patch included) and not negative on any vertex of the
+            // patch's fragments; it is the projection of the unconstrained fit onto the admissible polygon, continuous
+            // in the data, equal to the fit where the fit is admissible (an affine field that is not negative on the
+            // patch is reproduced exactly where the stencil has full rank in the plane; a stencil on one line gives
+            // the slope along it and none across). The entry of arriving state a and axis k is at 2 a + k.
             void arrival_slopes(const std::vector<Colour>& arrival, std::vector<Colour>* slopes) const;
 
             // The slope of a patch's leaving density along its two surface axes by a LEAST-SQUARES

@@ -60,6 +60,24 @@ namespace bolt {
 
         namespace {
 
+            // The unit eigenvector of the larger eigenvalue l1 of the symmetric 2 x 2 [[a00, a01], [a01, a11]]: (l1 -
+            // a11, a01) and (a01, l1 - a00) are both multiples of it, and each one is the difference of two nearly
+            // equal numbers where the other is not (a01 a rounding off zero beside l1 = a11 makes the first a vector of
+            // rounding, and the slope along the wrong axis): the one of the larger norm is taken; a stencil with no
+            // preferred direction (both zero) has the axis t1.
+            Vec2 principal_axis(Real a00, Real a01, Real a11, Real l1) {
+                Vec2 e1{l1 - a11, a01};
+                const Vec2 alternative{a01, l1 - a00};
+                if (alternative.x * alternative.x + alternative.y * alternative.y > e1.x * e1.x + e1.y * e1.y) {
+                    e1 = alternative;
+                }
+                const Real n1 = std::sqrt(e1.x * e1.x + e1.y * e1.y);
+                if (!(n1 > 0.0)) {
+                    return Vec2{1.0, 0.0};
+                }
+                return Vec2{e1.x / n1, e1.y / n1};
+            }
+
             // The least-squares slope over the offsets d_r (in the patch's two axes) of the neighbours
             // whose values differ from the patch's by the values v_r: g = A^-1 sum d_r v_r, A the sum
             // of d d^T, which is g = sum c_r v_r with c_r = A^-1 d_r; by the symmetric 2 x 2's
@@ -80,9 +98,7 @@ namespace bolt {
                 if (!(l1 > 0.0)) {
                     return out;
                 }
-                Vec2 e1 = std::abs(a01) > 0.0 ? Vec2{l1 - a11, a01} : (a00 >= a11 ? Vec2{1.0, 0.0} : Vec2{0.0, 1.0});
-                const Real n1 = std::sqrt(e1.x * e1.x + e1.y * e1.y);
-                e1 = {e1.x / n1, e1.y / n1};
+                const Vec2 e1 = principal_axis(a00, a01, a11, l1);
                 const Vec2 e2{-e1.y, e1.x};
                 for (std::size_t r = 0; r < d.size(); ++r) {
                     const Real b1 = e1.x * d[r][0] + e1.y * d[r][1];
@@ -95,6 +111,115 @@ namespace bolt {
                     }
                 }
                 return out;
+            }
+
+            // THE CONSTRAINED SLOPE of one colour channel. The patch's slope g (two numbers along its axes) is the
+            // minimiser of the least-squares residual of the fit over its stencil, the sum over the neighbours of
+            // (g . d_r - (S_r - S_p))^2 = (g - g0)^T A (g - g0) + const (g0 the unconstrained fit, A the sum of d d^T),
+            // SUBJECT TO linear constraints a . g <= b: (C1) for every neighbour r, S_min <= S_p + g . d_r <= S_max
+            // (the patch's own piece at each neighbour's centroid stays inside the range of the stencil's means, the
+            // patch included), (C2) for every vertex v of the patch's fragments, S_p + g . (v - c_p) >= 0 (the radiance
+            // is not negative on the patch). Every b is not negative, so g = 0 is admissible and the admissible set is
+            // a convex polygon that contains it; for a stencil of full rank the residual is strictly convex, so the
+            // minimiser is unique and is the projection of g0 onto the polygon in the metric A: it is CONTINUOUS in the
+            // data (a constraint violated by a rounding amount moves g by a rounding amount, and a constraint that
+            // passes from slack to violated moves it from nothing), it is g0 itself whenever g0 is admissible (an
+            // affine field that is not negative on the patch is reproduced exactly), and where the light jumps it
+            // removes only the component that would carry the patch past the stencil's range. It is found exactly: when
+            // g0 is admissible it is g0; otherwise at least one constraint active at the minimiser is violated by g0
+            // (the minimiser g* has A (g0 - g*) = sum of l_k a_k with l_k >= 0, and (g0 - g*)^T A (g0 - g*) =
+            // sum of l_k a_k . (g0 - g*) > 0), so the candidates are the projections of g0 onto the line of one
+            // violated constraint and the intersections of the line of a violated constraint with the line of any
+            // other; the admissible one of least residual is the minimiser. A stencil of rank 1 (every neighbour on one
+            // line: `full_rank` false) has no slope across it: the unknown is the slope along the axis e1, an interval,
+            // and g is g0 clamped into it. Whether a constraint holds is decided with a tolerance that is the rounding
+            // of the evaluation: 4 units of the last place of the sum of the magnitudes of the two products, the sum
+            // and b (gamma_3 of the three operations, with the rounding of the means that went into b), and of the
+            // OFFSETS, which are differences of coordinates of magnitude up to `scale` (the largest coordinate of the
+            // centroids and vertices in the cell's frame), each with an absolute rounding of eps scale, so that a . g
+            // has an absolute rounding of eps scale (|g_x| + |g_y|) more: a violation below the sum moves g by about
+            // that, never by a finite amount.
+            std::array<Real, 2> constrained_slope(const std::array<Real, 2>& g0, Real a00, Real a01, Real a11,
+                                                  bool full_rank, const Vec2& e1, Real scale,
+                                                  const std::vector<std::array<Real, 3>>& planes) {
+                const Real eps = std::numeric_limits<Real>::epsilon();
+                const auto excess = [&](const std::array<Real, 3>& c, const std::array<Real, 2>& g) {
+                    const Real x = c[0] * g[0], y = c[1] * g[1];
+                    return x + y - c[2] -
+                           4.0 * eps *
+                               (std::abs(x) + std::abs(y) + std::abs(c[2]) + scale * (std::abs(g[0]) + std::abs(g[1])));
+                };
+                if (!full_rank) {
+                    Real low = -std::numeric_limits<Real>::infinity(), high = std::numeric_limits<Real>::infinity();
+                    for (const auto& c : planes) {
+                        const Real along = c[0] * e1.x + c[1] * e1.y;
+                        if (along > 0.0) {
+                            high = std::min(high, c[2] / along);
+                        } else if (along < 0.0) {
+                            low = std::max(low, c[2] / along);
+                        }
+                    }
+                    const Real t = std::min(high, std::max(low, g0[0] * e1.x + g0[1] * e1.y));
+                    return {t * e1.x, t * e1.y};
+                }
+                const auto admissible = [&](const std::array<Real, 2>& g) {
+                    for (const auto& c : planes) {
+                        if (excess(c, g) > 0.0) {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                std::vector<std::size_t> violated;
+                for (std::size_t k = 0; k < planes.size(); ++k) {
+                    if (excess(planes[k], g0) > 0.0) {
+                        violated.push_back(k);
+                    }
+                }
+                if (violated.empty()) {
+                    return g0;
+                }
+                const Real det = a00 * a11 - a01 * a01;
+                const auto residual = [&](const std::array<Real, 2>& g) {
+                    const Real x = g[0] - g0[0], y = g[1] - g0[1];
+                    return a00 * x * x + 2.0 * a01 * x * y + a11 * y * y;
+                };
+                std::array<Real, 2> best = {0.0, 0.0};
+                Real best_residual = std::numeric_limits<Real>::infinity();
+                const auto consider = [&](const std::array<Real, 2>& g) {
+                    if (!admissible(g)) {
+                        return;
+                    }
+                    const Real r = residual(g);
+                    if (r < best_residual) {
+                        best_residual = r;
+                        best = g;
+                    }
+                };
+                for (const std::size_t k : violated) {
+                    const auto& c = planes[k];
+                    // the projection onto the line c . g = b in the metric A: g0 - (s / (c^T A^-1 c)) A^-1 c
+                    const Real inv0 = (a11 * c[0] - a01 * c[1]) / det, inv1 = (-a01 * c[0] + a00 * c[1]) / det;
+                    const Real s = c[0] * g0[0] + c[1] * g0[1] - c[2];
+                    const Real norm = c[0] * inv0 + c[1] * inv1;
+                    if (norm > 0.0) {
+                        consider({g0[0] - s / norm * inv0, g0[1] - s / norm * inv1});
+                    }
+                    for (std::size_t j = 0; j < planes.size(); ++j) {
+                        if (j == k) {
+                            continue;
+                        }
+                        const auto& d = planes[j];
+                        const Real corner_det = c[0] * d[1] - c[1] * d[0];
+                        // (the lines of two parallel constraints meet nowhere: the determinant is below the rounding of
+                        // its two products)
+                        if (std::abs(corner_det) <= 4.0 * eps * (std::abs(c[0] * d[1]) + std::abs(c[1] * d[0]))) {
+                            continue;
+                        }
+                        consider({(c[2] * d[1] - c[1] * d[2]) / corner_det, (c[0] * d[2] - c[2] * d[0]) / corner_det});
+                    }
+                }
+                return best;
             }
 
             // The weight's reach of a surface patch is its own size in each of its two axes: its
@@ -130,15 +255,150 @@ namespace bolt {
                 return distance < support_along(a, u) + support_along(b, u);
             }
 
+            // THE OPEN SURFACE. A covered part of a face is a strip another cell's solid stands on (a wall's foot on a
+            // floor): the fragments of the dark patches (see fix_support). Light on the face is discontinuous across
+            // it, so a reconstruction joins two points only through OPEN surface (`CoveredPart`, by face).
+            struct CoveredPart {
+                Poly3 poly;
+                Vec3 lo{}, hi{};
+                Real tol = 0.0;
+            };
+            using CoveredParts = std::vector<std::vector<CoveredPart>>;
+
+            // The length of the straight segment from p to q (two points of one plane) that lies inside the convex
+            // planar polygon: the segment is clipped to the polygon in the plane flattened along the largest component
+            // of the polygon's normal (an affine map: it keeps inside and the ratios of lengths along a line).
+            Real length_inside(const Poly3& poly, Vec3 p, Vec3 q) {
+                Vec3 n{};
+                for (std::size_t i = 0; i < poly.size(); ++i) {
+                    n = n + cross(poly[i], poly[(i + 1) % poly.size()]);
+                }
+                const Real ax = std::abs(n.x), ay = std::abs(n.y), az = std::abs(n.z);
+                const int drop = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+                const auto flat = [&](Vec3 v) {
+                    return drop == 0 ? Vec2{v.y, v.z} : drop == 1 ? Vec2{v.x, v.z} : Vec2{v.x, v.y};
+                };
+                const auto turn = [](Vec2 a, Vec2 b, Vec2 c) {
+                    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                };
+                std::vector<Vec2> f;
+                for (const Vec3& v : poly) {
+                    f.push_back(flat(v));
+                }
+                Real twice = 0.0;
+                for (std::size_t i = 0; i < f.size(); ++i) {
+                    twice += f[i].x * f[(i + 1) % f.size()].y - f[(i + 1) % f.size()].x * f[i].y;
+                }
+                const Real hand = twice >= 0.0 ? 1.0 : -1.0;
+                const Vec2 fp = flat(p), fq = flat(q);
+                Real t0 = 0.0, t1 = 1.0;
+                for (std::size_t i = 0; i < f.size(); ++i) {
+                    const Vec2 a = f[i], b = f[(i + 1) % f.size()];
+                    // inside: hand * turn(a, b, x(t)) >= 0, linear in t
+                    const Real at0 = hand * turn(a, b, fp), at1 = hand * turn(a, b, fq);
+                    const Real slope = at1 - at0;
+                    if (slope == 0.0) {
+                        if (at0 < 0.0) {
+                            return 0.0;
+                        }
+                        continue;
+                    }
+                    const Real t = -at0 / slope;
+                    if (slope > 0.0) {
+                        t0 = std::max(t0, t);
+                    } else {
+                        t1 = std::min(t1, t);
+                    }
+                    if (!(t1 > t0)) {
+                        return 0.0;
+                    }
+                }
+                return (t1 - t0) * length(q - p);
+            }
+
+            // The straight segment from p to q in the plane of face `face` passes through a covered part of the face:
+            // a stretch longer than the kind's component tolerance (of the polygon's extent) lies inside a covered
+            // polygon. A segment that only touches a covered part's corner or runs along its border does not.
+            bool through_covered(const CoveredParts* covered, int face, Vec3 p, Vec3 q) {
+                if (covered == nullptr || face < 0 || static_cast<std::size_t>(face) >= covered->size()) {
+                    return false;
+                }
+                const Vec3 lo{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
+                    hi{std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)};
+                for (const CoveredPart& c : (*covered)[static_cast<std::size_t>(face)]) {
+                    if (hi.x < c.lo.x - c.tol || lo.x > c.hi.x + c.tol || hi.y < c.lo.y - c.tol ||
+                        lo.y > c.hi.y + c.tol || hi.z < c.lo.z - c.tol || lo.z > c.hi.z + c.tol) {
+                        continue;
+                    }
+                    if (length_inside(c.poly, p, q) > c.tol) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // The length of the shortest path from a to b over OPEN surface (never through a covered part), in the
+            // metric `norm` of a difference of two points (a Euclidean length, or the norm in a patch's units), or
+            // `limit` when there is none shorter: the path is straight where the segment is open, else it bends at
+            // the corners of the covered parts (a shortest path over a plane with convex obstacles runs between
+            // their corners): the vertices that could lie on a path shorter than the limit, joined where the
+            // segment between them is open, the shortest path by Dijkstra's method.
+            template <class Norm>
+            Real open_length(const CoveredParts* covered, int face, Vec3 a, Vec3 b, const Norm& norm, Real limit) {
+                const Real direct = norm(b - a);
+                if (!through_covered(covered, face, a, b)) {
+                    return direct < limit ? direct : limit;
+                }
+                std::vector<Vec3> node = {a, b};
+                for (const CoveredPart& c : (*covered)[static_cast<std::size_t>(face)]) {
+                    for (const Vec3& v : c.poly) {
+                        if (norm(v - a) + norm(b - v) < limit) {
+                            node.push_back(v);
+                        }
+                    }
+                }
+                const std::size_t n = node.size();
+                std::vector<Real> best(n, limit);
+                std::vector<char> done(n, 0);
+                best[0] = 0.0;
+                for (std::size_t round = 0; round < n; ++round) {
+                    std::size_t u = n;
+                    for (std::size_t k = 0; k < n; ++k) {
+                        if (!done[k] && best[k] < limit && (u == n || best[k] < best[u])) {
+                            u = k;
+                        }
+                    }
+                    if (u == n || u == 1) {
+                        break;
+                    }
+                    done[u] = 1;
+                    for (std::size_t k = 0; k < n; ++k) {
+                        if (done[k]) {
+                            continue;
+                        }
+                        const Real d = best[u] + norm(node[k] - node[u]);
+                        if (d < best[k] && !through_covered(covered, face, node[u], node[k])) {
+                            best[k] = d;
+                        }
+                    }
+                }
+                return best[1];
+            }
+
             // The support of the reconstruction of every surface patch (9.3): the patch itself, the
             // patches that share an edge with it and those one more shared edge away, whose discs
             // meet its disc (the diagonal ones). Never a patch that is merely near: two patches on
             // the two sides of a thin wall or of a contact line are near and are not neighbours.
             // With `dark` (by patch: 1 where no light can ever arrive, see fix_support) a support
             // holds only patches of its own kind, and never reaches through a patch of the other
-            // kind: light is discontinuous at the border of what can be lit and what cannot.
+            // kind: light is discontinuous at the border of what can be lit and what cannot. And a lit patch's
+            // support holds only the patches joined to it by OPEN surface within the reach: two patches (one hop or
+            // two hops of the shared edges) are in each other's support when their supports meet along the shortest
+            // path over open surface between their centroids (a straight segment where it is open, around a covered
+            // part's corners where it is not: through a slit's opening within the reach it is in, around a wall
+            // beyond it is out). `covered` is empty where nothing is covered.
             void build_support_of(std::vector<Patch>& patches, const std::vector<std::vector<int>>& adjacent,
-                                  const std::vector<char>* dark) {
+                                  const std::vector<char>* dark, const CoveredParts* covered) {
                 const auto kind = [&](int q) { return dark != nullptr && (*dark)[static_cast<std::size_t>(q)] != 0; };
                 for (std::size_t q = 0; q < patches.size(); ++q) {
                     Patch& p = patches[q];
@@ -162,7 +422,29 @@ namespace bolt {
                     std::sort(reach.begin(), reach.end());
                     reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
                     for (const int r : reach) {
-                        if (r != static_cast<int>(q) && supports_meet(patches[static_cast<std::size_t>(r)], p)) {
+                        const Patch& other = patches[static_cast<std::size_t>(r)];
+                        if (r == static_cast<int>(q)) {
+                            continue;
+                        }
+                        if (mine || p.face < 0 || p.face != other.face ||
+                            !through_covered(covered, p.face, p.centroid, other.centroid)) {
+                            if (supports_meet(other, p)) {
+                                p.neighbours.push_back(r);
+                            }
+                            continue;
+                        }
+                        // The straight line between the centroids crosses a covered part: the supports meet over the
+                        // path around it when that path is shorter than the extents of the two supports along the
+                        // joining line (the same sum the straight test uses).
+                        const Vec3 d = other.centroid - p.centroid;
+                        const Real distance = length(d);
+                        if (!(distance > 0.0)) {
+                            continue;
+                        }
+                        const Vec3 u = (1.0 / distance) * d;
+                        const Real reach_sum = support_along(other, u) + support_along(p, u);
+                        const auto euclid = [](Vec3 v) { return length(v); };
+                        if (open_length(covered, p.face, p.centroid, other.centroid, euclid, reach_sum) < reach_sum) {
                             p.neighbours.push_back(r);
                         }
                     }
@@ -698,7 +980,7 @@ namespace bolt {
                     p.half = half;
                     p.radius = 2.0 * std::max(half.x, half.y);
                 }
-                build_support_of(S.patches, S.adjacent, nullptr);
+                build_support_of(S.patches, S.adjacent, nullptr, nullptr);
                 // The support of the light rows: by the same edges, but only within one part of the faces'
                 // entry pieces.
                 {
@@ -1434,7 +1716,25 @@ namespace bolt {
                 }
                 dark[q] = all ? 1 : 0;
             }
-            build_support_of(patches_, shape_->adjacent, &dark);
+            // The covered parts of the faces: the fragments of the dark patches that lie in a face.
+            CoveredParts covered(geometry_->faces.size());
+            for (std::size_t q = 0; q < patches_.size(); ++q) {
+                if (!dark[q] || patches_[q].face < 0) {
+                    continue;
+                }
+                for (const int fi : patches_[q].fragments) {
+                    CoveredPart part;
+                    part.poly = shape_->fragments[static_cast<std::size_t>(fi)].poly;
+                    part.lo = part.hi = part.poly[0];
+                    for (const Vec3& v : part.poly) {
+                        part.lo = {std::min(part.lo.x, v.x), std::min(part.lo.y, v.y), std::min(part.lo.z, v.z)};
+                        part.hi = {std::max(part.hi.x, v.x), std::max(part.hi.y, v.y), std::max(part.hi.z, v.z)};
+                    }
+                    part.tol = numerics().component_edge * poly_extent(part.poly);
+                    covered[static_cast<std::size_t>(patches_[q].face)].push_back(std::move(part));
+                }
+            }
+            build_support_of(patches_, shape_->adjacent, &dark, &covered);
             dark_ = std::move(dark);
         }
 
@@ -1462,8 +1762,16 @@ namespace bolt {
 
         void PatchSet::reconstruction(int p, Vec3 point, std::vector<std::pair<int, Real>>* out) const {
             out->clear();
+            const Patch& mine = patches_[static_cast<std::size_t>(p)];
+            if (!mine.box) {
+                // A surface patch is read by itself alone (see the header): the weight of no other patch is
+                // nonzero, so no light moves from one patch to another.
+                out->push_back({p, 1.0});
+                return;
+            }
+            // A medium box keeps the blend of its neighbours' boxes (a point of the volume, no covered part).
             Real total = 0.0;
-            for (const int r : patches_[static_cast<std::size_t>(p)].neighbours) {
+            for (const int r : mine.neighbours) {
                 const Patch& q = patches_[static_cast<std::size_t>(r)];
                 const Real x = support_norm2(q, point);
                 if (x < 1.0) {
@@ -1532,41 +1840,64 @@ namespace bolt {
                     offsets.push_back({dot(d, P.frame.t1), dot(d, P.frame.t2)});
                 }
                 const std::vector<std::array<Real, 2>> coefficient = fit_coefficients(offsets);
-                Colour g[2] = {Colour{}, Colour{}};
-                const Real own_here[3] = {own.x, own.y, own.z};
-                Real lowest[3] = {own.x, own.y, own.z}, highest[3] = {own.x, own.y, own.z};
-                for (std::size_t k = 0; k < ids.size(); ++k) {
-                    const Colour value =
-                        arrival[static_cast<std::size_t>(arriving_first_[static_cast<std::size_t>(ids[k])])];
-                    const Colour de = value - own;
-                    g[0] = g[0] + coefficient[k][0] * de;
-                    g[1] = g[1] + coefficient[k][1] * de;
-                    // (a patch with neighbours on one side only along an axis has the one-sided
-                    // extrapolated range: the neighbour's value and its mirror about the patch)
-                    const bool mirror = one_sided(offsets[k], offsets);
-                    const Real v[3] = {value.x, value.y, value.z};
-                    for (int c = 0; c < 3; ++c) {
-                        widen_range(own_here[c], v[c], mirror, &lowest[c], &highest[c]);
+                // The unconstrained fit g0 of each channel, then the constrained slope (see constrained_slope: the
+                // range of the stencil's means, no negative radiance on the patch), each channel its own.
+                Real a00 = 0.0, a01 = 0.0, a11 = 0.0;
+                for (const auto& o : offsets) {
+                    a00 += o[0] * o[0];
+                    a01 += o[0] * o[1];
+                    a11 += o[1] * o[1];
+                }
+                const Real trace = a00 + a11, determinant = a00 * a11 - a01 * a01;
+                const Real discriminant = std::sqrt(std::max<Real>(0.0, 0.25 * trace * trace - determinant));
+                const Real l1 = 0.5 * trace + discriminant, l2 = 0.5 * trace - discriminant;
+                if (!(l1 > 0.0)) {
+                    continue;  // no neighbour: no slope
+                }
+                const bool full_rank = l2 > SLOPE_EIGENVALUE_FLOOR * l1;
+                const Vec2 axis = principal_axis(a00, a01, a11, l1);
+                std::vector<std::array<Real, 2>> vertex;
+                // the largest coordinate of the points the offsets are made of (the rounding of the offsets)
+                Real scale = std::max({std::abs(P.centroid.x), std::abs(P.centroid.y), std::abs(P.centroid.z)});
+                for (const int r : ids) {
+                    const Vec3 c = patches_[static_cast<std::size_t>(r)].centroid;
+                    scale = std::max({scale, std::abs(c.x), std::abs(c.y), std::abs(c.z)});
+                }
+                for (const int fi : P.fragments) {
+                    for (const Vec3& v : shape_->fragments[static_cast<std::size_t>(fi)].poly) {
+                        scale = std::max({scale, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+                        vertex.push_back({dot(v - P.centroid, P.frame.t1), dot(v - P.centroid, P.frame.t2)});
                     }
                 }
-                // The limiter (core/slope_limit.hpp): ONE scale for the three channels (a limiter a
-                // channel would change the colour); the linear light u_r + g . (x - c_r) over the
-                // patch (the farther side of its fragments about the centroid, `half`) stays within
-                // the range of the values of the patch and of the neighbours the slope is taken from,
-                // so a jump of the light, a shadow's edge, has no slope: it is the lines' work. (The
-                // disc the weights reach is farther than the patch, and a limiter by it cuts a slope
-                // across a step to nothing and leaves the scallops of a corner; the patch's own size
-                // is the element's.)
-                const Real own_v[3] = {own.x, own.y, own.z};
-                Real scale = 1.0;
+                Real gx[3], gy[3];
+                const Real o[3] = {own.x, own.y, own.z};
                 for (int c = 0; c < 3; ++c) {
-                    const Real gx = c == 0 ? g[0].x : c == 1 ? g[0].y : g[0].z;
-                    const Real gy = c == 0 ? g[1].x : c == 1 ? g[1].y : g[1].z;
-                    const Real spread = std::abs(gx) * P.half.x + std::abs(gy) * P.half.y;
-                    scale = std::min(scale, monotone_scale(own_v[c], lowest[c], highest[c], spread));
+                    std::array<Real, 2> g0 = {0.0, 0.0};
+                    Real lowest = o[c], highest = o[c];
+                    std::vector<Real> value(ids.size());
+                    for (std::size_t k = 0; k < ids.size(); ++k) {
+                        const Colour w =
+                            arrival[static_cast<std::size_t>(arriving_first_[static_cast<std::size_t>(ids[k])])];
+                        value[k] = c == 0 ? w.x : c == 1 ? w.y : w.z;
+                        g0[0] += coefficient[k][0] * (value[k] - o[c]);
+                        g0[1] += coefficient[k][1] * (value[k] - o[c]);
+                        lowest = std::min(lowest, value[k]);
+                        highest = std::max(highest, value[k]);
+                    }
+                    std::vector<std::array<Real, 3>> planes;
+                    for (std::size_t k = 0; k < ids.size(); ++k) {
+                        planes.push_back({offsets[k][0], offsets[k][1], highest - o[c]});
+                        planes.push_back({-offsets[k][0], -offsets[k][1], o[c] - lowest});
+                    }
+                    for (const auto& v : vertex) {
+                        planes.push_back({-v[0], -v[1], std::max<Real>(o[c], 0.0)});
+                    }
+                    const std::array<Real, 2> g = constrained_slope(g0, a00, a01, a11, full_rank, axis, scale, planes);
+                    gx[c] = g[0];
+                    gy[c] = g[1];
                 }
-                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = scale * g[0];
-                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p] + 1)] = scale * g[1];
+                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = Colour{gx[0], gx[1], gx[2]};
+                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p] + 1)] = Colour{gy[0], gy[1], gy[2]};
             }
         }
 
