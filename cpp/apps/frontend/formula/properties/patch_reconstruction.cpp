@@ -418,6 +418,10 @@ namespace {
         Random rng;
         long patches = 0, cells = 0;
         Real worst_conservation = 0.0, worst_constant = 0.0;
+        struct Conservation {
+            long patches = 0;
+            Real worst_ratio = 0.0, worst_bound_units = 0.0;
+        } conservation[4];
         ByClass classes[4] = {
             {"full rank, two-sided"}, {"full rank, one-sided"}, {"rank-deficient (along the line)"}, {"no neighbour"}};
         for (std::size_t c = 0; c < scene->regions.size(); ++c) {
@@ -458,6 +462,55 @@ namespace {
                 }
                 return v;
             };
+            // the class of a patch's stencil: the neighbours its slope reads, in its frame (0 full rank two-sided,
+            // 1 full rank one-sided, 2 rank-deficient with the line's direction, 3 none)
+            const auto classify = [&](int q, Offset* axis_out) {
+                const detail::Patch& P = set.patch(q);
+                std::vector<Offset> offsets;
+                for (const int r : P.neighbours) {
+                    const detail::Patch& Q = set.patch(r);
+                    if (r == q || Q.box || !Q.uniform) {
+                        continue;
+                    }
+                    const Vec3 d = Q.centroid - P.centroid;
+                    offsets.push_back({dot(d, P.frame.t1), dot(d, P.frame.t2)});
+                }
+                int cls;
+                *axis_out = {0, 0};
+                if (offsets.empty()) {
+                    cls = 3;
+                } else {
+                    Real a00 = 0, a01 = 0, a11 = 0;
+                    for (const Offset& d : offsets) {
+                        a00 += d[0] * d[0];
+                        a01 += d[0] * d[1];
+                        a11 += d[1] * d[1];
+                    }
+                    const Real trace = a00 + a11, det = a00 * a11 - a01 * a01;
+                    const Real l1 = 0.5 * trace + std::sqrt(std::max<Real>(0.0, 0.25 * trace * trace - det));
+                    const Real l2 = det / l1;
+                    if (l2 > formula_constants::SLOPE_EIGENVALUE_FLOOR * l1) {
+                        // one-sided: the neighbours in an open half-plane (the largest gap between their
+                        // directions above a half turn)
+                        std::vector<Real> angle;
+                        for (const Offset& d : offsets) {
+                            angle.push_back(std::atan2(d[1], d[0]));
+                        }
+                        std::sort(angle.begin(), angle.end());
+                        Real gap = 2 * PI - (angle.back() - angle.front());
+                        for (std::size_t k = 1; k < angle.size(); ++k) {
+                            gap = std::max(gap, angle[k] - angle[k - 1]);
+                        }
+                        cls = gap > PI + 1e-9 ? 1 : 0;
+                    } else {
+                        cls = 2;
+                        const Offset& d = offsets.front();
+                        const Real len = std::hypot(d[0], d[1]);
+                        *axis_out = {d[0] / len, d[1] / len};
+                    }
+                }
+                return cls;
+            };
             // conservation, for a random mean on every patch
             {
                 std::vector<Colour> arrival(static_cast<std::size_t>(arriving), Colour{}), slopes;
@@ -477,9 +530,13 @@ namespace {
                     }
                     const Real own_mean = arrival[static_cast<std::size_t>(set.arriving_first(q))].x;
                     const Real error = std::abs(integral / area - own_mean);
-                    worst_conservation =
-                        std::max(worst_conservation,
-                                 error / ((static_cast<Real>(quad.point.size()) + 8) * EPS * magnitude / area));
+                    const Real bound = (static_cast<Real>(quad.point.size()) + 8) * EPS * magnitude / area;
+                    worst_conservation = std::max(worst_conservation, error / bound);
+                    Offset unused;
+                    Conservation& K = conservation[classify(q, &unused)];
+                    ++K.patches;
+                    K.worst_ratio = std::max(K.worst_ratio, error / own_mean);
+                    K.worst_bound_units = std::max(K.worst_bound_units, error / bound);
                     ++patches;
                 }
             }
@@ -521,50 +578,8 @@ namespace {
                 set.arrival_slopes(arrival, &slopes);
                 for (const int q : uniform) {
                     const detail::Patch& P = set.patch(q);
-                    // the class of the stencil: the neighbours the slope reads, in the patch's frame
-                    std::vector<Offset> offsets;
-                    for (const int r : P.neighbours) {
-                        const detail::Patch& Q = set.patch(r);
-                        if (r == q || Q.box || !Q.uniform) {
-                            continue;
-                        }
-                        const Vec3 d = Q.centroid - P.centroid;
-                        offsets.push_back({dot(d, P.frame.t1), dot(d, P.frame.t2)});
-                    }
-                    int cls;
                     Offset axis = {0, 0};
-                    if (offsets.empty()) {
-                        cls = 3;
-                    } else {
-                        Real a00 = 0, a01 = 0, a11 = 0;
-                        for (const Offset& d : offsets) {
-                            a00 += d[0] * d[0];
-                            a01 += d[0] * d[1];
-                            a11 += d[1] * d[1];
-                        }
-                        const Real trace = a00 + a11, det = a00 * a11 - a01 * a01;
-                        const Real l1 = 0.5 * trace + std::sqrt(std::max<Real>(0.0, 0.25 * trace * trace - det));
-                        const Real l2 = det / l1;
-                        if (l2 > formula_constants::SLOPE_EIGENVALUE_FLOOR * l1) {
-                            // one-sided: the neighbours in an open half-plane (the largest gap between their
-                            // directions above a half turn)
-                            std::vector<Real> angle;
-                            for (const Offset& d : offsets) {
-                                angle.push_back(std::atan2(d[1], d[0]));
-                            }
-                            std::sort(angle.begin(), angle.end());
-                            Real gap = 2 * PI - (angle.back() - angle.front());
-                            for (std::size_t k = 1; k < angle.size(); ++k) {
-                                gap = std::max(gap, angle[k] - angle[k - 1]);
-                            }
-                            cls = gap > PI + 1e-9 ? 1 : 0;
-                        } else {
-                            cls = 2;
-                            const Offset& d = offsets.front();
-                            const Real len = std::hypot(d[0], d[1]);
-                            axis = {d[0] / len, d[1] / len};
-                        }
-                    }
+                    const int cls = classify(q, &axis);
                     ++classes[cls].patches;
                     if (cls == 3) {
                         continue;
@@ -587,11 +602,19 @@ namespace {
         }
         const std::string condition = "the cells of the scene '" + name + "' (" + num(double(cells)) + " cells, " +
                                       num(double(patches)) + " uniform surface patches), no patch dark";
-        identity("conservation: the integral of the reconstruction over every patch is its mean times its area",
-                 condition,
-                 "worst over the patches, in units of the summation's rounding (n + 8) eps sum|R| / A: " +
-                     sci(worst_conservation),
-                 "1 or below", worst_conservation, 1.0);
+        for (int k = 0; k < 4; ++k) {
+            const Conservation& K = conservation[k];
+            if (K.patches == 0) {
+                continue;
+            }
+            identity(
+                std::string("conservation by class (") + classes[k].name +
+                    "): the integral of the reconstruction over a patch is its mean times its area",
+                condition + ", " + num(double(K.patches)) + " patches of the class, a random mean on each",
+                "worst |ratio - 1| " + sci(K.worst_ratio) +
+                    "; in units of the summation's rounding bound (n + 8) eps sum|R| / A: " + sci(K.worst_bound_units),
+                "ratio 1 within the bound", K.worst_bound_units, 1.0);
+        }
         identity("a constant field is reproduced exactly", condition,
                  "largest |R - 3.25| over every patch's quadrature points " + sci(worst_constant), "0", worst_constant,
                  0.0);
