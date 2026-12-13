@@ -1333,17 +1333,38 @@ namespace bolt {
         // Subtract the union of opaque shadows from the emitter bin (furnace.md).
         bool lit_pieces(const std::array<Vec3, 3>& bin, Vec3 x, const std::vector<std::array<Vec3, 3>>& support,
                         std::size_t budget, std::vector<LitPolygon>& pieces, ReadStats* stats) {
+            // Publish only a complete subtraction. A rejected attempt must not
+            // leave fragments for a later moment or uncertain-area split.
+            pieces.clear();
             if (support.size() > budget) {
                 return false;
             }
-            pieces.emplace_back(bin.begin(), bin.end());
+            // One triangular input per face sample across *all* piece visits.
+            // Each input visits at most four planes, each adding at most one vertex.
+            std::size_t vertices = 3 * budget;
+            Vec3 lo = x, hi = x;
+            for (Vec3 p : bin) {
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+            std::vector<LitPolygon> live;
+            live.emplace_back(bin.begin(), bin.end());
             const Real round = numerics().gather_in_face;
             for (const auto& t : support) {
-                if (pieces.empty()) {
+                if (live.empty()) {
                     break;
                 }
                 if (stats != nullptr) {
                     ++stats->support_triangles;
+                }
+                // Every possible connection lies in conv(x, bin). A strict
+                // coordinate gap needs no plane arithmetic, even at grazing angles.
+                const auto gap = [&](int j) {
+                    return (t[0][j] < lo[j] && t[1][j] < lo[j] && t[2][j] < lo[j]) ||
+                           (t[0][j] > hi[j] && t[1][j] > hi[j] && t[2][j] > hi[j]);
+                };
+                if (gap(0) || gap(1) || gap(2)) {
+                    continue;
                 }
                 const Vec3 n = cross(t[1] - t[0], t[2] - t[0]);
                 const Real h = dot(n, t[0] - x);
@@ -1366,7 +1387,26 @@ namespace bolt {
                     continue;
                 }
                 std::vector<LitPolygon> remaining;
-                for (auto& piece : pieces) {
+                for (auto& piece : live) {
+                    if (piece.size() > vertices) {
+                        return false;
+                    }
+                    vertices -= piece.size();
+                    // A later cone plane can exclude this entire convex piece.
+                    // Check before splitting it at an earlier, irrelevant plane.
+                    bool apart = false;
+                    for (int i = 1; i < 4 && !apart; ++i) {
+                        apart = std::all_of(piece.begin(), piece.end(), [&](Vec3 p) {
+                            return dot(p - x, planes[i]) < 0;
+                        });
+                    }
+                    if (apart) {
+                        remaining.push_back(std::move(piece));
+                        if (remaining.size() > budget) {
+                            return false;
+                        }
+                        continue;
+                    }
                     for (int i = 0; i < 4 && piece.size() >= 3; ++i) {
                         const Vec3 origin = i == 0 ? t[0] : x;
                         const int count = static_cast<int>(piece.size());
@@ -1401,8 +1441,9 @@ namespace bolt {
                         piece.swap(inside);
                     }
                 }
-                pieces.swap(remaining);
+                live.swap(remaining);
             }
+            pieces.swap(live);
             return true;
         }
 
