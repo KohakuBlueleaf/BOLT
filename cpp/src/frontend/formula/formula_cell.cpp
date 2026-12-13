@@ -813,6 +813,12 @@ namespace bolt {
         if (medium != nullptr && medium->extinction > 0.0) {
             cell.source.toward_complete = false;
         }
+        // The base kind's lower bound of `toward`'s density (`Source::toward_density_lower`) is given with its
+        // certificate only: this cell's `toward` is the base's, so the bound stays exactly where the certificate
+        // stays.
+        if (!cell.source.toward_complete) {
+            cell.source.toward_density_lower = nullptr;
+        }
         // The cell's finished ray part (set at the end): the account of the certificates asks its answers and
         // densities.
         const auto final_rays = std::make_shared<RayPart>();
@@ -1491,6 +1497,9 @@ namespace bolt {
         // The base kind's own `line_kernel` answers the base's slots, which are not this cell's public slots (its are
         // numbered by its lattice): the cell never keeps the inherited one, it has its own or none.
         cell.rays.line_kernel = nullptr;
+        // Likewise the base's bound of a slot's density (`line_density_bound`) is by the base's own slot numbers: the
+        // cell never keeps the inherited one (it gives its own through `lobe_bound_of` or none).
+        cell.rays.line_density_bound = nullptr;
         if (lobe_kernel) {
             cell.rays.line_kernel = [base, l_u, lobe_kernel](const Handle& h, int i,
                                                              const Toward& to) -> std::optional<KernelValue> {
