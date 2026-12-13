@@ -2615,7 +2615,10 @@ shift. For the growing family `a=g+1`, no fixed nonzero integer frequency `(u,v)
 large `g`; each fixed nonconstant Fourier mode eventually integrates to zero. This concerns the sample square, not
 convergence of the solved field. Each draw still calls the event's own law and has share `1/N`. No neighbouring
 radiance or visibility is reused. This requires expansion (`push >= 1`); `gk`, `gform` and patch `nodes` are raster
-controls, not rank settings. The default remains `raster` to keep prior runs comparable.
+controls, not rank settings. The CLI defaults for expanded lookup reads are `gather=rank g=8 reps=1`.
+Explicit settings take precedence. With no `gather`, giving any of `gk`, `gr`, `gm`, `gform`, `gdetect` or `nodes`
+selects the legacy raster path. For old runs specify `gather=raster reps=4`; `push=0`, `read=lines` and explicit
+`gather=lines` keep their previous defaults. This changes no library defaults or solved-field equations.
 
 Use `g=16` for a higher quality still with rare reflected lamp hits. With `reps>1` each shifted gather is repeated even
 if its first draws all have zero weight. Repetitions can resample direct lighting too; `g=8 reps=4` is therefore not

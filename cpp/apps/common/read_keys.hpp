@@ -225,7 +225,26 @@ namespace bolt::setup {
         const auto read = given.find("read");
         ReadKeys k;
         k.keys = given;
-        k.table = key_table(!(read != given.end() && read->second == "lines"));
+        const bool lookup = read == given.end() || read->second == "lookup";
+        k.table = key_table(lookup);
+        // Resolve defaults on the complete setting, not on the shared frame.
+        // Legacy raster-specific controls still select that gather implicitly.
+        if (lookup && k.key("push") > 0) {
+            const bool raster_keys = k.given("gk") || k.given("gr") || k.given("gm") || k.given("gform") ||
+                                     k.given("gdetect") || k.given("nodes");
+            const bool rank = k.given("gather") ? k.word("gather") == "rank" : !raster_keys;
+            if (rank) {
+                for (auto& item : k.table) {
+                    if (item.name == "gather") {
+                        item.value = "rank";
+                    } else if (item.name == "g") {
+                        item.value = "8";
+                    } else if (item.name == "reps") {
+                        item.value = "1";
+                    }
+                }
+            }
+        }
         return k;
     }
 
