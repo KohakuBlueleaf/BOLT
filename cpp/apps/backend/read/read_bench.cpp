@@ -146,6 +146,8 @@ namespace {
         m.mean = pic.mean;
         ReadCost cost;
         cost.stats = pic.stats;
+        // Include every executed repetition, but only one camera raster and gather build.
+        cost.stats.add(pic.repeated_stats);
         cost.built = reader.gather_stats();
         cost.primary_lines = pic.lines;
         cost.pixels = static_cast<long>(width) * height;
