@@ -81,9 +81,9 @@ Each of these is a refusal the code makes where it is met.
 - **Single precision.** `--dtype=fp32` with the written defaults refuses `room` at the ownership check ("triangles 11 and
   14 lie in one plane, face the same way and overlap": the thresholds of a type are one written default each); with the
   example numerics file (`../configs/numerics_fp32.txt`) the seven scenes tried render (tag main-664, 240 x 135: `room` in
-  4 s, `cell_instances` in 182 s). `room`, `toy_uniform` and `blog_mirror` agree with double precision in the mean;
-  `cell_turned` and `cell_instances` are 4 % darker and `blog_bleed` 2 % darker than in double precision. The cause is not
-  located.
+  4 s, `cell_instances` in 182 s). At the same size the mean agrees with double precision within 0.4 % in the scenes
+  compared (`cell_turned` -0.2 %, `cell_instances` -0.3 %), except `blog_bleed`, 2 % darker than in double precision; the
+  cause is not located.
 - **Reproducibility.** The programs are not bit-reproducible from run to run: parallel sums are added in the threads'
   order, so two runs of one program differ by about 1e-16 relative in a picture (the mean of `room` at 96 x 54 differs in
   its last digits). A comparison is within that, never bit for bit.
