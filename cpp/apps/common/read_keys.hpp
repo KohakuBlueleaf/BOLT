@@ -58,7 +58,7 @@ namespace bolt::setup {
             {"push", 'i', lookup_read ? text_of(reader.push) : "0",
              "the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event)"},
             {"gather", 'w', "raster",
-             "raster | lines (this default, raster, is the programs' own; ReadOptions' own is lines, the reference): how the expanded read takes a camera event's field part (raster: the frame's fixed lattice of directions, one layered parallel raster a direction; lines: a lattice of lines carried to their next event, the reference)"},
+             "raster | lines | rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines)"},
             {"gform", 'w', gather_form_name(reader.gather_form),
              "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0)"},
             {"gdetect", 'w', reader.gather_detect == GatherDetect::VALUE ? "value" : "map", "map | value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum)"},
@@ -269,8 +269,12 @@ namespace bolt::setup {
         }
         const std::string read = rk.word("read"), arrival = rk.word("arrival"), cammap = rk.word("cammap"),
                           share = rk.word("share"), gather = rk.word("gather");
-        if (gather != "raster" && gather != "lines") {
-            std::fprintf(err, "gather is raster or lines\n");
+        if (gather != "raster" && gather != "lines" && gather != "rank") {
+            std::fprintf(err, "gather is raster, lines or rank\n");
+            return false;
+        }
+        if (gather == "rank" && rk.key("push") == 0) {
+            std::fprintf(err, "gather=rank requires push >= 1\n");
             return false;
         }
         if (rk.key("nodes") < 0 || rk.key("nodes") == 1) {

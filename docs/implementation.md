@@ -2604,6 +2604,21 @@ its density, taken by lines); the segments of the wide part are zero by construc
 **The reference realisation** (`gather=lines`): at the camera's integrating event a `g x g` lattice of the event's own field-law
 draws, each followed by the carrier to its next event, where the row is read (look-up).
 
+**Shifted rank-one gather** (`read=lookup push=1 gather=rank g=8 lat=1 reps=1`). Like `lines`, but use `N=g^2` points
+in the cell's own sample square. Point `j` is `((j+1/2)/N, ((j*a mod N)+1/2)/N)` plus a common keyed shift, modulo one.
+The stride `a` is 3 for `g=2,4`, 27 for `g=8,16` and `g+1` otherwise. Each projection visits every stratum before the
+shift. For the growing family `a=g+1`, no fixed nonzero integer frequency `(u,v)` satisfies `u+a*v=0 mod N` for all
+large `g`; each fixed nonconstant Fourier mode eventually integrates to zero. This concerns the sample square, not
+convergence of the solved field. Each draw still calls the event's own law and has share `1/N`. No neighbouring
+radiance or visibility is reused. This requires expansion (`push >= 1`); `gk`, `gform` and patch `nodes` are raster
+controls, not rank settings. The default remains `raster` to keep prior runs comparable.
+
+Use `g=16` for a higher quality still with rare reflected lamp hits. With `reps>1` each shifted gather is repeated even
+if its first draws all have zero weight. Repetitions can resample direct lighting too; `g=8 reps=4` is therefore not
+the same work or the same point set as `g=16 reps=1`. The reported standard error concerns repetitions only, not
+bias or field discretisation; one repetition gives no estimate. Count real carried lines including fallback and
+repeated work, not just lattice positions. Bright outliers can remain; this is not a denoiser.
+
 **D. The gather at nodes on the visible patches** (`nodes=M`, `ReadOptions::nodes`; 0, the default, keeps every pixel's own
 point): a PATCH is a connected set of at least two coplanar lent triangles of one cell with one orientation (joined across the
 edges they share; `Reader::build_patches`), with its own frame (origin, two unit axes in its plane, the normal) and the rectangle

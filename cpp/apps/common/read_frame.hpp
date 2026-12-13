@@ -301,7 +301,9 @@ namespace bolt::setup {
         options.g = static_cast<int>(rk.key("g"));
         options.g_direct = static_cast<int>(rk.key("gd"));
         options.push = static_cast<int>(rk.key("push"));
-        options.gather = rk.word("gather") == "raster" ? GatherMode::RASTER : GatherMode::LINES;
+        options.gather = rk.word("gather") == "raster" ? GatherMode::RASTER
+                         : rk.word("gather") == "rank" ? GatherMode::RANK
+                                                       : GatherMode::LINES;
         options.gather_k = static_cast<int>(rk.key("gk"));
         const std::string gform = rk.word("gform");
         options.gather_form = gform == "share"    ? GatherForm::SHARE

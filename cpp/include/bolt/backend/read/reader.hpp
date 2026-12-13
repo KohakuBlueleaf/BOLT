@@ -56,7 +56,9 @@ namespace bolt {
     // by the cell's own lines (the reference realisation: a lattice of draws, each carried to its
     // next event) or by the frame's fixed lattice of directions and one layered parallel raster
     // a direction (gather.hpp).
-    enum class GatherMode { LINES, RASTER };
+    // RANK uses the same cell callbacks and packet paths as LINES, with a shifted rank-one
+    // lattice in the cell's sample square. No radiance or visibility is shared across events.
+    enum class GatherMode { LINES, RASTER, RANK };
 
     // The form of the gather's sum over the direction nodes (implementation 7.1.1), each a value of the key
     // `gform`, tested separately: POINT a node stands for the value along its centre (the form of the first

@@ -47,6 +47,18 @@ namespace bolt {
             return x - std::floor(x);
         }
 
+        // At the common budgets use good short-dual rules. Otherwise g+1 is coprime
+        // to g^2 and avoids every fixed nonzero dual frequency as g grows.
+        int rank_stride(int g) {
+            switch (g) {
+                case 2: return 3;
+                case 4: return 3;
+                case 8: return 27;
+                case 16: return 27;
+                default: return g + 1;
+            }
+        }
+
         class Discard : public Receiver {
         public:
             void add(const Unknown&, Colour) override {}
@@ -222,6 +234,9 @@ namespace bolt {
             throw std::invalid_argument(
                 "read: g, g_direct, max_events and max_steps are counts of 1 or more (the last two are the scene's: "
                 "the cut of its largest albedo, not a default of the reader)");
+        }
+        if (options.gather == GatherMode::RANK && options.g > std::numeric_limits<int>::max() / options.g) {
+            throw std::invalid_argument("read: the rank lattice needs g squared to fit in int");
         }
         const AssembledScene& scene = *in_.scene;
         if (scene.cell_entries.size() != static_cast<std::size_t>(carrier.count())) {
@@ -1072,11 +1087,25 @@ namespace bolt {
             // by a keyed offset, each carried on as a line that may read.
             const int g = options_.g;
             const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
+            const bool rank = options_.gather == GatherMode::RANK && pushing && !bare && !r.fragment;
+            const int stride = rank ? rank_stride(g) : 0;
+            // Both lattices use a random shift, including a raster fallback. Decide before
+            // discarding zero weights: a different repetition may reach a nonzero direction.
+            if (r.lookup && !bare && !r.fragment && r.tally != nullptr) {
+                r.tally->random = true;
+            }
             std::vector<Packet> lines;
             lines.reserve(static_cast<std::size_t>(g) * static_cast<std::size_t>(g));
             for (int b = 0; b < g; ++b) {
                 for (int aa = 0; aa < g; ++aa) {
-                    const Vec2 u{shifted(aa, g, ou), shifted(b, g, ov)};
+                    Vec2 u;
+                    if (rank) {
+                        const int count = g * g, j = aa + g * b;
+                        const int k = static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
+                        u = {shifted(j, count, ou), shifted(k, count, ov)};
+                    } else {
+                        u = {shifted(aa, g, ou), shifted(b, g, ov)};
+                    }
                     const LineDraw d = c.rays.line(a.handle, n, u);
                     Packet child = p;
                     child.at = Packet::At::LEAVE;

@@ -196,19 +196,22 @@ namespace bolt {
                     }
                 }
                 const Real inv = 1.0 / static_cast<Real>(sub);
-                Colour mean{}, mean2{};
+                // Centred second moment. A shifted rule can return identical light on
+                // every repetition; avoid subtracting two large, nearly equal moments.
+                Colour mean{}, m2{};
+                int count = 0;
                 for (const Colour& c : by_rep) {
                     const Colour v = inv * c;
-                    mean = mean + v;
-                    mean2 = mean2 + v * v;
+                    const Colour step = v - mean;
+                    ++count;
+                    mean = mean + (Real(1) / count) * step;
+                    m2 = m2 + step * (v - mean);
                 }
-                mean = (1.0 / static_cast<Real>(reps)) * mean;
                 for (int ch = 0; ch < 3; ++ch) {
                     const std::size_t k = static_cast<std::size_t>(3 * p + ch);
                     Real se = 0.0;
                     if (random && reps > 1) {
-                        const Real var = std::max<Real>(
-                            0.0, (mean2[ch] - reps * mean[ch] * mean[ch]) / (reps - 1));
+                        const Real var = std::max<Real>(0.0, m2[ch] / (reps - 1));
                         se = std::sqrt(var / reps);
                     }
                     out.mean[k] = mean[ch];
