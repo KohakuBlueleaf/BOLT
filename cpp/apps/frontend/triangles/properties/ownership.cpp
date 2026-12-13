@@ -27,7 +27,7 @@ static int program_main(int argc, char** argv) {
                                       "open_sky", "sphere_tight", "prism",      "ramp",         "grid_2",
                                       "grid_4",   "grid_8",       "glint_ball", "mirror_patch", "colour_balls_wall"};
     // The complex scenes (a million triangles and more: seconds each, minutes together) are run
-    // by name: `check_ownership reading_room arcade workshop blog_contract_room`.
+    // by name: `ownership reading_room arcade workshop blog_contract_room`.
     const std::vector<std::string> by_name = {"reading_room", "arcade", "workshop", "blog_contract_room"};
     for (const std::string& kit : kit_scene_names()) {
         if (std::find(by_name.begin(), by_name.end(), kit) == by_name.end()) {

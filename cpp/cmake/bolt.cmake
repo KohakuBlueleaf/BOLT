@@ -26,7 +26,7 @@ function(bolt_module path)
 endfunction()
 
 # A check is one program (checks/<PATH>/<name>.cpp, executable check_<name>, test <name>)
-# that returns 0 when its identity holds. checks/ is on its include path (common/...).
+# that returns 0 when its identity holds (an implementation check: the material laws, registered in CTest).
 function(bolt_check path name)
     add_executable(check_${name} checks/${path}/${name}.cpp)
     bolt_suffixed(deps fp64 ${ARGN})
