@@ -20,8 +20,9 @@ namespace bolt {
     // segment (from the event to the target, in its own frame, with the face and the
     // face coordinates where the segment leaves THAT cell; the event's own cell gets
     // `leaving` as the kernel gave it) and uses the part inside it, so that a surface
-    // in the face it enters by is crossed and not merely started on. The segment ends
-    // on the target cell's boundary: that cell is not asked. `key` picks among the
+    // in the face it enters by is crossed and not merely started on. A target on
+    // the entry boundary has no final chord. For a target strictly inside a cell,
+    // that cell sees the full segment with no exit face. `key` picks among the
     // cells that hold a point on an edge (Carrier::across).
     Colour segment_transmittance(const Carrier& carrier, int e, const LineSegment& leaving, Vec3 target,
                                  int target_cell, std::uint64_t key);

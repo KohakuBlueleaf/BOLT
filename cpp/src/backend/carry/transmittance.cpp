@@ -46,10 +46,17 @@ namespace bolt {
                 x = {h.cell, h.face, h.st};
                 pos = h.point;
             }
+            const UnifiedCell& C = carrier.cell(x.cell);
             if (x.cell == target_cell) {
+                // A face light ends at entry. A target strictly inside the region still
+                // has a final chord: transmit the whole segment, without an exit face.
+                if (carrier.inside(target) == target_cell) {
+                    const LineSegment last{
+                        C.placement.to_local(start), C.placement.to_local_direction(dir), full, -1, {}};
+                    return T * transmit(C, last);
+                }
                 return T;
             }
-            const UnifiedCell& C = carrier.cell(x.cell);
             const Vec3 o = C.placement.to_local(pos);
             const Vec3 d = C.placement.to_local_direction(dir);
             RayExit ex;
