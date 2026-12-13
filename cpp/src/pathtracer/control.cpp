@@ -497,7 +497,7 @@ namespace bolt {
     }
 
     PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, const Resume& start, Real depth, Real branch, int target,
-                                       Real carried) const {
+                                       Real carried, int target_piece) const {
         Resume from = start;
         Passage pass;
         // Inside a body (13.2), and the number of branches drawn on this passage.
@@ -576,7 +576,9 @@ namespace bolt {
             if (a < 1.0) {
                 bool passes;
                 if (shadow) {
-                    passes = !(plane_[static_cast<std::size_t>(i)] == target && !back);
+                    // The line ends at the emitter's plane, met from the front, or from behind when it is the
+                    // two-sided emitter itself (section 7: a two-sided emitter is seen from both sides).
+                    passes = !(plane_[static_cast<std::size_t>(i)] == target && (!back || i == target_piece));
                     if (passes) {
                         pass.weight = pass.weight * Colour{Real(1.0 - a), Real(1.0 - a), Real(1.0 - a)};
                     }
@@ -694,7 +696,7 @@ namespace bolt {
 
     PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {
         return trace_ray(from.surface.point, d, resume_from(from, d), TRANSMITTANCE, 0.0,
-                         plane_[static_cast<std::size_t>(to.piece)]);
+                         plane_[static_cast<std::size_t>(to.piece)], Real(0.0), to.piece);
     }
 
     Colour ControlTracer::unoccluded(const PathEvent& from, Vec3 d, Real t_max) const {
@@ -816,7 +818,7 @@ namespace bolt {
     }
 
     Real ControlTracer::light_pdf(const PathEvent& hit, Vec3 x) const {
-        if (hit.kind != PathEvent::SURFACE || hit.surface.back || cdf_.empty()) {
+        if (hit.kind != PathEvent::SURFACE || cdf_.empty()) {
             return 0.0;
         }
         const int c = light_of_[static_cast<std::size_t>(hit.surface.piece)];
@@ -826,7 +828,11 @@ namespace bolt {
         const Triangle& t = scene_.triangles[static_cast<std::size_t>(hit.surface.piece)];
         Vec3 point, direction;
         Real omega = 0.0;
-        if (!triangle_point_seen(t.p, x, {0.5, 0.5}, &point, &omega, &direction) || !(omega > 0.0)) {
+        // Seen from its back, a two-sided emitter is the triangle with its front turned to the receiver.
+        const bool seen = hit.surface.back ? t.two_sided && triangle_point_seen({t.p[0], t.p[2], t.p[1]}, x, {0.5, 0.5},
+                                                                                &point, &omega, &direction)
+                                           : triangle_point_seen(t.p, x, {0.5, 0.5}, &point, &omega, &direction);
+        if (!seen || !(omega > 0.0)) {
             return 0.0;
         }
         const Real chosen =
@@ -867,7 +873,12 @@ namespace bolt {
         lp.normal = frame_[static_cast<std::size_t>(i)].m;
         Real omega = 0.0;
         if (!triangle_point_seen(t.p, x, uv, &lp.point, &omega, &lp.direction)) {
-            return lp;
+            // A receiver behind a two-sided emitter sees it from its back: the triangle with its front turned.
+            if (!t.two_sided ||
+                !triangle_point_seen({t.p[0], t.p[2], t.p[1]}, x, uv, &lp.point, &omega, &lp.direction)) {
+                return lp;
+            }
+            lp.normal = -1.0 * lp.normal;
         }
         guard::touch();
         // A partly covered emitter emits its coverage of its radiance (13.5).
@@ -881,7 +892,8 @@ namespace bolt {
     bool ControlTracer::is(const PathEvent& e, const LightPoint& l) const {
         // The line reached the emitter's plane before anything else (see the cells'
         // reaches_plane_of): the same decision as the traced estimator's.
-        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 && !e.surface.back && e.surface.piece >= 0 &&
+        return e.kind == PathEvent::SURFACE && e.passage.sharp == 0 &&
+               (!e.surface.back || e.surface.piece == l.piece) && e.surface.piece >= 0 &&
                plane_[static_cast<std::size_t>(e.surface.piece)] == plane_[static_cast<std::size_t>(l.piece)];
     }
 

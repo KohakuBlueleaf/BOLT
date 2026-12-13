@@ -2171,6 +2171,21 @@ changed) to its first surface event at `p`, in cell `c`. The pixel is
   where a point drawn by area carries `1 / r^2` and has no finite variance at an emitter
   that touches the surface it lights. This is the cell's answer to "a point of your emitter
   as seen from `p`" (the contract), so every reader has it.
+  **A two-sided emitter** (a surface of a double-sided material that emits) is an emitter
+  seen from both sides: its radiance `Le` leaves by its back as by its front. The connection
+  therefore draws a point of it for a receiver BEHIND it as it does for one in front (the same map
+  on the triangle with its front turned to the receiver), with the same density and the same
+  choice of the emitter; a shadow line that reaches the emitter's plane at its back, with the
+  emitter first met there, ends on it (it is the one met from behind first, section 2), and the walk's
+  own hit of the emitter's back weighs against the connection's density from that side. Without this
+  the light of a two-sided emitter toward its back is counted by the walk and by no connection, and
+  a furnace that holds one (a perforated plate of the room's own material) reads dark.
+  **A surface in the plane of the receiver, facing the other way** (the back of a partly covered plate
+  and the wall it lies on: the two surfaces of section 2 at two depths) is seen from the receiver over a
+  whole hemisphere at no distance: the connection has no solid angle for it (the receiver is in the
+  triangle's plane). Its emission is the walk's own hit: a line that leaves a smoothing event and meets
+  first a surface of the event's plane counts that surface's emission as the walk's form does, and the
+  connection draws nothing there, so the light is counted once.
 - `E_ind` (classes 2 and up): a lattice of `g x g` directions about the normal, uniform in
   projected solid angle. Each is followed inside `c`; at a surface event `q` the walk adds
   `(rho_q / pi) E_dir(q)` (one emitter point) and continues with weight `rho_q`; when the ray

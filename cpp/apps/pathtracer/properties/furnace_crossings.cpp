@@ -102,6 +102,7 @@ static int program_main(int argc, char** argv) {
     const int spp = argc > 3 ? std::atoi(argv[3]) : 64;
     const Variant variants[] = {{"plate_mask", "a perforated plate in the plane of the back wall"},
                                 {"plate_blend", "the plate with BLEND coverage 0.5"},
+                                {"sheet_blend", "a two-sided BLEND sheet free in the room"},
                                 {"glass_blocks", "a glass block on the floor and one against the wall"},
                                 {"glass_ball", "a glass ball with smooth normals"},
                                 {"empty", "the empty room"}};

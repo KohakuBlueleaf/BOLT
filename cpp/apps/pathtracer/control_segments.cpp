@@ -36,6 +36,7 @@ namespace {
             segments += 1;
             return tr.shadow_from(from, d, to);
         }
+        bool coplanar(int a, int b) const { return tr.coplanar(a, b); }
         Vec3 sample(const PathEvent& at, Vec2 u) const { return tr.sample(at, u); }
         Real response(const PathEvent& at, Vec3 toward) const { return tr.response(at, toward); }
         LightPoint light(Real u, Vec2 uv, Vec3 x) const { return tr.light(u, uv, x); }

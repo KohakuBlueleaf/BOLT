@@ -105,6 +105,14 @@ namespace bolt {
         const int m_room = 0;
         const Vec3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
         const Real w = X1 - X0, h = Y1 - Y0, d = Z1 - Z0;
+        if (variant == "sheet_blend") {
+            // One two-sided sheet of BLEND coverage 0.5 free in the room, in no plane of another surface.
+            Material sheet = room;
+            sheet.opacity.mode = AlphaMode::BLEND;
+            sheet.opacity.factor = 0.5;
+            s.materials.push_back(sheet);
+            quad(s, {-0.8, 0.4, -1.0}, 1.6 * Vec3{1, 0, 0}, 1.2 * Vec3{0, 1, 0}, Vec3{0, 0, 1}, 1, -1, true);
+        }
         if (variant == "plate_mask" || variant == "plate_blend") {
             Material plate = room;
             if (variant == "plate_mask") {
@@ -133,7 +141,8 @@ namespace bolt {
             box(s, {0.9, 0.3, -1.2}, {X1, 0.9, -0.6}, g, 1);    // against the side wall
         } else if (variant == "glass_ball") {
             ball(s, {0.0, 0.8, -0.8}, 0.5, glass(s), 0, 32, 64);
-        } else if (variant != "empty" && variant != "plate_mask" && variant != "plate_blend") {
+        } else if (variant != "empty" && variant != "plate_mask" && variant != "plate_blend" &&
+                   variant != "sheet_blend") {
             throw std::invalid_argument("toy_furnace_crossings: unknown variant " + variant);
         }
         Camera c;

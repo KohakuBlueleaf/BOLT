@@ -58,7 +58,7 @@ namespace bolt {
         // starts; at each sharp event the line then survives by the unbiased roulette on that
         // weight times its own (survives with probability min(1, w), continues with weight / q).
         PathEvent trace_ray(Vec3 o, Vec3 d, const Resume& from, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                            int target = -1, Real carried = 0.0) const;
+                            int target = -1, Real carried = 0.0, int target_piece = -1) const;
         // True if triangle i is a sharp surface: a mirror (cells/surface_law) or a smooth
         // dielectric.
         bool sharp(int i) const;
@@ -170,6 +170,10 @@ namespace bolt {
         Colour environment() const { return scene_.environment; }
 
         // Of two events in one plane, the one met from behind comes first (section 2).
+        // True if triangles a and b lie in one plane.
+        bool coplanar(int a, int b) const {
+            return a >= 0 && b >= 0 && plane_[static_cast<std::size_t>(a)] == plane_[static_cast<std::size_t>(b)];
+        }
         // The nearest triangle met by o + t d, t > 0, and the surfaces a crossing still owes at
         // o (t = 0), none of a plane the line leaves: its index (or -1), t and whether it was met
         // from behind.

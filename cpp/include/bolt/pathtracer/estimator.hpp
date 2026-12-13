@@ -239,6 +239,8 @@ namespace bolt {
                 return tr.trace_from(from, d, flight(event));
             }
         };
+        // The piece of the smoothing event the line now traced left from (-1: the camera's).
+        int left_piece = -1;
         PathEvent ev = [&] {
             const Vec3 d0 = camera_direction(cam, i, j);
             if constexpr (has_branch<Tracer>) {
@@ -291,7 +293,13 @@ namespace bolt {
             const bool family =
                 k == 1 && ps.sharp > 0 &&
                 (count == Count::WITHOUT_FAMILY || (count == Count::WITHOUT_FAMILY_DIRECT && camera_sharp == 0));
-            if ((k == 0 || ps.sharp > 0 || direct == Direct::WALK) && !family) {
+            // A surface that lies in the plane of the event the line left, facing the other way (two-depths rule,
+            // docs 2), has no solid angle for a connection: its emission is the walk's own hit.
+            bool gap = false;
+            if constexpr (has_branch<Tracer>) {
+                gap = k > 0 && ps.sharp == 0 && left_piece >= 0 && tr.coplanar(left_piece, at.piece);
+            }
+            if ((k == 0 || ps.sharp > 0 || direct == Direct::WALK || gap) && !family) {
                 L = L + weight * at.emitted;
             } else if (combined && ps.sharp == 0) {
                 // The walk's straight hit from a glTF surface, weighted against
@@ -397,6 +405,7 @@ namespace bolt {
                 }
                 const Vec3 d = tr.sample(ev, {u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)});
                 combined = false;
+                left_piece = at.piece;
                 ev = follow(ev, d, k + 1);
                 continue;
             }
@@ -441,6 +450,7 @@ namespace bolt {
                     }
                     return L;
                 }
+                left_piece = at.piece;
                 ev = follow(ev, sc.direction, k + 1);
             }
         }

@@ -47,8 +47,8 @@ namespace {
         const Real tol = numerics().check_exact_walk;
         const bool ok = below <= tol && above <= tol;
         std::printf("%-7s walk's own form: every pixel in [%.12f, %.12f]: largest excess "
-                    "below %.2e, above %.2e  %s\n",
-                    what, low, high, below, above, ok ? "ok" : "FAIL");
+                    "below %.2e, above %.2e\n",
+                    what, low, high, below, above);
         return ok;
     }
 
@@ -66,8 +66,8 @@ namespace {
         const bool ok = std::abs(mean - exact) <= 4.0 * se;
         std::printf(
             "%-7s walk's own form, by the roulette: mean pixel %.6f against the uncut series %.6f (%+.2f standard "
-            "errors of %.2e)  %s\n",
-            what, mean, exact, (mean - exact) / se, se, ok ? "ok" : "FAIL");
+            "errors of %.2e)\n",
+            what, mean, exact, (mean - exact) / se, se);
         return ok;
     }
 
@@ -81,8 +81,8 @@ namespace {
         }
         const bool ok = worst <= numerics().check_exact_walk;
         std::printf("%-7s walk's own form: largest pixel difference %.3e of the exact %.15f,"
-                    " channels differing %ld of %zu  %s\n",
-                    what, worst, exact, differ, r.mean.size(), ok ? "ok" : "FAIL");
+                    " channels differing %ld of %zu\n",
+                    what, worst, exact, differ, r.mean.size());
         return ok;
     }
 
@@ -135,8 +135,8 @@ namespace {
         const bool ok = std::abs(z) < 4.0 && beyond <= channels / 1000 + 1;
         std::printf("%-7s next-event estimation: mean pixel %.6f against %.6f (%+.2f "
                     "standard errors of %.2e), channels beyond 4 standard errors %ld of "
-                    "%ld  %s\n",
-                    what, mean, exact, z, se, beyond, channels, ok ? "ok" : "FAIL");
+                    "%ld\n",
+                    what, mean, exact, z, se, beyond, channels);
         return ok;
     }
 
