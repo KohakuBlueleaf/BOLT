@@ -1375,7 +1375,10 @@ owned pieces that lie in a face).
   other leaves its own surface (start `LEAVE`, the handle of the emitter's event). `toward`
   draws an emitter by its power and a point uniform in the solid angle it subtends at the
   point (solid-angle measure: bounded however close the emitter is), density 0 where the point
-  is not in front. A mirror that emits is met by lines only (11): its emission is the value of
+  is not in front. The solid angle is Van Oosterom and Strackee's with the triple product of the three unit vectors
+  taken as `h / (|d0| |d1| |d2|)`, `h` the determinant of the corner's edges against the point (not a cross product of
+  nearly parallel unit vectors: its absolute error `eps` would swamp a small solid angle): a relative error of a few `eps`
+  at every size, so the reported density `share / omega` is right in single precision for the lamp's small far pieces. A mirror that emits is met by lines only (11): its emission is the value of
   its event, it is no source.
 - **The certificate of the source** (`Source::toward_complete`): the cell declares that the reachable part of its
   `toward` represents exactly once all and only the SURFACE emission a straight line can meet in the cell (the
@@ -1415,8 +1418,9 @@ owned pieces that lie in a face).
   `toward` has), the least over the emitters that `x` is strictly in front of: the others are drawn with no point and
   emit nothing toward `x` (the certificate's support). Up to 32 emitters the least of the emitters' own reported values
   (less `64 eps` of it); more, a best-first refinement over a tree of the emitters (a node's bound `max(least share /
-  (2 pi + d), 1 / (1 / (least share per area x r^2) + d / least share))`, `r` the distance from `x` to the node's box,
-  `d = 4 eps` the allowance for the absolute error of the reported solid angle), the node of the least bound replaced
+  (2 pi (1 + 8 eps) + eps / 100), 1 / ((1 + 8 eps) / (least share per area x r^2) + (eps / 100) / least share))`, `r` the
+  distance from `x` to the node's box; the reported solid angle taken within a relative `8 eps` and an absolute `eps / 100`
+  of the true one, the largest errors measured of the formula of the source above being 1.1 `eps` and 8e-4 `eps`), the node of the least bound replaced
   by its children and a leaf by its emitters' exact values, at most 48 times: the answer is the least bound then left
   and is exact once it is an emitter's own. 0 where it is not proved (`x` not finite, an emitter that `x` is in front of
   with no solid angle).

@@ -145,15 +145,17 @@ namespace bolt {
                 }
                 return std::isfinite(least) ? keep * least : Real(0.0);
             }
-            const Real allowance = 4.0 * eps;
+            // The reported solid angle is within relative 8 eps of the true one plus an absolute eps / 100 (triangle_point_seen
+            // takes the triple product from h: the largest error measured is 1.1 eps relative and 8e-4 eps absolute).
+            const Real rel = 1.0 + 8.0 * eps, absolute = 0.01 * eps;
             auto node_bound = [&](const Node& n) {
                 const Real dx = std::max({n.lo.x - x.x, x.x - n.hi.x, Real(0.0)});
                 const Real dy = std::max({n.lo.y - x.y, x.y - n.hi.y, Real(0.0)});
                 const Real dz = std::max({n.lo.z - x.z, x.z - n.hi.z, Real(0.0)});
-                Real b = n.share_min / (2.0 * PI + allowance);
+                Real b = n.share_min / (2.0 * PI * rel + absolute);
                 const Real near = n.per_area_min * (dx * dx + dy * dy + dz * dz);
                 if (near > 0.0) {
-                    b = std::max<Real>(b, 1.0 / (1.0 / near + allowance / n.share_min));
+                    b = std::max<Real>(b, 1.0 / (rel / near + absolute / n.share_min));
                 }
                 return b;
             };

@@ -104,13 +104,14 @@ namespace bolt {
             //   Up to kExactMax emitters: the least of the emitters' own share / omega, the numbers `toward` reports
             //   (the same call), less 64 eps of it.
             //   More: a best-first refinement over a tree of the emitters (boxes of at most four emitters a leaf):
-            //   a node's bound is max(least share / (2 pi + d), 1 / (1 / (least share-per-area x r^2) + d / least
-            //   share)), r the distance from x to the node's box and d = 4 eps the allowance for the reported
-            //   solid angle's absolute error (omega_k <= area_k / r_k^2 + d; the reported value of
-            //   triangle_point_seen has an absolute error of at most 1.5 eps in every case measured); the node of the
-            //   least bound is replaced by its children, a leaf by the exact values of its emitters, at most
-            //   kRefine times; the least value on the heap is the answer, less 64 eps of it. A call costs O(kRefine
-            //   log n); the bound is the exact least once the node of the least bound is an emitter's own value.
+            //   a node's bound is max(least share / (2 pi (1 + 8 eps) + eps / 100), 1 / ((1 + 8 eps) / (least
+            //   share-per-area x r^2) + (eps / 100) / least share)), r the distance from x to the node's box
+            //   (omega_k <= area_k / r_k^2 and <= 2 pi, the reported value within a relative 8 eps and an absolute
+            //   eps / 100 of the true one: the largest errors of triangle_point_seen measured are 1.1 eps and 8e-4
+            //   eps); the node of the least bound is replaced by its children, a leaf by the exact values of its
+            //   emitters, at most kRefine times; the least value on the heap is the answer, less 64 eps of it. A call
+            //   costs O(kRefine log n); the bound is the exact least once the node of the least bound is an emitter's
+            //   own value.
             Real density_lower(Vec3 x) const;
             static constexpr std::size_t kExactMax = 32;
             static constexpr int kRefine = 48;

@@ -66,7 +66,9 @@ namespace bolt {
         if (!(h > 0.0)) {
             return false;
         }
-        Vec3 v[3] = {normalize(p[0] - x), normalize(p[1] - x), normalize(p[2] - x)};
+        const Vec3 to[3] = {p[0] - x, p[1] - x, p[2] - x};
+        const Real len[3] = {length(to[0]), length(to[1]), length(to[2])};
+        const Vec3 v[3] = {(1.0 / len[0]) * to[0], (1.0 / len[1]) * to[1], (1.0 / len[2]) * to[2]};
         // A is the vertex opposite the most nearly opposite pair (B, C): the arcs the
         // map turns about, AB and AC, are then the best defined.
         int k = 0;
@@ -79,11 +81,12 @@ namespace bolt {
             }
         }
         const Vec3 A = v[k];
-        Vec3 B = v[(k + 1) % 3], C = v[(k + 2) % 3];
-        if (dot(A, cross(B, C)) < 0.0) {
-            std::swap(B, C);
-        }
-        const Real triple = dot(A, cross(B, C));
+        // The triple product of the three unit vectors is h / (|d0| |d1| |d2|) (h = n . (x - p0), the determinant of
+        // the three vectors to the corners with its sign: they are in the clockwise order seen from x, so B and C are
+        // swapped): taken from h, which the edges give with a relative error of a few eps, not from a cross product of
+        // nearly parallel unit vectors, whose absolute error eps swamps a triangle that subtends a small angle.
+        Vec3 B = v[(k + 2) % 3], C = v[(k + 1) % 3];
+        const Real triple = h / len[0] / len[1] / len[2];
         // 1 + X . Y for unit vectors, as |X + Y|^2 / 2 (no cancellation near -1).
         auto one_plus = [](Vec3 X, Vec3 Y) { return 0.5 * dot(X + Y, X + Y); };
         const Real area = 2.0 * std::atan2(triple, one_plus(A, B) + one_plus(B, C) + one_plus(C, A) - 2.0);
