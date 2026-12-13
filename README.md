@@ -115,7 +115,7 @@ picture with the standard error of each pixel.
 | --- | --- |
 | `cpp/` | the implementation of the algorithm in C++ on the CPU, written from `docs/formulation.md` and `docs/implementation.md`: a front end (a folder a kind of cell), the unified cell, a back end (a folder a stage), the reference path tracer, with the programs and the checks of each; [`cpp/README.md`](cpp/README.md) has the folders, the programs and the keys |
 | `docs/` | the formulation, the cell contract and the specification of the C++ implementation, and the guides: an index with a reading order in [`docs/README.md`](docs/README.md), then getting started, architecture, how to write a kind of cell, the scenes, the results and the limits |
-| `tools/` | Python and shell tools: `render_gallery.sh` and `gallery.py` (the gallery's pictures), `results_table.py` with `pictures.py` and `reference_segments.sh` (the results table), `key_table.py` (the key and program tables of `cpp/README.md`) |
+| `tools/` | Python and shell tools: `render_gallery.sh` and `gallery.py` (the gallery's pictures), `results_table.py` with `pictures.py` and `reference_segments.sh` (the results table), `key_table.py` (the key and program tables of `cpp/README.md`), `format.sh` (the code's layout, by `.clang-format`) |
 | `configs/` | an example numerics file (`numerics_fp32.txt`): thresholds to start from in single precision, used as `--dtype=fp32 --numerics=FILE` (see `cpp/README.md`) |
 | `reference/` | the reference implementation of the algorithm in Python, on toy scenes |
 | `studies/` | one folder per result the articles quote: the question, the method, the figure, how to run it |

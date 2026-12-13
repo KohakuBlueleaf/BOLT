@@ -163,6 +163,12 @@ in an abort: `apps/common/entry.hpp` wraps the body of every program. The usage 
 
 Outputs go under `cpp/out/`, which is not tracked.
 
+**Layout of the code.** The layout is the formatter's: `.clang-format` at the root states the style the tree already has
+(4 spaces, braces attached, the namespace's content indented, `T* p`, 120 columns, includes never reordered) and
+`tools/format.sh` runs it over every tracked `.cpp` and `.hpp` of `cpp/` (`tools/format.sh --check` lists the files that
+depart from it and changes none). The configuration was made and tried with clang-format 23.1.5; another major version may
+format a few lines differently.
+
 ### From a clean clone to a picture
 
 The program `read_scene` reads a scene by carriers: it cuts the scene into cells with the front
