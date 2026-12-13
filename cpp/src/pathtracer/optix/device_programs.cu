@@ -23,34 +23,41 @@ __constant__ LaunchParams params;
 //   LAMPS  the lamps with no geometry (point, spot, directional) and the sky
 //   MATES  plane-mates: two surfaces in one plane that a line can meet
 #ifdef BOLT_NO_LAW
-constexpr bool F_LAW = false;
+[[maybe_unused]] constexpr bool F_LAW = false;
 #else
-constexpr bool F_LAW = true;
+[[maybe_unused]] constexpr bool F_LAW = true;
 #endif
 #ifdef BOLT_NO_TEX
-constexpr bool F_TEX = false;
+[[maybe_unused]] constexpr bool F_TEX = false;
 #else
-constexpr bool F_TEX = true;
+[[maybe_unused]] constexpr bool F_TEX = true;
 #endif
 #ifdef BOLT_NO_SHARP
-constexpr bool F_SHARP = false;
+[[maybe_unused]] constexpr bool F_SHARP = false;
 #else
-constexpr bool F_SHARP = true;
+[[maybe_unused]] constexpr bool F_SHARP = true;
 #endif
 #ifdef BOLT_NO_COVER
-constexpr bool F_COVER = false;
+[[maybe_unused]] constexpr bool F_COVER = false;
 #else
-constexpr bool F_COVER = true;
+[[maybe_unused]] constexpr bool F_COVER = true;
 #endif
 #ifdef BOLT_NO_LAMPS
-constexpr bool F_LAMPS = false;
+[[maybe_unused]] constexpr bool F_LAMPS = false;
 #else
-constexpr bool F_LAMPS = true;
+[[maybe_unused]] constexpr bool F_LAMPS = true;
 #endif
 #ifdef BOLT_NO_MATES
-constexpr bool F_MATES = false;
+[[maybe_unused]] constexpr bool F_MATES = false;
 #else
-constexpr bool F_MATES = true;
+[[maybe_unused]] constexpr bool F_MATES = true;
+#endif
+
+// The lean body is used by a module with none of the features but plane-mates; what only the general body uses is not
+// declared in it.
+#if defined(BOLT_NO_LAW) && defined(BOLT_NO_TEX) && defined(BOLT_NO_SHARP) && defined(BOLT_NO_COVER) &&                \
+    defined(BOLT_NO_LAMPS)
+#define BOLT_LEAN_BODY 1
 #endif
 
 namespace {
@@ -70,9 +77,11 @@ namespace {
     __device__ __forceinline__ bool two_sided(int i) {
         return (params.scene.flags[i] & 1) != 0;
     }
+#ifndef BOLT_LEAN_BODY
     __device__ __forceinline__ bool smooth(int i) {
         return (params.scene.flags[i] & 2) != 0;
     }
+#endif
     __device__ __forceinline__ const DevMaterial& material_of(int i) {
         return params.scene.materials[params.scene.material[i]];
     }
@@ -227,6 +236,7 @@ namespace {
                            wa * a.z + wb * b.z + wc * c.z + wd * d.z, wa * a.w + wb * b.w + wc * c.w + wd * d.w);
     }
 
+#ifndef BOLT_LEAN_BODY
     // scene/base_colour.cpp
     __device__ __noinline__ float3 base_colour(int i, float3 w) {
         const DevMaterial& m = material_of(i);
@@ -236,6 +246,7 @@ namespace {
         const float4 c = texture_at(m.base_texture, uv_at(i, w), true);
         return m.rho * make_float3(c.x, c.y, c.z);
     }
+#endif
 
     // The coverage of triangle i at the point p (13.5; pathtracer/point_data.cpp point_coverage).
     __device__ __forceinline__ float coverage(int i, float3 p) {
@@ -257,6 +268,7 @@ namespace {
         float3 diffuse, glossy;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 raised_normal(float3 n_g, float3 n, float3 wo) {
         const float iz = dot(wo, n_g);
         const float t = fminf(params.raise_fraction * iz, params.raise_height);
@@ -278,7 +290,9 @@ namespace {
         const float nx = sqrtf(fmaxf(0.0f, 1.0f - nz2));
         return normalize(nx * x + nz * n_g);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ ShadingNormals shading_normals(float3 n_g, float3 n_s, float3 wo) {
         float3 n = dot(n_s, n_g) < 0.0f ? -n_s : n_s;
         const float bend = params.bend_cosine;
@@ -289,10 +303,13 @@ namespace {
         }
         return {n, raised_normal(n_g, n, wo)};
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ bool same_side(float3 n_g, float3 n_lobe, float3 w) {
         return (dot(w, n_g) > 0.0f) == (dot(w, n_lobe) > 0.0f);
     }
+#endif
 
     // The tangent frame of the triangle at a point (material/normal_map.cpp tangent_frame) and the mapped normal.
     struct TangentFrame {
@@ -300,6 +317,7 @@ namespace {
         bool valid;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ TangentFrame tangent_frame(int i, float3 n, float3 tangent, float sign) {
         TangentFrame f;
         f.n = n;
@@ -333,7 +351,9 @@ namespace {
         f.valid = true;
         return f;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 mapped_normal(const TangentFrame& f, float3 texel, float scale) {
         if (!f.valid) {
             return f.n;
@@ -346,7 +366,9 @@ namespace {
         const float l2 = dot(v, v);
         return l2 > 0.0f ? (1.0f / sqrtf(l2)) * v : f.n;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     // The lobes' normals of triangle i at the point p seen along the viewer's wo, on the side of `facing`
     // (pathtracer/control.cpp normals_at, point_data.cpp point_shading_normal).
     __device__ __noinline__ ShadingNormals normals_at(int i, float3 facing, float3 p, float3 wo) {
@@ -372,12 +394,15 @@ namespace {
         }
         return shading_normals(facing, n, wo);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ Frame3 frame_about(float3 n) {
         const float3 a = fabsf(n.x) < 0.9f ? make_float3(1, 0, 0) : make_float3(0, 1, 0);
         const float3 t1 = normalize(cross(a, n));
         return {t1, cross(n, t1), n};
     }
+#endif
 
     // ---- the concentric map (core/squares.hpp) and the Lambert direction ----------------------------------------
     __device__ float3 square_direction(const Frame3& f, float2 s) {
@@ -415,10 +440,13 @@ namespace {
         float reference = 1.0f;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ float kuni(std::uint64_t stream, std::uint64_t sample, std::uint64_t event, std::uint64_t purpose) {
         return keyed_uniform(stream, sample, event, purpose);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float roulette_survival(Roulette& r, float w) {
         r.events += 1;
         if (!(w > 0.0f)) {
@@ -433,6 +461,7 @@ namespace {
         }
         return w >= r.reference ? 1.0f : w / r.reference;
     }
+#endif
 
     struct Passage {
         float3 weight = make_float3(1, 1, 1);
@@ -457,6 +486,7 @@ namespace {
         double dropped = 0.0;
     };
 
+#ifndef BOLT_LEAN_BODY
     // The surface event of triangle i met at p (pathtracer/control.cpp event()).
     __device__ Event surface_event(int i, float3 p, bool back) {
         Event e;
@@ -477,6 +507,7 @@ namespace {
                                m.normal_texture < 0);
         return e;
     }
+#endif
 
     // ---- the nearest surface of a line ------------------------------------------------------------------------
     __device__ __forceinline__ int nearest(float3 o, float3 d, const Resume& from, float& t, bool& back) {
@@ -543,13 +574,16 @@ namespace {
         return r;
     }
 
+#ifndef BOLT_LEAN_BODY
     __device__ Resume resume_from(const Event& from, float3 d) {
         if (from.piece < 0) {
             return Resume();
         }
         return resume_after(from.piece, d);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     // ---- mirrors and glass (11, 13.2) -------------------------------------------------------------------------------
     __device__ bool is_sharp_triangle(int i) {
         return material_of(i).mirror != 0 || material_of(i).smooth_glass != 0;
@@ -619,7 +653,9 @@ namespace {
         return make_float3(expf(-m.attenuation.x * length), expf(-m.attenuation.y * length),
                            expf(-m.attenuation.z * length));
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     // ---- the line, one trace a step (pathtracer/control.cpp trace_ray and unoccluded; the loop is in raygen)
     // ---------
     __device__ __forceinline__ float branch_number(float branch, int& drawn) {
@@ -629,7 +665,9 @@ namespace {
         ++drawn;
         return u;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ __forceinline__ bool ends_by_roulette(Roulette* roulette, float carried, float branch, Passage& pass,
                                                      int& rouletted) {
         if (!(carried > 0.0f) || roulette == nullptr) {
@@ -648,6 +686,7 @@ namespace {
         pass.weight = (1.0f / q) * pass.weight;
         return false;
     }
+#endif
 
     // ---- next-event estimation toward the emitters (pathtracer/control.cpp light, light_pdf; primitive.cpp)
     // ---------- The solid angle of the triangle (a, b, c) seen from x and a point of it uniform in that angle, Arvo's
@@ -754,6 +793,7 @@ namespace {
         return lp;
     }
 
+#ifndef BOLT_LEAN_BODY
     // The density with which light() draws the emitter a hit lies on, from x (0 if it is none or not seen).
     __device__ __forceinline__ float light_pdf(const Event& hit, float3 x) {
         if (hit.kind != SURFACE || params.scene.light_count == 0) {
@@ -778,7 +818,9 @@ namespace {
         const float chosen = (params.scene.light_cdf[c] - below) / params.scene.light_cdf[params.scene.light_count - 1];
         return chosen / omega;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     // ---- the lamps with no geometry and the sky (pathtracer/lamp_light.cpp) ---------------------------------------
     __device__ float3 about(float3 n, float cc, float phi) {
         const float3 h = fabsf(n.x) < 0.5f ? make_float3(1, 0, 0) : make_float3(0, 1, 0);
@@ -787,7 +829,9 @@ namespace {
         const float s = sqrtf(fmaxf(0.0f, 1.0f - cc * cc));
         return normalize((s * cosf(phi)) * a + (s * sinf(phi)) * b + cc * n);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float spot_law(const DevSpot& l, float cc) {
         const float ci = cosf(l.inner_angle), co = cosf(l.outer_angle);
         if (cc >= ci) {
@@ -799,11 +843,15 @@ namespace {
         const float s = fminf(1.0f, fmaxf(0.0f, (cc - co) / (ci - co)));
         return s * s;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float cap(const DevDirectional& l) {
         return 2.0f * PI_F * (1.0f - cosf(l.half_angle));
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ int lamp_count() {
         if (!F_LAMPS) {
             return 0;
@@ -811,7 +859,9 @@ namespace {
         return params.scene.point_count + params.scene.spot_count + params.scene.directional_count +
                (params.scene.sky_width > 0 ? 1 : 0);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ bool lamp_delta(int l) {
         const int pn = params.scene.point_count, sn = params.scene.spot_count, dn = params.scene.directional_count;
         if (l < pn + sn) {
@@ -822,12 +872,16 @@ namespace {
         }
         return false;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 sky_colour(int pixel) {
         return make_float3(params.scene.sky_rgb[3 * pixel], params.scene.sky_rgb[3 * pixel + 1],
                            params.scene.sky_rgb[3 * pixel + 2]);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ int sky_pixel(float3 d) {
         const int w = params.scene.sky_width, h = params.scene.sky_height;
         const float theta = acosf(fminf(1.0f, fmaxf(-1.0f, d.y)));
@@ -839,7 +893,9 @@ namespace {
         const int i = min(max(static_cast<int>(phi / (2.0f * PI_F) * w), 0), w - 1);
         return j * w + i;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 sky_draw(float2 u, int* pixel) {
         const int w = params.scene.sky_width, h = params.scene.sky_height;
         const float* cdf = params.scene.sky_cdf;
@@ -864,6 +920,7 @@ namespace {
         *pixel = p;
         return normalize(make_float3(s * cosf(phi), cc, s * sinf(phi)));
     }
+#endif
 
     struct LampDraw {
         float3 direction = make_float3(0, 0, 0);
@@ -872,6 +929,7 @@ namespace {
         float pdf = 0.0f;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ __forceinline__ LampDraw lamp_toward(int l, float3 x, float2 u) {
         LampDraw out;
         const int pn = params.scene.point_count, sn = params.scene.spot_count, dn = params.scene.directional_count;
@@ -914,7 +972,9 @@ namespace {
         }
         return out;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ __forceinline__ float lamp_pdf(int l, float3 d) {
         const int pn = params.scene.point_count, sn = params.scene.spot_count, dn = params.scene.directional_count;
         if (l < pn + sn) {
@@ -927,7 +987,9 @@ namespace {
         return sum3(sky_colour(sky_pixel(d))) /
                params.scene.sky_cdf[params.scene.sky_width * params.scene.sky_height - 1];
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ __forceinline__ float3 lamp_radiance(int l, float3 d) {
         const int pn = params.scene.point_count, sn = params.scene.spot_count, dn = params.scene.directional_count;
         if (l < pn + sn) {
@@ -940,13 +1002,18 @@ namespace {
         }
         return sky_colour(sky_pixel(d));
     }
+#endif
 
     // ---- the laws of a smoothing event the albedo alone does not answer (docs/implementation.md 13.1, 13.4, 13.6)
     // -------- Written from the same paragraphs as material/gltf.cpp, ggx.hpp and clearcoat.cpp, over the tables the
     // host copies (rough_table_data); a host program compares the two (the largest relative difference is in the
     // hand-in).
+#ifndef BOLT_LEAN_BODY
     constexpr int NODES = 48;
+#endif
+#ifndef BOLT_LEAN_BODY
     constexpr float F0_DIELECTRIC = 0.04f;
+#endif
 
     struct Scatter {
         float3 direction = make_float3(0, 0, 0), weight = make_float3(0, 0, 0);
@@ -958,13 +1025,18 @@ namespace {
         float pdf = 0.0f, cosine = 0.0f;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ float alpha_of(float roughness) {
         return fmaxf(roughness * roughness, params.rough_alpha_min);
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float ggx_d(float c, float a2) {
         const float q = c * c * (a2 - 1.0f) + 1.0f;
         return a2 / (PI_F * q * q);
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     // The same distribution with sin^2 of the half vector's angle taken from the vector itself (q = sin^2 + cos^2 a2):
     // in single precision 1 - c^2 loses all its digits where the half vector lies near the normal and a2 is 1e-8.
     __device__ float ggx_d_vec(float3 n, float3 h, float a2) {
@@ -973,21 +1045,31 @@ namespace {
         const float q = dot(t, t) + c * c * a2;
         return a2 / (PI_F * q * q);
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float smith_g1(float c, float a2) {
         return 2.0f * c / (c + sqrtf(a2 + (1.0f - a2) * c * c));
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float smith_v(float co, float ci, float a2) {
         const float a = ci * sqrtf(co * co * (1.0f - a2) + a2);
         const float b = co * sqrtf(ci * ci * (1.0f - a2) + a2);
         return 0.5f / (a + b);
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float3 to_world(const Frame3& f, float3 v) {
         return v.x * f.t1 + v.y * f.t2 + v.z * f.m;
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float3 to_local(const Frame3& f, float3 v) {
         return make_float3(dot(v, f.t1), dot(v, f.t2), dot(v, f.m));
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 visible_normal(float alpha, float3 v, float2 u) {
         const float3 vh = normalize(make_float3(alpha * v.x, alpha * v.y, v.z));
         const float len2 = vh.x * vh.x + vh.y * vh.y;
@@ -1000,10 +1082,14 @@ namespace {
         const float3 nh = t1 * a + t2 * b + sqrtf(fmaxf(0.0f, 1.0f - t1 * t1 - t2 * t2)) * vh;
         return normalize(make_float3(alpha * nh.x, alpha * nh.y, fmaxf(0.0f, nh.z)));
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float axis(float value) {
         return (NODES - 1) * sqrtf(fminf(1.0f, fmaxf(0.0f, value)));
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float bilinear(const float* t, float x, float y) {
         const int i = min(NODES - 2, static_cast<int>(x)), j = min(NODES - 2, static_cast<int>(y));
         const float fx = x - i, fy = y - j;
@@ -1011,25 +1097,34 @@ namespace {
         return (1.0f - fy) * ((1.0f - fx) * at(i, j) + fx * at(i + 1, j)) +
                fy * ((1.0f - fx) * at(i, j + 1) + fx * at(i + 1, j + 1));
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float linear_table(const float* t, float y) {
         const int j = min(NODES - 2, static_cast<int>(y));
         const float fy = y - j;
         return (1.0f - fy) * t[j] + fy * t[j + 1];
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float2 layer_albedo(float cos_o, float roughness) {
         const float x = axis(cos_o), y = axis(roughness);
         return make_float2(bilinear(params.scene.rough_a1, x, y), bilinear(params.scene.rough_a5, x, y));
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float2 layer_mean(float roughness) {
         const float y = axis(roughness);
         return make_float2(linear_table(params.scene.rough_mean1, y), linear_table(params.scene.rough_mean5, y));
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 schlick(float3 f0, float c) {
         const float x = fmaxf(0.0f, 1.0f - c);
         const float x5 = x * x * x * x * x;
         return f0 + x5 * (make_float3(1, 1, 1) - f0);
     }
+#endif
 
     struct Layers {
         float metallic;
@@ -1039,11 +1134,14 @@ namespace {
         float3 fms_metal, fms_dielectric;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 multiple_scattering_weight(float3 f, float e1_avg) {
         auto one = [&](float v) { return v * v * e1_avg / (1.0f - v * (1.0f - e1_avg)); };
         return make_float3(one(f.x), one(f.y), one(f.z));
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ Layers layers_of(const DevMaterial& m, float3 rho) {
         Layers l;
         l.metallic = m.metallic;
@@ -1059,15 +1157,19 @@ namespace {
             multiple_scattering_weight(l.f0_dielectric + (1.0f / 21.0f) * (one - l.f0_dielectric), l.mean.x);
         return l;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 layer_e(const Layers& l, float2 a) {
         return (a.x - a.y) * l.f0_dielectric + make_float3(a.y, a.y, a.y) + (1.0f - a.x) * l.fms_dielectric;
     }
+#endif
 
     struct TermAlbedos {
         float3 specular, scatter, diffuse;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ TermAlbedos term_albedos(const Layers& l, float2 a) {
         const float3 e = layer_e(l, a);
         const float3 metal_ss = (a.x - a.y) * l.base + make_float3(a.y, a.y, a.y);
@@ -1079,19 +1181,25 @@ namespace {
         t.diffuse = (1.0f - l.metallic) * (l.base * (one - e));
         return t;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float scatter_total(float roughness) {
         return linear_table(params.scene.rough_total, axis(roughness));
     }
+#endif
 
     struct Shares {
         float specular = 1.0f, scatter = 0.0f, diffuse = 0.0f;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ float mean3f(float3 c) {
         return (c.x + c.y + c.z) / 3.0f;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ Shares shares_of(const Layers& l, float co) {
         const TermAlbedos t = term_albedos(l, layer_albedo(co, l.roughness));
         const bool scatters = l.mean.x < 1.0f && scatter_total(l.roughness) > 0.0f;
@@ -1104,7 +1212,9 @@ namespace {
         }
         return out;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float scatter_density(float roughness, float ci) {
         const float total = scatter_total(roughness);
         if (!(total > 0.0f)) {
@@ -1113,11 +1223,15 @@ namespace {
         const float2 a = layer_albedo(ci, roughness);
         return fmaxf(0.0f, 1.0f - a.x) * ci / (PI_F * total);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float blend_row(const float* a, int j, float fy, int i) {
         return (1.0f - fy) * a[j * NODES + i] + fy * a[(j + 1) * NODES + i];
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float scatter_cosine(float roughness, float u) {
         const float y = axis(roughness);
         const int j = min(NODES - 2, static_cast<int>(y));
@@ -1153,12 +1267,14 @@ namespace {
         }
         return s * s;
     }
+#endif
 
     struct LawResponse {
         float3 f = make_float3(0, 0, 0);
         float pdf = 0.0f;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ LawResponse rough_response(const DevMaterial& m, float3 rho, const Frame3& side, float3 wo, float3 wi) {
         LawResponse r;
         const float co = dot(side.m, wo), ci = dot(side.m, wi);
@@ -1188,7 +1304,9 @@ namespace {
                 share.scatter * scatter_density(l.roughness, ci) + share.diffuse * ci / PI_F;
         return r;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ float3 rough_sample_direction(const DevMaterial& m, float3 rho, const Frame3& side, float3 wo,
                                              float u_lobe, float2 u) {
         const Layers l = layers_of(m, rho);
@@ -1205,24 +1323,32 @@ namespace {
         }
         return wi;
     }
+#endif
 
     // The clear coat (13.6).
     struct Coat {
         float factor, roughness;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ float coat_fresnel(float x) {
         const float m = 1.0f - fminf(1.0f, fmaxf(0.0f, x));
         const float m2 = m * m;
         return 0.04f + 0.96f * m2 * m2 * m;
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float coat_lobe_albedo(float roughness, float mu) {
         const float2 a = layer_albedo(mu, roughness);
         return 0.04f * a.x + 0.96f * a.y;
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ float coat_attenuation(const Coat& c, float cos_o, float cos_i) {
         return 1.0f - c.factor * fmaxf(coat_lobe_albedo(c.roughness, cos_o), coat_lobe_albedo(c.roughness, cos_i));
     }
+#endif
+#ifndef BOLT_LEAN_BODY
     __device__ LawResponse coat_lobe(const Coat& coat, const Frame3& side, float3 wo, float3 wi) {
         LawResponse r;
         const float co = dot(side.m, wo), ci = dot(side.m, wi);
@@ -1239,6 +1365,7 @@ namespace {
         r.pdf = smith_g1(co, a2) * D / (4.0f * co);
         return r;
     }
+#endif
 
     // The law at a point (control.cpp law_at): the base, its coat, the geometric normal and the frame the law is taken
     // in.
@@ -1251,6 +1378,7 @@ namespace {
         Frame3 shading;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ PointLaw law_at(const Event& at, float3 wo) {
         const int i = at.piece;
         PointLaw law;
@@ -1282,7 +1410,9 @@ namespace {
         law.shading = frame_about((!m.rough_law && !law.coated) ? sn.diffuse : sn.glossy);
         return law;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ __noinline__ Scatter scatter(const PointLaw& law, float3 wo, float lobe, float2 u) {
         Scatter out;
         float3 wi;
@@ -1349,7 +1479,9 @@ namespace {
         }
         return out;
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     __device__ __noinline__ Response respond(const PointLaw& law, float3 wo, float3 wi) {
         LawResponse r;
         if (law.coated) {
@@ -1382,6 +1514,7 @@ namespace {
         out.cosine = fabsf(dot(law.shading.m, wi));
         return out;
     }
+#endif
 
     // ---- one event of a path (pathtracer/estimator.hpp estimate_path, Direct::NEXT_EVENT, Count::ALL)
     // ------------------ The state of a path between its lines; it lives in memory and is touched once an event, never
@@ -1429,11 +1562,14 @@ namespace {
         float cut;
     };
 
+#ifndef BOLT_LEAN_BODY
     __device__ bool lights_is_piece(const LineEnd& e, int light_piece) {
         return e.kind == SURFACE && e.passage.sharp == 0 && (!e.back || e.piece == light_piece) && e.piece >= 0 &&
                plane_of(e.piece) == plane_of(light_piece);
     }
+#endif
 
+#ifndef BOLT_LEAN_BODY
     // The event at the end of a walk line: books its emission, draws its connections and its direction. False where the
     // path ends here (st.L is then its value); true with `cn` set where the connections' lines and the next line
     // follow.
@@ -1619,6 +1755,7 @@ namespace {
         }
         return true;
     }
+#endif
 
 }  // namespace
 
