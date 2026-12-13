@@ -610,7 +610,22 @@ namespace bolt {
         // The multiple scattering and the diffuse base keep one minus k the mean of the max over their density.
         const Real scatter_kept = 1.0 - k * trilinear(ct.scatter, x, y, z);
         const Real diffuse_kept = 1.0 - k * trilinear(ct.diffuse, x, y, z);
-        return {specular + scatter_kept * t.scatter, diffuse_kept * t.diffuse};
+        RoughBudgets out{specular + scatter_kept * t.scatter, diffuse_kept * t.diffuse};
+        // The law passes at most all it receives: the coat's lobe k E_c and the base's two budgets add to at most 1 in
+        // every channel. The tables' interpolation can put the sum above 1 (by 4e-5 at most, where the base albedo is 1:
+        // a white metal under a full coat at a grazing arrival), so the base's budgets are capped by that bound there:
+        // the one place a budget is the table's estimate capped, not the integral.
+        const Real coat = k * coat_lobe_albedo(rc, cos_o);
+        Real* r[3] = {&out.reflected.x, &out.reflected.y, &out.reflected.z};
+        Real* d[3] = {&out.diffuse.x, &out.diffuse.y, &out.diffuse.z};
+        for (int c = 0; c < 3; ++c) {
+            const Real room = std::max<Real>(0.0, 1.0 - coat), sum = *r[c] + *d[c];
+            if (sum > room && sum > 0.0) {
+                *r[c] *= room / sum;
+                *d[c] *= room / sum;
+            }
+        }
+        return out;
     }
 
     Real lambert_coated_retained(Real cos_o, Real k, Real rc) {
