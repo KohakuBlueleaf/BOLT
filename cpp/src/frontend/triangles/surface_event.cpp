@@ -11,8 +11,10 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
+#include "bolt/core/numerics.hpp"
 #include "bolt/material/clearcoat.hpp"
 #include "bolt/material/dielectric.hpp"
+#include "bolt/material/ggx.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/material/normal_map.hpp"
 #include "bolt/material/shading.hpp"
@@ -613,6 +615,26 @@ namespace bolt {
             return true;
         }
 
+        namespace {
+
+            // The segment of a connection from the event at p along the unit w (to the target point, infinite for a
+            // direction) and where it leaves the cell: by the face it reaches, unless the target lies strictly
+            // inside the region.
+            void fill_leaving(KernelValue* k, const RegionContent& content, Vec3 p, Vec3 w, const Toward& to) {
+                k->leaving.origin = p;
+                k->leaving.direction = w;
+                if (to.is_point) {
+                    k->leaving.length = length(to.where - p);
+                }
+                RayExit exit;
+                if (ray_exit(content.geometry(), p, w, exit) && !(k->leaving.length < exit.distance)) {
+                    k->leaving.face = exit.face;
+                    k->leaving.st = exit.st;
+                }
+            }
+
+        }  // namespace
+
         KernelValue surface_kernel(const MetSurface& s, const RegionContent& content, const Toward& to) {
             KernelValue k;
             const Vec3 p = s.point;
@@ -642,17 +664,84 @@ namespace bolt {
                 }
             }
             k.value = scale * k.value;
-            k.leaving.origin = p;
-            k.leaving.direction = w;
-            if (to.is_point) {
-                k.leaving.length = length(to.where - p);
+            fill_leaving(&k, content, p, w, to);
+            return k;
+        }
+
+        bool surface_line_connectable(const MetSurface& s, int i) {
+            const LineLayout& L = s.layout;
+            // Only a ray line is asked: the field-law line (i = n) is the kernel's, already connected.
+            if (i < 0 || i >= L.n) {
+                return false;
             }
-            // It leaves the cell by the face it reaches, unless the target lies strictly
-            // inside the region.
-            RayExit exit;
-            if (ray_exit(content.geometry(), p, w, exit) && !(k.leaving.length < exit.distance)) {
-                k.leaving.face = exit.face;
-                k.leaving.st = exit.st;
+            // The straight pass of a partly covering surface goes on in the arrival's direction: a branch.
+            if (L.straight && i == L.straight_index) {
+                return false;
+            }
+            // The clear coat's lobe is a density over directions where its GGX lobe is wider than the model's
+            // narrowest one (numerics' rough_alpha_min: a narrower lobe is the sharp law, a mirror).
+            if (L.coat && i == L.coat_index) {
+                return ggx::alpha_of(s.coat.roughness) > numerics().rough_alpha_min;
+            }
+            // The base's ray lines: the metallic-roughness law's reflected lobe and the frosted dielectric's draw
+            // (a density each); a mirror's reflection and a smooth dielectric's two branches are sharp.
+            switch (s.kind) {
+                case SurfaceKind::ROUGH:
+                case SurfaceKind::FROSTED:
+                    return i == 0;
+                default:
+                    return false;
+            }
+        }
+
+        std::optional<KernelValue> surface_line_kernel(const MetSurface& s, const RegionContent& content, const Handle&,
+                                                       int i, const Toward& to) {
+            const LineLayout& L = s.layout;
+            // Whether the slot is supported depends on the event and the slot alone, never on the direction.
+            if (!surface_line_connectable(s, i)) {
+                return std::nullopt;
+            }
+            KernelValue k;
+            const Vec3 p = s.point;
+            const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
+            fill_leaving(&k, content, p, w, to);
+            const Vec3 wo = -1.0 * s.along;
+            const Vec3 n = s.law.m;
+            // The same scales as surface_line: the coverage, the coat's attenuation of a base lobe for a direction
+            // above the law's normal, and 13.4's rule for a direction (one the law's normal puts on the other side
+            // of the geometric surface than its own side is dropped: the value is 0, the density stays the one the
+            // line would draw it with, as surface_line's LineDraw::density does). A draw the law gives no density
+            // (a direction below the law's side, or one of the wrong side for the draw's microfacet) has density 0
+            // and value 0 here as there.
+            const Real cosine = dot(w, n);
+            bool dropped = s.shaded && !same_side(s.side.m, n, w);
+            if (L.coat && i == L.coat_index) {
+                const LawResponse r = coat_lobe(s.coat, s.law, wo, w);
+                k.density = r.pdf;
+                if (r.pdf > 0.0 && !dropped) {
+                    k.value = (s.cover * cosine) * r.f;
+                }
+                return k;
+            }
+            Real scale = s.cover;
+            if (L.coat && cosine > 0.0) {
+                scale *= coat_attenuation(s.coat, dot(wo, n), cosine);
+            }
+            if (s.kind == SurfaceKind::ROUGH) {
+                const LawResponse r = rough_response(s.material, s.law, wo, w);
+                k.density = r.pdf;
+                if (r.pdf > 0.0 && !dropped) {
+                    k.value = (scale * cosine) * r.reflected;
+                }
+            } else {
+                // FROSTED, line 0: the law's reflection above the side and transmission below it, times the body's
+                // volume over the length travelled when the back (the inside) is met; |cos| against the law's normal.
+                const LawResponse r = rough_dielectric_response(s.material, s.law, s.back, wo, w, s.radiance);
+                k.density = r.pdf;
+                if (r.pdf > 0.0 && !dropped) {
+                    const Colour volume = s.back ? volume_factor(s.material, s.inside_length) : Colour{1.0, 1.0, 1.0};
+                    k.value = (scale * std::abs(cosine)) * (volume * r.f);
+                }
             }
             return k;
         }

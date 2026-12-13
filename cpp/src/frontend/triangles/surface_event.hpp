@@ -38,6 +38,8 @@
 // they meet (the classical rule), so the connection must not.
 #pragma once
 
+#include <optional>
+
 #include "region_content.hpp"
 #include "bolt/material/clearcoat.hpp"
 #include "bolt/material/shading.hpp"
@@ -153,6 +155,22 @@ namespace bolt {
         // The field-law part of the response toward a direction or a point, and the
         // segment that leaves the cell.
         KernelValue surface_kernel(const MetSurface& surface, const RegionContent& content, const Toward& to);
+        // The continuous response that the event's ray slot i (0 <= i < n) stands for toward a GIVEN direction or
+        // point (RayPart::line_kernel): the line's weight times its density, in value (the cosine against the
+        // law's normal, the coverage, the coat's attenuation and the body's volume included, a channel each;
+        // not the arriving line's weight, not the field-law line's diffuse base), and in density the density over
+        // solid angle with which `surface_line(.., i, u)` draws that direction (the same number as
+        // LineDraw::density, a lobe's choice probability included), `leaving` as surface_kernel's.
+        // Supported slots: the metallic-roughness law's line 0, a coat's lobe wider than the model's narrowest, a
+        // frosted dielectric's line 0. std::nullopt (the whole slot, whatever the direction): a mirror's reflection,
+        // a smooth dielectric's branches, the straight line of a partly covering surface, a coat's smooth lobe, the
+        // field-law line (i = n) and an i out of range. A supported slot gives a value for every direction: 0 where
+        // the law's response is 0 (below its side, a direction the shading rule of 13.4 drops: the density stays
+        // the draw's).
+        std::optional<KernelValue> surface_line_kernel(const MetSurface& surface, const RegionContent& content,
+                                                       const Handle& handle, int i, const Toward& to);
+        // Whether the slot is supported (surface_line_kernel is not nullopt).
+        bool surface_line_connectable(const MetSurface& surface, int i);
 
     }  // namespace detail
 

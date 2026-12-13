@@ -445,6 +445,15 @@ namespace bolt {
             }
             return surface_kernel(met_surface(*p->scene, p->content, h), p->content, to);
         };
+        // The continuous response of a ray slot toward a given direction (RayPart::line_kernel): the surface's
+        // lobes (surface_line_kernel says which slots); a scattering in a medium is not supported in this
+        // version (std::nullopt: the old path, the connection through the field-law kernel, goes on).
+        c.rays.line_kernel = [p](const Handle& h, int i, const Toward& to) -> std::optional<KernelValue> {
+            if (is_scatter(h)) {
+                return std::nullopt;
+            }
+            return surface_line_kernel(met_surface(*p->scene, p->content, h), p->content, h, i, to);
+        };
         c.rays.transmit = [p](const LineSegment& s) {
             const Real pass = p->content.passes(s);
             if (!(pass > 0.0)) {
