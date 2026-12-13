@@ -1,8 +1,20 @@
 // The device programs of the OptiX realisation of the reference tracer (docs/implementation.md 7, 11, 13, 2): the
-// same estimator as pathtracer/control.cpp and pathtracer/estimator.hpp, in single precision, over the same scene.
-// One thread walks one sample of one pixel, iteratively. The nearest surface of a line comes from the hardware's
-// traversal with an any-hit program that ignores the plane the line leaves (no ray offset, no epsilon); the surfaces
-// of one plane at one point (the two depths of section 2) are resolved from the lists the host made.
+// same estimator as pathtracer/control.cpp and pathtracer/estimator.hpp, in single precision, over the same scene, with
+// the same keyed numbers. The nearest surface of a line comes from the hardware's traversal with an any-hit program
+// that ignores the plane the line leaves (no ray offset, no epsilon); the surfaces of one plane at one point (the two
+// depths of section 2) are resolved from the lists the host made.
+//
+// The design. The module is compiled in variants, each holding a set of features (below), and the host loads the
+// smallest that holds the scene's. Two bodies of the raygen program exist:
+//   - The lean body, for a module without the law, textures, sharp events, partial coverage and lamps (plane-mates may
+//     be in): every line is one segment and every surface is Lambert, so a path is a straight-line loop, a thread's
+//     state is plain locals (nothing is handed by reference), and what lives across a trace is a few registers.
+//   - The general body, for the others: one segment of one line an iteration through ONE trace site (a walk line, the
+//     connection to the emitter, the connection to a lamp are all iterations of the same loop), the path's state and
+//     the event's connections in memory, touched once an event. It stays because the lanes of a warp must be at the
+//     same trace site when lines differ in length: a body that follows each line in a loop of its own leaves most lanes
+//     waiting for the longest line, and ran 1.1 to 3 times slower on the scenes with glass, mirrors and coverage.
+// What a variant does not use is not declared in it.
 #include <optix.h>
 
 #include "bolt/pathtracer/optix/device_scene.h"
