@@ -1534,6 +1534,16 @@ namespace bolt {
             return true;
         }
 
+        // A rounded zero is not a half-space certificate. Require strict separation
+        // at all vertices before dropping an emitter or one side of the receiver.
+        bool wholly_positive(const Triangle3& vertices, Vec3 x, Vec3 axis) {
+            return std::all_of(vertices.begin(), vertices.end(), [&](Vec3 v) {
+                const Real scale = (length(v) + length(x)) * length(axis);
+                return dot(axis, v - x) > 32 * std::numeric_limits<Real>::epsilon() * scale &&
+                       scale >= std::numeric_limits<Real>::min();
+            });
+        }
+
         struct AreaPoint {
             Vec3 delta;
             Real relative_pdf; // area density times triangle area
@@ -1677,6 +1687,9 @@ namespace bolt {
             }
             for (std::size_t k = 0; k < S.source.pencils.size(); ++k) {
                 const SourcePencil& sp = S.source.pencils[k];
+                const auto& bin = bins_[static_cast<std::size_t>(s)][k];
+                const bool finite = bin.shaped && sp.shape == SourcePencil::Shape::HEMISPHERE;
+                const bool recover = finite && edge_ramp_ && direct_.form == DirectForm::RAMP;
                 const Vec3 xl = S.placement.to_local(xw);
                 Vec3 target;
                 Colour radiance{};
@@ -1689,26 +1702,28 @@ namespace bolt {
                 } else {
                     const Vec3 d = sp.origin - xl;
                     const Real r2 = dot(d, d);
-                    if (!(r2 > 0.0)) {
+                    if (!(r2 > 0.0) && !recover) {
                         continue;
                     }
                     Real law = 1.0;
                     if (sp.shape == SourcePencil::Shape::CONE && sp.law) {
                         law = sp.law(dot(sp.axis, (-1.0 / std::sqrt(r2)) * d));
-                    } else if (sp.shape == SourcePencil::Shape::HEMISPHERE) {
+                    } else if (sp.shape == SourcePencil::Shape::HEMISPHERE && r2 > 0) {
                         // The hemisphere about the axis to the horizon: nothing behind it.
                         const Real cosine = dot(sp.axis, (-1.0 / std::sqrt(r2)) * d);
                         law = cosine > 0.0 ? (sp.law ? sp.law(cosine) : cosine) : Real(0.0);
                     }
                     target = sp.origin;
-                    radiance = (law / r2) * sp.strength;
+                    radiance = r2 > 0 ? (law / r2) * sp.strength : Colour{};
                 }
-                if (radiance.x <= 0.0 && radiance.y <= 0.0 && radiance.z <= 0.0) {
-                    continue;
+                const bool dark = radiance.x <= 0 && radiance.y <= 0 && radiance.z <= 0;
+                if (dark) {
+                    // The hemisphere is a contract; a zero of its angular law is not.
+                    if (!recover || wholly_positive(bin.vertex, xw, S.placement.to_world_direction(sp.axis))) {
+                        continue;
+                    }
                 }
                 const Vec3 pw = S.placement.to_world(target);
-                const auto& bin = bins_[static_cast<std::size_t>(s)][k];
-                const bool finite = bin.shaped && sp.shape == SourcePencil::Shape::HEMISPHERE;
                 std::vector<LitPolygon> pieces;
                 const auto& face = maps_[static_cast<std::size_t>(s)][k]->pencil.views.front();
                 const std::size_t budget = static_cast<std::size_t>(face.width) * face.height;
@@ -1741,8 +1756,15 @@ namespace bolt {
                 if (resolved && pieces.empty()) {
                     continue;
                 }
+                // Keep the moment of every nonzero side/channel. Only its complement
+                // needs a sample; a response on the opposite side proves nothing.
+                Colour missing[2]{};
+                bool needs_draw = false;
+                const Vec3 horizon = E.placement.to_world_direction(a.visibility.shading_normal);
                 const auto integrate = [&](const Vec3* visible, int count) {
                     Colour integral{};
+                    missing[0] = missing[1] = {};
+                    needs_draw = false;
                     const auto& v = bin.vertex;
                     const Real area = 0.5 * length(cross(v[1] - v[0], v[2] - v[0]));
                     const Vec3 axis = S.placement.to_world_direction(sp.axis);
@@ -1765,22 +1787,105 @@ namespace bolt {
                             m = bin_moment(visible, count, xw, ns);
                         }
                         const Real measure = length(m);
-                        if (!(measure > 0)) {
+                        Colour part{};
+                        if (measure > 0 && !dark) {
+                            const Vec3 d = (1 / measure) * m;
+                            const Real cosine = -dot(axis, d);
+                            if (cosine > 0) {
+                                const Real law = sp.law ? sp.law(cosine) / cosine : Real(1);
+                                const Toward toward{false, E.placement.to_local_direction(d)};
+                                part = (measure * law / area) * sp.strength * E.rays.kernel(a.handle, toward).value;
+                                integral = integral + part;
+                            }
+                        }
+                        if (!recover || (part.x != 0 && part.y != 0 && part.z != 0)) {
                             continue;
                         }
-                        const Vec3 d = (1 / measure) * m;
-                        const Real cosine = -dot(axis, d);
-                        if (cosine > 0) {
-                            const Real law = sp.law ? sp.law(cosine) / cosine : Real(1);
-                            const Toward toward{false, E.placement.to_local_direction(d)};
-                            integral = integral + (measure * law / area) * sp.strength * E.rays.kernel(a.handle, toward).value;
+                        if (sides == 2 && wholly_positive(v, xw, -1 * ns)) {
+                            continue;
                         }
+                        Colour rho{1, 1, 1};
+                        if (E.abilities.has(Ability::ANALYTIC_KERNEL) && E.abilities.albedo) {
+                            rho = E.abilities.albedo(a.handle);
+                        }
+                        const auto absent = [&](int ch) -> Real {
+                            return part[ch] == 0 && sp.strength[ch] != 0 && weight[ch] != 0 && rho[ch] != 0;
+                        };
+                        missing[side] = {absent(0), absent(1), absent(2)};
+                        const auto mask = missing[side];
+                        needs_draw = needs_draw || mask.x != 0 || mask.y != 0 || mask.z != 0;
                     }
                     return integral;
                 };
                 Colour term = finite ? integrate(bin.vertex.data(), 3)
                                      : E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)}).value * radiance;
+                const auto residual = [&]() -> Colour {
+                    if (!needs_draw) {
+                        return {};
+                    }
+                    if (stats) {
+                        ++stats->area_draws;
+                    }
+                    // Select a fan by area on proven support; otherwise use the
+                    // original triangle, never the map's approximate half-plane.
+                    const Triangle3* domain = &bin.vertex;
+                    Triangle3 selected{};
+                    Real share = 1;
+                    if (resolved) {
+                        const auto twice = [](Vec3 p, Vec3 q, Vec3 r) {
+                            const auto n = cross(q - p, r - p);
+                            return std::hypot(double(n.x), double(n.y), double(n.z));
+                        };
+                        double area = 0;
+                        std::uint64_t index = 0;
+                        for (const auto& poly : pieces) {
+                            for (std::size_t j = 2; j < poly.size(); ++j) {
+                                const double part = twice(poly[0], poly[j - 1], poly[j]);
+                                if (!(part > 0)) {
+                                    continue;
+                                }
+                                area += part;
+                                if (keyed_uniform(key, s, k, 0x5a45524f0000ULL + index++) * area < part) {
+                                    selected = {poly[0], poly[j - 1], poly[j]};
+                                }
+                            }
+                        }
+                        if (!(area > 0)) {
+                            return {};
+                        }
+                        const auto& v = bin.vertex;
+                        share = static_cast<Real>(area / twice(v[0], v[1], v[2]));
+                        domain = &selected;
+                    }
+                    const auto draw = projected_point(*domain, xw, {}, key, s, k, stats);
+                    const Vec3 y = xw + draw.delta;
+                    const Vec3 delta = y - xw;
+                    const Colour mask = missing[dot(horizon, delta) < 0 ? 1 : 0];
+                    const Real r2 = dot(delta, delta);
+                    if (!(r2 > 0) || (mask.x == 0 && mask.y == 0 && mask.z == 0)) {
+                        return {};
+                    }
+                    const Vec3 d = (1 / std::sqrt(r2)) * delta;
+                    const Real cosine = -dot(S.placement.to_world_direction(sp.axis), d);
+                    if (!(cosine > 0)) {
+                        return {};
+                    }
+                    const Real law = sp.law ? sp.law(cosine) : cosine;
+                    const Toward sampled{true, E.placement.to_local(y)};
+                    const Colour value = (share * law / r2) * (mask * sp.strength) * E.rays.kernel(a.handle, sampled).value;
+                    if (resolved || (value.x == 0 && value.y == 0 && value.z == 0)) {
+                        return value;
+                    }
+                    const auto& map = *maps_[static_cast<std::size_t>(s)][k];
+                    const int cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                    ++tally.lines;
+                    return value * general_transmittance(carrier_, e, xw, y, cell, key);
+                };
                 if (term.x <= 0.0 && term.y <= 0.0 && term.z <= 0.0) {
+                    if (needs_draw) {
+                        ++tally.summed;
+                        total = total + weight * residual();
+                    }
                     continue;
                 }
                 // A bin of an area lamp: its term is read (the form's share is taken below).
@@ -1789,7 +1894,7 @@ namespace bolt {
                     ++tally.summed;
                 }
                 if (resolved) {
-                    total = total + weight * term;
+                    total = total + weight * (term + residual());
                     continue;
                 }
                 Colour transmittance;
@@ -1800,6 +1905,7 @@ namespace bolt {
                     transmittance = {1.0, 1.0, 1.0};
                 } else if (state == PatchState::SHADOW) {
                     ++stats->patch_shadow;
+                    total = total + weight * residual();
                     continue;
                 } else {
                     if (patch_split_ > 0) {
@@ -1816,6 +1922,8 @@ namespace bolt {
                         if (hit.sight == Sight::UNSURE) {
                             counts.unsure = 1;
                             counts.by_reason[static_cast<int>(hit.why)] = 1;
+                            // This draw already estimates all sides and channels.
+                            needs_draw = false;
                             // Use the one unresolved connection for the entire stratum.
                             if (stats != nullptr) {
                                 ++stats->area_draws;
@@ -1880,6 +1988,7 @@ namespace bolt {
                                     Vec3 visible[4];
                                     const int n = clip_bin(bin.vertex.data(), 3, pw, edge.lit_ward, offset, visible);
                                     if (n < 3) {
+                                        total = total + weight * residual();
                                         continue;
                                     }
                                     ++tally.cut;
@@ -1893,6 +2002,9 @@ namespace bolt {
                         transmittance = visibility(s, k, e, a, xw, key, &counts);
                         add_lookup(stats, counts);
                     }
+                }
+                if (needs_draw) {
+                    total = total + weight * residual();
                 }
                 if (transmittance.x <= 0.0 && transmittance.y <= 0.0 && transmittance.z <= 0.0) {
                     continue;
