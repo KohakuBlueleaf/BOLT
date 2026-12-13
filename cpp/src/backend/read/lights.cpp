@@ -1939,6 +1939,57 @@ namespace bolt {
                     }
                     return integral;
                 };
+                if (recover && !resolved) {
+                    // A centre ray (or patch of such rays) does not certify a finite
+                    // light bin. Integrate the unproven support with real connections.
+                    ++tally.summed;
+                    ++tally.undecided;
+                    const auto& map = *maps_[static_cast<std::size_t>(s)][k];
+                    const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                    const Vec3 axis = S.placement.to_world_direction(sp.axis);
+                    const auto sample = [&](const Triangle3& triangle, Vec3 origin, Real share, std::uint64_t seed,
+                                            bool query) -> Colour {
+                        const auto draw = projected_point(triangle, origin, horizon, seed, s, k, stats);
+                        const Vec3 y = xw + draw.delta;
+                        const Vec3 delta = y - xw;
+                        const Real r2 = dot(delta, delta);
+                        if (!(r2 > 0)) {
+                            return {};
+                        }
+                        const Real cosine = -dot(axis, (1 / std::sqrt(r2)) * delta);
+                        if (!(cosine > 0)) {
+                            return {};
+                        }
+                        const Real law = sp.law ? sp.law(cosine) : cosine;
+                        const Toward toward{true, E.placement.to_local(y)};
+                        const Colour at = (share * law / r2 / draw.relative_pdf) * sp.strength *
+                                          E.rays.kernel(a.handle, toward).value;
+                        if (!query || ((at.x == 0 || weight.x == 0) && (at.y == 0 || weight.y == 0) &&
+                                       (at.z == 0 || weight.z == 0))) {
+                            return at;
+                        }
+                        ++tally.lines;
+                        return at * general_transmittance(carrier_, e, xw, y, target_cell, seed);
+                    };
+                    if (stats) {
+                        ++stats->area_draws;
+                    }
+                    AreaPartition clear, rest;
+                    if (clipped && excluded_.size() == 1 &&
+                        split_support(bin.vertex, xw, excluded_[0].centre, excluded_[0].radius, pieces, budget, clear,
+                                      rest, stats)) {
+                        const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
+                        const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
+                        const auto lit = sample(p, {}, clear.area, mix64(key ^ 0x434c454152ULL), false);
+                        total = total + weight * (lit + sample(q, {}, rest.area, key, true));
+                        if (stats) {
+                            ++stats->area_splits;
+                        }
+                    } else {
+                        total = total + weight * sample(bin.vertex, xw, 1, key, true);
+                    }
+                    continue;
+                }
                 Colour term = finite ? integrate(bin.vertex.data(), 3)
                                      : E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)}).value * radiance;
                 const auto residual = [&]() -> Colour {
@@ -2036,92 +2087,6 @@ namespace bolt {
                     }
                     if (formed && is_bin) {
                         transmittance = bin_transmittance(s, k, e, a, xw, key, stats, work, tally);
-                    } else if (finite && edge_ramp_ && direct_.form == DirectForm::RAMP) {
-                        PencilLookupCounts counts;
-                        const auto& map = *maps_[static_cast<std::size_t>(s)][k];
-                        const PencilTriangleId own{e, a.visibility.key};
-                        const LookupResult hit = visible(map, carrier_, xw, &own);
-                        counts.asked = 1;
-                        if (hit.sight == Sight::UNSURE) {
-                            counts.unsure = 1;
-                            counts.by_reason[static_cast<int>(hit.why)] = 1;
-                            // This draw already estimates all sides and channels.
-                            needs_draw = false;
-                            // Use the one unresolved connection for the entire stratum.
-                            if (stats != nullptr) {
-                                ++stats->area_draws;
-                            }
-                            AreaPartition clear, rest;
-                            const bool split = clipped && excluded_.size() == 1 &&
-                                               split_support(bin.vertex, xw, excluded_[0].centre, excluded_[0].radius,
-                                                             pieces, budget, clear, rest, stats);
-                            const Vec3 normal = E.placement.to_world_direction(a.visibility.shading_normal);
-                            const auto evaluate = [&](const AreaPoint& draw, Real share, bool query) -> Colour {
-                                const Vec3 y = xw + draw.delta;
-                                // Fan selection is proportional to area; after division
-                                // by that probability only the partition area remains.
-                                const Vec3 delta = y - xw;
-                                const Real r2 = dot(delta, delta);
-                                if (!(r2 > 0)) {
-                                    return {};
-                                }
-                                const Vec3 d = (1 / std::sqrt(r2)) * delta;
-                                const Real cosine = -dot(S.placement.to_world_direction(sp.axis), d);
-                                if (!(cosine > 0)) {
-                                    return {};
-                                }
-                                const Real law = sp.law ? sp.law(cosine) : cosine;
-                                const Toward sampled{true, E.placement.to_local(y)};
-                                const Colour at = (share * law / r2 / draw.relative_pdf) * sp.strength *
-                                                  E.rays.kernel(a.handle, sampled).value;
-                                if (!query) {
-                                    return at;
-                                }
-                                const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
-                                return at * general_transmittance(carrier_, e, xw, y, target_cell, key);
-                            };
-                            if (split) {
-                                const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
-                                const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
-                                const auto left =
-                                    projected_point(p, {}, normal, mix64(key ^ 0x434c454152ULL), s, k, stats);
-                                const auto right = projected_point(q, {}, normal, key, s, k, stats);
-                                term = evaluate(left, clear.area, false) + evaluate(right, rest.area, true);
-                                if (stats) {
-                                    ++stats->area_splits;
-                                }
-                            } else {
-                                term = evaluate(projected_point(bin.vertex, xw, normal, key, s, k, stats), 1, true);
-                            }
-                            transmittance = {1, 1, 1};
-                        } else if (hit.sight == Sight::SEEN) {
-                            counts.seen = 1;
-                            transmittance = {hit.factor, hit.factor, hit.factor};
-                        } else {
-                            counts.hidden = 1;
-                            transmittance = {};
-                        }
-                        add_lookup(stats, counts);
-                        const Vec3 normal = E.placement.to_world_direction(a.visibility.geometric_normal);
-                        if (hit.sight != Sight::UNSURE && is_hard(transmittance) && length(normal) > 0) {
-                            const EdgeProbe edge = probe_edge(s, k, xw, normal);
-                            if (edge.kind == EdgeProbe::Kind::EDGE && edge.kappa > 0 &&
-                                (edge.theta >= 0) == (transmittance.x > 0)) {
-                                const Real offset = edge.theta / edge.kappa;
-                                const auto hidden = [&](Vec3 p) { return dot(p - pw, edge.lit_ward) + offset < 0; };
-                                if (std::any_of(bin.vertex.begin(), bin.vertex.end(), hidden)) {
-                                    Vec3 visible[4];
-                                    const int n = clip_bin(bin.vertex.data(), 3, pw, edge.lit_ward, offset, visible);
-                                    if (n < 3) {
-                                        total = total + weight * residual();
-                                        continue;
-                                    }
-                                    ++tally.cut;
-                                    term = integrate(visible, n);
-                                    transmittance = {1, 1, 1};
-                                }
-                            }
-                        }
                     } else {
                         PencilLookupCounts counts;
                         transmittance = visibility(s, k, e, a, xw, key, &counts);
