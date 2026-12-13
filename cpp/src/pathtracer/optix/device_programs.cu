@@ -141,7 +141,7 @@ namespace {
     }
 
     // The coverage of triangle i at the point p (13.5; pathtracer/point_data.cpp point_coverage).
-    __device__ __noinline__ float coverage(int i, float3 p) {
+    __device__ __forceinline__ float coverage(int i, float3 p) {
         const DevMaterial& m = material_of(i);
         if (m.opacity_mode == 0) {
             return 1.0f;
@@ -453,7 +453,7 @@ namespace {
         return material_of(i).mirror != 0 || material_of(i).smooth_glass != 0;
     }
 
-    __device__ __noinline__ float3 mirror_branch(int i, float3 point, float3 facing, float3 d, bool* dropped) {
+    __device__ __forceinline__ float3 mirror_branch(int i, float3 point, float3 facing, float3 d, bool* dropped) {
         *dropped = false;
         if (!smooth(i)) {
             return d - (2.0f * dot(d, facing)) * facing;
@@ -480,7 +480,7 @@ namespace {
         bool inside, dropped;
     };
 
-    __device__ __noinline__ GlassBranch glass_branch(int i, bool back, float3 d, float u, float3 point) {
+    __device__ __forceinline__ GlassBranch glass_branch(int i, bool back, float3 d, float u, float3 point) {
         const DevMaterial& m = material_of(i);
         const float3 mm = normal_m(i);
         const float3 facing = back ? -mm : mm;
@@ -550,8 +550,8 @@ namespace {
     // ---- next-event estimation toward the emitters (pathtracer/control.cpp light, light_pdf; primitive.cpp)
     // ---------- The solid angle of the triangle (a, b, c) seen from x and a point of it uniform in that angle, Arvo's
     // map; false where x is not strictly in front of the triangle's front side.
-    __device__ __noinline__ bool triangle_point_seen(float3 p0, float3 p1, float3 p2, float3 x, float2 u, float3* point,
-                                                     float* omega, float3* direction) {
+    __device__ __forceinline__ bool triangle_point_seen(float3 p0, float3 p1, float3 p2, float3 x, float2 u,
+                                                        float3* point, float* omega, float3* direction) {
         *omega = 0.0f;
         const float3 n = cross(p1 - p0, p2 - p0);
         const float h = dot(n, x - p0);
@@ -632,7 +632,7 @@ namespace {
         return min(lo, n - 1);
     }
 
-    __device__ __noinline__ LightPoint light(float u, float2 uv, float3 x) {
+    __device__ __forceinline__ LightPoint light(float u, float2 uv, float3 x) {
         LightPoint lp;
         const int ci = choose_by_area(params.scene.light_cdf, params.scene.light_count, u);
         const int i = params.scene.lights[ci];
@@ -653,7 +653,7 @@ namespace {
     }
 
     // The density with which light() draws the emitter a hit lies on, from x (0 if it is none or not seen).
-    __device__ __noinline__ float light_pdf(const Event& hit, float3 x) {
+    __device__ __forceinline__ float light_pdf(const Event& hit, float3 x) {
         if (hit.kind != SURFACE || params.scene.light_count == 0) {
             return 0.0f;
         }
@@ -767,7 +767,7 @@ namespace {
         float pdf = 0.0f;
     };
 
-    __device__ __noinline__ LampDraw lamp_toward(int l, float3 x, float2 u) {
+    __device__ __forceinline__ LampDraw lamp_toward(int l, float3 x, float2 u) {
         LampDraw out;
         const int pn = params.scene.point_count, sn = params.scene.spot_count, dn = params.scene.directional_count;
         if (l < pn + sn) {
@@ -810,7 +810,7 @@ namespace {
         return out;
     }
 
-    __device__ __noinline__ float lamp_pdf(int l, float3 d) {
+    __device__ __forceinline__ float lamp_pdf(int l, float3 d) {
         const int pn = params.scene.point_count, sn = params.scene.spot_count, dn = params.scene.directional_count;
         if (l < pn + sn) {
             return 0.0f;
@@ -823,7 +823,7 @@ namespace {
                params.scene.sky_cdf[params.scene.sky_width * params.scene.sky_height - 1];
     }
 
-    __device__ __noinline__ float3 lamp_radiance(int l, float3 d) {
+    __device__ __forceinline__ float3 lamp_radiance(int l, float3 d) {
         const int pn = params.scene.point_count, sn = params.scene.spot_count, dn = params.scene.directional_count;
         if (l < pn + sn) {
             return make_float3(0, 0, 0);
