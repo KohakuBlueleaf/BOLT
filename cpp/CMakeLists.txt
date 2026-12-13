@@ -12,11 +12,19 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 find_package(OpenMP REQUIRED)
 enable_testing()
 
-# The one real type (docs/implementation.md 0.1) is the user's choice at start-up: every
-# library is built twice from the same source, with the suffix _fp64 (BOLT_REAL=double)
-# and _fp32 (BOLT_REAL=float); every program NAME is built as NAME.fp64 and NAME.fp32 and
-# NAME itself is a launcher that reads --dtype=fp64|fp32 and runs the sibling.
-set(BOLT_TYPES fp64 fp32)
+# The one real type (docs/implementation.md 0.1) is the user's choice at start-up. Single
+# precision is the type of use: every library is built from the same source with the
+# suffix _fp32 (BOLT_REAL=float), every program NAME is built as NAME.fp32, and NAME
+# itself is a launcher that reads --dtype=fp32|fp64 (default fp32) and runs the sibling.
+# Double precision is for research only and is built only when asked for:
+# -DBOLT_RESEARCH_FP64=ON adds the libraries with the suffix _fp64 (BOLT_REAL=double), the
+# programs NAME.fp64, the property programs and the implementation checks (which are
+# double-precision programs and run under ctest).
+option(BOLT_RESEARCH_FP64 "Also build the double-precision programs, the property programs and the checks (research)" OFF)
+set(BOLT_TYPES fp32)
+if(BOLT_RESEARCH_FP64)
+    list(APPEND BOLT_TYPES fp64)
+endif()
 set(BOLT_REAL_fp64 double)
 set(BOLT_REAL_fp32 float)
 

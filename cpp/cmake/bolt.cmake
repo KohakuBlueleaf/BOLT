@@ -27,7 +27,11 @@ endfunction()
 
 # A check is one program (checks/<PATH>/<name>.cpp, executable check_<name>, test <name>)
 # that returns 0 when its identity holds (an implementation check: the material laws, registered in CTest).
+# A check is a double-precision program: it exists only with BOLT_RESEARCH_FP64=ON.
 function(bolt_check path name)
+    if(NOT BOLT_RESEARCH_FP64)
+        return()
+    endif()
     add_executable(check_${name} checks/${path}/${name}.cpp)
     bolt_suffixed(deps fp64 ${ARGN})
     target_include_directories(check_${name} PRIVATE ${BOLT_ROOT}/checks)
@@ -36,7 +40,8 @@ function(bolt_check path name)
 endfunction()
 
 # A program, one a stage (apps/<PATH>/<name>.cpp); it writes under cpp/out/. Built for
-# both types (<name>.fp64, <name>.fp32); <name> is the launcher (apps/common/launcher.cpp).
+# each type of BOLT_TYPES (<name>.fp32, and <name>.fp64 with BOLT_RESEARCH_FP64=ON); <name>
+# is the launcher (apps/common/launcher.cpp).
 function(bolt_app path name)
     foreach(T ${BOLT_TYPES})
         bolt_suffixed(deps ${T} ${ARGN})
@@ -48,13 +53,19 @@ function(bolt_app path name)
     endforeach()
     add_executable(${name} apps/common/launcher.cpp)
     target_compile_definitions(${name} PRIVATE BOLT_APP_NAME="${name}")
-    add_dependencies(${name} ${name}_fp64 ${name}_fp32)
+    foreach(T ${BOLT_TYPES})
+        add_dependencies(${name} ${name}_${T})
+    endforeach()
 endfunction()
 
 # A property program (apps/<PATH>/properties/<name>.cpp): it measures and prints a property of the algorithm or of
 # the reference, ends with status 0 when it ran and is not a test. It is built for double precision only (its numbers
-# are those of the double type), as <name>, with no launcher; it writes under cpp/out/.
+# are those of the double type), as <name>, with no launcher; it writes under cpp/out/. It exists only with
+# BOLT_RESEARCH_FP64=ON.
 function(bolt_property path name)
+    if(NOT BOLT_RESEARCH_FP64)
+        return()
+    endif()
     add_executable(${name} apps/${path}/${name}.cpp)
     bolt_suffixed(deps fp64 ${ARGN})
     target_link_libraries(${name} PRIVATE bolt_core_fp64 ${deps})
