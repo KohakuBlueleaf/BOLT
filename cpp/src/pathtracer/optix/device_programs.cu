@@ -1627,24 +1627,24 @@ namespace {
 // The lean body (no law, no textures, no sharp events, no partial coverage, no lamps without geometry): every line is
 // one segment and every surface is Lambert, so an event is straight code: the walk line's hit, the connection to the
 // emitter (one more trace), the direction. The path's state is plain locals, nothing is handed by reference, and what
-// lives across a trace is listed in the hand-in. The same estimator and the same keyed numbers as the general body, in
-// the same order.
+// lives across a trace is kept to what the trace's answer needs (the hand-in lists it): what can be read again after
+// the trace (the material, the frame, the pixel's key, the sample's number) is read again, and the direction waits for
+// the connection's answer. The same estimator and the same keyed numbers as the general body, in the same order.
+#define LEAN_STREAM()                                                                                                  \
+    (static_cast<std::uint64_t>(optixGetLaunchIndex().y) * static_cast<std::uint64_t>(params.camera.width) +           \
+     static_cast<std::uint64_t>(optixGetLaunchIndex().x))
+#define LEAN_SAMPLE() static_cast<std::uint64_t>(params.first_sample + sample_index)
 extern "C" __global__ void __raygen__control() {
-    const uint3 idx = optixGetLaunchIndex();
-    const int pi = static_cast<int>(idx.x), pj = static_cast<int>(idx.y);
-    if (pi >= params.camera.width || pj >= params.camera.height) {
-        return;
+    {
+        const uint3 idx0 = optixGetLaunchIndex();
+        if (static_cast<int>(idx0.x) >= params.camera.width || static_cast<int>(idx0.y) >= params.camera.height) {
+            return;
+        }
     }
-    const std::size_t pixel = static_cast<std::size_t>(pj) * params.camera.width + pi;
-    const std::uint64_t stream = static_cast<std::uint64_t>(pj) * static_cast<std::uint64_t>(params.camera.width) +
-                                 static_cast<std::uint64_t>(pi);
-    unsigned long long segments = 0;
-    const DevCamera& cam = params.camera;
+    unsigned segments = 0;
     const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
 
-    std::uint64_t sample = 0;
     float3 L = make_float3(0, 0, 0), weight = make_float3(1, 1, 1);
-    int roulette_events = 0;
     float roulette_reference = 1.0f;
     int k = 0, left_piece = -1;
     float3 o = make_float3(0, 0, 0), d = make_float3(0, 0, 1);
@@ -1652,17 +1652,19 @@ extern "C" __global__ void __raygen__control() {
     int sample_index = 0;
     bool new_sample = true;
     while (true) {
+        // What is read again after a trace comes from the launch index and the sample's number, not from registers
+        // kept.
         if (new_sample) {
             if (sample_index >= params.samples) {
                 break;
             }
-            sample = static_cast<std::uint64_t>(params.first_sample + sample_index);
             L = make_float3(0, 0, 0);
             weight = make_float3(1, 1, 1);
-            roulette_events = 0;
             roulette_reference = params.roulette_from == 0 ? 1.0f : 0.0f;
             k = 0;
             left_piece = -1;
+            const DevCamera& cam = params.camera;
+            const int pi = static_cast<int>(optixGetLaunchIndex().x), pj = static_cast<int>(optixGetLaunchIndex().y);
             const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
             const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
             o = cam.eye;
@@ -1683,14 +1685,10 @@ extern "C" __global__ void __raygen__control() {
             path_ended = true;
         } else {
             const float3 point = o + t * d;
-            const DevMaterial& m = material_of(i);
-            const float3 mm = normal_m(i);
-            const float3 normal = back ? -1.0f * mm : mm;
-            const float3 rho = m.rho;
             // A surface in the plane of the event the line left, facing the other way: the walk's own hit (docs 2).
             const bool gap = k > 0 && left_piece >= 0 && plane_of(left_piece) == plane_of(i);
             if (k == 0 || gap) {
-                L = L + weight * m.emitted;
+                L = L + weight * material_of(i).emitted;
             }
             // The connection to the emitter: what it adds if nothing is in the way, and its line.
             float3 pend = make_float3(0, 0, 0);
@@ -1698,53 +1696,21 @@ extern "C" __global__ void __raygen__control() {
             float3 shadow_dir = make_float3(0, 0, 0);
             int shadow_piece = -1;
             if (area > 0.0f) {
-                const LightPoint lp = light(
-                    kuni(stream, sample, k, PURPOSE_EMITTER),
-                    make_float2(kuni(stream, sample, k, PURPOSE_EMITTER_U), kuni(stream, sample, k, PURPOSE_EMITTER_V)),
-                    point);
+                const LightPoint lp = light(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_EMITTER),
+                                            make_float2(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_EMITTER_U),
+                                                        kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_EMITTER_V)),
+                                            point);
                 if (lp.weight > 0.0f) {
                     const float3 wn = lp.direction;
-                    const float cos_p = dot(normal, wn);
+                    const float3 mm = normal_m(i);
+                    const float cos_p = dot(back ? -1.0f * mm : mm, wn);
                     if (cos_p > 0.0f) {
                         has_shadow = true;
                         shadow_dir = wn;
                         shadow_piece = lp.piece;
-                        pend = (cos_p * lp.weight / PI_F * 1.0f) * (weight * (rho * lp.emitted));
+                        pend = (cos_p * lp.weight / PI_F * 1.0f) * (weight * (material_of(i).rho * lp.emitted));
                     }
                 }
-            }
-            // The direction: the weight, the roulette, the next line.
-            weight = weight * rho;
-            bool ended = false;
-            {
-                roulette_events += 1;
-                const float w = maxc(weight);
-                float q;
-                if (!(w > 0.0f)) {
-                    q = 0.0f;
-                } else if (roulette_events < params.roulette_from) {
-                    q = 1.0f;
-                } else if (roulette_events == params.roulette_from) {
-                    roulette_reference = w;
-                    q = 1.0f;
-                } else {
-                    q = w >= roulette_reference ? 1.0f : w / roulette_reference;
-                }
-                if (q < 1.0f) {
-                    if (!(kuni(stream, sample, k, PURPOSE_ROULETTE) < q)) {
-                        ended = true;
-                    } else {
-                        weight = (1.0f / q) * weight;
-                    }
-                }
-            }
-            float3 next_d = make_float3(0, 0, 0);
-            Resume next_from;
-            if (!ended) {
-                next_d = lambert_direction(frame_of(i), back,
-                                           make_float2(kuni(stream, sample, k, PURPOSE_DIRECTION_U),
-                                                       kuni(stream, sample, k, PURPOSE_DIRECTION_V)));
-                next_from = resume_after(i, next_d);
             }
             // The connection's line: one segment, reached where the first surface is the emitter's plane (its front, or
             // the emitter's own piece from behind).
@@ -1758,17 +1724,46 @@ extern "C" __global__ void __raygen__control() {
                     L = L + pend;
                 }
             }
+            // The direction: the weight, the roulette, the next line (after the connection's answer).
+            weight = weight * material_of(i).rho;
+            bool ended = false;
+            {
+                const int events = k + 1;
+                const float w = maxc(weight);
+                float q;
+                if (!(w > 0.0f)) {
+                    q = 0.0f;
+                } else if (events < params.roulette_from) {
+                    q = 1.0f;
+                } else if (events == params.roulette_from) {
+                    roulette_reference = w;
+                    q = 1.0f;
+                } else {
+                    q = w >= roulette_reference ? 1.0f : w / roulette_reference;
+                }
+                if (q < 1.0f) {
+                    if (!(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_ROULETTE) < q)) {
+                        ended = true;
+                    } else {
+                        weight = (1.0f / q) * weight;
+                    }
+                }
+            }
             if (ended) {
                 path_ended = true;
             } else {
+                d = lambert_direction(frame_of(i), back,
+                                      make_float2(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_DIRECTION_U),
+                                                  kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_DIRECTION_V)));
+                from = resume_after(i, d);
                 left_piece = i;
                 k += 1;
                 o = point;
-                d = next_d;
-                from = next_from;
             }
         }
         if (path_ended) {
+            const std::size_t pixel =
+                static_cast<std::size_t>(optixGetLaunchIndex().y) * params.camera.width + optixGetLaunchIndex().x;
             params.sum[3 * pixel] += L.x;
             params.sum[3 * pixel + 1] += L.y;
             params.sum[3 * pixel + 2] += L.z;
@@ -1779,7 +1774,7 @@ extern "C" __global__ void __raygen__control() {
             new_sample = true;
         }
     }
-    atomicAdd(params.segments, segments);
+    atomicAdd(params.segments, static_cast<unsigned long long>(segments));
     atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
 }
 
