@@ -178,7 +178,8 @@ namespace bolt {
             for (const std::vector<BodySection>& face : bodies) {
                 has_bodies = has_bodies || !face.empty();
             }
-            const bool medium_emits = medium && (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 || medium->emitted.z > 0.0);
+            const bool medium_emits =
+                medium && (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 || medium->emitted.z > 0.0);
             toward_gap = toward_gap_of(*scene, content, *emitters, medium_emits);
         }
 
@@ -394,7 +395,8 @@ namespace bolt {
             if (is_scatter(h)) {
                 return false;
             }
-            const std::optional<LineDensityBound> b = surface_line_density_bound(met_surface(*p->scene, p->content, h), line);
+            const std::optional<LineDensityBound> b =
+                surface_line_density_bound(met_surface(*p->scene, p->content, h), line);
             if (!b) {
                 return false;
             }

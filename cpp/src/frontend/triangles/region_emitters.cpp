@@ -145,8 +145,9 @@ namespace bolt {
                 }
                 return std::isfinite(least) ? keep * least : Real(0.0);
             }
-            // The reported solid angle is within relative 8 eps of the true one plus an absolute eps / 100 (triangle_point_seen
-            // takes the triple product from h: the largest error measured is 1.1 eps relative and 8e-4 eps absolute).
+            // The reported solid angle is within relative 8 eps of the true one plus an absolute eps / 100
+            // (triangle_point_seen takes the triple product from h: the largest error measured is 1.1 eps relative
+            // and 8e-4 eps absolute).
             const Real rel = 1.0 + 8.0 * eps, absolute = 0.01 * eps;
             auto node_bound = [&](const Node& n) {
                 const Real dx = std::max({n.lo.x - x.x, x.x - n.hi.x, Real(0.0)});
@@ -199,8 +200,8 @@ namespace bolt {
         std::string toward_gap_of(const Scene& scene, const RegionContent& content, const EmitterSet& emitters,
                                       bool medium_emits) {
             if (medium_emits) {
-                return "the region's medium emits: a collision carries the emission in EVENT.value, which toward does not "
-                       "draw (it is volume emission, not the surface's)";
+                return "the region's medium emits: a collision carries the emission in EVENT.value, which toward does "
+                       "not draw (it is volume emission, not the surface's)";
             }
             const std::vector<Piece>& pieces = content.pieces();
             const std::vector<Emitter>& list = emitters.list();
@@ -224,8 +225,8 @@ namespace bolt {
                 }
                 any_emission = true;
                 if (m.emitted.x < 0.0 || m.emitted.y < 0.0 || m.emitted.z < 0.0) {
-                    return "piece " + std::to_string(i) + ": a negative channel of the emission (the event's and the list's "
-                           "tests of 'emits' differ)";
+                    return "piece " + std::to_string(i) + ": a negative channel of the emission (the event's and the "
+                           "list's tests of 'emits' differ)";
                 }
                 const SurfaceKind kind = surface_kind(m);
                 if (kind != SurfaceKind::LAMBERT) {
@@ -255,14 +256,15 @@ namespace bolt {
                         continue;
                     }
                     const std::array<Vec3, 3> want = e.back ? std::array<Vec3, 3>{pc.p[0], pc.p[2], pc.p[1]} : pc.p;
-                    bool same = e.radiance.x == m.emitted.x && e.radiance.y == m.emitted.y && e.radiance.z == m.emitted.z &&
-                                e.area == pc.area;
+                    bool same = e.radiance.x == m.emitted.x && e.radiance.y == m.emitted.y &&
+                                e.radiance.z == m.emitted.z && e.area == pc.area;
                     for (int k = 0; k < 3; ++k) {
                         const std::size_t c = static_cast<std::size_t>(k);
                         same = same && e.p[c].x == want[c].x && e.p[c].y == want[c].y && e.p[c].z == want[c].z;
                     }
                     if (!same) {
-                        return "piece " + std::to_string(i) + ": the emitter's radiance, area or corners are not the piece's";
+                        return "piece " + std::to_string(i) +
+                               ": the emitter's radiance, area or corners are not the piece's";
                     }
                     if (static_cast<bool>(e.cover) != m.opacity.partial()) {
                         return "piece " + std::to_string(i) + ": the coverage of the emitter and of the event differ";
