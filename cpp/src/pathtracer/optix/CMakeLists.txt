@@ -14,8 +14,9 @@ endif()
 set(CMAKE_CUDA_STANDARD 17)
 # The device programs, to PTX, one module for each variant of the features (device_programs.cu F_*): a variant is the set of
 # features whose code it holds (bits: 1 law, 2 textures, 4 sharp events, 8 partial coverage, 16 lamps, 32 plane-mates); the host
-# loads the smallest variant that holds the scene's features. Listed from the smallest; 63 holds everything.
-set(BOLT_OPTIX_VARIANT_MASKS 0 32 33 37 55 63)
+# loads the first variant that holds the scene's features. Listed from the smallest; 63 holds everything. (A variant of 55, without
+# partial coverage, ran 10 % slower than 63 on the scenes it would serve, so it is not listed: a measured choice, not a rule.)
+set(BOLT_OPTIX_VARIANT_MASKS 0 32 33 37 63)
 set(BOLT_OPTIX_VARIANTS "")
 foreach(mask IN LISTS BOLT_OPTIX_VARIANT_MASKS)
     set(tgt bolt_optix_programs_${mask})
