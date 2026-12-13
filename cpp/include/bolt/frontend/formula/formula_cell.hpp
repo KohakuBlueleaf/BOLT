@@ -128,6 +128,10 @@ namespace bolt {
     // must then be the triangle kind's cell made WITHOUT the medium (the surfaces only); the
     // cell adds the medium by (VOL) (formulation 9.5). `name` is the region's name, which the
     // cell says when it declares a balance with no solution or refuses a table that is not finite.
+    // `lobe_kernel`, when given, is the law's own response of one of an event's lines toward a direction: the
+    // cell's `line_kernel` answers the NARROW lobes' slots with it and its `kernel` is the response of the rest (the
+    // base's field-law term and every WIDE lobe), so that `kernel` + the slots is the law's whole continuous response;
+    // without it a wide lobe has no response to give and the kernel is the base's.
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene, const std::vector<Piece>& pieces,
                              const FormulaCounts& counts, const Medium* medium = nullptr, const std::string& name = "",
                              LobeBudgetFn lobe = {}, EventPlaceFn place = {}, EventStartFn start = {},

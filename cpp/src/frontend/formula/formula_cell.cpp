@@ -1310,7 +1310,85 @@ namespace bolt {
         const Colour albedo = medium != nullptr ? medium->albedo : Colour{};
         const Real phase_g = medium != nullptr ? medium->g : 0.0;
         const int l_u = counts.l_u;
-        cell.rays.line = [base, albedo, phase_g, l_u, lobe](const Handle& h, int i, Vec2 u) {
+        // THE WIDE PART OF AN EVENT'S RESPONSE toward a direction or a point: what the cell's field-law line stands
+        // for (the line `lines` of the answer, drawn below). The event's density lobes are narrow (a lattice of public
+        // slots, answered by `line_kernel`) or wide (the field's; the field-law line draws one of them by the first
+        // number, each 1 / nd); the field-law term of the base's kernel (the diffuse term) is the law's line n, which
+        // is wide whatever the material. `k.value` is the sum of the wide lobes' responses (cosine, coverage, coat and
+        // volume each once: the base's kernel for the line n, the law's own lobe response `lobe_kernel` for each
+        // other wide lobe) and `k.density` the density with which that line draws the direction: the mean of the wide
+        // lobes' own densities. With the line n alone wide (nd = 1: a Lambert, a mirror, a glass, a rough surface whose
+        // lobes are all narrow) it is the base's result untouched. `complete` is false where a wide lobe has no
+        // continuous response the law can give (nothing is then claimed whole). The narrow lobes are NOT in it: the
+        // width decision is the bit `h.narrow`, read here and by `line_kernel` and `line` alike.
+        struct WideResponse {
+            KernelValue k;
+            int lobes = 1;
+            bool complete = true;
+        };
+        const auto narrow_bit = [](const Handle& h, int t) {
+            return t < 32 && ((h.narrow >> static_cast<unsigned>(t)) & 1u) != 0;
+        };
+        // The lines the field-law line draws: the density lobes with no narrow bit. The field-law line n is one of them
+        // unless it stands for nothing (a law whose line n has the budget 0 in every channel: a mirror's, a glass's,
+        // the frosted dielectric's, a pure metal's) while another wide lobe is there: it would take its share of the
+        // draws at weight 0, and its own density (the cosine law) is not one the base's kernel gives for such a law, so
+        // the mixture would not be the density the line draws with. With the line n alone the event is as it was.
+        const auto wide_set = [lobe, narrow_bit](const Handle& h, int n, const std::vector<int>& density) {
+            std::vector<int> wide;
+            for (const int t : density) {
+                if (!narrow_bit(h, t)) {
+                    wide.push_back(t);
+                }
+            }
+            if (wide.size() > 1 && lobe) {
+                Colour budget{};
+                std::vector<Colour> raw;
+                const std::vector<Vec2> numbers{Vec2{0.5, 0.5}};
+                if (lobe(h, n, numbers, &budget, &raw, nullptr, 0) &&
+                    !(budget.x > 0.0 || budget.y > 0.0 || budget.z > 0.0)) {
+                    wide.erase(std::remove(wide.begin(), wide.end(), n), wide.end());
+                }
+            }
+            return wide;
+        };
+        const auto wide_response = [base, lobe_kernel, wide_set](const Handle& h, const Toward& to) {
+            WideResponse out;
+            out.k = base.kernel(h, to);
+            const int n = h.lines;
+            if (h.collision || n <= 0) {
+                return out;
+            }
+            const detail::LawSplit split = detail::split_law(base, h, n);
+            const std::vector<int> wide = wide_set(h, n, split.density);
+            out.lobes = static_cast<int>(wide.size());
+            if (wide.size() == 1 && wide.front() == n) {
+                return out;
+            }
+            const Vec3 w = out.k.leaving.direction;
+            // (the line n, where it is drawn, is the base's term; where it stands for nothing it is not in `wide`
+            // and the lobes alone are the response)
+            const bool field_line = wide.back() == n;
+            Colour value = field_line ? out.k.value : Colour{};
+            Real density = field_line ? out.k.density : Real(0.0);
+            for (const int t : wide) {
+                if (t == n) {
+                    continue;
+                }
+                LobeKernel lobe;
+                if (!lobe_kernel || !lobe_kernel(h, t, w, &lobe)) {
+                    out.complete = false;
+                    continue;
+                }
+                value = value + lobe.value;
+                density += lobe.density;
+            }
+            out.k.value = value;
+            out.k.density = density / static_cast<Real>(wide.size());
+            return out;
+        };
+        cell.rays.line = [base, albedo, phase_g, l_u, lobe, wide_response, wide_set, narrow_bit](const Handle& h, int i,
+                                                                                                 Vec2 u) {
             if (h.collision) {
                 const Vec3 along = collision_along(h);
                 LineDraw d;
@@ -1336,10 +1414,13 @@ namespace bolt {
             }
             // The lattice of a narrow lobe: the lines after the branches, each lattice draw with its
             // share 1 / l_u^2 of the lobe's weight.
-            std::vector<int> narrow_ids, wide_ids;
+            std::vector<int> narrow_ids;
             for (const int t : split.density) {
-                (t < 32 && ((h.narrow >> t) & 1u) != 0 ? narrow_ids : wide_ids).push_back(t);
+                if (narrow_bit(h, t)) {
+                    narrow_ids.push_back(t);
+                }
             }
+            const std::vector<int> wide_ids = wide_set(h, n, split.density);
             const int per = l_u * l_u;
             const int in_lattice = static_cast<int>(narrow_ids.size()) * per;
             if (i < nb + in_lattice) {
@@ -1360,6 +1441,20 @@ namespace bolt {
             const Real x = u.x * nd;
             const int t = std::min(nd - 1, static_cast<int>(x));
             LineDraw d = base.line(h, wide_ids[static_cast<std::size_t>(t)], {x - t, u.y});
+            // (a draw the law gave no density for, a sample it failed to make, stays a draw of weight 0: its direction
+            // is not a direction of the mixture)
+            if (nd > 1 && d.density > 0.0) {
+                // One wide lobe drawn by 1 / nd, then its own law: the direction's density is the MIXTURE's, the
+                // mean of the wide lobes' densities there, and the weight is the whole wide response over it, so
+                // that weight x density is the kernel's value (the kernel is what this line stands for), the same
+                // expectation as nd times the chosen lobe's own weight.
+                const WideResponse r = wide_response(h, Toward{false, d.direction});
+                if (r.complete) {
+                    d.density = r.k.density;
+                    d.weight = r.k.density > 0.0 ? (h.carried / r.k.density) * r.k.value : Colour{};
+                    return d;
+                }
+            }
             d.weight = (h.carried * static_cast<Real>(nd)) * d.weight;
             return d;
         };
@@ -1456,30 +1551,41 @@ namespace bolt {
             };
             cell.abilities.flags &= ~(1u << static_cast<unsigned>(Ability::PASSES_UNCHANGED));
         }
-        // The density of the event's field-law line toward a direction (the read's gather asks it at an
-        // integrating event): the kind's kernel is the field-law part of the response (the diffuse term of
-        // a Lambert or rough surface, the phase function of a collision) as a weighted density, which is
-        // what the field-law line draws, times what the line carried into the event. Known only where the
-        // wide density part of the event is that line alone (a wide specular lobe is another line whose
-        // density the kernel does not hold: the read takes the cell's lines then).
+        // THE KERNEL is the response of what has no ray slot: the contract's own sentence (what has no line is in
+        // the kernel). At an event with the field form it is the WIDE part (`wide_response`: the base's field-law term
+        // and every wide lobe), so that kernel + the sum of the slots' `line_kernel` / carried is the whole
+        // continuous response of the law there; a handle with no field form and a collision keep the base's.
         {
             const RayPart whole = cell.rays;
-            cell.rays.density = [base, whole](const Handle& h, Vec3 w) {
+            cell.rays.kernel = [whole, wide_response](const Handle& h, const Toward& to) {
+                if (h.collision || h.lines <= 0) {
+                    return whole.kernel(h, to);
+                }
+                return wide_response(h, to).k;
+            };
+        }
+        // The density of the event's field-law line toward a direction (the read's gather asks it at an
+        // integrating event): the kernel's value, as a weighted density, which is what the field-law line draws,
+        // times what the line carried into the event. Known where every wide lobe of the event answers (a wide lobe
+        // the law gives no continuous response for is another line whose density the kernel does not hold: the
+        // read takes the cell's lines then).
+        {
+            const RayPart whole = cell.rays;
+            cell.rays.density = [base, whole, wide_response](const Handle& h, Vec3 w) {
                 LawDensity out;
                 if (h.collision) {
                     out.known = true;
                     out.value = whole.kernel(h, Toward{false, w}).value;
                     return out;
                 }
-                const int n = h.lines;
-                if (n >= 0) {
-                    const detail::LawSplit split = detail::split_law(base, h, n);
-                    for (const int t : split.density) {
-                        const bool narrow = t < 32 && ((h.narrow >> static_cast<unsigned>(t)) & 1u) != 0;
-                        if (!narrow && t != n) {
-                            return out;
-                        }
+                if (h.lines >= 0) {
+                    const WideResponse r = wide_response(h, Toward{false, w});
+                    if (!r.complete) {
+                        return out;
                     }
+                    out.known = true;
+                    out.value = h.carried * r.k.value;
+                    return out;
                 }
                 out.known = true;
                 out.value = h.carried * base.kernel(h, Toward{false, w}).value;
@@ -1501,8 +1607,8 @@ namespace bolt {
         // cell never keeps the inherited one (it gives its own through `lobe_bound_of` or none).
         cell.rays.line_density_bound = nullptr;
         if (lobe_kernel) {
-            cell.rays.line_kernel = [base, l_u, lobe_kernel](const Handle& h, int i,
-                                                             const Toward& to) -> std::optional<KernelValue> {
+            cell.rays.line_kernel = [base, l_u, lobe_kernel, narrow_bit](
+                                        const Handle& h, int i, const Toward& to) -> std::optional<KernelValue> {
                 if (h.collision || i < 0) {
                     return std::nullopt;
                 }
@@ -1518,7 +1624,7 @@ namespace bolt {
                     const int per = l_u * l_u;
                     std::vector<int> narrow_ids;
                     for (const int t : split.density) {
-                        if (t < 32 && ((h.narrow >> t) & 1u) != 0) {
+                        if (narrow_bit(h, t)) {
                             narrow_ids.push_back(t);
                         }
                     }
