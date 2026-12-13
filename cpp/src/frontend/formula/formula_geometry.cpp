@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/frontend/common/triangle_barycentric.hpp"
 
 namespace bolt {
 
@@ -101,12 +102,8 @@ namespace bolt {
         }
 
         Vec3 barycentric(const std::array<Vec3, 3>& p, Vec3 x) {
-            const Vec3 e1 = p[1] - p[0], e2 = p[2] - p[0], r = x - p[0];
-            const Real d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2);
-            const Real r1 = dot(r, e1), r2 = dot(r, e2);
-            const Real det = d11 * d22 - d12 * d12;
-            const Real b1 = (r1 * d22 - r2 * d12) / det, b2 = (r2 * d11 - r1 * d12) / det;
-            return {Real(1.0 - b1 - b2), b1, b2};
+            const Vec2 b = triangle_barycentric(p, x);
+            return {Real(1.0 - b.x - b.y), b.x, b.y};
         }
 
         bool ray_triangle(Vec3 o, Vec3 d, const std::array<Vec3, 3>& p, Real& t) {

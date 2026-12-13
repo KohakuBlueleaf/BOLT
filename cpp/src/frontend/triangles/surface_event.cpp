@@ -11,6 +11,7 @@
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/frontend/common/triangle_barycentric.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/material/clearcoat.hpp"
@@ -57,11 +58,7 @@ namespace bolt {
             // The barycentric weights (of corners 1 and 2) of the point x of the plane of
             // the triangle p.
             Vec2 barycentric(const std::array<Vec3, 3>& p, Vec3 x) {
-                const Vec3 e1 = p[1] - p[0], e2 = p[2] - p[0], r = x - p[0];
-                const Real d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2);
-                const Real r1 = dot(r, e1), r2 = dot(r, e2);
-                const Real det = d11 * d22 - d12 * d12;
-                return {(r1 * d22 - r2 * d12) / det, (r2 * d11 - r1 * d12) / det};
+                return triangle_barycentric(p, x);
             }
 
             // The material's base colour at the point (the scene's texture where it has
