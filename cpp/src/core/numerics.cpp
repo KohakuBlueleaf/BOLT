@@ -12,22 +12,23 @@ namespace bolt {
 
     namespace {
 
-        // How a member's default is made under single precision (under double it is the written
-        // literal of its row). eps is the epsilon of float, eps64 that of double.
-        //   same:            the literal itself (a weight, a share, a count, a model limit or a
-        //                    truncation error: not a rounding threshold).
-        //   root:            sqrt(eps), about 3.45e-4: a rounding threshold of a test that is
-        //                    made of products or differences of lengths of order 1.
-        //   multiple:        the literal times eps / eps64: the same number of epsilons as the
-        //                    double literal (a few dozen: a merge or an orthogonality that
-        //                    rounding alone decides).
-        //   cube_root:       the literal times (eps / eps64)^(1/3): a finite-difference step,
-        //                    whose truncation and rounding errors balance at eps^(1/3).
-        //   smallest_normal: the smallest normal number of the type (an absolute floor that only
-        //                    keeps a divisor from being 0).
-        //   grid:            2 sqrt(2 sqrt(eps)): twice the least width of the grid over unit
-        //                    normals that does not miss two parallel normals (see
-        //                    plane_group_grid).
+        // How a member's default is made under single precision. Under double precision it is the
+        // written literal of its row: the two types are defined by different rules, and the single
+        // rules are conventions unless marked DERIVED. eps is the epsilon of float, eps64 that of
+        // double.
+        //   same:            the literal itself: a weight, a share, a count, a model limit or a
+        //                    truncation error; for a few rounding thresholds a literal below the
+        //                    resolution of float (below eps: no tolerance), kept unchanged.
+        //   root:            RULE sqrt(eps), about 3.45e-4: half the type's digits, a convention
+        //                    supported only by the scenes that run with it.
+        //   multiple:        RULE the literal times eps / eps64: the same count of units of the
+        //                    last place as in double.
+        //   cube_root:       RULE the literal times (eps / eps64)^(1/3): a finite-difference step
+        //                    at the balance of truncation and rounding errors.
+        //   smallest_normal: DERIVED the smallest normal number of the type: it keeps a divisor
+        //                    off 0.
+        //   grid:            DERIVED 2 sqrt(2 sqrt(eps)): twice the least width its own comment
+        //                    demands (see plane_group_grid).
         enum class Single { same, root, multiple, cube_root, smallest_normal, grid };
 
         struct Entry {
