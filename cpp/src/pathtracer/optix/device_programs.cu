@@ -1685,6 +1685,9 @@ extern "C" __global__ void __raygen__control() {
             path_ended = true;
         } else {
             const float3 point = o + t * d;
+            // The keyed numbers of this event: the rounds over the stream and the sample, then over the event, once; a
+            // number is then one round (the same values as keyed_uniform(stream, sample, k, purpose), bit for bit).
+            const std::uint64_t he = key_event(key_path(LEAN_STREAM(), LEAN_SAMPLE()), static_cast<std::uint64_t>(k));
             // A surface in the plane of the event the line left, facing the other way: the walk's own hit (docs 2).
             const bool gap = k > 0 && left_piece >= 0 && plane_of(left_piece) == plane_of(i);
             if (k == 0 || gap) {
@@ -1696,10 +1699,9 @@ extern "C" __global__ void __raygen__control() {
             float3 shadow_dir = make_float3(0, 0, 0);
             int shadow_piece = -1;
             if (area > 0.0f) {
-                const LightPoint lp = light(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_EMITTER),
-                                            make_float2(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_EMITTER_U),
-                                                        kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_EMITTER_V)),
-                                            point);
+                const LightPoint lp =
+                    light(key_number(he, PURPOSE_EMITTER),
+                          make_float2(key_number(he, PURPOSE_EMITTER_U), key_number(he, PURPOSE_EMITTER_V)), point);
                 if (lp.weight > 0.0f) {
                     const float3 wn = lp.direction;
                     const float3 mm = normal_m(i);
@@ -1742,7 +1744,7 @@ extern "C" __global__ void __raygen__control() {
                     q = w >= roulette_reference ? 1.0f : w / roulette_reference;
                 }
                 if (q < 1.0f) {
-                    if (!(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_ROULETTE) < q)) {
+                    if (!(key_number(he, PURPOSE_ROULETTE) < q)) {
                         ended = true;
                     } else {
                         weight = (1.0f / q) * weight;
@@ -1752,9 +1754,9 @@ extern "C" __global__ void __raygen__control() {
             if (ended) {
                 path_ended = true;
             } else {
-                d = lambert_direction(frame_of(i), back,
-                                      make_float2(kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_DIRECTION_U),
-                                                  kuni(LEAN_STREAM(), LEAN_SAMPLE(), k, PURPOSE_DIRECTION_V)));
+                d = lambert_direction(
+                    frame_of(i), back,
+                    make_float2(key_number(he, PURPOSE_DIRECTION_U), key_number(he, PURPOSE_DIRECTION_V)));
                 from = resume_after(i, d);
                 left_piece = i;
                 k += 1;
