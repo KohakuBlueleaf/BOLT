@@ -102,6 +102,9 @@ namespace bolt {
             // the boxes too): the whole response, for the relation does not start there.
             std::vector<std::vector<std::pair<int, Colour>>> matrix_x, matrix_z;
             std::vector<Real> arrived;
+            // Where the lines of the arrivals' responses go (arrival weight, a channel mean): from inside to leaving states, lost;
+            // from the in-entries (the wide density, the rest being R) to leaving states, lost.
+            Real z_to_states = 0.0, z_lost = 0.0, x_to_states = 0.0, x_lost = 0.0;
             std::vector<Colour> first_rays; // Branch/narrow sum by arriving state from IN.
             // The first rays' accounts (breport): R, the mass that leaves by ray lines at the first event, as the mean
             // over the arrivals from the in-entries of the response's branches and narrow lines (a channel mean), the

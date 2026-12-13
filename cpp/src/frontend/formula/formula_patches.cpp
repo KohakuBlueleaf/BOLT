@@ -361,7 +361,11 @@ namespace bolt {
                     const Fragment& f = S.fragments[i];
                     const Piece& pc = pieces[static_cast<std::size_t>(f.piece)];
                     for (const int side : {1, -1}) {
-                        if (side < 0 && (pc.face >= 0 || !pc.two_sided)) {
+                        // The back of a one-sided piece has no patch (a surface lying in a face is one-sided here: the back of a
+                        // two-sided scene surface is a piece of its own). A TWO-SIDED piece has both, a surface lying in a face
+                        // included: for a transmitting or partly covered surface the back is the inside of the body, met by the
+                        // cell's own lines, and without a patch there nothing arriving from the inside is held.
+                        if (side < 0 && !pc.two_sided) {
                             continue;
                         }
                         std::vector<int> key = {pc.face >= 0 ? 1 : 0, pc.material, side,

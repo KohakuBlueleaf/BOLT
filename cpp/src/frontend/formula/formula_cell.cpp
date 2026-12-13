@@ -69,11 +69,24 @@ namespace bolt {
                                  "border where the entry piece found holds no fragment of the piece, %ld other\n%s",
                                  name.c_str(), events.load(), events_no_patch.load(), events_back_in_face.load(), events_no_entry.load(),
                                  events_border.load(), events_other.load(), no_patch_text.c_str());
+                    std::fprintf(stderr,
+                                 "formula answers of cell '%s' (the response of real light events, a channel mean, one unit arriving each): whole %.6e = lines "
+                                 "(branches and narrow lattices) %.6e + wide rows on leaving states %.6e + "
+                                 "wide rows dropped %.6e + absorbed/dropped draws %.6e; radiance events' wide rows with no patch on the far side, dropped %.6e\n",
+                                 name.c_str(), ev_total.load(), ev_lines.load(), ev_rows_states.load(), ev_rows_dropped.load(),
+                                 ev_total.load() - ev_lines.load() - ev_rows_states.load() - ev_rows_dropped.load(),
+                                 ev_radiance_dropped.load());
                 }
             }
             // The account of the real events (breport): how many events, how many at a point no patch holds.
             mutable std::atomic<long> events{0}, events_no_patch{0}, events_no_entry{0}, events_back_in_face{0},
                 events_border{0}, events_other{0};
+            // Where the response of the real LIGHT events goes (breport; a channel mean of the weights, one unit of arriving weight
+            // an event): its whole (branches + budgets), its lines (the branches and the narrow lobes' lattices), the wide density's rows
+            // on leaving states and dropped; and the
+            // radiance events' wide rows dropped for the far side having no patch.
+            mutable std::atomic<double> ev_total{0.0}, ev_lines{0.0}, ev_rows_states{0.0}, ev_rows_dropped{0.0},
+                ev_radiance_dropped{0.0};
             mutable std::mutex no_patch_lock;
             mutable std::string no_patch_text;
             mutable int no_patch_shown = 0;
@@ -404,7 +417,9 @@ namespace bolt {
                                  "largest MIXED share of an in-entry %.6f; first rays R (the branches and narrow lines that leave an in-entry's first event): mean over "
                                  "the arrivals from the in-entries %.6f, largest R of an in-entry %.6f, largest D + M + R of an in-entry %.6f (D the passage, M the "
                                  "wide density, at most 1); of R (arrival weight) the part whose leaving side holds NO PATCH %.3e and the part whose direction "
-                                 "no square of the leaving patch holds %.3e (R needs neither: kept, not lost); of the material loss: on a side with no patch %.3e, in no square %.3e (arrival weight)\n%s",
+                                 "no square of the leaving patch holds %.3e (R needs neither: kept, not lost); where the lines of the arrivals' responses go (arrival "
+                                 "weight): from inside to leaving states %.3e, lost %.3e; from the in-entries (the wide density, the "
+                                 "rest being R) to leaving states %.3e, lost %.3e; of the material loss: on a side with no patch %.3e, in no square %.3e (arrival weight)\n%s",
                                  name.c_str(), entries->in_count(), set->leaving_count(), tau.balance_sweeps, tau.balance_stop,
                                  double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                                  tau.balance_components_raw, tau.balance_components_unequal, tau.balance_note.empty() ? "" : ": ",
@@ -419,6 +434,7 @@ namespace bolt {
                                  tau.in_mixed.empty() ? 0.0 : double(*std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
                                  double(tau.rays_mean), double(tau.rays_worst), double(tau.sent_worst),
                                  double(tau.first_rays_no_patch), double(tau.first_rays_no_square),
+                                 double(tau.z_to_states), double(tau.z_lost), double(tau.x_to_states), double(tau.x_lost),
                                  double(tau.unrepresented_no_patch), double(tau.unrepresented_no_square),
                                  tau.report.c_str());
                     // The material's lobes of this cell: by material and lobe index, per unit of arrival weight.
@@ -1131,10 +1147,26 @@ namespace bolt {
                     }
                 }
             }
+            const auto mean_of = [](const Colour& c) { return (c.x + c.y + c.z) / 3.0; };
+            if (st.counts.report && light) {
+                Real lines_weight = 0.0;
+                for (const detail::LawLine& d : response.branches) {
+                    lines_weight += mean_of(d.weight);
+                }
+                for (const detail::LawLine& d : response.narrow) {
+                    lines_weight += mean_of(d.weight);
+                }
+                st.ev_total += mean_of(response.branch_sum + response.budget) * mean_of(carried);
+                st.ev_lines += lines_weight * mean_of(carried);
+            }
             for (const detail::LawLine& d : response.density) {
                 const int out_side = dot(d.direction, pc.frame.m) >= 0.0 ? 1 : -1;
                 const int q = out_side == side ? p : patches.find(piece, out_side, a.point, -1);
                 if (q < 0) {
+                    // No patch on the far side (a one-sided surface's back, a point no patch holds): the line has nowhere to go.
+                    if (st.counts.report) {
+                        (light ? st.ev_rows_dropped : st.ev_radiance_dropped) += mean_of(d.weight * carried);
+                    }
                     continue;
                 }
                 const Colour weight = d.weight * carried;
@@ -1149,8 +1181,14 @@ namespace bolt {
                             states.push_back({l, 1.0});
                         }
                     }
+                    Real placed = 0.0;
                     for (const auto& [l, tw] : states) {
                         row.add({{SetKind::PRIVATE, 0}, l}, tw * weight);
+                        placed += tw;
+                    }
+                    if (st.counts.report) {
+                        st.ev_rows_states += placed * mean_of(weight);
+                        st.ev_rows_dropped += (1.0 - placed) * mean_of(weight);
                     }
                 } else {
                     patches.reconstruction(q, a.point, &support);

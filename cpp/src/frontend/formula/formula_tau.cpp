@@ -127,6 +127,9 @@ namespace bolt {
                 std::string response_fault;
                 std::vector<Colour> albedo;
                 std::unordered_map<std::uint64_t, Colour> law, law_x;
+                // The accounts of where the lines of an arrival's response go (arrival-weighted, a channel mean): from inside to
+                // leaving states / lost, from an in-entry (the wide density, the rays being R) to leaving states / lost.
+                Real z_to_states = 0.0, z_lost = 0.0, x_to_states = 0.0, x_lost = 0.0;
                 long lines = 0, probes = 0, crossings = 0, segments = 0, unplaced = 0, arrivals = 0, law_lost = 0,
                      law_draws = 0;
                 // The response's mass by part (the law's weights times the arrivals' weights).
@@ -767,6 +770,12 @@ namespace bolt {
                         const int q = out_side == side ? patch
                                                        : patches.find(piece, out_side, point, -1);
                         const int l = q >= 0 ? patches.leaving_state(q, line.direction) : -1;
+                        const Real line_mean = (line.weight.x + line.weight.y + line.weight.z) / 3.0;
+                        if (l >= 0) {
+                            (from_entry ? c.x_to_states : c.z_to_states) += w * line_mean;
+                        } else {
+                            (from_entry ? c.x_lost : c.z_lost) += w * line_mean;
+                        }
                         if (l < 0) {
                             c.law_lost += 1;
                             unrepresented = unrepresented + line.weight;
@@ -1335,6 +1344,10 @@ namespace bolt {
                     total.reference_budget += acc.reference_budget;
                     total.reference_value += acc.reference_value;
                 }
+                tau.z_to_states += c.z_to_states;
+                tau.z_lost += c.z_lost;
+                tau.x_to_states += c.x_to_states;
+                tau.x_lost += c.x_lost;
                 tau.first_rays_no_patch += c.first_rays_no_patch;
                 tau.first_rays_no_square += c.first_rays_no_square;
                 tau.unrepresented_no_patch += c.unrepresented_no_patch;
@@ -2070,6 +2083,7 @@ namespace bolt {
                         if (!(column.x >= 0 && column.y >= 0 && column.z >= 0)) {
                             fail("invalid first-ray response at arriving state " + std::to_string(a));
                         }
+
                         for (const auto& [l, b] : matrix[static_cast<std::size_t>(a)]) {
                             if (!(b.x >= 0.0 && b.y >= 0.0 && b.z >= 0.0)) {
                                 fail(std::string("B_") + (which == 0 ? "x" : "z") + " of arriving state " + std::to_string(a) +
