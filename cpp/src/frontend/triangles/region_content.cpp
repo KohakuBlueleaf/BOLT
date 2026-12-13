@@ -98,6 +98,10 @@ namespace bolt {
             // At the exit, a surface lying in that face is met from behind.
             for (const int i : in_face_[static_cast<std::size_t>(ex.face)]) {
                 const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+                if (pc.back_across) {
+                    // The side that faces this cell here is the neighbour's: the line leaves and meets it there.
+                    continue;
+                }
                 if (point_in_triangle_2d(ex.st, pc.st)) {
                     if (!there(i, ex.point)) {
                         holes += fine(i) ? 1 : 0;
@@ -256,11 +260,14 @@ namespace bolt {
             // leaving by it; a surface whose plane holds the segment's start or end is
             // the one it starts or ends on. The share it leaves: 0 if opaque, 1 - a if partly
             // covered, 1 if none holds the point.
-            const auto face_share = [&](int face, Real t) {
+            const auto face_share = [&](int face, Real t, bool leaving) {
                 const Vec3 point = o + t * d;
                 const Vec2 st = geometry_.faces[static_cast<std::size_t>(face)].coords(point);
                 for (const int i : in_face_[static_cast<std::size_t>(face)]) {
                     const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+                    if (leaving && pc.back_across) {
+                        continue;  // the side it leaves by is the neighbour's: the neighbour's entry counts it
+                    }
                     if (point_in_triangle_2d(st, pc.st) && !on_plane(pc, o) && !(finite && on_plane(pc, end))) {
                         const bool partial = !partial_.empty() && partial_[static_cast<std::size_t>(i)];
                         return partial ? Real(1.0 - cover_(pc, point)) : Real(0.0);
@@ -270,10 +277,10 @@ namespace bolt {
             };
             Real share = 1.0;
             if (t_in > 0.0) {
-                share *= face_share(f_in, t_in);
+                share *= face_share(f_in, t_in, false);
             }
             if (t_out < s.length) {
-                share *= face_share(f_out, t_out);
+                share *= face_share(f_out, t_out, true);
             }
             if (!(share > 0.0)) {
                 return 0.0;

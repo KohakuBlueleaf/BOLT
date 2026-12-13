@@ -69,10 +69,11 @@ namespace bolt {
         //      `emitted`); the back iff the piece is met from behind (the cell's piece is two-sided) and the
         //      back does not absorb (`surface_cover`: the PARENT triangle is two-sided: a one-sided
         //      parent's back, met only when the piece is forced two-sided by partial coverage, has
-        //      cover 0). The list holds a back emitter iff the parent is two-sided and the piece lies in no face.
-        //      The two must agree (a two-sided parent's piece lying in a face and partly covered is met from
-        //      behind at its face and its event carries the back's emission, the list has no back emitter: not
-        //      certified);
+        //      cover 0) and the back is not the neighbour's (`Piece::back_across`: a two-sided surface lying in
+        //      a face has its other side owned by the cell across, which a line from inside meets there). The
+        //      list holds a back emitter iff the parent is two-sided and the piece is met from behind here: it
+        //      lies in no face, or lies in a face with no cell across its other side and is partly covered.
+        //      The two are checked to agree;
         //   5. the emitter's radiance is the material's, its area the piece's, its corners the piece's (the
         //      side's order), its coverage function present exactly when the material is partly covered (then
         //      it is the content's `cover`, the function the event's surface_cover calls), once a piece and a side.

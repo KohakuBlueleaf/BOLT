@@ -28,6 +28,13 @@ namespace bolt {
         // corners 1 and 2 swapped, one-sided.
         int face = -1;
         std::array<Vec2, 3> st{};
+        // A piece of a TWO-SIDED triangle lying in a face (face >= 0) whose other side (the side that faces this
+        // cell's interior) is owned by the cell across: that side's piece is the neighbour's (section 2: a two-sided
+        // surface in a face is two one-sided surfaces, one for each cell). A line that reaches the face from inside
+        // meets nothing of this piece here: it leaves, and the cell across meets the side it owns at distance 0. False
+        // for every other piece, and for a two-sided surface whose other side has no cell across (then the cell's own
+        // answer for it is as for any back).
+        bool back_across = false;
         Real area = 0.0;
     };
 

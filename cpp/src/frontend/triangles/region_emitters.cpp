@@ -42,11 +42,13 @@ namespace bolt {
                 list_.push_back(e);
                 running += PI * e.area * channel_sum(e.radiance);
                 cumulative_.push_back(running);
-                // A two-sided triangle emits from both sides (a surface in a face looks out
-                // of its region on one side only: the back belongs to the cell across).
+                // A two-sided triangle emits from both sides. A surface in a face looks out of its region on one
+                // side only and the other side is the cell across's, which meets it at the face; where the face has
+                // no cell across (the other side is met from behind here, a partly covered piece) the back is this
+                // cell's emitter too.
                 const bool both = pieces[i].triangle >= 0 &&
                                   scene.triangles[static_cast<std::size_t>(pieces[i].triangle)].two_sided &&
-                                  pieces[i].face < 0;
+                                  (pieces[i].face < 0 || (pieces[i].two_sided && !pieces[i].back_across));
                 if (both) {
                     Emitter b = e;
                     b.back = true;
@@ -105,7 +107,7 @@ namespace bolt {
                 // is met from behind (the cell's piece is two-sided) and surface_cover is not dead there (the
                 // parent triangle is two-sided: `dead = back && !parent.two_sided && !transmits`).
                 const bool parent_two_sided = scene.triangles[static_cast<std::size_t>(pc.triangle)].two_sided;
-                const bool back_events = pc.two_sided && parent_two_sided;
+                const bool back_events = pc.two_sided && parent_two_sided && !pc.back_across;
                 if (front[i] != 1) {
                     return "piece " + std::to_string(i) + ": its front is drawn " + std::to_string(front[i]) +
                            " times (the line meets the front once)";
@@ -114,9 +116,7 @@ namespace bolt {
                     return "piece " + std::to_string(i) + ": the line meets its back " +
                            (back_events ? "with emission" : "without emission") + " and toward draws it " +
                            std::to_string(back[i]) + " times" +
-                           (pc.face >= 0 ? " (a two-sided surface lying in a face and partly covered is met from behind at the "
-                                           "face: the back's emission belongs to the cell across)"
-                                         : "");
+                           "";
                 }
                 // The emitters of the piece: the material's radiance, the piece's area and corners, the coverage.
                 for (const Emitter& e : list) {

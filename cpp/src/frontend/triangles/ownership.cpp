@@ -316,6 +316,14 @@ namespace bolt {
         const std::vector<int> plane = plane_groups(s);
         Ownership own;
         own.cells.resize(s.regions.size());
+        // The pieces of two-sided triangles that lie in a face: the triangle, the region and index of the piece, the
+        // side it is (turned over: the back of the triangle's front) and its polygon in the triangle's plane.
+        struct Side {
+            std::size_t triangle, region, index;
+            bool flipped;
+            Polygon poly;
+        };
+        std::vector<Side> sides;
         const std::size_t n = s.triangles.size();
         own.owned_area.assign(n, 0.0);
         own.area.assign(n, 0.0);
@@ -388,7 +396,37 @@ namespace bolt {
                     }
                     own.owned_area[i] += a;
                     own.cells[ri].push_back(pc);
+                    if (face >= 0 && tri.two_sided) {
+                        // The piece in the triangle's own plane coordinates, for the other side's cover (below).
+                        Polygon poly;
+                        for (const Vec3& v : part) {
+                            poly.push_back({dot(v - tri.p[0], front.t1), dot(v - tri.p[0], front.t2)});
+                        }
+                        sides.push_back({i, ri, own.cells[ri].size() - 1, flipped, counter_clockwise(poly)});
+                    }
                 }
+            }
+        }
+        // The other side of a two-sided surface lying in a face: a piece's side that faces its own cell's interior is
+        // the OTHER orientation's piece in the cell across. A piece whose other side is covered (to UNOWNED_SHARE) by
+        // the pieces of the opposite orientation of the same triangle in other regions has it owned across; one
+        // covered in part is refused (the other side is in part in the empty space: A3, per side).
+        for (const Side& a : sides) {
+            Real covered = 0.0;
+            for (const Side& b : sides) {
+                if (b.triangle == a.triangle && b.region != a.region && b.flipped != a.flipped) {
+                    covered += area(intersect_convex(a.poly, b.poly));
+                }
+            }
+            const Real mine = area(a.poly);
+            if (covered >= (1.0 - UNOWNED_SHARE) * mine) {
+                own.cells[a.region][a.index].back_across = true;
+            } else if (covered > UNOWNED_SHARE * mine) {
+                throw std::invalid_argument(
+                    "scene " + s.name + ": the other side of the two-sided triangle " + std::to_string(a.triangle) +
+                    " lying in a face of region " + std::to_string(a.region) + " (" + s.regions[a.region].name +
+                    ") is owned by the cell across over " + std::to_string(covered / mine) +
+                    " of the piece only: the rest of that side is in the empty space (A3)");
             }
         }
         // Every surface point has an owner (A3): a triangle of which a share above

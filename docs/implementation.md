@@ -208,7 +208,15 @@ kit's `point_room`, `spot_room`, `sun_room` (a window cut into a wall, the sun o
 - A surface that **lies in the plane of a face** belongs to the cell out of which its front
   side looks: it lies "just inside" that cell, and a ray leaving it into the room crosses the
   face at distance 0. A two-sided surface in a face's plane is two one-sided surfaces, one for
-  each cell.
+  each cell: the side that looks out of a cell is that cell's (met from outside at distance 0 by
+  a line that enters through the face), and its other side, the one that faces the cell's own
+  interior, is the neighbour's, which owns it as its own front: a line that reaches the face
+  from inside leaves the cell there and meets that side in the cell across, once (what the
+  surface does to it, its emission as a side's, its coverage and its straight pass are that cell's
+  alone; a connection that crosses the face counts the surface in the cell it enters). The
+  other side of such a surface must have a cell across: where it is owned across over part of
+  the piece only, the scene is refused (the rest of that side lies in the empty space, A3);
+  where it has none (the face is exposed) the cell answers that side as any back.
 - **A surface that looks INTO the region whose face it lies in** belongs, by the same rule, to the
   cell across the face. Where no region lies across (the face's exposed part: the empty space), that
   cell is the empty space, which owns no surface (A3): such a surface is owned by no cell and is not
@@ -1380,8 +1388,9 @@ owned pieces that lie in a face).
   prove that from its own content (`toward_incomplete`, region_emitters.hpp `toward_gap_of`): it does not when a piece that emits is a mirror, a rough,
   a glass or a frosted surface (its emission is the value of its event and no emitter), when a channel of an
   emission is negative, when a medium of the region emits (a collision puts volume emission in the value), when the
-  sides differ (a two-sided surface lying in a face and partly covered is met from behind at its face: the event
-  of its back carries the emission, the list has no back emitter, the back's light belongs to the cell across), when
+  sides differ (the list holds a back emitter exactly where the line meets the back: a two-sided surface in no face, or
+  lying in a face with no cell across its other side and partly covered; where the other side is owned across the line
+  leaves at the face, the back is not met here and the sides agree), when
   a radiance, an area, a corner or the coverage of an emitter is not the piece's, or when a piece is drawn twice or
   not at all; a mirror that does not emit, a covered surface that does not emit and any number of
   non-emitting surfaces are no reason. It does not say that the connection is visible, nor anything of other

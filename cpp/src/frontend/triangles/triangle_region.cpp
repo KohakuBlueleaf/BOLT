@@ -80,7 +80,7 @@ namespace bolt {
                     add_vec(p);
                 }
                 add(static_cast<std::uint64_t>(pc.face + 1));
-                add(pc.two_sided ? 1 : 0);
+                add((pc.two_sided ? 1 : 0) | (pc.back_across ? 2 : 0));
                 if (pc.face >= 0) {
                     for (const Vec2& s : pc.st) {
                         add(bits(s.x));
