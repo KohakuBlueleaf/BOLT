@@ -1,5 +1,6 @@
 #!/bin/bash
-# Formats every .cpp and .hpp under cpp/ with clang-format, by the .clang-format at the root of the repository.
+# Formats every .cpp and .hpp under cpp/ outside cpp/checks with clang-format, by the .clang-format at the root of the
+# repository (cpp/checks is not formatted).
 #
 #   tools/format.sh [--check]
 #
@@ -18,9 +19,9 @@ if ! command -v "$cf" > /dev/null; then
 fi
 echo "clang-format: $("$cf" --version)"
 if git rev-parse --git-dir > /dev/null 2>&1; then
-    files=$(git ls-files 'cpp/*.cpp' 'cpp/*.hpp')
+    files=$(git ls-files 'cpp/*.cpp' 'cpp/*.hpp' | grep -v '^cpp/checks/')
 else
-    files=$(find cpp -path cpp/out -prune -o \( -name '*.cpp' -o -name '*.hpp' \) -print | sort)
+    files=$(find cpp -path cpp/out -prune -o -path cpp/checks -prune -o \( -name '*.cpp' -o -name '*.hpp' \) -print | sort)
 fi
 count=$(echo "$files" | wc -l)
 if [ "$check" -eq 1 ]; then

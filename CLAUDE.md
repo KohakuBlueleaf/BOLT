@@ -26,9 +26,11 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
 ## Code conventions
 
 - C++20, the standard library and OpenMP only. `snake_case` functions, variables and files,
-  `PascalCase` types, `UPPER_CASE` constants; 4 spaces, braces always. No line width is
-  a rule: layout is left to a formatter, whose configuration and run are set up once for
-  the whole tree before publication; until then code is not rewrapped by hand.
+  `PascalCase` types, `UPPER_CASE` constants; 4 spaces, braces always. Layout is the
+  formatter's (`.clang-format` at the root, clang-format 23.1.5): the sources are formatted
+  (`cpp/checks` is left out), and whoever changes a file formats that file before the
+  commit (`clang-format -i --style=file FILE...`, or `tools/format.sh` for all of them);
+  code is not rewrapped by hand.
 - Layout (`cpp/README.md` has the table): `include/bolt/<path>/` and `src/<path>/` mirror
   each other, and checks and programs sit under the same path: `checks/<path>/NAME.cpp`,
   `apps/<path>/NAME.cpp`. `core`, `geometry`, `io`, `material`, `scene` are the shared
