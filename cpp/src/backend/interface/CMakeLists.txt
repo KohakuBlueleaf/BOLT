@@ -5,17 +5,10 @@ bolt_module(backend/interface bolt_geometry bolt_io)
 # interface_parts: bookkeeping (parts, pieces, entries, hand-over columns), rigid_motion (a
 # moved scene and cells each in its own frame), cut_lines (the cut by the touching cells'
 # planes, connected pieces), box_by_planes (a box given by planes), leaves (refined grids).
-bolt_check(backend/interface interface_bookkeeping bolt_backend_interface bolt_scene
-           bolt_backend_empty bolt_frontend_triangles)
-bolt_check(backend/interface interface_rigid_motion bolt_backend_interface bolt_scene
-           bolt_backend_empty bolt_frontend_triangles)
-bolt_check(backend/interface interface_cut_lines bolt_backend_interface bolt_scene
-           bolt_backend_empty bolt_frontend_triangles)
-bolt_check(backend/interface interface_box_by_planes bolt_backend_interface bolt_scene
-           bolt_backend_empty bolt_frontend_triangles)
-bolt_check(backend/interface interface_common_pieces bolt_backend_interface bolt_scene
-           bolt_backend_empty bolt_frontend_triangles)
-bolt_check(backend/interface polyhedra bolt_backend_interface bolt_scene bolt_frontend_triangles)
 
 bolt_app(backend/interface interface_dump bolt_backend_interface bolt_scene
          bolt_frontend_triangles)
+
+# The property programs (apps/backend/interface/properties/).
+bolt_property(backend/interface/properties interface_rigid_motion bolt_backend_interface bolt_scene
+               bolt_backend_empty bolt_frontend_triangles)

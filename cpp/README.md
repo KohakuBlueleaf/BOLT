@@ -21,7 +21,7 @@ The program has three parts: a **front end**, the **unified cell** and a **back 
 
 A kind of cell reads its own content (a formula, a mesh, a table, ...) and produces a unified
 cell; the back end sees only unified cells and never includes the front end (checked by
-`backend_includes`). The shared base under both is `core`, `geometry`, `io`, `material` and
+`tools/backend_includes.py`). The shared base under both is `core`, `geometry`, `io`, `material` and
 `scene`.
 
 `pathtracer` is the reference path tracer and its stored reference of a scene: the control (path
@@ -76,7 +76,7 @@ line says what the folder holds, from its headers.
 A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
 module, one a stage, and `apps/<path>/properties/` its property programs (below); `apps/common/` holds what several
 programs share (their scenes included); `checks/material/` holds the implementation checks of the material laws
-(`checks/backend/` is the back end's, until its own cut); `cmake/bolt.cmake` the build functions; `configs/` at
+(`tools/backend_includes.py` keeps the layering rule of the back end); `cmake/bolt.cmake` the build functions; `configs/` at
 the repository root an example of a numerics file.
 
 Where things go: a new kind of cell is a folder `frontend/<kind>/` (it produces unified cells; the
@@ -158,9 +158,17 @@ scenes".) The property programs (built for double precision only, as `bolt_prope
 | `ownership` | `frontend/triangles/properties` | on every scene, plain and moved by a scale and a rigid motion, the pieces of a triangle sum to its area and every point has one owner |
 | `solid_angle` | `frontend/triangles/properties` | next-event points uniform in the solid angle of a triangle: the mean of cos x solid angle is the projected solid angle by its closed form |
 | `unified_convergence` | `frontend/handmade/properties` | the field part of a hand-written diffuse slab built with 18 to 15488 lines converges as the lines grow |
+| `interface_rigid_motion` | `backend/interface/properties` | a configuration scaled by 10, turned by 37 degrees and moved has the same pieces, entries and hand-over; so has the scene given as cells each in its own frame |
+| `hand_over` | `backend/assembly/properties` | between unequal grids with one cell turned, the hand-over's columns and rows sum to 1, the table's columns plus the sink sum to 1, and its weighted reciprocity is measured; a linear field treated as uniform over each piece has an error that falls as the bins are refined |
+| `empty_table_properties` | `backend/empty/properties` | the empty space's table: the column of every exposed out-entry plus its sink is 1, the weighted reciprocity and the rows for uniform radiance as the table's parameter c is refined, the difference against dense lines, and invariance under scale, rotation and motion |
+| `lamp_side` | `backend/lamp/properties` | the lamp side against closed forms (a diffuse slab under a point light: S = rho I Omega; under an environment: S = rho L pi A) with the lines' own scatter, and its ledger of the emitted power |
+| `slab_closed_forms` | `backend/carry/properties` | the rays-only walk's picture of a diffuse slab under a point light and under a constant environment against the closed-form radiance |
+| `closed_room` | `backend/read/properties` | a closed room with a constant in-field L0 and no source: every pixel is rho L0, at e = infinity and at e = 0.02 |
+| `source_ledger` | `backend/solve/properties` | the whole source's energy into the field: sink, absorbed, cut, lost, unresolved before and in the field add up to the emitted power |
 
-The files print their numbers in their own form (some still end a line with `ok` or `FAIL`: the word is a mark of the
-measurement, not an exit status). An **implementation check** holds an implementation to a closed form or a quadrature, and
+The back end's property programs (the last seven rows) print every statement as one line `statement | condition: ... |
+measured: ... | theory: ... | error: ...` (`apps/common/property_line.hpp`) and judge nothing; the others print their numbers in
+their own form (some still end a line with `ok` or `FAIL`: the word is a mark of the measurement, not an exit status). An **implementation check** holds an implementation to a closed form or a quadrature, and
 is a program under `checks/<path>/` registered with `bolt_check` and run by `ctest`: the material laws (`medium_law`,
 `rough_law`, `glass_law`, `frosted_law`, `opacity_law`, `clearcoat_law`, `shading_law`, `normal_map_law`, in
 `checks/material/`: reciprocity, energy and the sampling density against quadrature).
