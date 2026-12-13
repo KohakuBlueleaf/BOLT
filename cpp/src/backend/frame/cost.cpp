@@ -8,9 +8,19 @@ namespace bolt {
 
     namespace {
 
+        OpCount area_geometry(const ReadStats& s) {
+            return s.support_triangles + s.shadow_clip_edges + s.support_bounds;
+        }
+
+        OpCount area_samples(const ReadStats& s) {
+            // A split draws twice. Each call returns one sample (accepted or
+            // fresh uniform); count rejected proposals as additional work.
+            return s.area_draws + s.area_splits + (s.area_proposals - s.area_accepted);
+        }
+
         long long segments_of(const ReadStats& s) {
             return static_cast<long long>(s.steps) + s.bare_steps + s.empty_stretches + s.connections +
-                   s.map_unsure;
+                   s.map_unsure + s.bin_visibility;
         }
 
         // The field's look-ups of a read (an in-entry's, a table's, a row's, a lamp map's answer): ONE
@@ -33,7 +43,8 @@ namespace bolt {
         row.lines = read.primary_lines + s.lattice_lines + s.connections;
         row.segments = read_segments(read).total();
         row.events = s.camera_events + s.reader_events;
-        row.draws = s.lattice_lines + s.reader_events;
+        row.draws = s.lattice_lines + s.reader_events + area_samples(s);
+        row.geometric.push_back({"area visibility tests", area_geometry(s)});
         // The rows' entries are the read's matrix multiply-adds; the field's look-ups are the class
         // table's own column and are in the note.
         row.matrices.push_back({"rows' entries", 0, 0, static_cast<OpCount>(s.row_entries)});
@@ -273,22 +284,29 @@ namespace bolt {
             std::fprintf(out, "AREA PROPOSALS: SPACE %lld PIXEL %lld; accepted SPACE %lld PIXEL %lld\n",
                          b.area_proposals, s.area_proposals, b.area_accepted, s.area_accepted);
             std::fprintf(out, "AREA SPLITS: SPACE %lld PIXEL %lld\n", b.area_splits, s.area_splits);
+            std::fprintf(out, "AREA SAMPLES: SPACE %lld PIXEL %lld (including rejected proposals)\n",
+                         static_cast<long long>(area_samples(b)), static_cast<long long>(area_samples(s)));
             // The gather's build: made once for the frame (SPACE) from the camera's size, so not
             // cacheable across cameras: its raster cells, its events and draws, its look-ups, its segments.
             ClassRow build;
             build.name = "read: gather build";
             build.raster = b.gather_raster_cells;
             build.events = b.camera_events + b.reader_events;
-            build.draws = b.lattice_lines + b.reader_events;
+            build.vector = area_geometry(b);
+            build.draws = b.lattice_lines + b.reader_events + area_samples(b);
             build.madds = b.row_entries;
             build.lookups_space = lookups_of(b);
             build.segments_space = segments_of(b);
             build.cacheable = false;
             rows.push_back(build);
-            // The read's four rows, all PER PIXEL and not cacheable (they read the camera): its raster
+            // Pixel-dependent work, not cacheable: finite-light visibility, the raster
             // (the camera's pencil: a lattice point a pixel), its events and the lines drawn at them,
             // its look-ups (the field's reads and the lamps' maps' answers; the row entries are
             // matrix multiply-adds), its lines (the answers asked: the segments of the pixel).
+            ClassRow area;
+            area.name = "read: area visibility";
+            area.vector = area_geometry(s);
+            area.draws = area_samples(s);
             ClassRow raster;
             raster.name = "read: camera raster";
             raster.raster = read->primary_lines;
@@ -303,7 +321,7 @@ namespace bolt {
             ClassRow lines;
             lines.name = "read: lines";
             lines.segments_pixel = segments_of(s);
-            for (ClassRow* r : {&raster, &events, &lookups, &lines}) {
+            for (ClassRow* r : {&raster, &events, &lookups, &lines, &area}) {
                 r->per_pixel = true;
                 r->cacheable = false;
                 rows.push_back(*r);

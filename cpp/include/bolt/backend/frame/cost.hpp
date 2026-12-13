@@ -33,7 +33,8 @@ namespace bolt {
     // and PIXEL (the pixels' walks: grows with the pixels). A segment is a cell's answer to a line
     // (steps, and the answers of the reader's own light's lines), a stretch through the empty space
     // between regions, a connection, and a look-up of a lamp's map that was not sure and resolved by a
-    // line. The same sum is what the cost file, the SUMMARY line and the class table print.
+    // line, plus each separate bin visibility connection (subdivision or residual).
+    // The same sum is what the cost file, the SUMMARY line and the class table print.
     struct ReadSegments {
         long long space = 0, pixel = 0;
         long long total() const { return space + pixel; }

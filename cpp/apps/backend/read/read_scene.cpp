@@ -392,6 +392,7 @@ static int program_main(int argc, char** argv) {
     }
     const ReadSegments read_seg = read_segments(read_cost);
     const long long seg_read = read_seg.total();
+    geo += read_row_cost.geometric_total();
     mad += read_row_cost.multiply_adds;
     const long long combined = seg_frame + seg_read + geo + mad;
     {

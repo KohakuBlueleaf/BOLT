@@ -1823,9 +1823,6 @@ namespace bolt {
                     if (!needs_draw) {
                         return {};
                     }
-                    if (stats) {
-                        ++stats->area_draws;
-                    }
                     // Select a fan by area on proven support; otherwise use the
                     // original triangle, never the map's approximate half-plane.
                     const Triangle3* domain = &bin.vertex;
@@ -1856,6 +1853,9 @@ namespace bolt {
                         const auto& v = bin.vertex;
                         share = static_cast<Real>(area / twice(v[0], v[1], v[2]));
                         domain = &selected;
+                    }
+                    if (stats) {
+                        ++stats->area_draws;
                     }
                     const auto draw = projected_point(*domain, xw, {}, key, s, k, stats);
                     const Vec3 y = xw + draw.delta;

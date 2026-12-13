@@ -1166,6 +1166,7 @@ namespace bolt {
                 r.stats->support_bounds += bare_counts.support_bounds;
                 r.stats->support_requests += bare_counts.support_requests;
                 r.stats->support_success += bare_counts.support_success;
+                r.stats->area_draws += bare_counts.area_draws;
                 r.stats->area_proposals += bare_counts.area_proposals;
                 r.stats->area_accepted += bare_counts.area_accepted;
                 r.stats->area_splits += bare_counts.area_splits;
