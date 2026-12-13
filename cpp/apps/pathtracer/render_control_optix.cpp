@@ -125,6 +125,10 @@ static int program_main(int argc, char** argv) {
                 s.paths > 0 ? s.cut / static_cast<double>(s.paths) : 0.0, s.cut, s.paths,
                 s.paths > 0 ? s.dropped / static_cast<double>(s.paths) : 0.0,
                 s.paths > 0 ? static_cast<double>(s.segments) / static_cast<double>(s.paths) : 0.0);
+    std::printf(
+        "steady: %.4g segments a second over %.3f s of the launches after the first (all: %.4g a second over %.3f s)\n",
+        s.steady_seconds > 0.0 ? static_cast<double>(s.steady_segments) / s.steady_seconds : 0.0, s.steady_seconds,
+        s.seconds > 0.0 ? static_cast<double>(s.segments) / s.seconds : 0.0, s.seconds);
     return 0;
 }
 

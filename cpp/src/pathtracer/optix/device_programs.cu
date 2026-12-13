@@ -14,6 +14,15 @@ extern "C" {
 __constant__ LaunchParams params;
 }
 
+#ifdef BOLT_LADDER_INLINE
+#define BOLT_NEAREST_ATTR
+#else
+#define BOLT_NEAREST_ATTR __noinline__
+#endif
+
+// P2 switches (measurement only): params.ladder bits 16 no connection at all, 32 connection not traced, 64 every
+// surface Lambert, 128 no texture and no normal map, 256 the keyed numbers by a cheap 32-bit hash, 512 no roulette (a
+// path ends after ladder_lines events), 1024 print the sizes once.
 namespace {
 
     constexpr float INFINITE = 3.0e38f;
@@ -78,37 +87,39 @@ namespace {
     }
 
     // ---- textures (scene/texture.cpp, pathtracer/point_data.cpp) -----------------------------------------------
-    __device__ long wrapped(long i, long n, int mode) {
+    // One wrap of one coordinate, in 32-bit arithmetic (the coordinate is a float's floor: far inside int).
+    __device__ __forceinline__ int wrapped(int i, int n, int mode) {
         if (mode == 1) {
             return i < 0 ? 0 : i >= n ? n - 1 : i;
         }
         if (mode == 2) {
-            const long m = ((i % (2 * n)) + 2 * n) % (2 * n);
+            int m = i % (2 * n);
+            m = m < 0 ? m + 2 * n : m;
             return m < n ? m : 2 * n - 1 - m;
         }
-        return ((i % n) + n) % n;
+        const int m = i % n;
+        return m < 0 ? m + n : m;
     }
 
-    __device__ __forceinline__ int texel_byte(const DevTexture& t, long i, long j, int c) {
-        const int x = static_cast<int>(wrapped(i, t.width, t.wrap_u));
-        const int y = static_cast<int>(wrapped(j, t.height, t.wrap_v));
-        return params.scene.texels[t.offset + (static_cast<std::int64_t>(y) * t.width + x) * t.channels + c];
-    }
-
-    // The bytes of texel (i, j) as c / 255 (alpha 1 where there is none) and, with `linear`, the colour decoded.
-    __device__ float4 texel(const DevTexture& t, long i, long j, bool linear) {
-        auto at = [&](int c) {
-            const int b = texel_byte(t, i, j, c);
-            return linear ? params.scene.srgb[b] : static_cast<float>(b) / 255.0f;
-        };
-        const float a = t.channels == 4
-                            ? static_cast<float>(texel_byte(t, i, j, 3)) / 255.0f
-                            : (t.channels == 2 ? static_cast<float>(texel_byte(t, i, j, 1)) / 255.0f : 1.0f);
+    // The bytes of texel (i, j) as c / 255 (alpha 1 where there is none) and, with `linear`, the colour decoded. A
+    // texel is one 32-bit word (the host pads every texture to RGBA8: grey replicated, alpha 255 where there is none).
+    __device__ __forceinline__ float4 texel(const DevTexture& t, int i, int j, bool linear) {
+        const int x = wrapped(i, t.width, t.wrap_u);
+        const int y = wrapped(j, t.height, t.wrap_v);
+        const unsigned w = params.scene.texels[t.offset + static_cast<std::int64_t>(y) * t.width + x];
+        const int b0 = static_cast<int>(w & 255u), b1 = static_cast<int>((w >> 8) & 255u),
+                  b2 = static_cast<int>((w >> 16) & 255u), b3 = static_cast<int>(w >> 24);
+        const float a = t.channels == 4 ? static_cast<float>(b3) / 255.0f
+                                        : (t.channels == 2 ? static_cast<float>(b1) / 255.0f : 1.0f);
         if (t.channels < 3) {
-            const float g = at(0);
+            const float g = linear ? params.scene.srgb[b0] : static_cast<float>(b0) / 255.0f;
             return make_float4(g, g, g, a);
         }
-        return make_float4(at(0), at(1), at(2), a);
+        if (linear) {
+            return make_float4(params.scene.srgb[b0], params.scene.srgb[b1], params.scene.srgb[b2], a);
+        }
+        return make_float4(static_cast<float>(b0) / 255.0f, static_cast<float>(b1) / 255.0f,
+                           static_cast<float>(b2) / 255.0f, a);
     }
 
     // The texture at uv by its own filter; `linear`: the colour channels sRGB-decoded before the filter (alpha never).
@@ -116,10 +127,10 @@ namespace {
         const DevTexture& t = params.scene.textures[index];
         const float x = uv.x * static_cast<float>(t.width), y = uv.y * static_cast<float>(t.height);
         if (t.nearest) {
-            return texel(t, static_cast<long>(floorf(x)), static_cast<long>(floorf(y)), linear);
+            return texel(t, static_cast<int>(floorf(x)), static_cast<int>(floorf(y)), linear);
         }
         const float fx = x - 0.5f, fy = y - 0.5f;
-        const long i = static_cast<long>(floorf(fx)), j = static_cast<long>(floorf(fy));
+        const int i = static_cast<int>(floorf(fx)), j = static_cast<int>(floorf(fy));
         const float ax = fx - static_cast<float>(i), ay = fy - static_cast<float>(j);
         const float4 a = texel(t, i, j, linear), b = texel(t, i + 1, j, linear), c = texel(t, i, j + 1, linear),
                      d = texel(t, i + 1, j + 1, linear);
@@ -141,7 +152,7 @@ namespace {
     // The coverage of triangle i at the point p (13.5; pathtracer/point_data.cpp point_coverage).
     __device__ __noinline__ float coverage(int i, float3 p) {
         const DevMaterial& m = material_of(i);
-        if (m.opacity_mode == 0) {
+        if (m.opacity_mode == 0 || (params.ladder & 128)) {
             return 1.0f;
         }
         const float ta =
@@ -258,7 +269,7 @@ namespace {
                           w.z * f3(params.scene.normals[3 * i + 2]));
         }
         const DevMaterial& m = material_of(i);
-        if (m.normal_texture >= 0) {
+        if (m.normal_texture >= 0 && !(params.ladder & 128)) {
             float3 tangent = make_float3(0, 0, 0);
             float sign = 1.0f;
             if (params.scene.tangent_flag[i] & 1) {
@@ -316,7 +327,24 @@ namespace {
         float reference = 1.0f;
     };
 
+    __device__ float kuni(std::uint64_t stream, std::uint64_t sample, std::uint64_t event, std::uint64_t purpose) {
+        if (params.ladder & 256) {
+            unsigned h = static_cast<unsigned>(stream) * 0x9e3779b1u ^ static_cast<unsigned>(sample) * 0x85ebca6bu ^
+                         static_cast<unsigned>(event) * 0xc2b2ae35u ^ static_cast<unsigned>(purpose) * 0x27d4eb2fu;
+            h ^= h >> 15;
+            h *= 0x2c1b3c6du;
+            h ^= h >> 12;
+            h *= 0x297a2d39u;
+            h ^= h >> 15;
+            return static_cast<float>(h >> 8) * (1.0f / 16777216.0f);
+        }
+        return keyed_uniform(stream, sample, event, purpose);
+    }
+
     __device__ float roulette_survival(Roulette& r, float w) {
+        if (params.ladder & 512) {
+            return 1.0f;
+        }
         r.events += 1;
         if (!(w > 0.0f)) {
             return 0.0f;
@@ -367,17 +395,18 @@ namespace {
         e.point = p;
         const float3 mm = normal_m(i);
         e.normal = back ? -mm : mm;
-        e.rho = m.base_texture < 0 ? m.rho : base_colour(i, barycentric(i, p));
+        e.rho = (m.base_texture < 0 || (params.ladder & 128)) ? m.rho : base_colour(i, barycentric(i, p));
         e.emitted = m.emitted;
         e.piece = i;
         e.back = back;
-        e.lambert =
-            !smooth(i) && !m.rough_law && !(m.coat_factor > 0.0f || m.coat_factor_texture >= 0) && m.normal_texture < 0;
+        e.lambert = (params.ladder & 64) || !smooth(i) && !m.rough_law &&
+                                                !(m.coat_factor > 0.0f || m.coat_factor_texture >= 0) &&
+                                                m.normal_texture < 0;
         return e;
     }
 
     // ---- the nearest surface of a line ------------------------------------------------------------------------
-    __device__ __noinline__ int nearest(Ctx& c, float3 o, float3 d, const Resume& from, float& t, bool& back) {
+    __device__ BOLT_NEAREST_ATTR int nearest(Ctx& c, float3 o, float3 d, const Resume& from, float& t, bool& back) {
         c.segments += 1;
         int hit = -1;
         bool hit_back = false;
@@ -404,7 +433,8 @@ namespace {
         }
         unsigned p0 = __float_as_uint(INFINITE), p1 = 0xffffffffu, p2 = static_cast<unsigned>(from.plane);
         optixTrace(params.handle, o, d, 0.0f, 1.0e30f, 0.0f, OptixVisibilityMask(255),
-                   from.plane >= 0 ? OPTIX_RAY_FLAG_NONE : OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0, p0, p1, p2);
+                   (from.plane >= 0 && !(params.ladder & 2)) ? OPTIX_RAY_FLAG_NONE : OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0,
+                   1, 0, p0, p1, p2);
         if (p1 == 0xffffffffu) {
             back = false;
             return -1;
@@ -515,8 +545,8 @@ namespace {
     }
 
     // ---- the line (pathtracer/control.cpp trace_ray) ----------------------------------------------------------------
-    __device__ __noinline__ Event trace_ray(Ctx& c, float3 o, float3 d, Resume from, float branch, int target,
-                                            float carried, int target_piece, Roulette* roulette) {
+    __device__ BOLT_NEAREST_ATTR void trace_ray(Ctx& c, Event& out, float3 o, float3 d, Resume from, float branch,
+                                                int target, float carried, int target_piece, Roulette* roulette) {
         Passage pass;
         bool inside = false;
         int drawn = 0, rouletted = 0;
@@ -524,8 +554,8 @@ namespace {
         const bool shadow = target >= 0;
         auto next_branch = [&]() {
             const float u = drawn == 0 ? branch
-                                       : keyed_uniform(static_cast<std::uint64_t>(branch * 16777216.0f),
-                                                       static_cast<std::uint64_t>(drawn), 0, PURPOSE_BRANCH);
+                                       : kuni(static_cast<std::uint64_t>(branch * 16777216.0f),
+                                              static_cast<std::uint64_t>(drawn), 0, PURPOSE_BRANCH);
             ++drawn;
             return u;
         };
@@ -538,8 +568,8 @@ namespace {
             if (q >= 1.0f) {
                 return false;
             }
-            const float u = keyed_uniform(static_cast<std::uint64_t>(branch * 16777216.0f),
-                                          static_cast<std::uint64_t>(1 + rouletted++), 0, PURPOSE_ROULETTE);
+            const float u = kuni(static_cast<std::uint64_t>(branch * 16777216.0f),
+                                 static_cast<std::uint64_t>(1 + rouletted++), 0, PURPOSE_ROULETTE);
             if (!(u < q)) {
                 return true;
             }
@@ -567,7 +597,10 @@ namespace {
                 Event e;
                 e.passage = pass;
                 e.along = d;
-                return e;
+                {
+                    out = e;
+                    return;
+                }
             }
             const float a = coverage(i, o + t * d);
             if (a < 1.0f) {
@@ -590,7 +623,10 @@ namespace {
             const float segment = run + t;
             if (material_of(i).smooth_glass) {
                 if (pass.sharp >= params.sharp_cut) {
-                    return stopped();
+                    {
+                        out = stopped();
+                        return;
+                    }
                 }
                 if (inside) {
                     pass.weight = pass.weight * volume_factor(material_of(i), segment);
@@ -599,13 +635,19 @@ namespace {
                 const GlassBranch b = glass_branch(i, back, d, u, o + t * d);
                 if (b.dropped) {
                     c.dropped += carried * maxc(pass.weight);
-                    return absorbed();
+                    {
+                        out = absorbed();
+                        return;
+                    }
                 }
                 pass.weight = pass.weight * b.weight;
                 pass.sharp += 1;
                 inside = b.inside;
                 if (ends_by_roulette()) {
-                    return absorbed();
+                    {
+                        out = absorbed();
+                        return;
+                    }
                 }
                 o = o + t * d;
                 from = resume_after(i, b.direction);
@@ -613,27 +655,53 @@ namespace {
                 run = 0.0f;
                 continue;
             }
+            if (shadow && !is_sharp_triangle(i)) {
+                // A shadow line ends at the first surface that is not passed: only its piece, side and passage are
+                // read.
+                Event e;
+                e.kind = (back && !two_sided(i)) ? ABSORBED : SURFACE;
+                e.piece = i;
+                e.back = back;
+                e.passage = pass;
+                e.along = d;
+                {
+                    out = e;
+                    return;
+                }
+            }
             Event e = surface_event(i, o + t * d, back);
             if (e.kind != SURFACE || !is_sharp_triangle(i)) {
                 e.passage = pass;
                 e.along = d;
-                return e;
+                {
+                    out = e;
+                    return;
+                }
             }
             if (pass.sharp >= params.sharp_cut) {
-                return stopped();
+                {
+                    out = stopped();
+                    return;
+                }
             }
             pass.emitted = pass.emitted + pass.weight * e.emitted;
             pass.weight = pass.weight * e.rho;
             pass.sharp += 1;
             if (ends_by_roulette()) {
-                return absorbed();
+                {
+                    out = absorbed();
+                    return;
+                }
             }
             o = e.point;
             bool dropped = false;
             d = mirror_branch(i, o, e.normal, d, &dropped);
             if (dropped) {
                 c.dropped += carried * maxc(pass.weight);
-                return absorbed();
+                {
+                    out = absorbed();
+                    return;
+                }
             }
             from = resume_after(i, d);
             run = 0.0f;
@@ -642,9 +710,9 @@ namespace {
 
     // A connection from the event along d over t_max: 0 where a surface stands in the way, else 1 - a of every partly
     // covered surface crossed (the control's unoccluded, no media).
-    __device__ __noinline__ float3 unoccluded(Ctx& c, const Event& from, float3 d, float t_max) {
-        float3 o = from.point;
-        Resume resume = resume_from(from, d);
+    __device__ __noinline__ float3 unoccluded(Ctx& c, float3 point, int piece, float3 d, float t_max) {
+        float3 o = point;
+        Resume resume = piece < 0 ? Resume() : resume_after(piece, d);
         float keep = 1.0f, left = t_max;
         while (true) {
             float t;
@@ -1277,10 +1345,10 @@ namespace {
             const float3 w = barycentric(i, at.point);
             law.coat.factor = m.coat_factor;
             law.coat.roughness = m.coat_roughness;
-            if (m.coat_factor_texture >= 0) {
+            if (m.coat_factor_texture >= 0 && !(params.ladder & 128)) {
                 law.coat.factor *= texture_at(m.coat_factor_texture, uv_at(i, w), false).x;
             }
-            if (m.coat_roughness_texture >= 0) {
+            if (m.coat_roughness_texture >= 0 && !(params.ladder & 128)) {
                 law.coat.roughness *= texture_at(m.coat_roughness_texture, uv_at(i, w), false).y;
             }
             law.coated = law.coat.factor > 0.0f;
@@ -1296,15 +1364,14 @@ namespace {
         return law;
     }
 
-    __device__ __noinline__ Scatter scatter(const Event& at, float3 wo, float lobe, float2 u) {
-        const PointLaw law = law_at(at, wo);
+    __device__ __noinline__ Scatter scatter(const PointLaw& law, float3 wo, float lobe, float2 u) {
         Scatter out;
         float3 wi;
         float pdf = 0.0f;
         float3 weight = make_float3(0, 0, 0);
         if (law.coated) {
             // coated_sample: the technique by a keyed number of the lobe's, the coat lobe or the base's draw.
-            const float u_technique = keyed_uniform(static_cast<std::uint64_t>(lobe * 16777216.0f), 2, 0, PURPOSE_LOBE);
+            const float u_technique = kuni(static_cast<std::uint64_t>(lobe * 16777216.0f), 2, 0, PURPOSE_LOBE);
             const float share = 0.5f * law.coat.factor;
             if (u_technique < share) {
                 const float3 h =
@@ -1364,8 +1431,7 @@ namespace {
         return out;
     }
 
-    __device__ __noinline__ Response respond(const Event& at, float3 wo, float3 wi) {
-        const PointLaw law = law_at(at, wo);
+    __device__ __noinline__ Response respond(const PointLaw& law, float3 wo, float3 wi) {
         LawResponse r;
         if (law.coated) {
             const float co = dot(law.shading.m, wo), ci = dot(law.shading.m, wi);
@@ -1399,16 +1465,16 @@ namespace {
     }
 
     // ---- one path (pathtracer/estimator.hpp estimate_path, Direct::NEXT_EVENT, Count::ALL) -------------------------
-    __device__ bool lights_is(const Event& e, const LightPoint& l) {
-        return e.kind == SURFACE && e.passage.sharp == 0 && (!e.back || e.piece == l.piece) && e.piece >= 0 &&
-               plane_of(e.piece) == plane_of(l.piece);
+    __device__ bool lights_is_piece(const Event& e, int light_piece) {
+        return e.kind == SURFACE && e.passage.sharp == 0 && (!e.back || e.piece == light_piece) && e.piece >= 0 &&
+               plane_of(e.piece) == plane_of(light_piece);
     }
 
     __device__ float3 estimate_path(Ctx& c, int pi, int pj) {
         const DevCamera& cam = params.camera;
         float3 L = make_float3(0, 0, 0), weight = make_float3(1, 1, 1);
         auto u = [&](int event, std::uint64_t purpose) {
-            return keyed_uniform(c.stream, c.sample, static_cast<std::uint64_t>(event), purpose);
+            return kuni(c.stream, c.sample, static_cast<std::uint64_t>(event), purpose);
         };
         bool combined = false;
         float walk_pdf = 0.0f;
@@ -1420,10 +1486,14 @@ namespace {
         Roulette roulette;
         roulette.from = params.roulette_from;
         roulette.reference = roulette.from == 0 ? 1.0f : 0.0f;
-        Event ev = trace_ray(c, cam.eye, d0, Resume(), u(0, PURPOSE_BRANCH), -1, 1.0f, -1, &roulette);
+        Event ev;
+        trace_ray(c, ev, cam.eye, d0, Resume(), u(0, PURPOSE_BRANCH), -1, 1.0f, -1, &roulette);
         const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
         for (int k = 0;; ++k) {
             c.dropped += 0.0;
+            if ((params.ladder & 512) && k >= params.ladder_lines) {
+                return L;
+            }
             // the weight a chain of sharp events was stopped with is booked
             if (ev.cut > 0.0f) {
                 atomicAdd(params.cut, static_cast<double>(ev.cut));
@@ -1460,7 +1530,18 @@ namespace {
             }
             const bool lambert = ev.lambert;
             const float3 wo = -ev.along;
-            if (area > 0.0f) {
+            PointLaw law;  // the law at this event, built once for the connection, the lamps and the direction
+            if (!lambert) {
+                law = law_at(ev, wo);
+            }
+            // 1. What the event's connections would add if nothing stood in the way, and where their lines go: nothing
+            // of the event is live across a trace (only these small records), the traces come last.
+            float3 pend =
+                make_float3(0, 0, 0);  // the emitter's connection: its contribution before the line's passage weight
+            bool has_shadow = false;
+            float3 shadow_dir = make_float3(0, 0, 0);
+            int shadow_piece = -1;
+            if (area > 0.0f && !(params.ladder & 16)) {
                 const LightPoint lp = light(u(k, PURPOSE_EMITTER),
                                             make_float2(u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)), ev.point);
                 if (lp.weight > 0.0f) {
@@ -1470,32 +1551,33 @@ namespace {
                     if (lambert) {
                         cos_p = dot(ev.normal, wn);
                     } else {
-                        r = respond(ev, wo, wn);
+                        r = respond(law, wo, wn);
                         cos_p = r.pdf > 0.0f ? r.cosine : 0.0f;
                     }
                     if (cos_p > 0.0f) {
-                        const Event shadow = trace_ray(c, ev.point, wn, resume_from(ev, wn), 0.0f, plane_of(lp.piece),
-                                                       0.0f, lp.piece, nullptr);
-                        if (lights_is(shadow, lp)) {
-                            if (lambert) {
-                                L = L + (cos_p * lp.weight / PI_F * 1.0f) * (weight * (ev.rho * lp.emitted)) *
-                                            shadow.passage.weight;
-                            } else {
-                                const float pl = 1.0f / lp.weight;
-                                const float w = pl * pl / (pl * pl + r.pdf * r.pdf);
-                                L = L + (cos_p * lp.weight * w) * (weight * (r.f * lp.emitted)) * shadow.passage.weight;
-                            }
+                        has_shadow = true;
+                        shadow_dir = wn;
+                        shadow_piece = lp.piece;
+                        if (lambert) {
+                            pend = (cos_p * lp.weight / PI_F * 1.0f) * (weight * (ev.rho * lp.emitted));
+                        } else {
+                            const float pl = 1.0f / lp.weight;
+                            const float w = pl * pl / (pl * pl + r.pdf * r.pdf);
+                            pend = (cos_p * lp.weight * w) * (weight * (r.f * lp.emitted));
                         }
                     }
                 }
             }
-            for (int l = 0; l < lamp_count(); ++l) {
+            constexpr int MAX_LAMPS = 8;
+            float3 lamp_add[MAX_LAMPS], lamp_dir[MAX_LAMPS];
+            float lamp_dist[MAX_LAMPS];
+            int lamps_used = 0;
+            for (int l = 0; l < ((params.ladder & 16) ? 0 : lamp_count()); ++l) {
                 const bool delta = lamp_delta(l);
                 const std::uint64_t slot = (static_cast<std::uint64_t>(l + 1) << 32) | static_cast<std::uint64_t>(k);
-                const LampDraw ld =
-                    lamp_toward(l, ev.point,
-                                make_float2(keyed_uniform(c.stream, c.sample, slot, PURPOSE_EMITTER_U),
-                                            keyed_uniform(c.stream, c.sample, slot, PURPOSE_EMITTER_V)));
+                const LampDraw ld = lamp_toward(l, ev.point,
+                                                make_float2(kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_U),
+                                                            kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_V)));
                 if (!(ld.value.x > 0.0f || ld.value.y > 0.0f || ld.value.z > 0.0f)) {
                     continue;
                 }
@@ -1504,62 +1586,95 @@ namespace {
                 if (lambert) {
                     cos_p = dot(ev.normal, ld.direction);
                 } else {
-                    r = respond(ev, wo, ld.direction);
+                    r = respond(law, wo, ld.direction);
                     cos_p = r.pdf > 0.0f ? r.cosine : 0.0f;
                 }
                 if (!(cos_p > 0.0f)) {
                     continue;
                 }
-                const float3 seen = unoccluded(c, ev, ld.direction, ld.distance);
-                if (!(seen.x > 0.0f)) {
-                    continue;
-                }
                 if (lambert) {
-                    L = L + (cos_p / PI_F) * (weight * (ev.rho * ld.value)) * seen;
+                    lamp_add[lamps_used] = (cos_p / PI_F) * (weight * (ev.rho * ld.value));
                 } else {
                     const float w = !delta ? ld.pdf * ld.pdf / (ld.pdf * ld.pdf + r.pdf * r.pdf) : 1.0f;
-                    L = L + (cos_p * w) * (weight * (r.f * ld.value)) * seen;
+                    lamp_add[lamps_used] = (cos_p * w) * (weight * (r.f * ld.value));
                 }
+                lamp_dir[lamps_used] = ld.direction;
+                lamp_dist[lamps_used] = ld.distance;
+                ++lamps_used;
             }
-            float3 d;
+            // 2. The continuation: the direction, the roulette, the next line's start.
+            const float3 point = ev.point;
+            const int piece = ev.piece;
+            const bool back = ev.back;
+            float3 d = make_float3(0, 0, 0);
             float next_pdf = 0.0f;
+            bool ended = false;
             if (lambert) {
                 weight = weight * ev.rho;
             } else {
-                const Scatter sc = scatter(ev, wo, u(k, PURPOSE_LOBE),
+                const Scatter sc = scatter(law, wo, u(k, PURPOSE_LOBE),
                                            make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
                 if (!(sc.pdf > 0.0f)) {
-                    return L;
+                    ended = true;
+                } else {
+                    weight = weight * sc.weight;
+                    d = sc.direction;
+                    next_pdf = sc.pdf;
                 }
-                weight = weight * sc.weight;
-                d = sc.direction;
-                next_pdf = sc.pdf;
             }
-            // the unbiased roulette on the weight the path carries
-            {
+            if (!ended) {
                 const float q = roulette_survival(roulette, maxc(weight));
                 if (q < 1.0f) {
                     if (!(u(k, PURPOSE_ROULETTE) < q)) {
-                        return L;
+                        ended = true;
+                    } else {
+                        weight = (1.0f / q) * weight;
                     }
-                    weight = (1.0f / q) * weight;
                 }
             }
-            if (lambert) {
-                const Frame3 f = frame_of(ev.piece);
-                d = lambert_direction(f, ev.back, make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
-                combined = false;
-            } else {
-                combined = true;
-                from_point = ev.point;
-                walk_pdf = next_pdf;
+            Resume next_resume;
+            float next_branch_u = 0.0f;
+            if (!ended) {
+                if (lambert) {
+                    const Frame3 f = frame_of(piece);
+                    d = lambert_direction(f, back, make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
+                    combined = false;
+                } else {
+                    combined = true;
+                    from_point = point;
+                    walk_pdf = next_pdf;
+                }
+                next_resume = resume_from(ev, d);
+                next_branch_u = u(k + 1, PURPOSE_BRANCH);
             }
-            left_piece = ev.piece;
-            {
-                const float3 o_next = ev.point;
-                ev = trace_ray(c, o_next, d, resume_from(ev, d), u(k + 1, PURPOSE_BRANCH), -1, maxc(weight), -1,
-                               &roulette);
+            // 3. The connections' lines (the event is needed only for the line's origin and its side).
+            if (has_shadow) {
+                Event shadow;
+                bool reached;
+                if (params.ladder & 32) {
+                    reached = true;
+                } else {
+                    trace_ray(c, shadow, point, shadow_dir, resume_after(piece, shadow_dir), 0.0f,
+                              plane_of(shadow_piece), 0.0f, shadow_piece, nullptr);
+                    reached = lights_is_piece(shadow, shadow_piece);
+                }
+                if (reached) {
+                    L = L + pend * shadow.passage.weight;
+                }
             }
+            for (int m = 0; m < lamps_used; ++m) {
+                const float3 seen = (params.ladder & 32) ? make_float3(1, 1, 1)
+                                                         : unoccluded(c, point, piece, lamp_dir[m], lamp_dist[m]);
+                if (!(seen.x > 0.0f)) {
+                    continue;
+                }
+                L = L + lamp_add[m] * seen;
+            }
+            if (ended) {
+                return L;
+            }
+            left_piece = piece;
+            trace_ray(c, ev, point, d, next_resume, next_branch_u, -1, maxc(weight), -1, &roulette);
         }
     }
 
@@ -1574,9 +1689,48 @@ extern "C" __global__ void __raygen__control() {
     const std::size_t pixel = static_cast<std::size_t>(pj) * params.camera.width + pi;
     const std::uint64_t stream = static_cast<std::uint64_t>(pj) * static_cast<std::uint64_t>(params.camera.width) +
                                  static_cast<std::uint64_t>(pi);
+    if ((params.ladder & 1024) && pi == 0 && pj == 0) {
+        printf("SIZES Event %d Passage %d Ctx %d Resume %d LightPoint %d Response %d Scatter %d DevMaterial %d\n",
+               (int)sizeof(Event), (int)sizeof(Passage), (int)sizeof(Ctx), (int)sizeof(Resume), (int)sizeof(LightPoint),
+               (int)sizeof(Response), (int)sizeof(Scatter), (int)sizeof(DevMaterial));
+    }
     Ctx c;
     c.stream = stream;
     double s0 = 0.0, s1 = 0.0, s2 = 0.0, q0 = 0.0, q1 = 0.0, q2 = 0.0;
+    if (params.ladder & 1) {
+        // The traversal ceiling (measurement only): the camera's lines and ladder_lines bounces a path by closest-hit
+        // alone, directions about the normal by the keyed hash; no law, no connection.
+        for (int s = 0; s < params.samples; ++s) {
+            c.sample = static_cast<std::uint64_t>(params.first_sample + s);
+            const DevCamera& cam = params.camera;
+            const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
+            const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
+            float3 o = cam.eye, d = normalize(cam.forward + xx * cam.right - yy * cam.up);
+            for (int k = 0; k < params.ladder_lines; ++k) {
+                unsigned p0 = __float_as_uint(INFINITE), p1 = 0xffffffffu, p2 = 0xffffffffu;
+                optixTrace(params.handle, o, d, 1.0e-4f, 1.0e30f, 0.0f, OptixVisibilityMask(255),
+                           OPTIX_RAY_FLAG_DISABLE_ANYHIT, 0, 1, 0, p0, p1, p2);
+                c.segments += 1;
+                if (p1 == 0xffffffffu) {
+                    break;
+                }
+                const int hit = static_cast<int>(p1);
+                const float3 x = o + __uint_as_float(p0) * d;
+                float3 n = normal_m(hit);
+                if (dot(n, d) > 0.0f) {
+                    n = -1.0f * n;
+                }
+                const float3 f = frame_of(hit).t1;
+                d = lambert_direction(Frame3{f, cross(n, f), n}, false,
+                                      make_float2(kuni(stream, c.sample, k, PURPOSE_DIRECTION_U),
+                                                  kuni(stream, c.sample, k, PURPOSE_DIRECTION_V)));
+                o = x;
+            }
+        }
+        atomicAdd(params.segments, c.segments);
+        atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
+        return;
+    }
     for (int s = 0; s < params.samples; ++s) {
         c.sample = static_cast<std::uint64_t>(params.first_sample + s);
         const float3 v = estimate_path(c, pi, pj);
@@ -1612,4 +1766,5 @@ extern "C" __global__ void __closesthit__nearest() {
 }
 
 extern "C" __global__ void __miss__none() {
+    optixSetPayload_1(0xffffffffu);
 }

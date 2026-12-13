@@ -30,7 +30,7 @@ namespace bolt::optix_control {
     };
 
     struct DevTexture {
-        std::int64_t offset;  // into the byte array
+        std::int64_t offset;  // into the word array
         int width, height, channels;
         int wrap_u, wrap_v;  // 0 repeat, 1 clamp, 2 mirror
         int nearest;
@@ -70,8 +70,8 @@ namespace bolt::optix_control {
         // The rough law's tables (material/gltf.hpp rough_table_data), 48 nodes.
         const float *rough_a1, *rough_a5, *rough_mean1, *rough_mean5, *rough_cumulative, *rough_total;
         const DevTexture* textures;
-        const unsigned char* texels;
-        const float* srgb;  // 256 entries
+        const unsigned* texels;  // one RGBA8 word a texel
+        const float* srgb;       // 256 entries
         // The emitters next-event estimation draws (smoothing emitters), by area: the triangles and their cumulative
         // areas.
         int light_count;
@@ -104,10 +104,13 @@ namespace bolt::optix_control {
         int sharp_cut;              // sharp_cut_: the count of sharp events a passage may hold
         float bend_cosine, raise_fraction, raise_height;  // numerics' shading members
         float rough_alpha_min;
-        double* sum;                   // per pixel and channel: the sum of the samples
-        double* sumsq;                 // per pixel and channel: the sum of their squares
-        double* cut;                   // one: the weight the stop of the sharp chains absorbed
-        double* dropped;               // one: the weight of the branches dropped at smooth normals
+        int ladder;        // measurement switches of the speed ladder: 1 traversal ceiling, 2 no any-hit, 4 visibility
+                           // shadows
+        int ladder_lines;  // the ceiling's lines a path
+        double* sum;       // per pixel and channel: the sum of the samples
+        double* sumsq;     // per pixel and channel: the sum of their squares
+        double* cut;       // one: the weight the stop of the sharp chains absorbed
+        double* dropped;   // one: the weight of the branches dropped at smooth normals
         unsigned long long* paths;     // one: the paths started
         unsigned long long* segments;  // one: the segments traced
     };

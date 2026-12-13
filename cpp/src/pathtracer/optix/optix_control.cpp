@@ -134,6 +134,9 @@ namespace bolt {
         if (!scene.media.empty()) {
             return "scene " + scene.name + ": a participating medium: the device side has no medium";
         }
+        if (scene.points.size() + scene.spots.size() + scene.directionals.size() + 1 > 8) {
+            return "scene " + scene.name + ": more than 8 lamps without geometry: the device side holds 8 a connection";
+        }
         const std::vector<char> used = used_materials(scene);
         for (std::size_t m = 0; m < scene.materials.size(); ++m) {
             if (!used[m]) {
@@ -170,6 +173,9 @@ namespace bolt {
         long samples = 0;
         double seconds = 0.0;
         double per_sample_seconds = 0.0;
+        double steady_seconds = 0.0;
+        unsigned long long steady_segments = 0, segments_before = 0;
+        int launches = 0, fixed_batch = 0;
 
         template <class T> T* keep(const std::vector<T>& v, const char* what) {
             T* d = upload(v, what);
@@ -190,6 +196,12 @@ namespace bolt {
         check_cuda(cudaFree(nullptr), "cudaFree");
         check_optix(optixInit(), "optixInit");
         OptixDeviceContextOptions options{};
+        if (std::getenv("BOLT_OPTIX_INFO")) {
+            options.logCallbackFunction = [](unsigned level, const char* tag, const char* message, void*) {
+                std::printf("[OptiX %u %s] %s\n", level, tag, message);
+            };
+            options.logCallbackLevel = 4;
+        }
         check_optix(optixDeviceContextCreate(nullptr, &options, &im.context), "optixDeviceContextCreate");
 
         // The tracer's own data: frames, plane groups, the emitters and their cumulative areas, the cut of the chains.
@@ -307,18 +319,29 @@ namespace bolt {
             d.normal_scale = static_cast<float>(x.normal.scale);
         }
         std::vector<DevTexture> texs(scene.textures.size());
-        std::vector<unsigned char> texels;
+        std::vector<unsigned> texels;  // one RGBA8 word a texel (grey replicated, alpha 255 where the image has none)
         for (std::size_t t = 0; t < texs.size(); ++t) {
             const Texture& x = scene.textures[t];
             DevTexture& d = texs[t];
-            d.offset = static_cast<std::int64_t>(texels.size());
+            d.offset = static_cast<std::int64_t>(texels.size());  // in words
             d.width = x.image.width;
             d.height = x.image.height;
             d.channels = x.image.channels;
             d.wrap_u = x.wrap_u == Wrap::CLAMP ? 1 : x.wrap_u == Wrap::MIRROR ? 2 : 0;
             d.wrap_v = x.wrap_v == Wrap::CLAMP ? 1 : x.wrap_v == Wrap::MIRROR ? 2 : 0;
             d.nearest = x.nearest ? 1 : 0;
-            texels.insert(texels.end(), x.image.bytes.begin(), x.image.bytes.end());
+            const std::size_t count = static_cast<std::size_t>(d.width) * static_cast<std::size_t>(d.height);
+            const std::size_t ch = static_cast<std::size_t>(d.channels);
+            for (std::size_t p = 0; p < count; ++p) {
+                const unsigned char* b = &x.image.bytes[p * ch];
+                unsigned r = b[0], g = ch >= 3 ? b[1] : b[0], bl = ch >= 3 ? b[2] : b[0], a = 255u;
+                if (ch == 2) {
+                    a = b[1];
+                } else if (ch == 4) {
+                    a = b[3];
+                }
+                texels.push_back(r | (g << 8) | (bl << 16) | (a << 24));
+            }
         }
         std::vector<float> srgb(256);
         for (int k = 0; k < 256; ++k) {
@@ -409,6 +432,11 @@ namespace bolt {
         im.params.sharp_cut = tracer.sharp_cut();
         im.params.roulette_from = ROULETTE_FROM_DEFAULT;
         im.params.rough_alpha_min = static_cast<float>(numerics().rough_alpha_min);
+        im.params.ladder = std::getenv("BOLT_OPTIX_LADDER") ? std::atoi(std::getenv("BOLT_OPTIX_LADDER")) : 0;
+        im.params.ladder_lines =
+            std::getenv("BOLT_OPTIX_LADDER_LINES") ? std::atoi(std::getenv("BOLT_OPTIX_LADDER_LINES")) : 6;
+        im.fixed_batch =
+            std::getenv("BOLT_OPTIX_LAUNCH_SAMPLES") ? std::atoi(std::getenv("BOLT_OPTIX_LAUNCH_SAMPLES")) : 0;
         im.params.bend_cosine = static_cast<float>(numerics().shading_bend_cosine);
         im.params.raise_fraction = static_cast<float>(numerics().shading_raise_fraction);
         im.params.raise_height = static_cast<float>(numerics().shading_raise_height);
@@ -452,7 +480,8 @@ namespace bolt {
         pipeline_options.exceptionFlags = OPTIX_EXCEPTION_FLAG_NONE;
         pipeline_options.pipelineLaunchParamsVariableName = "params";
         pipeline_options.usesPrimitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
-        const std::string ptx = read_file(BOLT_OPTIX_PTX);
+        const std::string ptx =
+            read_file(std::getenv("BOLT_OPTIX_PTX_FILE") ? std::getenv("BOLT_OPTIX_PTX_FILE") : BOLT_OPTIX_PTX);
         char log[4096];
         std::size_t log_size = sizeof log;
         check_optix(optixModuleCreate(im.context, &module_options, &pipeline_options, ptx.c_str(), ptx.size(), log,
@@ -494,6 +523,11 @@ namespace bolt {
         unsigned dc_traversal = 0, dc_state = 0, continuation = 0;
         check_optix(optixUtilComputeStackSizes(&stack, 1, 0, 0, &dc_traversal, &dc_state, &continuation),
                     "optixUtilComputeStackSizes");
+        if (std::getenv("BOLT_OPTIX_INFO")) {
+            std::printf("STACK: dc_traversal %u dc_state %u continuation %u (raygen cssRG %u, anyhit %u, closesthit "
+                        "%u, miss %u)\n",
+                        dc_traversal, dc_state, continuation, stack.cssRG, stack.cssAH, stack.cssCH, stack.cssMS);
+        }
         check_optix(optixPipelineSetStackSize(im.pipeline, dc_traversal, dc_state, continuation, 1),
                     "optixPipelineSetStackSize");
         Record<Empty> rg, ms, hg;
@@ -583,7 +617,9 @@ namespace bolt {
         int done = 0;
         while (done < samples) {
             int batch = 1;
-            if (im.per_sample_seconds > 0.0) {
+            if (im.fixed_batch > 0) {
+                batch = im.fixed_batch;
+            } else if (im.per_sample_seconds > 0.0) {
                 batch = std::max(1, static_cast<int>(launch_seconds / im.per_sample_seconds));
             }
             batch = std::min(batch, samples - done);
@@ -599,6 +635,14 @@ namespace bolt {
             check_cuda(cudaDeviceSynchronize(), "launch");
             const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             im.seconds += secs;
+            unsigned long long seg_now = 0;
+            check_cuda(cudaMemcpy(&seg_now, im.d_segments, sizeof(seg_now), cudaMemcpyDeviceToHost), "segments");
+            if (im.launches > 0) {
+                im.steady_seconds += secs;
+                im.steady_segments += seg_now - im.segments_before;
+            }
+            im.segments_before = seg_now;
+            ++im.launches;
             im.per_sample_seconds = secs / batch;
             done += batch;
             im.samples += batch;
@@ -622,6 +666,8 @@ namespace bolt {
         check_cuda(cudaMemcpy(&out.segments, im.d_segments, sizeof(unsigned long long), cudaMemcpyDeviceToHost),
                    "segments");
         out.seconds = im.seconds;
+        out.steady_seconds = im.steady_seconds;
+        out.steady_segments = im.steady_segments;
         return out;
     }
 

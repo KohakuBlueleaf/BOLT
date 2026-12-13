@@ -23,7 +23,9 @@ namespace bolt {
         double cut = 0.0;      // the weight the stop of the sharp chains absorbed
         double dropped = 0.0;  // the weight of the branches dropped at smooth normals
         unsigned long long paths = 0, segments = 0;
-        double seconds = 0.0;  // the time of the launches
+        double seconds = 0.0;         // the time of the launches
+        double steady_seconds = 0.0;  // the launches after the first (its start-up apart) and their segments
+        unsigned long long steady_segments = 0;
     };
 
     class OptixControl {
