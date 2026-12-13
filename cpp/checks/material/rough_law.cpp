@@ -33,7 +33,7 @@
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/material/gltf.hpp"
-#include "rough_quadrature.hpp"
+#include "bolt/material/rough_quadrature.hpp"
 
 using namespace bolt;
 using namespace bolt::quad;

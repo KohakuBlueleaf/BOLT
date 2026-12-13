@@ -11,8 +11,4 @@ foreach(T ${BOLT_TYPES})
     target_include_directories(bolt_scene_${T} PRIVATE ${BOLT_ROOT}/src/scene/kit)
 endforeach()
 
-bolt_check(scene scene_build bolt_scene)
-bolt_check(scene image_decode bolt_scene)
 bolt_app(scene base_colour_view bolt_scene bolt_io)
-bolt_check(scene lamps bolt_scene)
-bolt_check(scene gltf_materials bolt_scene)

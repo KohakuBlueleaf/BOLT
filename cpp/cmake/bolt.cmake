@@ -50,3 +50,13 @@ function(bolt_app path name)
     target_compile_definitions(${name} PRIVATE BOLT_APP_NAME="${name}")
     add_dependencies(${name} ${name}_fp64 ${name}_fp32)
 endfunction()
+
+# A property program (apps/<PATH>/properties/<name>.cpp): it measures and prints a property of the algorithm or of
+# the reference, ends with status 0 when it ran and is not a test. It is built for double precision only (its numbers
+# are those of the double type), as <name>, with no launcher; it writes under cpp/out/.
+function(bolt_property path name)
+    add_executable(${name} apps/${path}/${name}.cpp)
+    bolt_suffixed(deps fp64 ${ARGN})
+    target_link_libraries(${name} PRIVATE bolt_core_fp64 ${deps})
+    target_compile_definitions(${name} PRIVATE BOLT_OUT_DIR="${BOLT_ROOT}/out")
+endfunction()
