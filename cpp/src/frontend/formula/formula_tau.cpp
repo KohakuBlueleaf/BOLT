@@ -891,6 +891,15 @@ namespace bolt {
             std::vector<Real> family(static_cast<std::size_t>(nin + nL), 0.0);
             std::vector<int> own_points(static_cast<std::size_t>(nL), 0);
             const int own_count = std::max(1, l_p * l_p);
+            // THE STATES THAT MAKE LINES OF THEIR OWN: every patch but a box and the FRONT of a surface lying in a face (that one
+            // leaves at once through its face, and its lines are the entries' reversed). The BACK of a two-sided surface lying in a
+            // face (the inside of a body that fills its cell against the face) has no entry's line to be the reverse of: its lines
+            // go from the face into the cell and are its own, made from the fragments the surface's entry pieces cut. A fragment
+            // is the patch's own where it is cut by an entry piece exactly for a patch lying in a face.
+            const auto makes_own_lines = [&](const Patch& P) { return !P.box && (P.face < 0 || P.side < 0); };
+            const auto fragment_counts = [&](const Patch& P, const Fragment& fr) {
+                return (P.face >= 0 ? fr.entry_piece >= 0 : fr.entry_piece < 0) && fr.area > 0.0;
+            };
             for (int i = 0; i < nin; ++i) {
                 const EntryRef ref = entries.in_ref[static_cast<std::size_t>(i)];
                 family[static_cast<std::size_t>(i)] =
@@ -900,13 +909,13 @@ namespace bolt {
             for (int a = 0; a < nA; ++a) {
                 const int patch_index = patches.patch_of_arriving(a);
                 const Patch& P = patches.patch(patch_index);
-                if (P.box || P.face >= 0) {
+                if (!makes_own_lines(P)) {
                     continue;
                 }
                 Real area = 0.0;
                 for (const int fi : P.fragments) {
                     const Fragment& fr = patches.fragments()[static_cast<std::size_t>(fi)];
-                    area += fr.entry_piece < 0 && fr.area > 0.0 ? fr.area : Real(0.0);
+                    area += fragment_counts(P, fr) ? fr.area : Real(0.0);
                 }
                 const int l = patches.leaving_of(a);
                 if (!(area > 0.0) || !(patches.state_measure(l) > 0.0)) {
@@ -916,6 +925,21 @@ namespace bolt {
                 family[static_cast<std::size_t>(nin + l)] =
                     static_cast<Real>(own_count) * (P.uniform ? K * K : 1) * l_d * l_d / patches.state_measure(l);
             }
+            // THE TWO-SIDED SURFACE A LINE REACHES AT A FACE: where a line that leaves through a face meets a surface lying in that
+            // face that is TWO-SIDED (a transmitting or partly covered one: its back is the inside of the body), the line does not end
+            // there (that is a one-sided surface's back, which absorbs: the sink): it crosses the surface, arriving at its back and
+            // going on from its front, and leaves through the face. Its piece, or -1.
+            const auto through_piece = [&](const RayExit& exit, Vec3 d) {
+                bool leaves_by = false;
+                const int o = locator.find(exit.face, exit.st, d, &leaves_by);
+                if (o < 0 || !leaves_by) {
+                    return -1;
+                }
+                const int j = patches.in_face_piece(entries.out_ref[static_cast<std::size_t>(o)].piece, exit.st);
+                return j >= 0 && pieces[static_cast<std::size_t>(j)].two_sided && pieces[static_cast<std::size_t>(j)].face == exit.face
+                           ? j
+                           : -1;
+            };
             const auto family_of = [&](const End& e) -> Real {
                 switch (e.kind) {
                     case Kind::IN:
@@ -1084,7 +1108,11 @@ namespace bolt {
                     const FaceGeometry& out_face =
                         geometry.faces[static_cast<std::size_t>(exit.face)];
                     End end{Kind::SINK, 0};
-                    bool held = in_footprint(out_face, exit.st);
+                    // (a two-sided surface lying in the face was crossed as the last crossing: the line passes it)
+                    const bool crossed_surface = !crossings.empty() && crossings.back().t == exit.distance &&
+                                                 pieces[static_cast<std::size_t>(crossings.back().piece)].face == exit.face &&
+                                                 pieces[static_cast<std::size_t>(crossings.back().piece)].two_sided;
+                    bool held = crossed_surface ? false : in_footprint(out_face, exit.st);
                     if (held && face_partial[static_cast<std::size_t>(exit.face)]) {
                         // A hole lets the line out: the kind's own answer from the
                         // middle of the gap says whether it leaves there.
@@ -1178,6 +1206,12 @@ namespace bolt {
                                 crossings.push_back(
                                     {t, j, dot(d, pieces[static_cast<std::size_t>(j)].frame.m) < 0.0});
                             }
+                            if (leaves) {
+                                const int through = through_piece(exit, d);
+                                if (through >= 0) {
+                                    crossings.push_back({exit.distance, through, false});
+                                }
+                            }
                             Line entering;
                             entering.start = Line::Start::ENTER;
                             entering.face = pc.face;
@@ -1234,7 +1268,7 @@ namespace bolt {
                 Real area = 0.0;
                 for (const int fi : P.fragments) {
                     const Fragment& fr = patches.fragments()[static_cast<std::size_t>(fi)];
-                    area += fr.entry_piece < 0 && fr.area > 0.0 ? fr.area : Real(0.0);
+                    area += fragment_counts(P, fr) ? fr.area : Real(0.0);
                 }
                 const int points = own_points[static_cast<std::size_t>(l)];
                 Real before = 0.0;
@@ -1246,7 +1280,7 @@ namespace bolt {
                     const Fragment* chosen = nullptr;
                     for (; next < P.fragments.size(); ++next) {
                         const Fragment& fr = patches.fragments()[static_cast<std::size_t>(P.fragments[next])];
-                        if (fr.entry_piece >= 0 || !(fr.area > 0.0)) {
+                        if (!fragment_counts(P, fr)) {
                             continue;
                         }
                         chosen = last = &fr;
@@ -1296,6 +1330,12 @@ namespace bolt {
                                     }
                                     crossings.push_back(
                                         {t, j2, dot(d, pieces[static_cast<std::size_t>(j2)].frame.m) < 0.0});
+                                }
+                                if (leaves) {
+                                    const int through = through_piece(exit, d);
+                                    if (through >= 0) {
+                                        crossings.push_back({exit.distance, through, false});
+                                    }
                                 }
                                 walk(c, End{Kind::LEAVE, l}, q, d, w, crossings, -1, nullptr, leaves,
                                      exit, fr.piece, P.side, patch_index);

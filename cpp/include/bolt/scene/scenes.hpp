@@ -151,6 +151,12 @@ namespace bolt {
 
     // glass_slab's room with a frosted slab (roughness 0.25, tinted a little).
     Scene scene_frosted_slab(int width, int height);
+    // frosted_slab as variants that say what they hold: with no attenuation, with the smooth dielectric of the same body and
+    // attenuation, and with the slab 3 cm inside its region (no face of the region a face of the slab). The kind's regression scenes
+    // for a transmitting body that fills its cell and has a volume.
+    Scene scene_frosted_slab_clear(int width, int height);
+    Scene scene_frosted_slab_smooth(int width, int height);
+    Scene scene_frosted_slab_inset(int width, int height);
 
     // The furnace room with a frosted ball of base colour 0.9.
     Scene scene_frosted_furnace(int width, int height);

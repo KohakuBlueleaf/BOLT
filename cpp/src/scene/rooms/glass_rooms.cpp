@@ -142,23 +142,60 @@ namespace bolt {
         return s;
     }
 
+    namespace {
+
+        // The frosted slab's room with the slab's attenuation, its law (frosted of roughness 0.25, or the smooth dielectric of the
+        // same body) and the gap between the slab and its region (0: the region is the slab's box, its faces the slab's faces).
+        Scene frosted_slab_variant(const std::string& name, Colour attenuation, bool frosted, Real gap, int width, int height) {
+            Scene s;
+            s.name = name;
+            RoomColours c;
+            const Colour base{0.7, 0.7, 0.7};
+            c.left = SLATE;
+            c.right = OCHRE;
+            c.back = c.front = c.floor = c.ceiling = base;
+            add_room(s, -1.8, 1.8, 2.2, -1.4, 2.6, c, {lamp_at(0.0, 0.5, 0.5, 0.5, 8.0)});
+            add_part(s, "red_box", {-0.7, 0.0, -0.7}, {-0.1, 0.7, -0.1}, {0.7, 0.1, 0.08}, "xzXYZ");
+            add_ball(s, "green", {0.55, 0.0, -0.6}, 0.35, {0.1, 0.55, 0.15});
+            const int m = frosted ? add_frosted(s, {0.98, 0.98, 0.98}, 1.5, attenuation, 0.25)
+                                  : add_glass(s, {0.98, 0.98, 0.98}, 1.5, attenuation);
+            const Vec3 centre{0.0, 0.55, 0.45}, half{0.9, 0.5, 0.15};
+            if (gap > 0.0) {
+                // The slab (a closed mesh) inside a region a gap larger on every side: no face of the region is a face of the slab.
+                const Region body{"frosted", centre, {X, Y, Z}, half};
+                for (int f = 0; f < Region::FACES; ++f) {
+                    const RegionFace face = body.face(f);
+                    add_quad(s, face.origin, face.eu, face.ev, face.normal, m, static_cast<int>(s.regions.size()));
+                }
+                s.regions.push_back(Region{"frosted", centre, {X, Y, Z}, half + Vec3{gap, gap, gap}});
+            } else {
+                add_slab(s, "frosted", centre, half, m);
+            }
+            s.camera =
+                look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
+            return s;
+        }
+
+    }  // namespace
+
     Scene scene_frosted_slab(int width, int height) {
         // glass_slab with a frosted slab (roughness 0.25, tinted a little).
-        Scene s;
-        s.name = "frosted_slab";
-        RoomColours c;
-        const Colour base{0.7, 0.7, 0.7};
-        c.left = SLATE;
-        c.right = OCHRE;
-        c.back = c.front = c.floor = c.ceiling = base;
-        add_room(s, -1.8, 1.8, 2.2, -1.4, 2.6, c, {lamp_at(0.0, 0.5, 0.5, 0.5, 8.0)});
-        add_part(s, "red_box", {-0.7, 0.0, -0.7}, {-0.1, 0.7, -0.1}, {0.7, 0.1, 0.08}, "xzXYZ");
-        add_ball(s, "green", {0.55, 0.0, -0.6}, 0.35, {0.1, 0.55, 0.15});
-        add_slab(s, "frosted", {0.0, 0.55, 0.45}, {0.9, 0.5, 0.15},
-                 add_frosted(s, {0.98, 0.98, 0.98}, 1.5, {0.6, 0.2, 0.6}, 0.25));
-        s.camera =
-            look_at_vertical({0.3, 1.0, 2.3}, {0.0, 0.5, -0.2}, 44.0, width, height);
-        return s;
+        return frosted_slab_variant("frosted_slab", {0.6, 0.2, 0.6}, true, 0.0, width, height);
+    }
+
+    Scene scene_frosted_slab_clear(int width, int height) {
+        // frosted_slab with no attenuation: the same body and law, no volume.
+        return frosted_slab_variant("frosted_slab_clear", {}, true, 0.0, width, height);
+    }
+
+    Scene scene_frosted_slab_smooth(int width, int height) {
+        // frosted_slab with the smooth dielectric of the same body and attenuation.
+        return frosted_slab_variant("frosted_slab_smooth", {0.6, 0.2, 0.6}, false, 0.0, width, height);
+    }
+
+    Scene scene_frosted_slab_inset(int width, int height) {
+        // frosted_slab with the slab 3 cm inside its region on every side: no face of the region is a face of the slab.
+        return frosted_slab_variant("frosted_slab_inset", {0.6, 0.2, 0.6}, true, 0.03, width, height);
     }
 
     Scene scene_frosted_furnace(int width, int height) {
