@@ -145,6 +145,16 @@ namespace bolt {
             std::vector<std::string> box_signs;
         };
 
+        // The slope of one surface patch from its stencil alone: what `PatchSet::arrival_slopes` does for each patch
+        // (the least-squares fit over the stencil, constrained to the range of the stencil's means and to no negative
+        // radiance on the patch's vertices, see there). `offsets`: the stencil's centroids relative to the patch's, and
+        // `vertex`: the vertices of the patch's fragments relative to its centroid, both in the patch's own frame;
+        // `scale`: the largest coordinate magnitude of the points the offsets were made of (the rounding of the
+        // offsets); `own` and `values` (by offset): the means. Returns false, no slope, for an empty stencil.
+        bool stencil_slope(const std::vector<std::array<Real, 2>>& offsets,
+                           const std::vector<std::array<Real, 2>>& vertex, Real scale, const Colour& own,
+                           const std::vector<Colour>& values, Colour* gx, Colour* gy);
+
         class PatchSet {
         public:
             // `pieces` the region's pieces in the cell's frame (a piece in a face has `face` and

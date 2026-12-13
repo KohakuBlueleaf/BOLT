@@ -1834,6 +1834,56 @@ namespace bolt {
             }
         }
 
+        bool stencil_slope(const std::vector<std::array<Real, 2>>& offsets,
+                           const std::vector<std::array<Real, 2>>& vertex, Real scale, const Colour& own,
+                           const std::vector<Colour>& values, Colour* gx, Colour* gy) {
+            const std::vector<std::array<Real, 2>> coefficient = fit_coefficients(offsets);
+            // The unconstrained fit g0 of each channel, then the constrained slope (see constrained_slope: the
+            // range of the stencil's means, no negative radiance on the patch), each channel its own.
+            Real a00 = 0.0, a01 = 0.0, a11 = 0.0;
+            for (const auto& o : offsets) {
+                a00 += o[0] * o[0];
+                a01 += o[0] * o[1];
+                a11 += o[1] * o[1];
+            }
+            const Real trace = a00 + a11, determinant = a00 * a11 - a01 * a01;
+            const Real discriminant = std::sqrt(std::max<Real>(0.0, 0.25 * trace * trace - determinant));
+            const Real l1 = 0.5 * trace + discriminant, l2 = 0.5 * trace - discriminant;
+            if (!(l1 > 0.0)) {
+                return false;  // no neighbour: no slope
+            }
+            const bool full_rank = l2 > SLOPE_EIGENVALUE_FLOOR * l1;
+            const Vec2 axis = principal_axis(a00, a01, a11, l1);
+            Real gxs[3], gys[3];
+            const Real o[3] = {own.x, own.y, own.z};
+            for (int c = 0; c < 3; ++c) {
+                std::array<Real, 2> g0 = {0.0, 0.0};
+                Real lowest = o[c], highest = o[c];
+                for (std::size_t k = 0; k < offsets.size(); ++k) {
+                    const Colour& w = values[k];
+                    const Real value = c == 0 ? w.x : c == 1 ? w.y : w.z;
+                    g0[0] += coefficient[k][0] * (value - o[c]);
+                    g0[1] += coefficient[k][1] * (value - o[c]);
+                    lowest = std::min(lowest, value);
+                    highest = std::max(highest, value);
+                }
+                std::vector<std::array<Real, 3>> planes;
+                for (std::size_t k = 0; k < offsets.size(); ++k) {
+                    planes.push_back({offsets[k][0], offsets[k][1], highest - o[c]});
+                    planes.push_back({-offsets[k][0], -offsets[k][1], o[c] - lowest});
+                }
+                for (const auto& v : vertex) {
+                    planes.push_back({-v[0], -v[1], std::max<Real>(o[c], 0.0)});
+                }
+                const std::array<Real, 2> g = constrained_slope(g0, a00, a01, a11, full_rank, axis, scale, planes);
+                gxs[c] = g[0];
+                gys[c] = g[1];
+            }
+            *gx = Colour{gxs[0], gxs[1], gxs[2]};
+            *gy = Colour{gys[0], gys[1], gys[2]};
+            return true;
+        }
+
         void PatchSet::arrival_slopes(const std::vector<Colour>& arrival, std::vector<Colour>* slopes) const {
             slopes->assign(2 * arrival.size(), Colour{});
             for (std::size_t p = 0; p < patches_.size(); ++p) {
@@ -1844,6 +1894,7 @@ namespace bolt {
                 const Colour own = arrival[static_cast<std::size_t>(arriving_first_[p])];
                 std::vector<int> ids;
                 std::vector<std::array<Real, 2>> offsets;
+                std::vector<Colour> values;
                 for (const int r : P.neighbours) {
                     const Patch& Q = patches_[static_cast<std::size_t>(r)];
                     if (r == static_cast<int>(p) || Q.box || !Q.uniform) {
@@ -1852,24 +1903,8 @@ namespace bolt {
                     const Vec3 d = Q.centroid - P.centroid;
                     ids.push_back(r);
                     offsets.push_back({dot(d, P.frame.t1), dot(d, P.frame.t2)});
+                    values.push_back(arrival[static_cast<std::size_t>(arriving_first_[static_cast<std::size_t>(r)])]);
                 }
-                const std::vector<std::array<Real, 2>> coefficient = fit_coefficients(offsets);
-                // The unconstrained fit g0 of each channel, then the constrained slope (see constrained_slope: the
-                // range of the stencil's means, no negative radiance on the patch), each channel its own.
-                Real a00 = 0.0, a01 = 0.0, a11 = 0.0;
-                for (const auto& o : offsets) {
-                    a00 += o[0] * o[0];
-                    a01 += o[0] * o[1];
-                    a11 += o[1] * o[1];
-                }
-                const Real trace = a00 + a11, determinant = a00 * a11 - a01 * a01;
-                const Real discriminant = std::sqrt(std::max<Real>(0.0, 0.25 * trace * trace - determinant));
-                const Real l1 = 0.5 * trace + discriminant, l2 = 0.5 * trace - discriminant;
-                if (!(l1 > 0.0)) {
-                    continue;  // no neighbour: no slope
-                }
-                const bool full_rank = l2 > SLOPE_EIGENVALUE_FLOOR * l1;
-                const Vec2 axis = principal_axis(a00, a01, a11, l1);
                 std::vector<std::array<Real, 2>> vertex;
                 // the largest coordinate of the points the offsets are made of (the rounding of the offsets)
                 Real scale = std::max({std::abs(P.centroid.x), std::abs(P.centroid.y), std::abs(P.centroid.z)});
@@ -1883,35 +1918,11 @@ namespace bolt {
                         vertex.push_back({dot(v - P.centroid, P.frame.t1), dot(v - P.centroid, P.frame.t2)});
                     }
                 }
-                Real gx[3], gy[3];
-                const Real o[3] = {own.x, own.y, own.z};
-                for (int c = 0; c < 3; ++c) {
-                    std::array<Real, 2> g0 = {0.0, 0.0};
-                    Real lowest = o[c], highest = o[c];
-                    std::vector<Real> value(ids.size());
-                    for (std::size_t k = 0; k < ids.size(); ++k) {
-                        const Colour w =
-                            arrival[static_cast<std::size_t>(arriving_first_[static_cast<std::size_t>(ids[k])])];
-                        value[k] = c == 0 ? w.x : c == 1 ? w.y : w.z;
-                        g0[0] += coefficient[k][0] * (value[k] - o[c]);
-                        g0[1] += coefficient[k][1] * (value[k] - o[c]);
-                        lowest = std::min(lowest, value[k]);
-                        highest = std::max(highest, value[k]);
-                    }
-                    std::vector<std::array<Real, 3>> planes;
-                    for (std::size_t k = 0; k < ids.size(); ++k) {
-                        planes.push_back({offsets[k][0], offsets[k][1], highest - o[c]});
-                        planes.push_back({-offsets[k][0], -offsets[k][1], o[c] - lowest});
-                    }
-                    for (const auto& v : vertex) {
-                        planes.push_back({-v[0], -v[1], std::max<Real>(o[c], 0.0)});
-                    }
-                    const std::array<Real, 2> g = constrained_slope(g0, a00, a01, a11, full_rank, axis, scale, planes);
-                    gx[c] = g[0];
-                    gy[c] = g[1];
+                Colour gx, gy;
+                if (stencil_slope(offsets, vertex, scale, own, values, &gx, &gy)) {
+                    (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = gx;
+                    (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p] + 1)] = gy;
                 }
-                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p])] = Colour{gx[0], gx[1], gx[2]};
-                (*slopes)[static_cast<std::size_t>(2 * arriving_first_[p] + 1)] = Colour{gy[0], gy[1], gy[2]};
             }
         }
 
