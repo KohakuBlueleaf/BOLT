@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="260" viewBox="0 0 760 260" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 260 
+L 760 260 
+L 760 0 
+L 0 0 
+L 0 260 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 60 50 
+L 360 50 
+L 360 140 
+L 60 140 
+L 60 50 
+z
+" clip-path="url(#pdfcd084c51)" style="fill: none; stroke: #5d6670; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 400 50 
+L 700 50 
+L 700 140 
+L 400 140 
+L 400 50 
+z
+" clip-path="url(#pdfcd084c51)" style="fill: none; stroke: #5d6670; stroke-linejoin: miter"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 60 120 
+L 360 70 
+" clip-path="url(#pdfcd084c51)" style="fill: none; stroke: #2a78d6; stroke-width: 2.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 60 95 
+L 360 95 
+" clip-path="url(#pdfcd084c51)" style="fill: none; stroke-dasharray: 4.44,1.92; stroke-dashoffset: 0; stroke: #2a78d6; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 400 120 
+L 550 120 
+L 550 70 
+L 700 70 
+" clip-path="url(#pdfcd084c51)" style="fill: none; stroke: #eb6834; stroke-width: 2.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_4">
+    <path d="M 400 95 
+L 700 95 
+" clip-path="url(#pdfcd084c51)" style="fill: none; stroke-dasharray: 4.44,1.92; stroke-dashoffset: 0; stroke: #eb6834; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #2a78d6" x="210" y="162.678125" transform="rotate(-0 210 162.678125)">light u in an entry: slope g = 0.2</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #eb6834" x="550" y="162.717187" transform="rotate(-0 550 162.717187)">response k_t: varies on the entry's scale</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="380" y="198.961328" transform="rotate(-0 380 198.961328)">means only:  mean(k) mean(u)</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #6250d6" x="380" y="219.035313" transform="rotate(-0 380 219.035313)">correction c = M . g = 0.1 x 0.2 = 0.02</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="380" y="240.729688" transform="rotate(-0 380 240.729688)">moments of all targets of an entry sum to 0: light only moves</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pdfcd084c51">
+   <rect x="0" y="0" width="760" height="260"/>
+  </clipPath>
+ </defs>
+</svg>

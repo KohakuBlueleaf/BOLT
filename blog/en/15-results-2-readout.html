@@ -1,0 +1,67 @@
+<h2 id="res-readout">The read-out in results</h2>
+
+<p>This section measures the read: what its three quality settings trade between error and segments (<a class="ref" href="#res-read-knobs-s"></a>), the four ways the frame's two solves and the read's two readers combine (<a class="ref" href="#res-read-combos-s"></a>), what the picture does when a part of the read is taken away (<a class="ref" href="#res-read-parts"></a>), and how the read's own error is told from the field's (<a class="ref" href="#res-read-exact-s"></a>). The conditions of measurement are in <a class="ref" href="#res-protocol"></a>.</p>
+
+<h3 id="res-read-knobs-s">The read's three quality settings</h3>
+<p>The read has three quality settings: \(g\), the side of the rank gather's lattice (\(g \times g\) directions at each camera event); \(\mathrm{reps}\), the repetitions of the parts made with random numbers; and \(\mathrm{lat}\), the camera lines a pixel side (\(\mathrm{lat} \times \mathrm{lat}\) lines). The default is \(g = 8\), \(\mathrm{reps} = 1\), \(\mathrm{lat} = 1\). The next two figures measure how the error falls with the segments the read traces a pixel when one setting is raised alone, beside path tracing's own ladder of samples.</p>
+
+<figure id="res-fig-read-knobs" data-want="res-read-knobs">
+<figcaption>Per-pixel error against the segments the read traces a pixel; \(g\), \(\mathrm{reps}\) and \(\mathrm{lat}\) each raised alone (the others at their defaults), five scenes, 480 &times; 270; the ring is the default; the dashed line is path tracing at 1 to 256 samples a pixel (same reference); the dotted line is the reference's own error. The error leaves out the pixels near the reference's edges: the reference is a value at the pixel's centre, \(\mathrm{lat}\) averages the pixel's area, and at an edge the two differ by construction. Segments are the read's (the scene's segments are made once and are not counted).</figcaption>
+</figure>
+
+<figure id="res-fig-read-knobs-block" data-want="res-read-knobs-block">
+<figcaption>The error of 8 &times; 8 blocks of the same pictures (a block average weakens uncorrelated scatter and also leaves correlated noise, so it is not taken alone as an estimate of the bias): it hardly moves as lines are added. Conditions and symbols as above.</figcaption>
+</figure>
+
+<p>What each setting does, read from <a class="figref" href="#res-fig-read-knobs"></a>: raising \(g\) from 2 to 16 lowers the per-pixel error by an order of magnitude (slit 0.60 to 0.074, two lamps 0.089 to 0.009); raising \(\mathrm{reps}\) from 1 to 16 takes it to about a third in the scenes with mirrors (four spheres 0.165 to 0.058, row of mirror balls 0.182 to 0.059; two lamps 0.0124 to 0.0087); raising \(\mathrm{lat}\) lowers it in the slit and the four spheres (0.135 to 0.078, 0.165 to 0.084) and not in the two lamps and the row of mirror balls (0.0124 to 0.0122, 0.182 to 0.194). The default point (\(g = 8\), \(\mathrm{reps} = 1\), \(\mathrm{lat} = 1\), 193 to 2712 segments a pixel) lies on these lines: at about 190 segments the per-pixel error of the two lamps, the slit and the colour bleeding is 1/10, 1/6 and 1/4 of path tracing's at the same segments; the four spheres are at 0.165 at 926 segments where path tracing is at 0.222 at 602; the row of mirror balls is at 0.182 at 2712 segments where path tracing is at 0.205 at 602: in a scene where the chains of mirrors take most segments this read does not save segments against path tracing.</p>
+<p>The error of 8 &times; 8 blocks (<a class="figref" href="#res-fig-read-knobs-block"></a>) tells another story: once \(g\) is 8, adding lines with any of the three settings lowers it only a little, to near 0.50 % (two lamps), 5.1 % (slit), 1.8 % (colour bleeding) and 3.3 % (four spheres), and from 2.6 % to 2.3 % in the row of mirror balls; path tracing's block error falls with the segments and at 602 to 774 segments a pixel it is already below the read's (in four of the scenes; the two lamps are 0.63 % against 0.51 %). Lines on the read's side wash out grain; what is left is the systematic error of the field, the bins and the form of the read, which the kind of correction in <a class="ref" href="#res-read-parts"></a> lowers and more lines do not. <a class="figref" href="#res-fig-read-knobs-pics-spheres"></a> and <a class="figref" href="#res-fig-read-knobs-pics-ladder"></a> put a piece of the same pictures side by side.</p>
+
+<figure id="res-fig-read-knobs-pics-spheres" data-want="res-read-knobs-pics-spheres">
+<figcaption>What the three settings do to a picture (four spheres, 120 &times; 90 native pixels at a shadow's edge, 480 &times; 270): the first row raises \(g\) alone, the second \(\mathrm{reps}\) alone, the third \(\mathrm{lat}\) alone, the others at their defaults; the last tile is the reference. Raising \(g\) and \(\mathrm{reps}\) makes the grain finer; \(\mathrm{lat}\) does little to the grain.</figcaption>
+</figure>
+
+<figure id="res-fig-read-knobs-pics-ladder" data-want="res-read-knobs-pics-ladder">
+<figcaption>As above for the row of mirror balls (the floor under a ball and the lamp in it, 120 &times; 90 native pixels, 480 &times; 270): \(\mathrm{reps}\) washes the grain out of the floor; \(\mathrm{lat}\) shows no improvement on the bright points in the ball.</figcaption>
+</figure>
+
+<h3 id="res-read-combos-s">The four combinations</h3>
+<p>The frame has two solves, standard and compressed, and the read has two read-outs, the rank gather (the default) and the finite angular domain, chosen independently; the four combinations are compared on small scenes at the program's default correction order, with one more setting beside them: the rank read with the angular read's own draw count (two pushes, \(g = 4\)) on the standard solve, as the counterpart at the same number of draws. The angular read is run with \(g = 4\), two pushes and a budget of 1024 leaves for the finite-domain quadrature (\(\mathrm{leaves} = 1024\)); it is an optional read.</p>
+
+<figure id="res-fig-read-combos" data-want="res-read-combos">
+<figcaption>Standard or compressed solve, rank gather or finite angular domain: the four combinations' pictures beside the reference, and in the last column the rank read at the same number of draws (480 &times; 270, the default correction order, single precision); the number in a tile is the error of 8 &times; 8 blocks (% of the mean).</figcaption>
+</figure>
+
+<figure id="res-fig-read-combos-cost" data-want="res-read-combos-cost">
+<figcaption>The cost (the program's class total in equivalent vector operations), the error and the signed deviation of the picture's mean from the reference's, for the five settings and each scene (the four spheres included). Conditions as above.</figcaption>
+</figure>
+
+<p>In three scenes the angular read traces 1 segment a pixel (the rank read 193) and a frame costs 0.3 to 0.4 &times; 10<sup>9</sup> equivalent operations (rank: 5.1 &times; 10<sup>9</sup>); its per-pixel error is lower (two lamps 0.006 against 0.012, slit 0.045 against 0.135, steps 0.007 against 0.011) and its error of 8 &times; 8 blocks is lower (slit 3.0 % against 5.1 %, two lamps 0.3 % against 0.5 %) or the same (steps 0.3 %); the slit's mean falls from 4.7 % too bright to 2.2 %. In the colour bleeding and the four spheres it traces 410 and 2321 segments (rank: 204 and 952) and a frame costs 14.2 and 70 &times; 10<sup>9</sup> (rank: 5.7 and 25 &times; 10<sup>9</sup>), the per-pixel error is the same or a little higher (0.040 against 0.038, 0.166 against 0.156) and the block error is lower (1.2 % against 1.8 %, 2.2 % against 3.3 %); the four spheres' mean is 3.1 % too dark with the rank read and 1.8 % with the angular read. The rank read at the same number of draws (97 to 104 segments a pixel) has a higher error: in the slit 0.41 per pixel and 5.0 % in blocks. The compressed solve costs the same as the standard one (within 0.2 %); the slit's block error falls from 5.1 % to 4.7 % (angular: 3.0 % to 2.7 %) and the blocks of the other scenes differ by under 0.1 point.</p>
+
+<h3 id="res-read-parts">What each part of the read does</h3>
+<p>Each of the four figures below takes one part of the read away and shows the same scene, the same place and the same exposure side by side; each is a picture the implementation made, not a diagram.</p>
+
+<figure id="res-fig-read-sky-layer" data-want="res-read-sky-layer">
+<figcaption>A sky pencil meeting a thin layer of the receiver's own cell (a chair in the reading room, 1920 &times; 1080): neither correction; only the pencil's share corrected (the receiver cell's own opaque layer is subtracted); both (and a node blocked in the receiver's own cell is bounded by what that cell leaves open).</figcaption>
+</figure>
+
+<figure id="res-fig-read-finite-lamp" data-want="res-read-finite-lamp">
+<figcaption>A finite area lamp lighting a diffuse point (the ball of the big lamp, 1920 &times; 1080): the lamp's clear part by its centre value, against the exact integral.</figcaption>
+</figure>
+
+<figure id="res-fig-read-surface-lamp" data-want="res-read-surface-lamp">
+<figcaption>The highlight of an area lamp on a metal ball (four spheres, 1920 &times; 1080): the lamp's whole light on one line each, against its light split between the line and a connection.</figcaption>
+</figure>
+
+<figure id="res-fig-read-sky-opening" data-want="res-read-sky-opening">
+<figcaption>The edge of the light the sky sends through a window onto a wall (reading room, 480 &times; 270, shown 4 times as large): the sky's parallel pencils at 8, 16 and 32 a side, and by connections.</figcaption>
+</figure>
+
+<h3 id="res-read-exact-s">The read's own error and the field's</h3>
+<p>The field one solve gives can be read by the default read or by lines (2 &times; 2 lines a pixel, 8 repetitions). The second is nearly the exact read of that field, so the difference between the two is the read's own error, and what the field and its bins leave is in the line read's difference from the reference.</p>
+
+<figure id="res-fig-read-exact" data-want="res-read-exact">
+<figcaption>Three comparisons for four scenes at 480 &times; 270: the default read against the reference (the whole error); the line read of the same field against the reference (what the field and its bins leave, with the line read's own scatter); the default read against the line read of the same field (what the read adds).</figcaption>
+</figure>
+
+<p>The result (<a class="figref" href="#res-fig-read-exact"></a>): the default read's error of 8 &times; 8 blocks against the reference is 0.3 % to 5.1 %, the line read of the same field's is 0.3 % to 6.0 %, nearly the same; the default read against the line read of the same field is only 0.1 % to 1.9 % (the slit's is the largest, the others are under 0.3 %). So most of the systematic error of these four scenes lies in the field and the bins, and the difference between the default read and the line read is a small part of it. The slit's 4.7 % too bright is 4.65 % in the line read, and the default read's mean differs from the line read's by 0.08 %; the four spheres' 3.3 % too dark is 3.3 % in the line read, the two means differing by 0.08 % (this pair at 240 &times; 135, the line read with 2 &times; 2 lines a pixel and 2 repetitions, the means taken against the 480 &times; 270 reference). The same field read by the finite angular domain (<a class="ref" href="#res-read-combos-s"></a>) is 2.2 % too bright in the slit and 1.8 % too dark in the four spheres (480 &times; 270): a part of the default read's deviation of the mean follows the form of the read, and the rest is common to the line read and the angular read and lies in the solved field. What the default read adds in the per-pixel error is grain (12.9 % in the slit).</p>
+

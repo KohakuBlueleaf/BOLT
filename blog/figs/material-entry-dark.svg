@@ -1,0 +1,596 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="640" viewBox="0 0 760 640" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 640 
+L 760 640 
+L 760 0 
+L 0 0 
+L 0 640 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 16 6 
+L 744 6 
+Q 752 6 752 14 
+L 752 370 
+Q 752 378 744 378 
+L 16 378 
+Q 8 378 8 370 
+L 8 14 
+Q 8 6 16 6 
+z
+" clip-path="url(#p285c685d57)" style="fill: #0d1117; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 16 388 
+L 744 388 
+Q 752 388 752 396 
+L 752 620 
+Q 752 628 744 628 
+L 16 628 
+Q 8 628 8 620 
+L 8 396 
+Q 8 388 16 388 
+z
+" clip-path="url(#p285c685d57)" style="fill: #0d1117; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 64 94 
+L 424 94 
+L 424 332 
+L 64 332 
+z
+" clip-path="url(#p285c685d57)" style="fill: #161b22; stroke: #d55181; stroke-width: 2.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 138 270 
+L 340 270 
+L 340 294 
+L 138 294 
+z
+" clip-path="url(#p285c685d57)" style="fill: url(#h142a03b858); stroke: #9aa4af; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 34 464 
+L 122 464 
+L 122 490 
+L 34 490 
+z
+" clip-path="url(#p285c685d57)" style="fill: #9085e9; opacity: 0.92; stroke: #0d1117; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 122 464 
+L 241.68 464 
+L 241.68 490 
+L 122 490 
+z
+" clip-path="url(#p285c685d57)" style="fill: #c98500; opacity: 0.92; stroke: #0d1117; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 241.68 464 
+L 421.2 464 
+L 421.2 490 
+L 241.68 490 
+z
+" clip-path="url(#p285c685d57)" style="fill: #7fd6a6; opacity: 0.92; stroke: #0d1117; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 421.2 464 
+L 474 464 
+L 474 490 
+L 421.2 490 
+z
+" clip-path="url(#p285c685d57)" style="fill: url(#h142a03b858); stroke: #9aa4af; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 34 560 
+L 474 560 
+L 474 586 
+L 34 586 
+z
+" clip-path="url(#p285c685d57)" style="fill: #9085e9; opacity: 0.92; stroke: #0d1117; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 500 328 
+L 570 328 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #3987e5; stroke-width: 6"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 570 328 
+L 740 328 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 6"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 122 460 
+L 474 460 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #9aa4af; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 22 126 
+Q 127.5 197 230.773889 266.501859 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #3987e5; stroke-width: 2.4; stroke-linecap: round"/>
+    <path d="M 228.351862 262.220061 
+L 230.773889 266.501859 
+L 225.895235 265.870402 
+z
+" clip-path="url(#p285c685d57)" style="fill: #3987e5; stroke: #3987e5; stroke-width: 2.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 236 270 
+Q 343 198 447.773797 127.498006 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #3987e5; stroke-width: 2.4; stroke-linecap: round"/>
+    <path d="M 442.895105 128.129165 
+L 447.773797 127.498006 
+L 445.351509 131.779655 
+z
+" clip-path="url(#p285c685d57)" style="fill: #3987e5; stroke: #3987e5; stroke-width: 2.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 236 270 
+Q 275.214286 307 312.476903 342.158535 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #3987e5; stroke-width: 2.4; stroke-linecap: round"/>
+    <path d="M 310.786392 337.538777 
+L 312.476903 342.158535 
+L 307.76679 340.739089 
+z
+" clip-path="url(#p285c685d57)" style="fill: #3987e5; stroke: #3987e5; stroke-width: 2.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 236 270 
+Q 243.948789 257.279279 250.94963 246.075592 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 247.897011 247.941475 
+L 250.94963 246.075592 
+L 250.610765 249.637216 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 236 270 
+Q 239.118675 255.327786 241.865427 242.405336 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 239.635073 245.202749 
+L 241.865427 242.405336 
+L 242.765146 245.868067 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_16">
+    <path d="M 236 270 
+Q 233.912403 255.145979 232.073767 242.063403 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 230.934692 245.454938 
+L 232.073767 242.063403 
+L 234.10355 245.009584 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 236 270 
+Q 228.957927 256.755786 222.755669 245.091037 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 222.845262 248.667624 
+L 222.755669 245.091037 
+L 225.670695 247.165315 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 214 226 
+Q 202 167 190.579369 110.848566 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2.6; stroke-linecap: round"/>
+    <path d="M 189.416733 115.166931 
+L 190.579369 110.848566 
+L 193.336479 114.369695 
+z
+" clip-path="url(#p285c685d57)" style="fill: #199e70; stroke: #199e70; stroke-width: 2.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_19">
+    <path d="M 236 226 
+Q 236 167 236 110.906888 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2.6; stroke-linecap: round"/>
+    <path d="M 234 114.906888 
+L 236 110.906888 
+L 238 114.906888 
+z
+" clip-path="url(#p285c685d57)" style="fill: #199e70; stroke: #199e70; stroke-width: 2.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 258 226 
+Q 270 167 281.420631 110.848566 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2.6; stroke-linecap: round"/>
+    <path d="M 278.663521 114.369695 
+L 281.420631 110.848566 
+L 282.583267 115.166931 
+z
+" clip-path="url(#p285c685d57)" style="fill: #199e70; stroke: #199e70; stroke-width: 2.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_21">
+    <path d="M 500 106 
+Q 511 106 519.540325 106 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #3987e5; stroke-width: 2.2; stroke-linecap: round"/>
+    <path d="M 515.940325 104.2 
+L 519.540325 106 
+L 515.940325 107.8 
+z
+" clip-path="url(#p285c685d57)" style="fill: #3987e5; stroke: #3987e5; stroke-width: 2.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_22">
+    <path d="M 500 196.9 
+Q 511 196.9 519.540325 196.9 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #3987e5; stroke-width: 2.2; stroke-linecap: round"/>
+    <path d="M 515.940325 195.1 
+L 519.540325 196.9 
+L 515.940325 198.7 
+z
+" clip-path="url(#p285c685d57)" style="fill: #3987e5; stroke: #3987e5; stroke-width: 2.2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_4">
+    <path d="M 150 94 
+L 150 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_5">
+    <path d="M 165 94 
+L 165 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_6">
+    <path d="M 180 94 
+L 180 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_7">
+    <path d="M 195 94 
+L 195 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_8">
+    <path d="M 210 94 
+L 210 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_9">
+    <path d="M 225 94 
+L 225 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_10">
+    <path d="M 240 94 
+L 240 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_11">
+    <path d="M 255 94 
+L 255 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_12">
+    <path d="M 270 94 
+L 270 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_13">
+    <path d="M 285 94 
+L 285 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_14">
+    <path d="M 300 94 
+L 300 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_15">
+    <path d="M 315 94 
+L 315 103 
+" clip-path="url(#p285c685d57)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_23">
+    <path d="M 508 134.45 
+C 509.326015 134.45 510.597899 134.976832 511.535534 135.914466 
+C 512.473168 136.852101 513 138.123984 513 139.45 
+C 513 140.776015 512.473168 142.047899 511.535534 142.985534 
+C 510.597899 143.923168 509.326015 144.45 508 144.45 
+C 506.673985 144.45 505.402101 143.923168 504.464466 142.985534 
+C 503.526832 142.047899 503 140.776015 503 139.45 
+C 503 138.123984 503.526832 136.852101 504.464466 135.914466 
+C 505.402101 134.976832 506.673985 134.45 508 134.45 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_24">
+    <path d="M 508 225.35 
+C 509.326015 225.35 510.597899 225.876832 511.535534 226.814466 
+C 512.473168 227.752101 513 229.023984 513 230.35 
+C 513 231.676015 512.473168 232.947899 511.535534 233.885534 
+C 510.597899 234.823168 509.326015 235.35 508 235.35 
+C 506.673985 235.35 505.402101 234.823168 504.464466 233.885534 
+C 503.526832 232.947899 503 231.676015 503 230.35 
+C 503 229.023984 503.526832 227.752101 504.464466 226.814466 
+C 505.402101 225.876832 506.673985 225.35 508 225.35 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_25">
+    <path d="M 508 281.8 
+C 509.326015 281.8 510.597899 282.326832 511.535534 283.264466 
+C 512.473168 284.202101 513 285.473984 513 286.8 
+C 513 288.126015 512.473168 289.397899 511.535534 290.335534 
+C 510.597899 291.273168 509.326015 291.8 508 291.8 
+C 506.673985 291.8 505.402101 291.273168 504.464466 290.335534 
+C 503.526832 289.397899 503 288.126015 503 286.8 
+C 503 285.473984 503.526832 284.202101 504.464466 283.264466 
+C 505.402101 282.326832 506.673985 281.8 508 281.8 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 13px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="22" y="30.919688" transform="rotate(-0 22 30.919688)">How a material enters BOLT: one surface event inside a cell</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="22" y="48.945938" transform="rotate(-0 22 48.945938)">The material is read only inside the cell; the global side sees only the entries and exits.</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #d55181" x="64" y="86.973594" transform="rotate(-0 64 86.973594)">cell: its faces are the interface</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="146" y="313.932578" transform="rotate(-0 146 313.932578)">surface with a</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="146" y="326.812031" transform="rotate(-0 146 326.812031)">glTF material</text>
+   </g>
+   <g id="text_6">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #3987e5" x="70" y="122.938359" transform="rotate(-0 70 122.938359)">a ray arrives</text>
+   </g>
+   <g id="text_7">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #3987e5" x="432" y="115.973594" transform="rotate(-0 432 115.973594)">reflection</text>
+   </g>
+   <g id="text_8">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #3987e5" x="324.428571" y="349.973594" transform="rotate(-0 324.428571 349.973594)">transmission</text>
+   </g>
+   <g id="patch_26">
+    <path d="M 236 263.5 
+C 237.72382 263.5 239.377269 264.184881 240.596194 265.403806 
+C 241.815119 266.622731 242.5 268.27618 242.5 270 
+C 242.5 271.72382 241.815119 273.377269 240.596194 274.596194 
+C 239.377269 275.815119 237.72382 276.5 236 276.5 
+C 234.27618 276.5 232.622731 275.815119 231.403806 274.596194 
+C 230.184881 273.377269 229.5 271.72382 229.5 270 
+C 229.5 268.27618 230.184881 266.622731 231.403806 265.403806 
+C 232.622731 264.184881 234.27618 263.5 236 263.5 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_9">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #d95926" x="304" y="251.973594" transform="rotate(-0 304 251.973594)">field share:</text>
+   </g>
+   <g id="text_10">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #d95926" x="304" y="265.973594" transform="rotate(-0 304 265.973594)">handed to the field</text>
+   </g>
+   <g id="text_11">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #d95926" x="118" y="243.973594" transform="rotate(-0 118 243.973594)">diffuse base</text>
+   </g>
+   <g id="text_12">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #199e70" x="292" y="126.897344" transform="rotate(-0 292 126.897344)">light on the face bins</text>
+   </g>
+   <g id="text_13">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #199e70" x="292" y="141.337852" transform="rotate(-0 292 141.337852)">(the field)</text>
+   </g>
+   <g id="text_14">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="500" y="69.173281" transform="rotate(-0 500 69.173281)">where each lobe goes in BOLT</text>
+   </g>
+   <g id="text_15">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="500" y="90.162812" transform="rotate(-0 500 90.162812)">reflection</text>
+   </g>
+   <g id="text_16">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="108.738203" transform="rotate(-0 530 108.738203)">ray share, a ray: roughness below 0.3,</text>
+   </g>
+   <g id="text_17">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="124.152695" transform="rotate(-0 530 124.152695)">or a perfect mirror</text>
+   </g>
+   <g id="text_18">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="142.316172" transform="rotate(-0 530 142.316172)">field share, a handle: roughness 0.3 or</text>
+   </g>
+   <g id="text_19">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="157.530508" transform="rotate(-0 530 157.530508)">more</text>
+   </g>
+   <g id="text_20">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="500" y="181.062812" transform="rotate(-0 500 181.062812)">transmission</text>
+   </g>
+   <g id="text_21">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="199.638203" transform="rotate(-0 530 199.638203)">ray share, a ray: roughness below 0.3,</text>
+   </g>
+   <g id="text_22">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="215.882852" transform="rotate(-0 530 215.882852)">or smooth</text>
+   </g>
+   <g id="text_23">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="233.216172" transform="rotate(-0 530 233.216172)">field share, a handle: roughness 0.3 or</text>
+   </g>
+   <g id="text_24">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="248.430508" transform="rotate(-0 530 248.430508)">more</text>
+   </g>
+   <g id="text_25">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="500" y="271.962812" transform="rotate(-0 500 271.962812)">diffuse base</text>
+   </g>
+   <g id="text_26">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="530" y="289.707187" transform="rotate(-0 530 289.707187)">field share, a handle: always</text>
+   </g>
+   <g id="patch_27">
+    <path d="M 570 322 
+C 571.591219 322 573.117479 322.632198 574.242641 323.757359 
+C 575.367802 324.882521 576 326.408781 576 328 
+C 576 329.591219 575.367802 331.117479 574.242641 332.242641 
+C 573.117479 333.367802 571.591219 334 570 334 
+C 568.408781 334 566.882521 333.367802 565.757359 332.242641 
+C 564.632198 331.117479 564 329.591219 564 328 
+C 564 326.408781 564.632198 324.882521 565.757359 323.757359 
+C 566.882521 322.632198 568.408781 322 570 322 
+z
+" clip-path="url(#p285c685d57)" style="fill: #d95926; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_27">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #3987e5" x="535" y="317.812891" transform="rotate(-0 535 317.812891)">rays</text>
+   </g>
+   <g id="text_28">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #199e70" x="655" y="319.973594" transform="rotate(-0 655 319.973594)">the field</text>
+   </g>
+   <g id="text_29">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="500" y="347.727539" transform="rotate(-0 500 347.727539)">each lobe sends a ray share on as a ray and</text>
+   </g>
+   <g id="text_30">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="500" y="364.157578" transform="rotate(-0 500 364.157578)">hands a field share to the field</text>
+   </g>
+   <g id="text_31">
+    <text style="font-weight: 700; font-size: 13px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="22" y="411.587188" transform="rotate(-0 22 411.587188)">One Fresnel value a side: where the light arriving on one side goes</text>
+   </g>
+   <g id="text_32">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="34" y="440.897344" transform="rotate(-0 34 440.897344)">outside, or inside below the critical angle</text>
+   </g>
+   <g id="text_33">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="78" y="508.973594" transform="rotate(-0 78 508.973594)">reflection</text>
+   </g>
+   <g id="text_34">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #9aa4af" x="78" y="524.819375" transform="rotate(-0 78 524.819375)">F</text>
+   </g>
+   <g id="text_35">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="181.84" y="508.973594" transform="rotate(-0 181.84 508.973594)">transmission</text>
+   </g>
+   <g id="text_36">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #9aa4af" x="181.84" y="524.819375" transform="rotate(-0 181.84 524.819375)">t (1 − F) c</text>
+   </g>
+   <g id="text_37">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="331.44" y="508.973594" transform="rotate(-0 331.44 508.973594)">diffuse base</text>
+   </g>
+   <g id="text_38">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #9aa4af" x="331.44" y="524.578203" transform="rotate(-0 331.44 524.578203)">(1 − t)(1 − F) c</text>
+   </g>
+   <g id="text_39">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="447.6" y="508.762773" transform="rotate(-0 447.6 508.762773)">absorbed</text>
+   </g>
+   <g id="text_40">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #9aa4af" x="447.6" y="524.578203" transform="rotate(-0 447.6 524.578203)">(1 − F)(1 − c)</text>
+   </g>
+   <g id="text_41">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #9aa4af" x="298" y="455.819375" transform="rotate(-0 298 455.819375)">1 − F</text>
+   </g>
+   <g id="text_42">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="34" y="550.897344" transform="rotate(-0 34 550.897344)">inside beyond the critical angle</text>
+   </g>
+   <g id="text_43">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #ffffff" x="254" y="576.035313" transform="rotate(-0 254 576.035313)">F = 1: everything reflects</text>
+   </g>
+   <g id="text_44">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #9aa4af" x="254" y="604.932578" transform="rotate(-0 254 604.932578)">the shares below the reflection are 1 − F = 0</text>
+   </g>
+   <g id="text_45">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="442.907187" transform="rotate(-0 520 442.907187)">Every share below the reflection takes</text>
+   </g>
+   <g id="text_46">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="458.132187" transform="rotate(-0 520 458.132187)">1 − F of the very function the reflection</text>
+   </g>
+   <g id="text_47">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="473.528633" transform="rotate(-0 520 473.528633)">takes F of, so the shares cannot sum</text>
+   </g>
+   <g id="text_48">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="488.487031" transform="rotate(-0 520 488.487031)">above 1: the model gains no light.</text>
+   </g>
+   <g id="text_49">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="514.778437" transform="rotate(-0 520 514.778437)">What the base colour c leaves below 1 is</text>
+   </g>
+   <g id="text_50">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="528.978047" transform="rotate(-0 520 528.978047)">absorbed by the material: an albedo below</text>
+   </g>
+   <g id="text_51">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="545.228438" transform="rotate(-0 520 545.228438)">1 is the material's.</text>
+   </g>
+   <g id="text_52">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="520" y="569.448555" transform="rotate(-0 520 569.448555)">Proportions are illustrative; t is the</text>
+   </g>
+   <g id="text_53">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="520" y="584.824492" transform="rotate(-0 520 584.824492)">transmission, c the base colour.</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p285c685d57">
+   <rect x="0" y="0" width="760" height="640"/>
+  </clipPath>
+ </defs>
+ <defs>
+  <pattern id="h142a03b858" patternUnits="userSpaceOnUse" x="0" y="0" width="72" height="72">
+   <rect x="0" y="0" width="73" height="73" fill="#0d1117"/>
+   <path d="M -36 36 
+L 36 -36 
+M -33 39 
+L 39 -33 
+M -30 42 
+L 42 -30 
+M -27 45 
+L 45 -27 
+M -24 48 
+L 48 -24 
+M -21 51 
+L 51 -21 
+M -18 54 
+L 54 -18 
+M -15 57 
+L 57 -15 
+M -12 60 
+L 60 -12 
+M -9 63 
+L 63 -9 
+M -6 66 
+L 66 -6 
+M -3 69 
+L 69 -3 
+M 0 72 
+L 72 0 
+M 3 75 
+L 75 3 
+M 6 78 
+L 78 6 
+M 9 81 
+L 81 9 
+M 12 84 
+L 84 12 
+M 15 87 
+L 87 15 
+M 18 90 
+L 90 18 
+M 21 93 
+L 93 21 
+M 24 96 
+L 96 24 
+M 27 99 
+L 99 27 
+M 30 102 
+L 102 30 
+M 33 105 
+L 105 33 
+M 36 108 
+L 108 36 
+" style="fill: #9aa4af; stroke: #9aa4af; stroke-width: 1.0; stroke-linecap: butt; stroke-linejoin: miter"/>
+  </pattern>
+ </defs>
+</svg>

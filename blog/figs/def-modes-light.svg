@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="230" viewBox="0 0 760 230" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 230 
+L 760 230 
+L 760 0 
+L 0 0 
+L 0 230 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 22 8 
+L 244 8 
+Q 252 8 252 16 
+L 252 180 
+Q 252 188 244 188 
+L 22 188 
+Q 14 188 14 180 
+L 14 16 
+Q 14 8 22 8 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: #ffffff; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 270 8 
+L 492 8 
+Q 500 8 500 16 
+L 500 180 
+Q 500 188 492 188 
+L 270 188 
+Q 262 188 262 180 
+L 262 16 
+Q 262 8 270 8 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: #ffffff; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 518 8 
+L 740 8 
+Q 748 8 748 16 
+L 748 180 
+Q 748 188 740 188 
+L 518 188 
+Q 510 188 510 180 
+L 510 16 
+Q 510 8 518 8 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: #ffffff; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 34 60 
+L 232 60 
+L 232 94 
+L 34 94 
+L 34 60 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: none; stroke: #1f2328; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 282 60 
+L 480 60 
+L 480 94 
+L 282 94 
+L 282 60 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: none; stroke: #1f2328; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 530 60 
+L 728 60 
+L 728 94 
+L 530 94 
+L 530 60 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: none; stroke: #1f2328; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 34 60 
+L 232 60 
+L 232 94 
+L 34 94 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: #5cc39c"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 282 60 
+L 306.75 60 
+L 306.75 94 
+L 282 94 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: #5cc39c"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 306.75 60 
+L 480 60 
+L 480 94 
+L 306.75 94 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: #669cdc"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 530 60 
+L 728 60 
+L 728 94 
+L 530 94 
+z
+" clip-path="url(#pbf629de3e3)" style="fill: #669cdc"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="133" y="32.162813" transform="rotate(-0 133 32.162813)">all field   r = 0</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 9.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="133" y="115.455625" transform="rotate(-0 133 115.455625)">field (1-r) w   |   lines r w</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="381" y="31.996094" transform="rotate(-0 381 31.996094)">as needed   0 &lt; r &lt; 1</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 9.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="381" y="115.455625" transform="rotate(-0 381 115.455625)">field (1-r) w   |   lines r w</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="381" y="138.607812" transform="rotate(-0 381 138.607812)">e.g. r = 0.875</text>
+   </g>
+   <g id="text_6">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="629" y="32.162813" transform="rotate(-0 629 32.162813)">all lines   r = 1</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 9.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="629" y="115.455625" transform="rotate(-0 629 115.455625)">field (1-r) w   |   lines r w</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="380" y="212.873555" transform="rotate(-0 380 212.873555)">the same pipeline; a per-cell choice</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pbf629de3e3">
+   <rect x="0" y="0" width="760" height="230"/>
+  </clipPath>
+ </defs>
+</svg>

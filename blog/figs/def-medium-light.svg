@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="250" viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 250 
+L 760 250 
+L 760 0 
+L 0 0 
+L 0 250 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 60 60 
+L 360 60 
+L 360 150 
+L 60 150 
+z
+" clip-path="url(#p164a79372d)" style="fill: #ddeadf; stroke: #1f2328; stroke-width: 1.5; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 105 160 
+L 165 160 
+L 165 191.685 
+L 105 191.685 
+z
+" clip-path="url(#p164a79372d)" style="fill: #5cc39c"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 255 160 
+L 315 160 
+L 315 184.755 
+L 255 184.755 
+z
+" clip-path="url(#p164a79372d)" style="fill: #5cc39c"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 210 60 
+L 210 150 
+" clip-path="url(#p164a79372d)" style="fill: none; stroke-dasharray: 3.7,1.6; stroke-dashoffset: 0; stroke: #1f2328; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 60 105 
+L 360 105 
+" clip-path="url(#p164a79372d)" style="fill: none; stroke: #2a78d6; stroke-width: 2.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 20 105 
+Q 40 105 57.316718 105 
+" clip-path="url(#p164a79372d)" style="fill: none; stroke: #2a78d6; stroke-width: 2.4; stroke-linecap: round"/>
+    <path d="M 53.316718 103 
+L 57.316718 105 
+L 53.316718 107 
+z
+" clip-path="url(#p164a79372d)" style="fill: #2a78d6; stroke: #2a78d6; stroke-width: 2.4; stroke-linecap: round"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 360 105 
+Q 390 105 417.316718 105 
+" clip-path="url(#p164a79372d)" style="fill: none; stroke: #2a78d6; stroke-width: 2.4; stroke-linecap: round"/>
+    <path d="M 413.316718 103 
+L 417.316718 105 
+L 413.316718 107 
+z
+" clip-path="url(#p164a79372d)" style="fill: #2a78d6; stroke: #2a78d6; stroke-width: 2.4; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="135" y="208.69375" transform="rotate(-0 135 208.69375)">box 1  collision share 0.39 w</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="285" y="208.69375" transform="rotate(-0 285 208.69375)">box 2  collision share 0.24 w</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #2a78d6" x="440" y="111.010156" transform="rotate(-0 440 111.010156)">passes uncollided: line, weight w e^{-sL} = 0.37 w</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #5d6670" x="14" y="42.678125" transform="rotate(-0 14 42.678125)">sigma_t = 1, each box 0.5 long</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="380" y="235.6375" transform="rotate(-0 380 235.6375)">0.39 + 0.24 + 0.37 = 1   |   written at once as a row on the box states</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p164a79372d">
+   <rect x="0" y="0" width="760" height="250"/>
+  </clipPath>
+ </defs>
+</svg>

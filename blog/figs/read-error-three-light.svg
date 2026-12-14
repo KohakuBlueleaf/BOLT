@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="350" viewBox="0 0 760 350" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 350 
+L 760 350 
+L 760 0 
+L 0 0 
+L 0 350 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 24 40 
+L 166 40 
+Q 174 40 174 48 
+L 174 82 
+Q 174 90 166 90 
+L 24 90 
+Q 16 90 16 82 
+L 16 48 
+Q 16 40 24 40 
+z
+" clip-path="url(#p76a7aa4793)" style="fill: #f3f1ea; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 214 40 
+L 356 40 
+Q 364 40 364 48 
+L 364 82 
+Q 364 90 356 90 
+L 214 90 
+Q 206 90 206 82 
+L 206 48 
+Q 206 40 214 40 
+z
+" clip-path="url(#p76a7aa4793)" style="fill: #f3f1ea; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 404 40 
+L 546 40 
+Q 554 40 554 48 
+L 554 82 
+Q 554 90 546 90 
+L 404 90 
+Q 396 90 396 82 
+L 396 48 
+Q 396 40 404 40 
+z
+" clip-path="url(#p76a7aa4793)" style="fill: #f3f1ea; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 594 40 
+L 736 40 
+Q 744 40 744 48 
+L 744 82 
+Q 744 90 736 90 
+L 594 90 
+Q 586 90 586 82 
+L 586 48 
+Q 586 40 594 40 
+z
+" clip-path="url(#p76a7aa4793)" style="fill: #f3f1ea; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 95 120 
+L 95 128 
+L 285 128 
+L 285 120 
+" clip-path="url(#p76a7aa4793)" style="fill: none; stroke: #eb6834; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 285 190 
+L 285 198 
+L 475 198 
+L 475 190 
+" clip-path="url(#p76a7aa4793)" style="fill: none; stroke: #1baf7a; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 475 260 
+L 475 268 
+L 665 268 
+L 665 260 
+" clip-path="url(#p76a7aa4793)" style="fill: none; stroke: #2a78d6; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 174 65 
+Q 190 65 203.987539 65 
+" clip-path="url(#p76a7aa4793)" style="fill: none; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 199.987539 63 
+L 203.987539 65 
+L 199.987539 67 
+z
+" clip-path="url(#p76a7aa4793)" style="fill: #5d6670; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 364 65 
+Q 380 65 393.987539 65 
+" clip-path="url(#p76a7aa4793)" style="fill: none; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 389.987539 63 
+L 393.987539 65 
+L 389.987539 67 
+z
+" clip-path="url(#p76a7aa4793)" style="fill: #5d6670; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 554 65 
+Q 570 65 583.987539 65 
+" clip-path="url(#p76a7aa4793)" style="fill: none; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 579.987539 63 
+L 583.987539 65 
+L 579.987539 67 
+z
+" clip-path="url(#p76a7aa4793)" style="fill: #5d6670; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="95" y="68.035312" transform="rotate(-0 95 68.035312)">true light u</text>
+   </g>
+   <g id="text_2">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="285" y="68.035312" transform="rotate(-0 285 68.035312)">bin averages ū = Pₕu</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="475" y="69.162812" transform="rotate(-0 475 69.162812)">solved field û</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="665" y="69.095781" transform="rotate(-0 665 69.095781)">picture Î</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="190" y="108.736719" transform="rotate(-0 190 108.736719)">project</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="380" y="109.578906" transform="rotate(-0 380 109.578906)">solve</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="570" y="109.574219" transform="rotate(-0 570 109.574219)">read</text>
+   </g>
+   <g id="text_8">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #eb6834" x="95" y="152.162813" transform="rotate(-0 95 152.162813)">the basis: what the bins cannot hold</text>
+   </g>
+   <g id="text_9">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="95" y="170.729688" transform="rotate(-0 95 170.729688)">covariance of the read's weights with the light inside each bin</text>
+   </g>
+   <g id="text_10">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1baf7a" x="285" y="221.035313" transform="rotate(-0 285 221.035313)">the field: solved against the true bin average</text>
+   </g>
+   <g id="text_11">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="285" y="240.729688" transform="rotate(-0 285 240.729688)">measured on the faces, against light particles, with no read</text>
+   </g>
+   <g id="text_12">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #2a78d6" x="475" y="291.035313" transform="rotate(-0 475 291.035313)">the read: against the exact read of the same field</text>
+   </g>
+   <g id="text_13">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="475" y="310.788281" transform="rotate(-0 475 310.788281)">fix a field, compare two reads; no solve and no</text>
+   </g>
+   <g id="text_14">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="475" y="325.288281" transform="rotate(-0 475 325.288281)">reference picture needed</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p76a7aa4793">
+   <rect x="0" y="0" width="760" height="350"/>
+  </clipPath>
+ </defs>
+</svg>

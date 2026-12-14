@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="340" viewBox="0 0 760 340" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 340 
+L 760 340 
+L 760 0 
+L 0 0 
+L 0 340 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 24 16 
+L 736 16 
+Q 744 16 744 24 
+L 744 64 
+Q 744 72 736 72 
+L 24 72 
+Q 16 72 16 64 
+L 16 24 
+Q 16 16 24 16 
+z
+" clip-path="url(#p1959e57002)" style="fill: #f3f1ea; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 168 92 
+L 592 92 
+Q 600 92 600 100 
+L 600 134 
+Q 600 142 592 142 
+L 168 142 
+Q 160 142 160 134 
+L 160 100 
+Q 160 92 168 92 
+L 168 92 
+z
+" clip-path="url(#p1959e57002)" style="fill: none; stroke: #1f2328; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 24 190 
+L 362 190 
+Q 370 190 370 198 
+L 370 302 
+Q 370 310 362 310 
+L 24 310 
+Q 16 310 16 302 
+L 16 198 
+Q 16 190 24 190 
+z
+" clip-path="url(#p1959e57002)" style="fill: #f3f1ea; stroke: #2a78d6; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 398 190 
+L 736 190 
+Q 744 190 744 198 
+L 744 302 
+Q 744 310 736 310 
+L 398 310 
+Q 390 310 390 302 
+L 390 198 
+Q 390 190 398 190 
+z
+" clip-path="url(#p1959e57002)" style="fill: #f3f1ea; stroke: #6250d6; stroke-width: 2.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 380 72 
+Q 380 82 380 89.987539 
+" clip-path="url(#p1959e57002)" style="fill: none; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 382 85.987539 
+L 380 89.987539 
+L 378 85.987539 
+z
+" clip-path="url(#p1959e57002)" style="fill: #5d6670; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 300 142 
+Q 245 166 191.8445 189.195127 
+" clip-path="url(#p1959e57002)" style="fill: none; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 196.310546 189.428428 
+L 191.8445 189.195127 
+L 194.710769 185.762271 
+z
+" clip-path="url(#p1959e57002)" style="fill: #5d6670; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 460 142 
+Q 515 166 568.1555 189.195127 
+" clip-path="url(#p1959e57002)" style="fill: none; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 565.289231 185.762271 
+L 568.1555 189.195127 
+L 563.689454 189.428428 
+z
+" clip-path="url(#p1959e57002)" style="fill: #5d6670; stroke: #5d6670; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 12px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="380" y="39.381562" transform="rotate(-0 380 39.381562)">one derivation: solved field → pixels</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="380" y="58.729688" transform="rotate(-0 380 58.729688)">the common integrand of one camera branch at an integrating event h</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 12px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="380" y="121.670312" transform="rotate(-0 380 121.670312)">Jₖ(h) = ∫ wₕ(u) Bₖ₋₁(ℓₕ(u)) du, u ∈ [0,1)²</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="30" y="215.449219" transform="rotate(-0 30 215.449219)">Algorithm 1: the rank gather</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="30" y="246.866172" transform="rotate(-0 30 246.866172)">1. choose the integration points first</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="30" y="268.873555" transform="rotate(-0 30 268.873555)">2. then ask the response at each point</text>
+   </g>
+   <g id="text_7">
+    <text style="font-weight: 700; font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #2a78d6" x="30" y="296.729688" transform="rotate(-0 30 296.729688)">default read of the program</text>
+   </g>
+   <g id="text_8">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="404" y="215.449219" transform="rotate(-0 404 215.449219)">Algorithm 2: the finite angular domain</text>
+   </g>
+   <g id="text_9">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="404" y="246.866172" transform="rotate(-0 404 246.866172)">1. decompose the integral by visible support first</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="404" y="268.873555" transform="rotate(-0 404 268.873555)">2. then compute each piece's share</text>
+   </g>
+   <g id="text_11">
+    <text style="font-weight: 700; font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #6250d6" x="404" y="296.817969" transform="rotate(-0 404 296.817969)">optional read, experimental</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p1959e57002">
+   <rect x="0" y="0" width="760" height="340"/>
+  </clipPath>
+ </defs>
+</svg>

@@ -1,0 +1,23 @@
+<h3 id="r-alg-angular">算法二:有限角域,先按可見支撐分解積分,再算每一塊的份額</h3>
+<p id="r-def-angular-decomp"><b>分解。</b>對同一個 \(J_k\),以首個可見的支撐 \(i\) 把取樣方格分成 \(D_i\);漏出場景的方向也要有去處。在一個色彩通道裡,令 \(m'_i=\int_{D_i}w_h\,du\)。若 \(m'_i&gt;0\),定義條件平均 \(\bar B_i=\bigl(\int_{D_i}w_hB_{k-1}\,du\bigr)/m'_i\),則</p>
+\[ J_k=\sum_i m'_i\,\bar B_i \]
+<p>質量為零的塊貢獻零,不作除法。這一步只是分割積分,沒有近似。rank gather 用落在各塊裡的點連同權重估計各塊的貢獻;若能直接求出 \(m'_i\),就可以把預算集中在 \(B\) 在塊內怎麼變化。</p>
+<p id="r-def-angular-vector-area"><b>每一塊的份額。</b>在不透明 Lambert 的前提下(接收點被它的 cell 證明為不透明的漫射點,幾何與法則的法線相同),\(m'_i=\rho_h m_i\)。把每個可見的凸多邊形裁到正半球,沿接收點 \(x\) 投影到單位球上。由向量面積的公式 \(\int_\Omega\omega\,d\omega=\tfrac12\oint\omega\times d\omega\),每條大圓的短弧,單位法向量是 \((a\times b)/|a\times b|\),弧長是 \(\operatorname{atan2}(|a\times b|,a\cdot b)\),其中 \(a,b\) 是由 \(x\) 指向相鄰兩個頂點的向量。所以一個定向一致、沒有洞的可見片的份額是</p>
+\[ m=\frac1{2\pi}\Bigl|\sum_{\text{邊}}\frac{n\cdot(a\times b)}{|a\times b|}\,\operatorname{atan2}\bigl(|a\times b|,\,a\cdot b\bigr)\Bigr| \]
+<p>(\(n\) 是接收點的法線;整個半球的 \(m\) 是 1)。方向重合的零長邊貢獻零;退化的、或無法可靠地裁切的情形不能套這個式子。遮擋物要扣<b>聯集</b>,不能把重疊的部分扣兩次。這個公式精確地算出這些片的幾何份額,並不使片內的照明變成常數(<a class="figref" href="#r-fig-ashare"></a>)。</p>
+
+<figure id="r-fig-ashare" data-fig="read-angular-share">
+<figcaption>一個漫射點的半球與它的可見支撐。每個支撐裁到正半球、投影到以 \(x\) 為中心的單位球,份額 \(m_i\) 是它的投影立體角;\(J=\rho\sum_im_iB_i\)。玩具數值。概念圖。</figcaption>
+</figure>
+
+<p id="r-def-angular-hops"><b>一跳與兩跳。</b>明確分開 \(k=1\) 與 \(k=2\)。對具備完整漫射支撐證書的範圍,令 \(b_i\) 是支撐 \(i\) 的終端反射列的讀值,\(d(y)\) 是光源在 \(y\) 的顯式直接反射,\(m_i(y)\) 是從 \(y\) 看見第 \(i\) 片的份額(式外已另計的 \(P,t\) 略去):</p>
+\[ \hat J^{A}_1(x)=\rho_x\sum_i m_i(x)\,b_i;\qquad Z(y)=d(y)+\rho_y\sum_i m_i(y)\,b_i,\quad \hat J^{A}_2(x)=\rho_x\sum_j m_j(x)\,Z_j \]
+<p>第一式是為了和推導對照,不是目前一跳命令列的實作。兩跳把 \(Z(y)\) 近似成每個子域上的常數 \(Z_j\),保留了不同位置的亮暗(<a class="figref" href="#r-fig-hops"></a>)。固定的幾何可以在迴圈之前做;\(Z\) 必須用迴圈之後保留的解;\(m_j(x)\) 由實際的相機命中決定。</p>
+
+<figure id="r-fig-hops" data-fig="read-two-hop">
+<figcaption>兩跳的投影。從 \(x\) 看子域 \(j\)(份額 \(m_j(x)\)),子域的值 \(Z_j\) 本身是從 \(y\) 看見終端列 \(b_i\) 的份額和加上直接反射。\(Z\) 取成每個子域上的常數。概念圖。</figcaption>
+</figure>
+
+<p id="r-def-angular-subdivide"><b>細分的損失。</b>若子域 \(A,B\) 的代表值是 \(u,v\),用一個常數 \(c\) 代表兩者的面積加權平方損失是 \(A\lVert u-c\rVert^2+B\lVert v-c\rVert^2\)。最小化得 \(c=(Au+Bv)/(A+B)\),代回得 \(AB\lVert u-v\rVert^2/(A+B)\)。這是決定先細分哪裡的依據,不是像素誤差的上界<span class="mat" data-m="derivation"></span>。</p>
+<p id="r-def-angular-certificate"><b>需要的證書,沒有它時。</b>沒有整個區域的證書時,不能把少數幾個點的法線或材質推廣到整片。候選的實作以「整份連續積分」為選擇的單位,不疊加一套實際命中的補集。兩跳的一般路徑仍然估計同一個 \(J_2\):第一層用 \((2g)^2\) 個等權的格點,依下一個命中的 cell 分組,為各組的寬法則另取一條有獨立數位位移的序列。這一路與 rank gather 共用大量的運算,不是解析的投影;沒有證書的複雜場景能出圖,並不證明其中的多邊形積分已經加速。</p>
+<p id="r-def-angular-when"><b>何時有利。</b>若方向上的突變來自少數可以描述的遮擋邊,而每一塊裡的光變化較緩,積分可見範圍能保留窄帶。若光在片內快速變化,誤差主要在區域的代表值;遮擋邊很多時,排除、裁切與投影邊的數目可能比逐線取樣更貴。增加來源的細分預算針對前一種誤差,不等同於增加每個像素的重複次數。</p>

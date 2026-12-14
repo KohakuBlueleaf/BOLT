@@ -1,0 +1,306 @@
+[
+ {
+  "name": "overview",
+  "title": {
+   "en": "All eighteen scenes",
+   "zh": "全部十八個場景"
+  },
+  "caption": {
+   "en": "The eighteen scenes of the gallery, numbered in the order of the strip: 1 two boxes; 2 two lamps; 3 steps; 4 ball in a box; 5 big lamp; 6 small lamp; 7 slit; 8 three rooms; 9 next room; 10 colour bleeding; 11 mirror ball; 12 four spheres; 13 row of mirror balls; 14 dining room, overview; 15 dining room, close; 16 workshop; 17 arcade; 18 reading room. Each has its own slide with a larger picture.",
+   "zh": "圖庫的十八個場景,編號依下方縮圖的順序:1 兩個箱子；2 兩盞燈；3 階梯；4 箱中的球；5 大燈；6 小燈；7 縫隙；8 三個房間；9 隔壁房間；10 色彩滲染；11 鏡面球；12 四顆球；13 一排鏡面球；14 餐廳(全景)；15 餐廳(近景)；16 工作室；17 拱廊；18 閱讀室。每一個場景另有一張,畫面比較大。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. ",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。"
+  },
+  "file": "scenes/overview.jpg"
+ },
+ {
+  "name": "two_boxes",
+  "title": {
+   "en": "1. two boxes",
+   "zh": "1. 兩個箱子"
+  },
+  "caption": {
+   "en": "Two boxes of different height in a room with a red and a green wall: soft light, and the walls' colour on the white boxes.",
+   "zh": "一高一矮的兩個箱子,房間一面紅牆一面綠牆:柔和的光,牆的顏色落在白箱子上。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.997, 8 × 8 block error 0.6 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.997,8 × 8 區塊誤差 0.6 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/two_boxes.jpg"
+ },
+ {
+  "name": "two_lamps",
+  "title": {
+   "en": "2. two lamps",
+   "zh": "2. 兩盞燈"
+  },
+  "caption": {
+   "en": "A tall box under two lamps: two soft shadows on the floor.",
+   "zh": "兩盞燈下的一個高箱子:地板上兩個柔和的影子。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.995, 8 × 8 block error 0.5 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.995,8 × 8 區塊誤差 0.5 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/two_lamps.jpg"
+ },
+ {
+  "name": "steps",
+  "title": {
+   "en": "3. steps",
+   "zh": "3. 階梯"
+  },
+  "caption": {
+   "en": "A stair of boxes with a slab above: light and shadow on stepped surfaces.",
+   "zh": "一階一階的箱子與上面的一片板:階梯面上的光與影。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.999, 8 × 8 block error 0.3 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.999,8 × 8 區塊誤差 0.3 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/steps.jpg"
+ },
+ {
+  "name": "enclosure",
+  "title": {
+   "en": "4. ball in a box",
+   "zh": "4. 箱中的球"
+  },
+  "caption": {
+   "en": "A ball inside an open box: the light inside reaches it only through the opening.",
+   "zh": "開口箱子裡的一顆球:裡面的光只從開口進來。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.000, 8 × 8 block error 0.2 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.000,8 × 8 區塊誤差 0.2 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/enclosure.jpg"
+ },
+ {
+  "name": "big_lamp",
+  "title": {
+   "en": "5. big lamp",
+   "zh": "5. 大燈"
+  },
+  "caption": {
+   "en": "A box and a ball under one large area lamp: wide soft shadows.",
+   "zh": "一個大面燈下的箱子與球:寬而柔的影子。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.000, 8 × 8 block error 0.4 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.000,8 × 8 區塊誤差 0.4 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/big_lamp.jpg"
+ },
+ {
+  "name": "small_lamp",
+  "title": {
+   "en": "6. small lamp",
+   "zh": "6. 小燈"
+  },
+  "caption": {
+   "en": "A box and a ball under one small lamp: sharper shadows from the same kind of light.",
+   "zh": "一盞小燈下的箱子與球:同類的光,影子比較銳利。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.000, 8 × 8 block error 1.5 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.000,8 × 8 區塊誤差 1.5 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/small_lamp.jpg"
+ },
+ {
+  "name": "slit",
+  "title": {
+   "en": "7. slit",
+   "zh": "7. 縫隙"
+  },
+  "caption": {
+   "en": "A narrow slit in a wall letting light into a dark room: a thin beam and its glow on the floor.",
+   "zh": "牆上一道窄縫把光放進暗的房間:一條細光束與它在地板上的光暈。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.047, 8 × 8 block error 5.2 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.047,8 × 8 區塊誤差 5.2 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/slit.jpg"
+ },
+ {
+  "name": "three_rooms",
+  "title": {
+   "en": "8. three rooms",
+   "zh": "8. 三個房間"
+  },
+  "caption": {
+   "en": "Rooms in a row joined by doors: light carried through the doors from room to room.",
+   "zh": "一排用門相連的房間:光一個房間接一個房間穿過門。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.985, 8 × 8 block error 2.5 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.985,8 × 8 區塊誤差 2.5 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/three_rooms.jpg"
+ },
+ {
+  "name": "blog_nextroom",
+  "title": {
+   "en": "9. next room",
+   "zh": "9. 隔壁房間"
+  },
+  "caption": {
+   "en": "A doorway to a lit room: light from a room the camera cannot see.",
+   "zh": "通向一個亮房間的門口:來自相機看不到的房間的光。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.986, 8 × 8 block error 1.7 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.986,8 × 8 區塊誤差 1.7 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/blog_nextroom.jpg"
+ },
+ {
+  "name": "blog_bleed",
+  "title": {
+   "en": "10. colour bleeding",
+   "zh": "10. 色彩滲染"
+  },
+  "caption": {
+   "en": "A tall box and a large ball between a red and a green wall: the walls' colour on the white surfaces.",
+   "zh": "紅牆與綠牆之間的高箱子與大球:牆的顏色落在白色的表面上。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.984, 8 × 8 block error 1.9 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.984,8 × 8 區塊誤差 1.9 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/blog_bleed.jpg"
+ },
+ {
+  "name": "blog_mirror",
+  "title": {
+   "en": "11. mirror ball",
+   "zh": "11. 鏡面球"
+  },
+  "caption": {
+   "en": "A mirror ball in a room of coloured walls: the whole room seen in the ball.",
+   "zh": "彩色牆的房間裡一顆鏡面球:整個房間映在球裡。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.990, 8 × 8 block error 1.7 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.990,8 × 8 區塊誤差 1.7 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/blog_mirror.jpg"
+ },
+ {
+  "name": "blog_spheres",
+  "title": {
+   "en": "12. four spheres",
+   "zh": "12. 四顆球"
+  },
+  "caption": {
+   "en": "A mirror, a glass, a gold glossy and a blue diffuse ball: four kinds of surface in one room.",
+   "zh": "鏡面、玻璃、金色光澤與藍色漫射的四顆球:一個房間裡四種表面。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.968, 8 × 8 block error 3.4 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.968,8 × 8 區塊誤差 3.4 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/blog_spheres.jpg"
+ },
+ {
+  "name": "blog_ladder",
+  "title": {
+   "en": "13. row of mirror balls",
+   "zh": "13. 一排鏡面球"
+  },
+  "caption": {
+   "en": "Five mirror balls in a row: sharp reflections of a room and its lamp in curved mirrors.",
+   "zh": "一排五顆鏡面球:房間與它的燈在彎曲鏡面裡銳利的反射。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.979, 8 × 8 block error 2.6 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.979,8 × 8 區塊誤差 2.6 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/blog_ladder.jpg"
+ },
+ {
+  "name": "dining_overview",
+  "title": {
+   "en": "14. dining room, overview",
+   "zh": "14. 餐廳(全景)"
+  },
+  "caption": {
+   "en": "A dining table and six chairs seen from above: a triangle-mesh scene.",
+   "zh": "從上往下看的餐桌與六張椅子:三角網格的場景。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.993, 8 × 8 block error 1.1 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.993,8 × 8 區塊誤差 1.1 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/dining_overview.jpg"
+ },
+ {
+  "name": "dining_close",
+  "title": {
+   "en": "15. dining room, close",
+   "zh": "15. 餐廳(近景)"
+  },
+  "caption": {
+   "en": "The same room close to the table: the soft shadow under it.",
+   "zh": "同一個餐廳,靠近桌子:桌下柔和的影子。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.987, 8 × 8 block error 2.2 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.987,8 × 8 區塊誤差 2.2 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/dining_close.jpg"
+ },
+ {
+  "name": "workshop",
+  "title": {
+   "en": "16. workshop",
+   "zh": "16. 工作室"
+  },
+  "caption": {
+   "en": "Tiled walls, a pegboard, a table, stools and a hanging lamp: textures and a lamp's pool of light.",
+   "zh": "磁磚牆、有孔的牆板、桌子、凳子與吊燈:貼圖與燈的一圈光。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.995, 8 × 8 block error 2.6 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.995,8 × 8 區塊誤差 2.6 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/workshop.jpg"
+ },
+ {
+  "name": "arcade",
+  "title": {
+   "en": "17. arcade",
+   "zh": "17. 拱廊"
+  },
+  "caption": {
+   "en": "Columns and arches with vases, a sun and a sky: sharp sun shadows on a textured floor.",
+   "zh": "有花瓶的柱與拱、太陽與天空:貼圖地板上銳利的日影。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.988, 8 × 8 block error 3.4 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.988,8 × 8 區塊誤差 3.4 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/arcade.jpg"
+ },
+ {
+  "name": "reading_room",
+  "title": {
+   "en": "18. reading room",
+   "zh": "18. 閱讀室"
+  },
+  "caption": {
+   "en": "A reading room with a table, chairs, shelves and a window: thin furniture and textures.",
+   "zh": "有桌椅、書架與窗的閱讀室:細的家具與貼圖。"
+  },
+  "cond": {
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.012, 8 × 8 block error 3.1 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
+   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.012,8 × 8 區塊誤差 3.1 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+  },
+  "file": "scenes/reading_room.jpg"
+ }
+]

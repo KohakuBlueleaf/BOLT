@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="446" viewBox="0 0 880 446" role="img">
+<title>Counting a frame: a toy example</title>
+<defs><marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f0883e"/></marker><marker id="hb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#39c5cf"/></marker><marker id="hm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a371f7"/></marker><marker id="hw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4493f8"/></marker><marker id="hr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker><marker id="hp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#db61a2"/></marker><marker id="hy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d29922"/></marker><marker id="hg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7681"/></marker></defs>
+<rect width="880" height="446" fill="#0d1117"/>
+<text x="16.0" y="28.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">Counting a frame, toy counts: every class apart, then added at its price</text>
+<text x="20.0" y="64.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9198a1" text-anchor="start" xml:space="preserve">class</text>
+<text x="250.0" y="64.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9198a1" text-anchor="start" xml:space="preserve">once for the scene</text>
+<text x="350.0" y="64.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9198a1" text-anchor="start" xml:space="preserve">a pixel</text>
+<text x="430.0" y="64.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9198a1" text-anchor="start" xml:space="preserve">price</text>
+<text x="495.0" y="64.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9198a1" text-anchor="start" xml:space="preserve">equivalent ops</text>
+<rect x="20.0" y="71.0" width="12.0" height="12.0" rx="2" fill="#a371f7" stroke="none" stroke-width="0"/>
+<text x="38.0" y="82.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">matrix multiply-adds</text>
+<text x="250.0" y="82.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">1.01 M</text>
+<text x="350.0" y="82.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">0</text>
+<text x="430.0" y="82.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">0.05</text>
+<rect x="495.0" y="70.0" width="0.6" height="14.0" rx="0" fill="#a371f7" fill-opacity="0.38" stroke="none" stroke-width="1"/>
+<rect x="495.2" y="70.0" width="0.6" height="14.0" rx="0" fill="#a371f7" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="501.2" y="82.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" fill="#9198a1" text-anchor="start" xml:space="preserve">50.7 k</text>
+<rect x="20.0" y="101.0" width="12.0" height="12.0" rx="2" fill="#39c5cf" stroke="none" stroke-width="0"/>
+<text x="38.0" y="112.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">look-ups of the field</text>
+<text x="250.0" y="112.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">0</text>
+<text x="350.0" y="112.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">64</text>
+<text x="430.0" y="112.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">0.5</text>
+<rect x="495.0" y="100.0" width="0.6" height="14.0" rx="0" fill="#39c5cf" fill-opacity="0.38" stroke="none" stroke-width="1"/>
+<rect x="495.0" y="100.0" width="98.7" height="14.0" rx="0" fill="#39c5cf" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="599.7" y="112.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" fill="#9198a1" text-anchor="start" xml:space="preserve">32 M</text>
+<rect x="20.0" y="131.0" width="12.0" height="12.0" rx="2" fill="#6e7681" stroke="none" stroke-width="0"/>
+<text x="38.0" y="142.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">geometric units</text>
+<text x="250.0" y="142.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">737 k</text>
+<text x="350.0" y="142.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">2</text>
+<text x="430.0" y="142.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">1</text>
+<rect x="495.0" y="130.0" width="2.3" height="14.0" rx="0" fill="#6e7681" fill-opacity="0.38" stroke="none" stroke-width="1"/>
+<rect x="497.3" y="130.0" width="6.2" height="14.0" rx="0" fill="#6e7681" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="509.4" y="142.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" fill="#9198a1" text-anchor="start" xml:space="preserve">2.74 M</text>
+<rect x="20.0" y="161.0" width="12.0" height="12.0" rx="2" fill="#9198a1" stroke="none" stroke-width="0"/>
+<text x="38.0" y="172.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">raster cells</text>
+<text x="250.0" y="172.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">4.1 k</text>
+<text x="350.0" y="172.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">1</text>
+<text x="430.0" y="172.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">0.3</text>
+<rect x="495.0" y="160.0" width="0.6" height="14.0" rx="0" fill="#9198a1" fill-opacity="0.38" stroke="none" stroke-width="1"/>
+<rect x="495.0" y="160.0" width="0.9" height="14.0" rx="0" fill="#9198a1" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="501.9" y="172.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" fill="#9198a1" text-anchor="start" xml:space="preserve">301 k</text>
+<rect x="20.0" y="191.0" width="12.0" height="12.0" rx="2" fill="#f0883e" stroke="none" stroke-width="0"/>
+<text x="38.0" y="202.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">line segments</text>
+<text x="250.0" y="202.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">51.9 k</text>
+<text x="350.0" y="202.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">4</text>
+<text x="430.0" y="202.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" fill="#e6edf3" text-anchor="start" xml:space="preserve">20</text>
+<rect x="495.0" y="190.0" width="3.2" height="14.0" rx="0" fill="#f0883e" fill-opacity="0.38" stroke="none" stroke-width="1"/>
+<rect x="498.2" y="190.0" width="246.8" height="14.0" rx="0" fill="#f0883e" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="751.0" y="202.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" fill="#9198a1" text-anchor="start" xml:space="preserve">81 M</text>
+<text x="20.0" y="238.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">BOLT, one frame of 1,000 × 1,000 pixels</text>
+<rect x="20.0" y="248.0" width="0.6" height="22.0" rx="0" fill="#39c5cf" fill-opacity="0.38" stroke="none" stroke-width="1"/>
+<rect x="20.6" y="248.0" width="39.2" height="22.0" rx="0" fill="#39c5cf" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="67.8" y="264.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">116 M</text>
+<text x="20.0" y="288.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#9198a1" text-anchor="start" xml:space="preserve">paid once for the scene: 1.83 M   grows with the pixels: 114 M</text>
+<text x="20.0" y="314.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">path tracing, 1 sample a pixel, two bounces: (2 × 2 + 1) line segments a pixel, no scene half</text>
+<rect x="20.0" y="324.0" width="34.3" height="22.0" rx="0" fill="#f0883e" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="62.3" y="340.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">100 M</text>
+<text x="20.0" y="380.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">path tracing, 16 samples a pixel (a picture of comparable quality)</text>
+<rect x="20.0" y="390.0" width="548.8" height="22.0" rx="0" fill="#f0883e" fill-opacity="1.00" stroke="none" stroke-width="1"/>
+<text x="576.8" y="406.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">1.6 G</text>
+<text x="20.0" y="430.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#9198a1" text-anchor="start" xml:space="preserve">at a quarter of the pixels BOLT's pixel half falls to a quarter, its scene half does not</text>
+</svg>

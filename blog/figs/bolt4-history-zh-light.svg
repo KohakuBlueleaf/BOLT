@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="784" viewBox="0 0 880 784" role="img">
+<title>BOLT:一條光路徑的三段</title>
+<defs><marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#bc4c00"/></marker><marker id="hb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1b7c83"/></marker><marker id="hm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8250df"/></marker><marker id="hw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker><marker id="hr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker><marker id="hp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#bf3989"/></marker><marker id="hy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a6700"/></marker><marker id="hg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#818b98"/></marker></defs>
+<rect width="880" height="784" fill="#ffffff"/>
+<rect x="10.0" y="42.0" width="860.0" height="372.0" rx="6" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2"/>
+<rect x="44.0" y="98.2" width="768.0" height="5.8" rx="0" fill="#d5dde6" stroke="none" stroke-width="1"/>
+<rect x="44.0" y="392.0" width="768.0" height="5.8" rx="0" fill="#d5dde6" stroke="none" stroke-width="1"/>
+<rect x="36.3" y="98.2" width="7.7" height="299.5" rx="0" fill="#cf222e" stroke="none" stroke-width="1"/>
+<rect x="524.0" y="98.2" width="7.7" height="188.2" rx="0" fill="#1a7f37" stroke="none" stroke-width="1"/>
+<rect x="812.0" y="98.2" width="7.7" height="299.5" rx="0" fill="#d5dde6" stroke="#818b98" stroke-width="0.6"/>
+<rect x="10.0" y="424.0" width="860.0" height="198.0" rx="6" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2"/>
+<rect x="10.0" y="632.0" width="860.0" height="140.0" rx="6" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2"/>
+<text x="16.0" y="28.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="17" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">每個事件都在兩端時,一條光路徑的三段:光線、場、光線</text>
+<text x="24.0" y="66.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="15" font-weight="600" fill="#bc4c00" text-anchor="start" xml:space="preserve">場景:一條從燈到相機的路徑</text>
+<rect x="44.0" y="180.8" width="6.7" height="67.2" rx="0" fill="#a5d4ff" stroke="#0969da" stroke-width="1.2"/>
+<rect x="214.4" y="104.0" width="43.2" height="8.6" rx="1" fill="#ffe27a" stroke="#9a6700" stroke-width="1.2"/>
+<rect x="188.0" y="305.6" width="172.8" height="7.7" rx="1" fill="#d5dde6" stroke="#818b98" stroke-width="0.8"/>
+<rect x="200.0" y="313.3" width="7.2" height="78.7" rx="0" fill="#d5dde6" stroke="#818b98" stroke-width="0.6"/>
+<rect x="341.6" y="313.3" width="7.2" height="78.7" rx="0" fill="#d5dde6" stroke="#818b98" stroke-width="0.6"/>
+<circle cx="284.0" cy="276.8" r="28.8" fill="#a6e0e3" fill-opacity="0.55" stroke="#1b7c83" stroke-width="1.4"/>
+<text x="56.0" y="377.6" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#cf222e" text-anchor="start" xml:space="preserve">紅牆</text>
+<text x="514.4" y="130.4" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#1a7f37" text-anchor="end" xml:space="preserve">綠牆</text>
+<text x="58.4" y="195.2" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#0969da" text-anchor="start" xml:space="preserve">鏡子</text>
+<text x="668.0" y="132.8" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#59636e" text-anchor="middle" xml:space="preserve">第二個房間</text>
+<path d="M318.6,305.6 L44.0,267.2 L168.8,104.0 L524.0,248.0" fill="none" stroke="#d8c5fb" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>
+<text x="561.6" y="193.4" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" fill="#59636e" text-anchor="start" xml:space="preserve">追到第一個光場事件</text>
+<text x="561.6" y="248.6" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" fill="#59636e" text-anchor="start" xml:space="preserve">面格裝的光</text>
+<text x="561.6" y="303.8" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" fill="#59636e" text-anchor="start" xml:space="preserve">從相機追出去,在那裡讀場</text>
+<text x="559.6" y="363.8" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" fill="#59636e" text-anchor="start" xml:space="preserve">藍色虛線:相機直接看到燈</text>
+<text x="320.6" y="335.6" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#bc4c00" text-anchor="start" xml:space="preserve">第一個光場事件:</text>
+<text x="320.6" y="350.6" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#bc4c00" text-anchor="start" xml:space="preserve">焦散</text>
+<text x="514.0" y="270.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#8250df" text-anchor="end" xml:space="preserve">最後一個光場事件</text>
+<text x="264.0" y="118.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#9a6700" text-anchor="start" xml:space="preserve">燈</text>
+<text x="460.8" y="202.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" font-weight="600" fill="#0969da" text-anchor="middle" xml:space="preserve">相機</text>
+<text x="24.0" y="448.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="15" font-weight="600" fill="#818b98" text-anchor="start" xml:space="preserve">同一條路徑畫成一列</text>
+<text x="60.0" y="514.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">燈</text>
+<text x="300.0" y="514.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">第一個光場事件</text>
+<text x="580.0" y="514.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">最後一個光場事件</text>
+<text x="820.0" y="514.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">相機</text>
+<text x="180.0" y="474.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#bc4c00" text-anchor="middle" xml:space="preserve">ray:銳利,用 trace</text>
+<line x1="312" y1="486" x2="568" y2="486" stroke="#d8c5fb" stroke-width="10" stroke-linecap="round" opacity="0.85"/>
+<text x="440.0" y="474.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#8250df" text-anchor="middle" xml:space="preserve">場:在面格上</text>
+<text x="700.0" y="474.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#0969da" text-anchor="middle" xml:space="preserve">ray:銳利,用 trace</text>
+<text x="300.0" y="532.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#bc4c00" text-anchor="middle" xml:space="preserve">光從這裡進到場</text>
+<text x="580.0" y="532.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#0969da" text-anchor="middle" xml:space="preserve">相機的線在這裡得到場上的一列</text>
+<text x="300.0" y="450.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="11.5" font-weight="600" fill="#8250df" text-anchor="start" xml:space="preserve">燈也交出光場那一份:直接進到場那一段</text>
+<text x="26.0" y="574.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">線帶著:</text>
+<text x="150.0" y="574.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" fill="#1f2328" text-anchor="start" xml:space="preserve">它的路徑走過的份:到這裡只有光線,或已經進過光場。</text>
+<text x="150.0" y="592.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" fill="#1f2328" text-anchor="start" xml:space="preserve">每個事件都在兩端時,路徑只在第一個整份是光場的事件切一次,</text>
+<text x="150.0" y="610.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12" fill="#1f2328" text-anchor="start" xml:space="preserve">場不會回頭餵給光線。</text>
+<text x="24.0" y="656.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="15" font-weight="600" fill="#0969da" text-anchor="start" xml:space="preserve">沒有光場事件的路徑:從頭到尾都是 ray</text>
+<text x="30.0" y="676.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#59636e" text-anchor="start" xml:space="preserve">相機直接看到燈</text>
+<text x="40.0" y="742.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">燈</text>
+<text x="370.0" y="742.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">相機</text>
+<text x="209.0" y="702.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#0969da" text-anchor="middle" xml:space="preserve">ray:銳利,用 trace</text>
+<text x="470.0" y="676.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#59636e" text-anchor="start" xml:space="preserve">經過鏡子</text>
+<text x="480.0" y="742.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">燈</text>
+<text x="645.0" y="742.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">鏡子</text>
+<text x="810.0" y="742.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="middle" xml:space="preserve">相機</text>
+<text x="649.0" y="692.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" font-weight="600" fill="#0969da" text-anchor="middle" xml:space="preserve">ray:銳利,用 trace</text>
+<path d="M268.2,271.0 A17.3,17.3 0 0 1 281.1,259.5" fill="none" fill-opacity="1.00" stroke="#dff5f5" stroke-width="2" stroke-linejoin="round"/>
+<rect x="445.8" y="169.0" width="22.0" height="14.0" rx="2" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3"/>
+<path d="M445.8,173.0 L437.8,169.0 L437.8,183.0 L445.8,179.0 Z" fill="#ddf4ff" fill-opacity="1.00" stroke="#0969da" stroke-width="1.3" stroke-linejoin="round"/>
+<path d="M236.0,120.8 L269.7,251.8 L304.3,297.2 L318.6,305.6" fill="none" stroke="#bc4c00" stroke-width="1.2" stroke-linejoin="round" marker-end="url(#ha)"/>
+<path d="M236.0,120.8 L275.5,249.3 L305.6,295.8 L318.6,305.6" fill="none" stroke="#bc4c00" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#ha)"/>
+<path d="M236.0,120.8 L281.7,248.1 L306.8,294.4 L318.6,305.6" fill="none" stroke="#bc4c00" stroke-width="1.2" stroke-linejoin="round" marker-end="url(#ha)"/>
+<circle cx="318.6" cy="305.6" r="7.0" fill="#ffc999" fill-opacity="1.00" stroke="#bc4c00" stroke-width="1.6"/>
+<line x1="318.6" y1="305.6" x2="44.0" y2="267.2" stroke="#8250df" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#hm)"/>
+<line x1="44.0" y1="267.2" x2="168.8" y2="104.0" stroke="#8250df" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#hm)"/>
+<line x1="168.8" y1="104.0" x2="524.0" y2="248.0" stroke="#8250df" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#hm)"/>
+<circle cx="44.0" cy="267.2" r="5.0" fill="#d8c5fb" fill-opacity="1.00" stroke="#8250df" stroke-width="1.4"/>
+<circle cx="168.8" cy="104.0" r="5.0" fill="#d8c5fb" fill-opacity="1.00" stroke="#8250df" stroke-width="1.4"/>
+<path d="M524.0,248.0 L47.8,209.3" fill="none" stroke="#0969da" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hw)"/>
+<path d="M47.8,209.3 L442.4,176.0" fill="none" stroke="#0969da" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#hw)"/>
+<circle cx="524.0" cy="248.0" r="7.0" fill="#d8c5fb" fill-opacity="1.00" stroke="#8250df" stroke-width="1.6"/>
+<rect x="557.6" y="154.4" width="100.5" height="18.0" rx="9" fill="#fff1e5" stroke="#bc4c00" stroke-width="1"/>
+<text x="564.6" y="167.4" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" fill="#1f2328" xml:space="preserve">1  光源端:ray</text>
+<rect x="557.6" y="209.6" width="92.0" height="18.0" rx="9" fill="#f1e8ff" stroke="#8250df" stroke-width="1"/>
+<text x="564.6" y="222.6" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" fill="#1f2328" xml:space="preserve">2  中間段:場</text>
+<rect x="557.6" y="264.8" width="100.5" height="18.0" rx="9" fill="#ddf4ff" stroke="#0969da" stroke-width="1"/>
+<text x="564.6" y="277.8" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" fill="#1f2328" xml:space="preserve">3  相機端:ray</text>
+<line x1="440.0" y1="174.1" x2="242.0" y2="122.0" stroke="#0969da" stroke-width="2.0" stroke-dasharray="7 4" marker-end="url(#hw)"/>
+<rect x="557.6" y="324.8" width="149.0" height="18.0" rx="9" fill="#ddf4ff" stroke="#0969da" stroke-width="1"/>
+<text x="564.6" y="337.8" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" font-size="12.5" fill="#1f2328" xml:space="preserve">沒有光場事件:只有 ray</text>
+<circle cx="60.0" cy="486.0" r="9.0" fill="#ffe27a" fill-opacity="1.00" stroke="#9a6700" stroke-width="1.6"/>
+<circle cx="300.0" cy="486.0" r="9.0" fill="#ffc999" fill-opacity="1.00" stroke="#bc4c00" stroke-width="1.6"/>
+<circle cx="580.0" cy="486.0" r="9.0" fill="#d8c5fb" fill-opacity="1.00" stroke="#8250df" stroke-width="1.6"/>
+<circle cx="820.0" cy="486.0" r="9.0" fill="#a5d4ff" fill-opacity="1.00" stroke="#0969da" stroke-width="1.6"/>
+<line x1="72.0" y1="486.0" x2="286.0" y2="486.0" stroke="#bc4c00" stroke-width="2.6" marker-end="url(#ha)"/>
+<line x1="312.0" y1="486.0" x2="566.0" y2="486.0" stroke="#8250df" stroke-width="2.6" stroke-dasharray="6 4" marker-end="url(#hm)"/>
+<line x1="592.0" y1="486.0" x2="806.0" y2="486.0" stroke="#0969da" stroke-width="2.6" marker-end="url(#hw)"/>
+<line x1="60.0" y1="475.0" x2="60.0" y2="456.0" stroke="#8250df" stroke-width="1.5"/>
+<line x1="60.0" y1="456.0" x2="556.0" y2="456.0" stroke="#8250df" stroke-width="1.5"/>
+<line x1="556.0" y1="456.0" x2="556.0" y2="478.0" stroke="#8250df" stroke-width="1.5" marker-end="url(#hm)"/>
+<circle cx="40.0" cy="714.0" r="9.0" fill="#ffe27a" fill-opacity="1.00" stroke="#9a6700" stroke-width="1.6"/>
+<circle cx="370.0" cy="714.0" r="9.0" fill="#a5d4ff" fill-opacity="1.00" stroke="#0969da" stroke-width="1.6"/>
+<line x1="46.0" y1="714.0" x2="356.0" y2="714.0" stroke="#0969da" stroke-width="2.6" marker-end="url(#hw)"/>
+<circle cx="480.0" cy="714.0" r="9.0" fill="#ffe27a" fill-opacity="1.00" stroke="#9a6700" stroke-width="1.6"/>
+<rect x="641.0" y="703.0" width="8.0" height="22.0" rx="1" fill="#a5d4ff" stroke="#0969da" stroke-width="1.4"/>
+<circle cx="810.0" cy="714.0" r="9.0" fill="#a5d4ff" fill-opacity="1.00" stroke="#0969da" stroke-width="1.6"/>
+<line x1="486.0" y1="714.0" x2="631.0" y2="714.0" stroke="#0969da" stroke-width="2.6" marker-end="url(#hw)"/>
+<line x1="657.0" y1="714.0" x2="796.0" y2="714.0" stroke="#0969da" stroke-width="2.6" marker-end="url(#hw)"/>
+</svg>

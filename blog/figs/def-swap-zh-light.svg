@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="240" viewBox="0 0 760 240" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 240 
+L 760 240 
+L 760 0 
+L 0 0 
+L 0 240 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 22 8 
+L 244 8 
+Q 252 8 252 16 
+L 252 160 
+Q 252 168 244 168 
+L 22 168 
+Q 14 168 14 160 
+L 14 16 
+Q 14 8 22 8 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #ffffff; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 270 8 
+L 492 8 
+Q 500 8 500 16 
+L 500 160 
+Q 500 168 492 168 
+L 270 168 
+Q 262 168 262 160 
+L 262 16 
+Q 262 8 270 8 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #ffffff; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 518 8 
+L 740 8 
+Q 748 8 748 16 
+L 748 160 
+Q 748 168 740 168 
+L 518 168 
+Q 510 168 510 160 
+L 510 16 
+Q 510 8 518 8 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #ffffff; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 91 44 
+L 175 44 
+Q 183 44 183 52 
+L 183 96 
+Q 183 104 175 104 
+L 91 104 
+Q 83 104 83 96 
+L 83 52 
+Q 83 44 91 44 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #e2dee8; stroke: #6250d6; stroke-width: 2.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 108 58 
+L 158 58 
+Q 163 58 163 63 
+L 163 85 
+Q 163 90 158 90 
+L 108 90 
+Q 103 90 103 85 
+L 103 63 
+Q 103 58 108 58 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #ffffff; stroke: #eb6834; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 339 44 
+L 423 44 
+Q 431 44 431 52 
+L 431 96 
+Q 431 104 423 104 
+L 339 104 
+Q 331 104 331 96 
+L 331 52 
+Q 331 44 339 44 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #e2dee8; stroke: #6250d6; stroke-width: 2.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 356 58 
+L 406 58 
+Q 411 58 411 63 
+L 411 85 
+Q 411 90 406 90 
+L 356 90 
+Q 351 90 351 85 
+L 351 63 
+Q 351 58 356 58 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #ffffff; stroke: #eb6834; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 587 44 
+L 671 44 
+Q 679 44 679 52 
+L 679 96 
+Q 679 104 671 104 
+L 587 104 
+Q 579 104 579 96 
+L 579 52 
+Q 579 44 587 44 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #e2dee8; stroke: #6250d6; stroke-width: 2.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 604 58 
+L 654 58 
+Q 659 58 659 63 
+L 659 85 
+Q 659 90 654 90 
+L 604 90 
+Q 599 90 599 85 
+L 599 63 
+Q 599 58 604 58 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #ffffff; stroke: #eb6834; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 22 150 
+L 244 150 
+L 244 160 
+L 22 160 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #c6c7c5"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 270 150 
+L 492 150 
+L 492 160 
+L 270 160 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #c6c7c5"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 518 150 
+L 740 150 
+L 740 160 
+L 518 160 
+z
+" clip-path="url(#p0f22bb7616)" style="fill: #c6c7c5"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 9.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="133" y="77.63375" transform="rotate(-0 133 77.63375)">線建立</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 10px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #6250d6" x="133" y="127.825" transform="rotate(-0 133 127.825)">同一個介面</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 9.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="381" y="77.581055" transform="rotate(-0 381 77.581055)">公式</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 10px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #6250d6" x="381" y="127.825" transform="rotate(-0 381 127.825)">同一個介面</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 9.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="629" y="77.614453" transform="rotate(-0 629 77.614453)">表</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 10px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #6250d6" x="629" y="127.825" transform="rotate(-0 629 127.825)">同一個介面</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #5d6670" x="380" y="194.026914" transform="rotate(-0 380 194.026914)">其餘的 cell、交接與求解:完全相同</text>
+   </g>
+   <g id="text_8">
+    <text style="font-weight: 700; font-size: 11px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f7a4d" x="380" y="216.229844" transform="rotate(-0 380 216.229844)">畫面只改變這個 cell 自己的誤差</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p0f22bb7616">
+   <rect x="0" y="0" width="760" height="240"/>
+  </clipPath>
+ </defs>
+</svg>

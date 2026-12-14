@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="380" viewBox="0 0 760 380" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 380 
+L 760 380 
+L 760 0 
+L 0 0 
+L 0 380 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 24 50 
+L 258 50 
+Q 266 50 266 58 
+L 266 142 
+Q 266 150 258 150 
+L 24 150 
+Q 16 150 16 142 
+L 16 58 
+Q 16 50 24 50 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #161b22; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 24 180 
+L 258 180 
+Q 266 180 266 188 
+L 266 272 
+Q 266 280 258 280 
+L 24 280 
+Q 16 280 16 272 
+L 16 188 
+Q 16 180 24 180 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #161b22; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 508 50 
+L 736 50 
+Q 744 50 744 58 
+L 744 142 
+Q 744 150 736 150 
+L 508 150 
+Q 500 150 500 142 
+L 500 58 
+Q 500 50 508 50 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #161b22; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 508 180 
+L 736 180 
+Q 744 180 744 188 
+L 744 272 
+Q 744 280 736 280 
+L 508 280 
+Q 500 280 500 272 
+L 500 188 
+Q 500 180 508 180 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #161b22; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 320 110 
+L 450 110 
+Q 460 110 460 120 
+L 460 210 
+Q 460 220 450 220 
+L 320 220 
+Q 310 220 310 210 
+L 310 120 
+Q 310 110 320 110 
+L 320 110 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: none; stroke: #199e70; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 266 100 
+Q 288 125 308.818233 148.657083 
+" clip-path="url(#pc4595ec77b)" style="fill: none; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 307.791257 144.765384 
+L 308.818233 148.657083 
+L 305.088688 147.143644 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #9aa4af; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 266 230 
+Q 288 205 308.818233 181.342917 
+" clip-path="url(#pc4595ec77b)" style="fill: none; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 305.088688 182.856356 
+L 308.818233 181.342917 
+L 307.791257 185.234616 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #9aa4af; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 460 150 
+Q 480 125 498.882512 101.396861 
+" clip-path="url(#pc4595ec77b)" style="fill: none; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 495.228045 103.083537 
+L 498.882512 101.396861 
+L 498.039173 105.332439 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #9aa4af; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 460 180 
+Q 480 205 498.882512 228.603139 
+" clip-path="url(#pc4595ec77b)" style="fill: none; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 498.039173 224.667561 
+L 498.882512 228.603139 
+L 495.228045 226.916463 
+z
+" clip-path="url(#pc4595ec77b)" style="fill: #9aa4af; stroke: #9aa4af; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="40" y="28.75" transform="rotate(-0 40 28.75)">求解</text>
+   </g>
+   <g id="text_2">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="330" y="28.724609" transform="rotate(-0 330 28.724609)">解好的場</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="520" y="28.744141" transform="rotate(-0 520 28.744141)">讀出</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="30" y="74.660156" transform="rotate(-0 30 74.660156)">standard</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="30" y="98.000664" transform="rotate(-0 30 98.000664)">對細的未知量疊代</text>
+   </g>
+   <g id="text_6">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="30" y="203.449219" transform="rotate(-0 30 203.449219)">compressed</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="30" y="227.5175" transform="rotate(-0 30 227.5175)">下游響應相同的輸入合併;解完還原完整的場並</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="30" y="243.251914" transform="rotate(-0 30 243.251914)">檢驗</text>
+   </g>
+   <g id="text_9">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="514" y="73.455078" transform="rotate(-0 514 73.455078)">rank gather</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="514" y="97.985078" transform="rotate(-0 514 97.985078)">先選積分點:rank-1 格點、查解的列、重建</text>
+   </g>
+   <g id="text_11">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="514" y="203.421875" transform="rotate(-0 514 203.421875)">有限角域</text>
+   </g>
+   <g id="text_12">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="514" y="227.443672" transform="rotate(-0 514 227.443672)">先按可見支撐分解,再算每一塊的份額;可選的</text>
+   </g>
+   <g id="text_13">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="514" y="243.199414" transform="rotate(-0 514 243.199414)">讀出</text>
+   </g>
+   <g id="text_14">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #199e70" x="385" y="169.346641" transform="rotate(-0 385 169.346641)">解好的場</text>
+   </g>
+   <g id="text_15">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="16" y="321.454336" transform="rotate(-0 16 321.454336)">四個組合,各自獨立選擇,因為求解與讀出之間只隔著解好的場。</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pc4595ec77b">
+   <rect x="0" y="0" width="760" height="380"/>
+  </clipPath>
+ </defs>
+</svg>

@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="300" viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 300 
+L 760 300 
+L 760 0 
+L 0 0 
+L 0 300 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 20 20 
+L 178 20 
+Q 184 20 184 26 
+L 184 52 
+Q 184 58 178 58 
+L 20 58 
+Q 14 58 14 52 
+L 14 26 
+Q 14 20 20 20 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #ffffff; stroke: #eb6834; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 20 70 
+L 178 70 
+Q 184 70 184 76 
+L 184 102 
+Q 184 108 178 108 
+L 20 108 
+Q 14 108 14 102 
+L 14 76 
+Q 14 70 20 70 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #ffffff; stroke: #eb6834; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 20 120 
+L 178 120 
+Q 184 120 184 126 
+L 184 152 
+Q 184 158 178 158 
+L 20 158 
+Q 14 158 14 152 
+L 14 126 
+Q 14 120 20 120 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #ffffff; stroke: #eb6834; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 240 70 
+L 334 70 
+Q 342 70 342 78 
+L 342 122 
+Q 342 130 334 130 
+L 240 130 
+Q 232 130 232 122 
+L 232 78 
+Q 232 70 240 70 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #f2dccf; stroke: #eb6834; stroke-width: 1.6; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 408 40 
+L 740 40 
+Q 746 40 746 46 
+L 746 86 
+Q 746 92 740 92 
+L 408 92 
+Q 402 92 402 86 
+L 402 46 
+Q 402 40 408 40 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #ffffff; stroke: #6250d6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 408 104 
+L 740 104 
+Q 746 104 746 110 
+L 746 134 
+Q 746 140 740 140 
+L 408 140 
+Q 402 140 402 134 
+L 402 110 
+Q 402 104 408 104 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #ffffff; stroke: #6250d6; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 186 39 
+Q 208 69.5 229.345945 99.093241 
+" clip-path="url(#p5963bd48ef)" style="fill: none; stroke: #5d6670; stroke-linecap: round"/>
+    <path d="M 228.843372 96.003351 
+L 229.345945 99.093241 
+L 226.572489 97.641365 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #5d6670; stroke: #5d6670; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 186 89 
+Q 208 94.5 228.915348 99.728837 
+" clip-path="url(#p5963bd48ef)" style="fill: none; stroke: #5d6670; stroke-linecap: round"/>
+    <path d="M 226.538499 97.691538 
+L 228.915348 99.728837 
+L 225.859399 100.407937 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #5d6670; stroke: #5d6670; stroke-linecap: round"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 186 139 
+Q 208 119.5 229.163323 100.7416 
+" clip-path="url(#p5963bd48ef)" style="fill: none; stroke: #5d6670; stroke-linecap: round"/>
+    <path d="M 226.139321 101.551176 
+L 229.163323 100.7416 
+L 227.996582 103.646547 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #5d6670; stroke: #5d6670; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 344 100 
+Q 372 100 398.211146 100 
+" clip-path="url(#p5963bd48ef)" style="fill: none; stroke: #1f2328; stroke-width: 1.6; stroke-linecap: round"/>
+    <path d="M 394.611146 98.2 
+L 398.211146 100 
+L 394.611146 101.8 
+z
+" clip-path="url(#p5963bd48ef)" style="fill: #1f2328; stroke: #1f2328; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="99" y="42.0975" transform="rotate(-0 99 42.0975)">glTF 檔</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="99" y="92.99" transform="rotate(-0 99 92.99)">區域檔</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 10.5px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="99" y="142.994922" transform="rotate(-0 99 142.994922)">沒有幾何的燈、天空</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 700; font-size: 12px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #eb6834" x="287" y="104.457812" transform="rotate(-0 287 104.457812)">場景</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="412" y="59.285156" transform="rotate(-0 412 59.285156)">每個區域一個 cell:公式型接受內容就用它,否則線建立型;介質填滿它的</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 10px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="412" y="73.914844" transform="rotate(-0 412 73.914844)">cell</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 10px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #1f2328" x="574" y="125.279687" transform="rotate(-0 574 125.279687)">空的空間:再多一個 cell,帶著燈與天空</text>
+   </g>
+   <g id="text_8">
+    <text style="font-weight: 700; font-size: 11px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: middle; fill: #6250d6" x="574" y="164.201484" transform="rotate(-0 574 164.201484)">統一的 cell</text>
+   </g>
+   <g id="text_9">
+    <text style="font-weight: 700; font-size: 11px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #c8412b" x="14" y="190.168828" transform="rotate(-0 14 190.168828)">讀的規則:載入時拒絕</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 10px; font-family: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Inter, Helvetica, Arial, sans-serif; text-anchor: start; fill: #5d6670" x="14" y="211.084375" transform="rotate(-0 14 211.084375)">稀疏存取器、morph 目標、蒙皮、沒被讀的必要擴充、沒有區域圍住的表面、重疊的區域、沒有區域檔的檔案</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p5963bd48ef">
+   <rect x="0" y="0" width="760" height="300"/>
+  </clipPath>
+ </defs>
+</svg>

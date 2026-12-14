@@ -1,0 +1,14 @@
+<h2 id="s-3">性能壓力使即時渲染重新引入專門化計算</h2>
+
+<p>即時渲染一幀只有幾毫秒到十幾毫秒,每個像素能射的 ray 只有一兩條。path tracing 的成本有它的形狀:樣本隨機而不規則,每個像素、每一幀都從零開始取樣,每個樣本付一次成本,樣本之間不保留任何東西。無雜訊的畫面每個像素需要數百個樣本,即時的預算只容許一兩個。於是各種專門化的計算回來了,各自解決一個明確的問題:</p>
+<ul>
+<li><b>現象近似</b>:某個現象用 ray 太貴,就改用貼合它的表示:screen-space 反射與 ambient occlusion<cite data-key="mittring2007"></cite>、Light Propagation Volumes<cite data-key="kaplanyan2010"></cite>與 voxel cone tracing<cite data-key="crassin2011"></cite>、precomputed radiance transfer<cite data-key="sloan2002"></cite>。</li>
+<li><b>混合渲染</b>:primary visibility 用 rasterize,ray tracing 只用在 rasterize 做不到的現象(反射、陰影、環境遮蔽)<cite data-key="barre2019"></cite>。</li>
+<li><b>sample reuse</b>:相鄰像素與前後幀的樣本彼此相關,重用它們等於用少量的 ray 得到多得多的有效樣本:ReSTIR<cite data-key="bitterli2020"></cite>、ReSTIR GI<cite data-key="ouyang2021"></cite>、generalized resampled importance sampling<cite data-key="lin2022"></cite>。</li>
+<li><b>radiance caching</b>:把解出來的入射光存在稀疏的位置,查詢時插值,後面的路徑直接查表:irradiance caching<cite data-key="ward1988"></cite>、radiance caching<cite data-key="krivanek2005"></cite>、irradiance probe<cite data-key="majercik2019"></cite>、neural radiance caching<cite data-key="mueller2021"></cite>。radiance caching 的查詢也是一種讀出,是對存好的入射光插值;BOLT 的讀出不同在查詢的對象是 cell 面上的場,而且讀出的式子可以寫出(第 <a class="ref" href="#s-readout"></a> 節)。</li>
+<li><b>denoising 與取樣的改進</b>:以濾波去掉少量樣本的雜訊,用一些偏差換取變異數的下降(SVGF<cite data-key="schied2017"></cite>、kernel-predicting 網路<cite data-key="bako2017"></cite>,綜述見<cite data-key="zwicker2015"></cite>);path guiding<cite data-key="mueller2017"></cite>學習取樣的分佈。</li>
+</ul>
+
+<p>這些方法分成兩類,差別在共同的估計目標有沒有保留。<b>效果層級的拼接</b>:每個現象各有一個算法,畫面是輸出的相加或覆蓋,方法之間沒有共同的估計目標,各自的失敗(螢幕以外的反射消失,probe 的 light leak)只能在各自的層級修補。<b>保留共同估計目標的 path estimator 最佳化</b>(ReSTIR、path guiding、radiance cache、降噪):仍然在估計 rendering equation 的同一個解,改變的是樣本如何產生、重用或濾波,所以偏差與變異數可以用同一把尺度,也就是對 reference 的誤差,來衡量。</p>
+
+<p>兩類都是對計算成本的合理回應。問題出在累積:每新增一個方法,就多一種表示、一套有效條件,以及與其他方法互動的方式;第二類的方法也各有資料結構(reservoir、cache、網路)。留下的核心問題是:這些計算上的自由度,如何與全域的統一性長期共存,而不是每加入一個方法,整體就多一個特例。下一節先回答統一應該放在哪一層。</p>

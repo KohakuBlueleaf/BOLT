@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="300" viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 300 
+L 760 300 
+L 760 0 
+L 0 0 
+L 0 300 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 24 40 
+L 362 40 
+Q 370 40 370 48 
+L 370 202 
+Q 370 210 362 210 
+L 24 210 
+Q 16 210 16 202 
+L 16 48 
+Q 16 40 24 40 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #f3f1ea; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 398 40 
+L 736 40 
+Q 744 40 744 48 
+L 744 202 
+Q 744 210 736 210 
+L 398 210 
+Q 390 210 390 202 
+L 390 48 
+Q 390 40 398 40 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #f3f1ea; stroke: #d9d4c8; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 121 190 
+L 56 140 
+L 186 140 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #2a78d6; opacity: 0.22"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 495 190 
+L 430 140 
+L 560 140 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #2a78d6; opacity: 0.22"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 56 70 
+L 186 70 
+L 186 140 
+L 56 140 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #eda100; opacity: 0.8; stroke: #1f2328; stroke-width: 1.6; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 186 70 
+L 316 70 
+L 316 140 
+L 186 140 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #eda100; opacity: 0.12; stroke: #1f2328; stroke-width: 1.6; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 430 70 
+L 560 70 
+L 560 140 
+L 430 140 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #eda100; opacity: 0.12; stroke: #1f2328; stroke-width: 1.6; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 560 70 
+L 690 70 
+L 690 140 
+L 560 140 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #eda100; opacity: 0.8; stroke: #1f2328; stroke-width: 1.6; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="16" y="27.449219" transform="rotate(-0 16 27.449219)">light: left bright, right dark</text>
+   </g>
+   <g id="patch_10">
+    <path d="M 121 185 
+C 122.326015 185 123.597899 185.526832 124.535534 186.464466 
+C 125.473168 187.402101 126 188.673984 126 190 
+C 126 191.326016 125.473168 192.597899 124.535534 193.535534 
+C 123.597899 194.473168 122.326015 195 121 195 
+C 119.673985 195 118.402101 194.473168 117.464466 193.535534 
+C 116.526832 192.597899 116 191.326016 116 190 
+C 116 188.673984 116.526832 187.402101 117.464466 186.464466 
+C 118.402101 185.526832 119.673985 185 121 185 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #2a78d6; stroke: #ffffff; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_2">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #2a78d6" x="206" y="193.941953" transform="rotate(-0 206 193.941953)">sees 1</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="390" y="27.271484" transform="rotate(-0 390 27.271484)">swapped: same total</text>
+   </g>
+   <g id="patch_11">
+    <path d="M 495 185 
+C 496.326015 185 497.597899 185.526832 498.535534 186.464466 
+C 499.473168 187.402101 500 188.673984 500 190 
+C 500 191.326016 499.473168 192.597899 498.535534 193.535534 
+C 497.597899 194.473168 496.326015 195 495 195 
+C 493.673985 195 492.402101 194.473168 491.464466 193.535534 
+C 490.526832 192.597899 490 191.326016 490 190 
+C 490 188.673984 490.526832 187.402101 491.464466 186.464466 
+C 492.402101 185.526832 493.673985 185 495 185 
+z
+" clip-path="url(#p8e0c7135e0)" style="fill: #2a78d6; stroke: #ffffff; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 700; font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #2a78d6" x="580" y="193.996094" transform="rotate(-0 580 193.996094)">sees 0</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #5d6670" x="16" y="228.866172" transform="rotate(-0 16 228.866172)">the receiving point sees only the left half</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="16" y="252.907187" transform="rotate(-0 16 252.907187)">Only the mean of each exit is kept: the two cases are the same discrete state, yet the observation differs: the information is lost under</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #1f2328" x="16" y="268.132188" transform="rotate(-0 16 268.132188)">the projection, not by the choice of quadrature.</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p8e0c7135e0">
+   <rect x="0" y="0" width="760" height="300"/>
+  </clipPath>
+ </defs>
+</svg>

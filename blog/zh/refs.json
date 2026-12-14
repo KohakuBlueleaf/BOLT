@@ -1,0 +1,214 @@
+{
+ "blinn1976": {
+  "authors": "James F. Blinn, Martin E. Newell",
+  "year": 1976,
+  "title": "Texture and reflection in computer generated images",
+  "venue": "Communications of the ACM 19(10)",
+  "pages": "542-547"
+ },
+ "williams1978": {
+  "authors": "Lance Williams",
+  "year": 1978,
+  "title": "Casting curved shadows on curved surfaces",
+  "venue": "Computer Graphics (SIGGRAPH '78 Proceedings) 12(3)",
+  "pages": "270-274"
+ },
+ "whitted1980": {
+  "authors": "Turner Whitted",
+  "year": 1980,
+  "title": "An improved illumination model for shaded display",
+  "venue": "Communications of the ACM 23(6)",
+  "pages": "343-349"
+ },
+ "cook1984": {
+  "authors": "Robert L. Cook, Thomas Porter, Loren Carpenter",
+  "year": 1984,
+  "title": "Distributed ray tracing",
+  "venue": "Computer Graphics (SIGGRAPH '84 Proceedings) 18(3)",
+  "pages": "137-145"
+ },
+ "goral1984": {
+  "authors": "Cindy M. Goral, Kenneth E. Torrance, Donald P. Greenberg, Bennett Battaile",
+  "year": 1984,
+  "title": "Modeling the interaction of light between diffuse surfaces",
+  "venue": "Computer Graphics (SIGGRAPH '84 Proceedings) 18(3)",
+  "pages": "213-222"
+ },
+ "kajiya1986": {
+  "authors": "James T. Kajiya",
+  "year": 1986,
+  "title": "The rendering equation",
+  "venue": "Computer Graphics (SIGGRAPH '86 Proceedings) 20(4)",
+  "pages": "143-150"
+ },
+ "lafortune1993": {
+  "authors": "Eric P. Lafortune, Yves D. Willems",
+  "year": 1993,
+  "title": "Bi-directional path tracing",
+  "venue": "Proceedings of Compugraphics '93, Alvor, Portugal",
+  "pages": "145-153"
+ },
+ "jensen1996": {
+  "authors": "Henrik Wann Jensen",
+  "year": 1996,
+  "title": "Global illumination using photon maps",
+  "venue": "Rendering Techniques '96 (Eurographics Workshop on Rendering)",
+  "pages": "21-30"
+ },
+ "veach1997": {
+  "authors": "Eric Veach",
+  "year": 1997,
+  "title": "Robust Monte Carlo methods for light transport simulation",
+  "venue": "PhD thesis, Stanford University"
+ },
+ "christensen2016": {
+  "authors": "Per H. Christensen, Wojciech Jarosz",
+  "year": 2016,
+  "title": "The path to path-traced movies",
+  "venue": "Foundations and Trends in Computer Graphics and Vision 10(2)",
+  "pages": "103-175"
+ },
+ "burley2018": {
+  "authors": "Brent Burley, David Adler, Matt Jen-Yuan Chiang, Hank Driskill, Ralf Habel, Patrick Kelly, Peter Kutz, Yining Karl Li, Daniel Teece",
+  "year": 2018,
+  "title": "The design and evolution of Disney's Hyperion renderer",
+  "venue": "ACM Transactions on Graphics 37(3)"
+ },
+ "mittring2007": {
+  "authors": "Martin Mittring",
+  "year": 2007,
+  "title": "Finding next gen: CryEngine 2",
+  "venue": "ACM SIGGRAPH 2007 Courses (Advanced Real-Time Rendering in 3D Graphics and Games)",
+  "pages": "97-121"
+ },
+ "kaplanyan2010": {
+  "authors": "Anton Kaplanyan, Carsten Dachsbacher",
+  "year": 2010,
+  "title": "Cascaded light propagation volumes for real-time indirect illumination",
+  "venue": "Proceedings of the ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D)"
+ },
+ "crassin2011": {
+  "authors": "Cyril Crassin, Fabrice Neyret, Miguel Sainz, Simon Green, Elmar Eisemann",
+  "year": 2011,
+  "title": "Interactive indirect illumination using voxel cone tracing",
+  "venue": "Computer Graphics Forum 30(7)",
+  "pages": "1921-1930"
+ },
+ "sloan2002": {
+  "authors": "Peter-Pike Sloan, Jan Kautz, John Snyder",
+  "year": 2002,
+  "title": "Precomputed radiance transfer for real-time rendering in dynamic, low-frequency lighting environments",
+  "venue": "ACM Transactions on Graphics (SIGGRAPH 2002) 21(3)",
+  "pages": "527-536"
+ },
+ "barre2019": {
+  "authors": "Colin Barré-Brisebois, Henrik Halén, Graham Wihlidal, Andrew Lauritzen, Jasper Bekkers, Tomasz Stachowiak, Johan Andersson",
+  "year": 2019,
+  "title": "Hybrid rendering for real-time ray tracing",
+  "venue": "Ray Tracing Gems, chapter 25, Apress"
+ },
+ "bitterli2020": {
+  "authors": "Benedikt Bitterli, Chris Wyman, Matt Pharr, Peter Shirley, Aaron Lefohn, Wojciech Jarosz",
+  "year": 2020,
+  "title": "Spatiotemporal reservoir resampling for real-time ray tracing with dynamic direct lighting",
+  "venue": "ACM Transactions on Graphics (SIGGRAPH 2020) 39(4)"
+ },
+ "ouyang2021": {
+  "authors": "Yaobin Ouyang, Shiqiu Liu, Markus Kettunen, Matt Pharr, Jacopo Pantaleoni",
+  "year": 2021,
+  "title": "ReSTIR GI: Path resampling for real-time path tracing",
+  "venue": "Computer Graphics Forum (High-Performance Graphics 2021) 40(8)",
+  "pages": "17-29"
+ },
+ "lin2022": {
+  "authors": "Daqi Lin, Markus Kettunen, Benedikt Bitterli, Jacopo Pantaleoni, Cem Yuksel, Chris Wyman",
+  "year": 2022,
+  "title": "Generalized resampled importance sampling: foundations of ReSTIR",
+  "venue": "ACM Transactions on Graphics (SIGGRAPH 2022) 41(4), article 75"
+ },
+ "ward1988": {
+  "authors": "Gregory J. Ward, Francis M. Rubinstein, Robert D. Clear",
+  "year": 1988,
+  "title": "A ray tracing solution for diffuse interreflection",
+  "venue": "Computer Graphics (SIGGRAPH '88 Proceedings) 22(4)",
+  "pages": "85-92"
+ },
+ "krivanek2005": {
+  "authors": "Jaroslav Křivánek, Pascal Gautron, Sumanta Pattanaik, Kadi Bouatouch",
+  "year": 2005,
+  "title": "Radiance caching for efficient global illumination computation",
+  "venue": "IEEE Transactions on Visualization and Computer Graphics 11(5)",
+  "pages": "550-561"
+ },
+ "majercik2019": {
+  "authors": "Zander Majercik, Jean-Philippe Guertin, Derek Nowrouzezahrai, Morgan McGuire",
+  "year": 2019,
+  "title": "Dynamic diffuse global illumination with ray-traced irradiance fields",
+  "venue": "Journal of Computer Graphics Techniques 8(2)",
+  "pages": "1-30"
+ },
+ "mueller2021": {
+  "authors": "Thomas Müller, Fabrice Rousselle, Jan Novák, Alexander Keller",
+  "year": 2021,
+  "title": "Real-time neural radiance caching for path tracing",
+  "venue": "ACM Transactions on Graphics (SIGGRAPH 2021) 40(4), article 36"
+ },
+ "schied2017": {
+  "authors": "Christoph Schied, Anton Kaplanyan, Chris Wyman, Anjul Patney, Chakravarty R. Alla Chaitanya, John Burgess, Shiqiu Liu, Carsten Dachsbacher, Aaron Lefohn, Marco Salvi",
+  "year": 2017,
+  "title": "Spatiotemporal variance-guided filtering: real-time reconstruction for path-traced global illumination",
+  "venue": "Proceedings of High Performance Graphics (HPG 2017)"
+ },
+ "bako2017": {
+  "authors": "Steve Bako, Thijs Vogels, Brian McWilliams, Mark Meyer, Jan Novák, Alex Harvill, Pradeep Sen, Tony DeRose, Fabrice Rousselle",
+  "year": 2017,
+  "title": "Kernel-predicting convolutional networks for denoising Monte Carlo renderings",
+  "venue": "ACM Transactions on Graphics (SIGGRAPH 2017) 36(4)"
+ },
+ "zwicker2015": {
+  "authors": "Matthias Zwicker, Wojciech Jarosz, Jaakko Lehtinen, Bochang Moon, Ravi Ramamoorthi, Fabrice Rousselle, Pradeep Sen, Cyril Soler, Sung-Eui Yoon",
+  "year": 2015,
+  "title": "Recent advances in adaptive sampling and reconstruction for Monte Carlo rendering",
+  "venue": "Computer Graphics Forum (Eurographics STAR) 34(2)",
+  "pages": "667-681"
+ },
+ "mueller2017": {
+  "authors": "Thomas Müller, Markus Gross, Jan Novák",
+  "year": 2017,
+  "title": "Practical path guiding for efficient light-transport simulation",
+  "venue": "Computer Graphics Forum (EGSR 2017) 36(4)",
+  "pages": "91-100"
+ },
+ "hanrahan1991": {
+  "authors": "Pat Hanrahan, David Salzman, Larry Aupperle",
+  "year": 1991,
+  "title": "A rapid hierarchical radiosity algorithm",
+  "venue": "Computer Graphics (SIGGRAPH '91 Proceedings) 25(4)",
+  "pages": "197-206"
+ },
+ "lewis1996": {
+  "authors": "Robert R. Lewis, Alain Fournier",
+  "year": 1996,
+  "title": "Light-driven global illumination with a wavelet representation of light transport",
+  "venue": "Rendering Techniques '96 (Eurographics Workshop on Rendering)",
+  "pages": "11-20"
+ },
+ "loos2011": {
+  "authors": "Bradford J. Loos, Lakulish Antani, Kenny Mitchell, Derek Nowrouzezahrai, Wojciech Jarosz, Peter-Pike Sloan",
+  "year": 2011,
+  "title": "Modular radiance transfer",
+  "venue": "ACM Transactions on Graphics (SIGGRAPH Asia 2011) 30(6)"
+ },
+ "loos2012": {
+  "authors": "Bradford J. Loos, Derek Nowrouzezahrai, Wojciech Jarosz, Peter-Pike Sloan",
+  "year": 2012,
+  "title": "Delta radiance transfer",
+  "venue": "Proceedings of the ACM SIGGRAPH Symposium on Interactive 3D Graphics and Games (I3D)"
+ },
+ "zhao2013": {
+  "authors": "Shuang Zhao, Miloš Hašan, Ravi Ramamoorthi, Kavita Bala",
+  "year": 2013,
+  "title": "Modular flux transfer: efficient rendering of high-resolution volumes with repeated structures",
+  "venue": "ACM Transactions on Graphics (SIGGRAPH 2013) 32(4)"
+ }
+}

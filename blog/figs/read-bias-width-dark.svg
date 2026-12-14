@@ -1,0 +1,410 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="340" viewBox="0 0 760 340" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 340 
+L 760 340 
+L 760 0 
+L 0 0 
+L 0 340 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 24 40 
+L 448 40 
+Q 456 40 456 48 
+L 456 272 
+Q 456 280 448 280 
+L 24 280 
+Q 16 280 16 272 
+L 16 48 
+Q 16 40 24 40 
+z
+" clip-path="url(#p9161435581)" style="fill: #161b22; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 488 40 
+L 736 40 
+Q 744 40 744 48 
+L 744 272 
+Q 744 280 736 280 
+L 488 280 
+Q 480 280 480 272 
+L 480 48 
+Q 480 40 488 40 
+z
+" clip-path="url(#p9161435581)" style="fill: #161b22; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 500 245 
+L 724 245 
+" clip-path="url(#p9161435581)" style="fill: none; stroke: #9aa4af; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 36 160.714286 
+L 42.779661 153.665927 
+L 49.559322 146.747729 
+L 56.338983 140.084913 
+L 63.118644 133.793081 
+L 69.898305 127.974004 
+L 76.677966 122.712118 
+L 83.457627 118.071872 
+L 90.237288 114.09607 
+L 97.016949 110.805246 
+L 103.79661 108.198107 
+L 110.576271 106.25293 
+L 117.355932 104.929813 
+L 124.135593 104.173532 
+L 130.915254 103.916743 
+L 137.694915 104.083202 
+L 144.474576 104.59068 
+L 151.254237 105.353355 
+L 158.033898 106.283603 
+L 164.813559 107.29345 
+L 171.59322 108.296283 
+L 178.372881 108.503953 
+L 185.152542 107.530096 
+L 191.932203 106.395242 
+L 198.711864 105.111931 
+L 205.491525 103.732497 
+L 212.271186 102.360115 
+L 219.050847 101.154818 
+L 225.830508 100.330327 
+L 232.610169 100.138849 
+L 239.389831 100.843747 
+L 246.169492 102.683522 
+L 252.949153 105.833829 
+L 259.728814 110.37584 
+L 266.508475 116.278553 
+L 273.288136 123.399427 
+L 280.067797 131.503162 
+L 286.847458 140.293843 
+L 293.627119 149.452773 
+L 300.40678 158.673737 
+L 307.186441 167.689322 
+L 313.966102 176.285216 
+L 320.745763 182.894002 
+L 327.525424 188.517985 
+L 334.305085 193.458778 
+L 341.084746 197.714468 
+L 347.864407 201.300808 
+L 354.644068 204.244848 
+L 361.423729 206.581624 
+L 368.20339 208.352988 
+L 374.983051 209.607425 
+L 381.762712 210.399883 
+L 388.542373 210.790972 
+L 395.322034 210.845293 
+L 402.101695 210.628908 
+L 408.881356 210.206223 
+L 415.661017 209.636555 
+L 422.440678 208.970763 
+L 429.220339 208.248216 
+L 436 207.494367 
+L 436 229.347149 
+L 429.220339 231.628565 
+L 422.440678 233.733818 
+L 415.661017 235.605344 
+L 408.881356 237.175771 
+L 402.101695 238.371001 
+L 395.322034 239.113772 
+L 388.542373 239.327455 
+L 381.762712 238.939763 
+L 374.983051 237.886017 
+L 368.20339 236.111674 
+L 361.423729 233.573862 
+L 354.644068 230.241894 
+L 347.864407 226.097032 
+L 341.084746 221.132128 
+L 334.305085 215.352147 
+L 327.525424 208.776736 
+L 320.745763 201.445773 
+L 313.966102 193.758862 
+L 307.186441 186.894987 
+L 300.40678 179.563515 
+L 293.627119 171.939645 
+L 286.847458 164.253698 
+L 280.067797 156.777683 
+L 273.288136 149.799763 
+L 266.508475 143.589707 
+L 259.728814 138.361663 
+L 252.949153 134.242503 
+L 246.169492 131.253409 
+L 239.389831 129.309464 
+L 232.610169 128.237434 
+L 225.830508 127.807341 
+L 219.050847 127.770262 
+L 212.271186 127.893995 
+L 205.491525 127.98994 
+L 198.711864 127.927708 
+L 191.932203 127.637603 
+L 185.152542 127.103835 
+L 178.372881 126.352614 
+L 171.59322 126.474805 
+L 164.813559 127.189389 
+L 158.033898 127.833021 
+L 151.254237 128.453914 
+L 144.474576 129.104018 
+L 137.694915 129.838145 
+L 130.915254 130.713284 
+L 124.135593 131.787473 
+L 117.355932 133.117972 
+L 110.576271 134.75879 
+L 103.79661 136.757773 
+L 97.016949 139.153574 
+L 90.237288 141.972821 
+L 83.457627 145.227763 
+L 76.677966 148.914604 
+L 69.898305 153.012685 
+L 63.118644 157.484582 
+L 56.338983 162.277149 
+L 49.559322 167.323432 
+L 42.779661 172.545373 
+L 36 177.857143 
+z
+" clip-path="url(#p9161435581)" style="fill: #3987e5; opacity: 0.3"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 710 117 
+L 520 197 
+" clip-path="url(#p9161435581)" style="fill: none; stroke-dasharray: 6.4,4.8; stroke-dashoffset: 0; stroke: #d95926; stroke-width: 1.6; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 36 169.285714 
+L 42.779661 163.10565 
+L 49.559322 157.03558 
+L 56.338983 151.181031 
+L 63.118644 145.638832 
+L 69.898305 140.493344 
+L 76.677966 135.813361 
+L 83.457627 131.649818 
+L 90.237288 128.034445 
+L 97.016949 124.97941 
+L 103.79661 122.47794 
+L 110.576271 120.50586 
+L 117.355932 119.023892 
+L 124.135593 117.980502 
+L 130.915254 117.315014 
+L 137.694915 116.960674 
+L 144.474576 116.847349 
+L 151.254237 116.903635 
+L 158.033898 117.058312 
+L 164.813559 117.24142 
+L 171.59322 117.385544 
+L 178.372881 117.428283 
+L 185.152542 117.316965 
+L 191.932203 117.016422 
+L 198.711864 116.51982 
+L 205.491525 115.861219 
+L 212.271186 115.127055 
+L 219.050847 114.46254 
+L 225.830508 114.068834 
+L 232.610169 114.188142 
+L 239.389831 115.076606 
+L 246.169492 116.968466 
+L 252.949153 120.038166 
+L 259.728814 124.368752 
+L 266.508475 129.93413 
+L 273.288136 136.599595 
+L 280.067797 144.140422 
+L 286.847458 152.273771 
+L 293.627119 160.696209 
+L 300.40678 169.118626 
+L 307.186441 177.292154 
+L 313.966102 185.022039 
+L 320.745763 192.169887 
+L 327.525424 198.647361 
+L 334.305085 204.405462 
+L 341.084746 209.423298 
+L 347.864407 213.69892 
+L 354.644068 217.243371 
+L 361.423729 220.077743 
+L 368.20339 222.232331 
+L 374.983051 223.746721 
+L 381.762712 224.669823 
+L 388.542373 225.059214 
+L 395.322034 224.979532 
+L 402.101695 224.499955 
+L 408.881356 223.690997 
+L 415.661017 222.620949 
+L 422.440678 221.352291 
+L 429.220339 219.938391 
+L 436 218.420758 
+" clip-path="url(#p9161435581)" style="fill: none; stroke: #3987e5; stroke-width: 2.2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_4">
+    <path d="M 36 169.285714 
+L 42.779661 164.448894 
+L 49.559322 159.64679 
+L 56.338983 154.913869 
+L 63.118644 150.284104 
+L 69.898305 145.790723 
+L 76.677966 141.465979 
+L 83.457627 137.340912 
+L 90.237288 133.44513 
+L 97.016949 129.806596 
+L 103.79661 126.451425 
+L 110.576271 123.4037 
+L 117.355932 120.685294 
+L 124.135593 118.315721 
+L 130.915254 116.311987 
+L 137.694915 114.688474 
+L 144.474576 113.456836 
+L 151.254237 112.625912 
+L 158.033898 112.201666 
+L 164.813559 112.187144 
+L 171.59322 112.58245 
+L 178.372881 113.384746 
+L 185.152542 114.588273 
+L 191.932203 116.184395 
+L 198.711864 118.161653 
+L 205.491525 120.505857 
+L 212.271186 123.20018 
+L 219.050847 126.225285 
+L 225.830508 129.559458 
+L 232.610169 133.178768 
+L 239.389831 137.057237 
+L 246.169492 141.167028 
+L 252.949153 145.478642 
+L 259.728814 149.961132 
+L 266.508475 154.582325 
+L 273.288136 159.309053 
+L 280.067797 164.107388 
+L 286.847458 168.942892 
+L 293.627119 173.780855 
+L 300.40678 178.586555 
+L 307.186441 183.325498 
+L 313.966102 187.963669 
+L 320.745763 192.467779 
+L 327.525424 196.805498 
+L 334.305085 200.945692 
+L 341.084746 204.858646 
+L 347.864407 208.516273 
+L 354.644068 211.892321 
+L 361.423729 214.962558 
+L 368.20339 217.704947 
+L 374.983051 220.099806 
+L 381.762712 222.129943 
+L 388.542373 223.780789 
+L 395.322034 225.040493 
+L 402.101695 225.900015 
+L 408.881356 226.353186 
+L 415.661017 226.396751 
+L 422.440678 226.0304 
+L 429.220339 225.256761 
+L 436 224.081387 
+" clip-path="url(#p9161435581)" style="fill: none; stroke: #e6e8eb; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 259.728814 149.961132 
+Q 259.728814 137.164942 259.728814 126.381213 
+" clip-path="url(#p9161435581)" style="fill: none; stroke: #d95926; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 258.128814 129.581213 
+L 259.728814 126.381213 
+L 261.328814 129.581213 
+z
+" clip-path="url(#p9161435581)" style="fill: #d95926; stroke: #d95926; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 710 112 
+C 711.326016 112 712.597899 112.526832 713.535534 113.464466 
+C 714.473168 114.402101 715 115.673985 715 117 
+C 715 118.326015 714.473168 119.597899 713.535534 120.535534 
+C 712.597899 121.473168 711.326016 122 710 122 
+C 708.673984 122 707.402101 121.473168 706.464466 120.535534 
+C 705.526832 119.597899 705 118.326015 705 117 
+C 705 115.673985 705.526832 114.402101 706.464466 113.464466 
+C 707.402101 112.526832 708.673984 112 710 112 
+z
+" clip-path="url(#p9161435581)" style="fill: #3987e5; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 615 152 
+C 616.326016 152 617.597899 152.526832 618.535534 153.464466 
+C 619.473168 154.402101 620 155.673984 620 157 
+C 620 158.326016 619.473168 159.597899 618.535534 160.535534 
+C 617.597899 161.473168 616.326016 162 615 162 
+C 613.673984 162 612.402101 161.473168 611.464466 160.535534 
+C 610.526832 159.597899 610 158.326016 610 157 
+C 610 155.673984 610.526832 154.402101 611.464466 153.464466 
+C 612.402101 152.526832 613.673984 152 615 152 
+z
+" clip-path="url(#p9161435581)" style="fill: #3987e5; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 520 192 
+C 521.326016 192 522.597899 192.526832 523.535534 193.464466 
+C 524.473168 194.402101 525 195.673984 525 197 
+C 525 198.326016 524.473168 199.597899 523.535534 200.535534 
+C 522.597899 201.473168 521.326016 202 520 202 
+C 518.673984 202 517.402101 201.473168 516.464466 200.535534 
+C 515.526832 199.597899 515 198.326016 515 197 
+C 515 195.673984 515.526832 194.402101 516.464466 193.464466 
+C 517.402101 192.526832 518.673984 192 520 192 
+z
+" clip-path="url(#p9161435581)" style="fill: #e6e8eb; stroke: #0d1117; stroke-width: 1.4; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="16" y="27.522461" transform="rotate(-0 16 27.522461)">a row of pixels: centre and width</text>
+   </g>
+   <g id="text_2">
+    <text style="font-weight: 700; font-size: 12.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="480" y="27.498047" transform="rotate(-0 480 27.498047)">the centre by refinement</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #d95926" x="267.728814" y="122.153127" transform="rotate(-0 267.728814 122.153127)">fixed bias</text>
+   </g>
+   <g id="text_4">
+    <text style="font-weight: 700; font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="30" y="59.754687" transform="rotate(-0 30 59.754687)">reference</text>
+   </g>
+   <g id="text_5">
+    <text style="font-weight: 700; font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #3987e5" x="30" y="75.178906" transform="rotate(-0 30 75.178906)">mean of R runs (centre)</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #9aa4af" x="30" y="91.745313" transform="rotate(-0 30 91.745313)">width: standard deviation of the runs</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="710" y="106.178906" transform="rotate(-0 710 106.178906)">I(h)</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="615" y="146.178906" transform="rotate(-0 615 146.178906)">I(h/2)</text>
+   </g>
+   <g id="text_9">
+    <text style="font-size: 9.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="526" y="220.513516" transform="rotate(-0 526 220.513516)">the limit h → 0</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: end; fill: #9aa4af" x="724" y="262.698438" transform="rotate(-0 724 262.698438)">bin size h</text>
+   </g>
+   <g id="text_11">
+    <text style="font-weight: 700; font-size: 10px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #d95926" x="500" y="64.896094" transform="rotate(-0 500 64.896094)">bias ≈ f₁ (I(h) − I(h/2)), f₁ = 2</text>
+   </g>
+   <g id="text_12">
+    <text style="font-size: 10.5px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="16" y="303.337852" transform="rotate(-0 16 303.337852)">z = (m − r − bias) / √(v/R + σ²): if the prediction holds, z follows Student's distribution.</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p9161435581">
+   <rect x="0" y="0" width="760" height="340"/>
+  </clipPath>
+ </defs>
+</svg>

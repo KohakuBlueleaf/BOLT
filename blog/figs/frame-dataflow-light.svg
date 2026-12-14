@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="394" viewBox="0 0 880 394" role="img">
+<title>The data flow of BOLT</title>
+<defs><marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#bc4c00"/></marker><marker id="hb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1b7c83"/></marker><marker id="hm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8250df"/></marker><marker id="hw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker><marker id="hr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker><marker id="hp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#bf3989"/></marker><marker id="hy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a6700"/></marker><marker id="hg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#818b98"/></marker></defs>
+<rect width="880" height="394" fill="#ffffff"/>
+<rect x="14.0" y="70.0" width="170.0" height="118.0" rx="6" fill="#f6f8fa" stroke="#818b98" stroke-width="1.2"/>
+<rect x="226.0" y="70.0" width="200.0" height="118.0" rx="6" fill="#f6f8fa" stroke="#818b98" stroke-width="1.2"/>
+<rect x="468.0" y="64.0" width="398.0" height="130.0" rx="8" fill="#f1e8ff" stroke="#8250df" stroke-width="2.0"/>
+<rect x="14.0" y="246.0" width="164.0" height="112.0" rx="6" fill="#f6f8fa" stroke="#818b98" stroke-width="1.4"/>
+<rect x="186.0" y="246.0" width="164.0" height="112.0" rx="6" fill="#f6f8fa" stroke="#bc4c00" stroke-width="1.4"/>
+<rect x="358.0" y="246.0" width="164.0" height="112.0" rx="6" fill="#f6f8fa" stroke="#8250df" stroke-width="1.4"/>
+<rect x="530.0" y="246.0" width="164.0" height="112.0" rx="6" fill="#f6f8fa" stroke="#1b7c83" stroke-width="1.4"/>
+<rect x="702.0" y="246.0" width="164.0" height="112.0" rx="6" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.4"/>
+<text x="16.0" y="28.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">From a scene to a picture: the unified cell is the only boundary</text>
+<text x="14.0" y="58.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#1b7c83" text-anchor="start" xml:space="preserve">FRONT END: complexity lives here, a user adds kinds here</text>
+<text x="26.0" y="92.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">scene</text>
+<text x="26.0" y="110.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" text-anchor="start" xml:space="preserve">regions with their</text>
+<text x="26.0" y="124.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" text-anchor="start" xml:space="preserve">content (one region, one</text>
+<text x="26.0" y="138.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" text-anchor="start" xml:space="preserve">cell); lamps with no</text>
+<text x="26.0" y="152.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" text-anchor="start" xml:space="preserve">geometry; a sky; a</text>
+<text x="26.0" y="166.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" text-anchor="start" xml:space="preserve">camera</text>
+<text x="238.0" y="88.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">each kind builds its own cell</text>
+<rect x="236.0" y="98.0" width="90.0" height="18.0" rx="3" fill="#dff5f5" stroke="#1b7c83" stroke-width="1.0"/>
+<text x="281.0" y="111.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#1f2328" text-anchor="middle" xml:space="preserve">triangles</text>
+<rect x="330.0" y="98.0" width="90.0" height="18.0" rx="3" fill="#dff5f5" stroke="#1b7c83" stroke-width="1.0"/>
+<text x="375.0" y="111.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#1f2328" text-anchor="middle" xml:space="preserve">formula</text>
+<rect x="236.0" y="119.0" width="90.0" height="18.0" rx="3" fill="#dff5f5" stroke="#1b7c83" stroke-width="1.0"/>
+<text x="281.0" y="132.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#1f2328" text-anchor="middle" xml:space="preserve">analytic shapes</text>
+<rect x="330.0" y="119.0" width="90.0" height="18.0" rx="3" fill="#dff5f5" stroke="#1b7c83" stroke-width="1.0"/>
+<text x="375.0" y="132.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#1f2328" text-anchor="middle" xml:space="preserve">emitters</text>
+<rect x="236.0" y="140.0" width="90.0" height="18.0" rx="3" fill="#dff5f5" stroke="#1b7c83" stroke-width="1.0"/>
+<text x="281.0" y="153.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#1f2328" text-anchor="middle" xml:space="preserve">medium</text>
+<rect x="330.0" y="140.0" width="90.0" height="18.0" rx="3" fill="#dff5f5" stroke="#1b7c83" stroke-width="1.0"/>
+<text x="375.0" y="153.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#1f2328" text-anchor="middle" xml:space="preserve">table only</text>
+<rect x="236.0" y="161.0" width="90.0" height="18.0" rx="3" fill="#dff5f5" stroke="#1b7c83" stroke-width="1.0"/>
+<text x="281.0" y="174.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#1f2328" text-anchor="middle" xml:space="preserve">empty space</text>
+<text x="482.0" y="84.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#8250df" text-anchor="start" xml:space="preserve">the unified cell</text>
+<text x="482.0" y="109.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">placement</text>
+<text x="562.0" y="109.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#59636e" text-anchor="start" xml:space="preserve">its own frame</text>
+<text x="677.0" y="109.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">geometry</text>
+<text x="757.0" y="109.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#59636e" text-anchor="start" xml:space="preserve">region, face bins</text>
+<text x="482.0" y="130.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">field part</text>
+<text x="562.0" y="130.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#59636e" text-anchor="start" xml:space="preserve">the operator on the bins</text>
+<text x="677.0" y="130.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">ray part</text>
+<text x="757.0" y="130.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#59636e" text-anchor="start" xml:space="preserve">answers one line</text>
+<text x="482.0" y="151.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">source</text>
+<text x="562.0" y="151.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#59636e" text-anchor="start" xml:space="preserve">both forms</text>
+<text x="677.0" y="151.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">callbacks</text>
+<text x="757.0" y="151.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#59636e" text-anchor="start" xml:space="preserve">before or after</text>
+<text x="482.0" y="172.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#1f2328" text-anchor="start" xml:space="preserve">declaration</text>
+<text x="562.0" y="172.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9.5" fill="#59636e" text-anchor="start" xml:space="preserve">parts given, shortcuts, cost</text>
+<line x1="14" y1="210" x2="866" y2="210" stroke="#8250df" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="440.0" y="205.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#8250df" text-anchor="middle" xml:space="preserve">nothing below this line sees a triangle, a material, a medium or the kind of a cell</text>
+<text x="14.0" y="234.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#bc4c00" text-anchor="start" xml:space="preserve">BACK END: numbers and modes only</text>
+<text x="96.0" y="266.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#818b98" text-anchor="middle" xml:space="preserve">assembly</text>
+<text x="96.0" y="286.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#1f2328" text-anchor="middle" xml:space="preserve">faces, parts</text>
+<text x="96.0" y="301.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">one set of pieces</text>
+<text x="96.0" y="316.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">entries, hand-over</text>
+<text x="96.0" y="331.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">empty space's table</text>
+<text x="268.0" y="266.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#bc4c00" text-anchor="middle" xml:space="preserve">before the loop</text>
+<text x="268.0" y="286.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#1f2328" text-anchor="middle" xml:space="preserve">field part of a</text>
+<text x="268.0" y="301.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">rays-only cell</text>
+<text x="268.0" y="316.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">lamp end: the source</text>
+<text x="268.0" y="331.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">channels, entry relation</text>
+<text x="440.0" y="266.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#8250df" text-anchor="middle" xml:space="preserve">the loop</text>
+<text x="440.0" y="286.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#1f2328" text-anchor="middle" xml:space="preserve">only matrices act:</text>
+<text x="440.0" y="301.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">cells' blocks,</text>
+<text x="440.0" y="316.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">hand-over, table</text>
+<text x="440.0" y="331.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">until it stops changing</text>
+<text x="612.0" y="266.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#1b7c83" text-anchor="middle" xml:space="preserve">after the loop</text>
+<text x="612.0" y="286.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#1f2328" text-anchor="middle" xml:space="preserve">what an entry</text>
+<text x="612.0" y="301.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">cannot hold</text>
+<text x="612.0" y="316.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">cells' own products</text>
+<text x="612.0" y="331.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">first-moment correction</text>
+<text x="784.0" y="266.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#1a7f37" text-anchor="middle" xml:space="preserve">the read</text>
+<text x="784.0" y="286.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#1f2328" text-anchor="middle" xml:space="preserve">the camera's lines</text>
+<text x="784.0" y="301.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">ask the cells</text>
+<text x="784.0" y="316.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">a row on the field,</text>
+<text x="784.0" y="331.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10" fill="#59636e" text-anchor="middle" xml:space="preserve">times the solution</text>
+<text x="675.0" y="232.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="9" fill="#1f2328" text-anchor="start" xml:space="preserve"></text>
+<text x="440.0" y="380.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" fill="#59636e" text-anchor="middle" xml:space="preserve">each stage writes its product under a name; a later stage looks it up</text>
+<line x1="184.0" y1="129.0" x2="222.0" y2="129.0" stroke="#818b98" stroke-width="1.6" marker-end="url(#hg)"/>
+<line x1="426.0" y1="129.0" x2="464.0" y2="129.0" stroke="#1b7c83" stroke-width="1.6" marker-end="url(#hb)"/>
+<line x1="178.0" y1="302.0" x2="186.0" y2="302.0" stroke="#818b98" stroke-width="1.4" marker-end="url(#hg)"/>
+<line x1="350.0" y1="302.0" x2="358.0" y2="302.0" stroke="#bc4c00" stroke-width="1.4" marker-end="url(#ha)"/>
+<line x1="522.0" y1="302.0" x2="530.0" y2="302.0" stroke="#8250df" stroke-width="1.4" marker-end="url(#hm)"/>
+<line x1="694.0" y1="302.0" x2="702.0" y2="302.0" stroke="#1b7c83" stroke-width="1.4" marker-end="url(#hb)"/>
+<line x1="667.0" y1="194.0" x2="667.0" y2="244.0" stroke="#8250df" stroke-width="1.6" marker-end="url(#hm)"/>
+</svg>
