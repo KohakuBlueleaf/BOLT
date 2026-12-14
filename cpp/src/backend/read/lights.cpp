@@ -657,12 +657,9 @@ namespace bolt {
             const Real share = area > 0 ? lit / area : Real(-1);
             const auto& abilities = receiver.abilities;
             std::size_t work = static_cast<std::size_t>(w) * h;
-            // Target shadow centres whose first hit is in a different cell.
-            // Where the map already sees the local layer at the centre we
-            // retain its own estimate. Neighbours can still mix depths.
             // A classification probe uses the patch centre, not event.point.
             // Leave it fractional so that the actual event is evaluated.
-            if (classify_only || point_lit || map.at(vw, i, j).cell < 0 || map.at(vw, i, j).cell == receiver_id ||
+            if (classify_only || point_lit || map.at(vw, i, j).cell < 0 ||
                 !(share > 0 && share < 1) || event.kind != Answer::Kind::EVENT ||
                 !abilities.has(Ability::LENDS_TRIANGLES) ||
                 !abilities.has(Ability::PASSES_UNCHANGED) || abilities.triangles.size() > work) {
@@ -672,6 +669,14 @@ namespace bolt {
             local_shadows(receiver, pv, event, width, cones);
             if (cones.empty()) {
                 return share;
+            }
+            if (map.at(vw, i, j).cell == receiver_id) {
+                // The map already shadows this layer, but its sampled footprint
+                // can open directions that no local ray can reach. Bound the
+                // share by the whole square left open by the local geometry;
+                // intersecting displaced masks here would count a shadow twice.
+                Real available = 0;
+                return open_strip(-0.5, 0.5, -0.5, 0.5, cones, work, available) ? std::min(share, available) : share;
             }
             const auto edge = [half](Real offset) {
                 return std::clamp(offset, -half, half) / (2 * half);
