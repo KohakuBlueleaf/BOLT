@@ -83,6 +83,10 @@ namespace bolt {
     // The counts and the choices of a read. The defaults are stated HERE, once (the program's key table
     // takes them from a default-constructed ReadOptions); max_events and max_steps are the SCENE's (the cut of
     // its largest albedo, `walk_cut`, which the read cannot know): 0 means not set and the reader refuses it.
+    class DirectObservation;
+    struct FrameResult;
+    // The retained frame must remain alive and immutable until the last read.
+    std::shared_ptr<const DirectObservation> make_observation(const FrameResult& frame);
     struct ReadOptions {
         // The boundary between field and rays (section 7): 0 never reads (path tracing
         // through the cells), infinity reads at the first face (the bare field). The
@@ -138,6 +142,8 @@ namespace bolt {
         Reconstruction::EdgeMode edge = Reconstruction::EdgeMode::EXTRAPOLATED;
         // Sharp-branch sampling only; zero enumerates all branches.
         Real branch_target = 1e-3;
+        // Optional predictor for the untouched primary diffuse integral only.
+        std::shared_ptr<const DirectObservation> observation;
     };
 
     // What the camera's pencil gave for one line (docs/implementation.md 7.2): its first
@@ -156,6 +162,17 @@ namespace bolt {
         Real distance = 0.0;
         // The camera's cell (the line starts inside it), or -1.
         int inside = -1;
+    };
+
+    // Bound to the same carrier, assembly and retained solution as the reader.
+    // A failed point query must leave the ordinary rank lattice intact.
+    class DirectObservation {
+    public:
+        virtual ~DirectObservation() = default;
+        virtual bool matches(const Carrier&, const ReadInputs&) const = 0;
+        virtual ObservationBuild build_cost() const { return {}; }
+        virtual bool evaluate(const FirstMeeting&, int, Vec3, const DiffuseSurfacePoint&, Colour&,
+                              ObservationQuery&) const = 0;
     };
 
     class Reader {

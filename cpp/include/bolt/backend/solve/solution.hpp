@@ -105,6 +105,10 @@ namespace bolt {
         // corrections made in all.
         int rounds = 0;
         long t_applications = 0, apply_passes = 0, corrections = 0;
+        // Projected rounds still apply F; their H is replaced by PH.
+        // Only full residual checks and publication send the fine H there.
+        OpCount projections = 0, ph_terms = 0, projection_inputs = 0, representatives = 0;
+        OpCount callback_rhs_calls = 0, coarse_h_calls = 0;
         // The coarse level: its block size (0 a face part, -2 none), its unknowns, and
         // the counts of its set-up and one correction, in values touched.
         int coarse_block = -2, coarse_unknowns = 0;

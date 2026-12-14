@@ -76,7 +76,7 @@ namespace bolt::setup {
     };
 
     // Builds the frame of the keys (docs/implementation.md 7): the one frame every read of a run is made on.
-    inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk) {
+    inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk, bool retain_paths = false) {
         const std::map<std::string, std::string>& keys = rk.keys;
         const auto key = [&](const char* k) { return rk.key(k); };
         const auto real = [&](const char* k) { return rk.real(k); };
@@ -207,7 +207,9 @@ namespace bolt::setup {
                                                      : HandOn::NONE;
             fc.on_begin = [](const std::string& stage) { say_begin(("the frame's stage " + stage).c_str()); };
             fc.solve.max_rounds = rounds;
+            fc.solve.compressed = word("solve") == "compressed";
             fc.order = static_cast<int>(key("order"));
+            fc.retain_paths = retain_paths || word("reader") == "direct";
             fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
             fc.emitter.max_points = static_cast<int>(key("emax"));
             fc.emitter.pilot = rays;
@@ -294,6 +296,15 @@ namespace bolt::setup {
         return inputs;
     }
 
+    inline bool report_direct_samples(const char* group, const ReadStats& stats, long count) {
+        const auto tried = stats.observation_candidates;
+        const auto used = stats.observation_used;
+        const auto fallback = stats.observation_fallback;
+        std::printf("DIRECT_%s calls=%ld ineligible=%ld rejected=%ld used=%ld fallback=%ld\n",
+                    group, count, count - tried, tried - used, used, fallback);
+        return used <= tried && tried <= count && used + fallback == count;
+    }
+
     // The read's options from the keys on the frame's resolved walk counts and stream.
     inline ReadOptions make_read_options(const ReadFrame& rf, const ReadKeys& rk) {
         const std::string arrival = rk.word("arrival");
@@ -324,6 +335,11 @@ namespace bolt::setup {
         options.arrival = arrival == "map" ? ArrivalMode::MAP : ArrivalMode::CONNECT;
         options.reconstruct = recon_value != 0;
         options.edge = recon_value == 2 ? Reconstruction::EdgeMode::HELD : Reconstruction::EdgeMode::EXTRAPOLATED;
+        if (rk.word("reader") == "direct") {
+            if (!rf.solved) throw std::invalid_argument("direct needs a retained solution");
+            options.observation = make_observation(*rf.frame);
+            if (!options.observation) throw std::runtime_error("direct observation unavailable");
+        }
         options.skip_ray_only = false;
         return options;
     }

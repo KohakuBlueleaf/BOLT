@@ -119,6 +119,10 @@ namespace bolt {
         // The chain already follows a line of a lobe's lattice: at its later events one line of a
         // lattice goes on, not all (Handle::lattice).
         bool lattice_spent = false;
+        // A sampled lattice continues one child, but all its nodes contribute
+        // the next event's discrete response. No sibling continues past it.
+        bool slots_only = false;
+        Real slot_share = 1;
         // How many times this chain's weight has been pushed through an integrating event (a
         // draw of an event's field law): the expansion of the read (ReadOptions::push). An event
         // that only turns a line (a branch, a narrow lobe's line) does not count.
@@ -147,6 +151,8 @@ namespace bolt {
         // The read by look-up: a camera event whose answer has a row is read by it; the
         // tally of what the look-ups predict of their own error.
         bool lookup = false;
+        const FirstMeeting* meeting = nullptr;
+        bool predicted = false;
         LookupTally* tally = nullptr;
         // The run makes a fragment's light (pass `pass` of the passes over the fragments): the
         // fragment's event is read as the end of a pushed line (never expanded further by lines),
@@ -227,6 +233,10 @@ namespace bolt {
         lights_.index_cost(build_stats_);
         if (!in_.scene || !in_.solution) {
             throw std::invalid_argument("read: the scene and the solution are given");
+        }
+        if (options.observation && (options.gather != GatherMode::RANK || options.push != 1 ||
+                                    !options.observation->matches(carrier, inputs))) {
+            throw std::invalid_argument("direct read needs rank, push=1 and the matching retained solution");
         }
         if (options.g < 1 || options.g_direct < 1 || options.max_events < 1 || options.max_steps < 1) {
             throw std::invalid_argument(
@@ -535,6 +545,9 @@ namespace bolt {
                 if (p.leaves || !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h)) {
                     // A line that has left every region is the empty space's: its ray
                     // part is asked (start INSIDE); with no empty space the line ends.
+                    if (p.slots_only) {
+                        return L;
+                    }
                     if (empty_ >= 0 && carrier_.cell(empty_).rays.present()) {
                         const UnifiedCell& em = carrier_.cell(empty_);
                         Line out;
@@ -611,7 +624,7 @@ namespace bolt {
             // ray part, the e rule not asked.
             const bool bins_only = (e > 0.0 || r.lookup) && c.declaration.gives == Gives::FIELD_ONLY;
             if (!c.rays.present() || bins_only) {
-                if (p.ray_only) {
+                if (p.ray_only || p.slots_only) {
                     // A ray-only line ends at a cell with no ray part, or that gives the
                     // field only: it has no never-mixed light, what it would take there
                     // is in the field it has read.
@@ -658,7 +671,7 @@ namespace bolt {
             // line crossed: formulation 9.5, "the read"): every answer of the look-up read has it read like
             // an event's, a segment that ends, is turned or passes alike.
             const auto read_segment_row = [&]() {
-                if (r.lookup && !bare && !lookup_row.items.empty()) {
+                if (!p.slots_only && r.lookup && !bare && !lookup_row.items.empty()) {
                     L = L + p.share * read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, !r.fragment).field;
                     st.segment_rows += 1;
                 }
@@ -668,6 +681,9 @@ namespace bolt {
             if (r.fragment && p.fragment_root && a.kind != Answer::Kind::EVENT && a.kind != Answer::Kind::EMIT) {
                 r.missed = true;
                 return Colour{};
+            }
+            if (p.slots_only && a.kind != Answer::Kind::EVENT && a.kind != Answer::Kind::PASS) {
+                return L;
             }
             switch (a.kind) {
                 case Answer::Kind::ENDED:
@@ -703,7 +719,7 @@ namespace bolt {
                     p.weight = a.weight;
                     // A line reads the field only while it is connected: its unreflected
                     // light was taken by connection and nothing has turned it since.
-                    if (p.reader && !p.ray_only && p.connected && connectable_ && e > 0.0) {
+                    if (!p.slots_only && p.reader && !p.ray_only && p.connected && connectable_ && e > 0.0) {
                         const int local =
                             locators_[static_cast<std::size_t>(cell)]->find(a.face, a.st, -1.0 * a.direction);
                         if (local < 0) {
@@ -756,6 +772,58 @@ namespace bolt {
                 case Answer::Kind::EVENT:
                     break;
             }
+            // A row, map or field-law connection accounts for the field response only.
+            // Where ray slots go on, their continuous response to a discrete source
+            // cannot be drawn by hitting it. Sum it once, before selecting child lines.
+            const auto discrete_slots = [&]() {
+                Colour sum{};
+                if (!c.rays.line || !c.rays.line_kernel || a.lines <= 0) {
+                    return sum;
+                }
+                const Vec3 point = c.placement.to_world(a.point);
+                for (std::size_t k = 0; k < n_sources; ++k) {
+                    const Vec2 u{uniform(p, PURPOSE_POINTS + 2 * k), uniform(p, PURPOSE_POINTS + 2 * k + 1)};
+                    sum = sum + connector_.discrete_slots(cell, a, point, p.key, k, u, &st);
+                }
+                return sum;
+            };
+            const Real slot_share = p.slot_share;
+            p.slot_share = 1;
+            if (p.slots_only) {
+                const Colour slots = slot_share * (p.weight * discrete_slots());
+                note(p, slots);
+                const Colour direct = p.share * slots;
+                if (!bare && !p.reader && r.tally != nullptr) {
+                    r.tally->carried = r.tally->carried + direct;
+                }
+                return direct;
+            }
+            // For m stored nodes the drawn continuation has weight m*w_i.
+            // Integrate just its next discrete term as sum_i w_i*D_i instead:
+            // keep the same walk weight for cuts and divide this term by m.
+            const auto next_slots = [&](Packet& child, const GoesOn& g) {
+                if (!g.of_lattice || g.factor <= 1 || n_sources == 0) {
+                    return;
+                }
+                child.slot_share = Real(1) / g.factor;
+                for (int j = a.lines - static_cast<int>(g.factor); j < a.lines; ++j) {
+                    if (j == g.index) {
+                        continue;
+                    }
+                    const auto purpose = PURPOSE_LINE + 2 * j;
+                    const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
+                    const LineDraw d = c.rays.line(a.handle, j, u);
+                    Packet side = child;
+                    side.slots_only = true;
+                    side.point = c.placement.to_world(d.origin);
+                    side.direction = continues_straight(line, d.direction) ? p.direction
+                                                                          : c.placement.to_world_direction(d.direction);
+                    side.weight = g.factor * (p.weight * d.weight);
+                    side.key = mix64(p.key ^ (KEY_LINE * (j + 1)));
+                    ++st.chain_lines;
+                    L = L + run(side, r, bare);
+                }
+            };
             // An event of a ray-only line: it takes the emission the event gives by the
             // classical rule and goes on along the event's ray lines; it takes nothing from
             // a field law (no connection, no lattice, no read: that light is mixed and has
@@ -766,6 +834,11 @@ namespace bolt {
                     L = L + p.share * *a.value;
                     note(p, *a.value);
                 }
+                // Only the mixed component was read at the face. A discrete source
+                // followed by a ray slot is part of the never-mixed tail.
+                const Colour slots = slot_share * (p.weight * discrete_slots());
+                L = L + p.share * slots;
+                note(p, slots);
                 // A walk by lines alone draws ONE line of a lobe's lattice at every event (the
                 // classical rule: one line an event for what is drawn).
                 // The HEAVIEST of the lines goes on in this same loop and only the others start a
@@ -797,6 +870,7 @@ namespace bolt {
                     child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    next_slots(child, g);
                     if (sharp_split(a.lines, a.handle.lattice, i) && !selected(child)) {
                         continue;
                     }
@@ -949,48 +1023,14 @@ namespace bolt {
                     L = L + p.share * connector_.connection(cell, a, xw, p.weight, p.key, k, u, &st);
                 }
             }
-            // An unreachable AREA draw is a point or spot, never a hit of
-            // a continuation. Its irradiance includes falloff. Add only ray
-            // slots, not the FIELD part taken by the kernel or a lookup above.
-            // Never suppress the original lines: they still carry finite lights.
-            if (pushing && camera_event && p.events == 1 && !bare && !r.fragment && !lookup_event &&
-                c.rays.line && c.rays.line_kernel && a.lines > 0) {
-                Colour delta{};
-                for (std::size_t k = 0; k < n_sources; ++k) {
-                    const int s = connector_.sources()[k];
-                    const UnifiedCell& source = carrier_.cell(s);
-                    const Vec2 u{uniform(p, PURPOSE_POINTS + 2 * k), uniform(p, PURPOSE_POINTS + 2 * k + 1)};
-                    const SourceToward t = source.source.toward(source.placement.to_local(xw), u);
-                    if (t.reachable || t.measure != DensityMeasure::AREA || !(t.density > 0.0) ||
-                        !(largest(t.radiance) > 0.0)) {
-                        continue;
-                    }
-                    const Vec3 target = source.placement.to_world(t.point);
-                    if (!(dot(target - xw, target - xw) > 0.0)) {
-                        continue;
-                    }
-                    const Toward to{true, c.placement.to_local(target)};
-                    for (int i = 0; i < a.lines; ++i) {
-                        const auto kv = c.rays.line_kernel(a.handle, i, to);
-                        if (!kv || !(largest(kv->value) > 0.0)) {
-                            continue;
-                        }
-                        ++st.connections;
-                        const Colour T = segment_transmittance(carrier_, cell, kv->leaving, target, s, p.key);
-                        if (!(largest(T) > 0.0)) {
-                            ++st.blocked;
-                            continue;
-                        }
-                        delta = delta + (Real(1) / t.density) * (kv->value * T * t.radiance);
-                    }
-                }
-                const Colour direct = p.share * (p.weight * delta);
-                L = L + direct;
-                if (r.tally != nullptr) {
-                    r.tally->carried = r.tally->carried + direct;
-                }
+            // A marked fragment has already returned. A bare reference takes
+            // the direct response too, but does not launch sharp children.
+            const Colour slot_response = discrete_slots();
+            const Colour slot_direct = p.share * (slot_share * (p.weight * slot_response));
+            L = L + slot_direct;
+            if (!bare && camera_event && r.tally != nullptr) {
+                r.tally->carried = r.tally->carried + slot_direct;
             }
-            // The event's ray lines go on as camera lines (the sharp chain).
             if (!bare) {
                 // A lobe's lattice goes on whole the first time the chain meets one; after that one
                 // line of a lattice, or the lattices would multiply at every event of the chain.
@@ -1023,6 +1063,7 @@ namespace bolt {
                     child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    next_slots(child, g);
                     if (!sharp_split(a.lines, a.handle.lattice, i) || selected(child)) {
                         r.stack.push_back(child);
                     }
@@ -1097,6 +1138,20 @@ namespace bolt {
                 }
                 st.gather_unknown += 1;
             }
+            // Keep the original prefix and every explicit source connection above.
+            // Until a prediction succeeds do not consume any lattice randomness.
+            if (options_.observation && r.meeting && !r.predicted && camera_event && !bare && !r.fragment &&
+                r.lookup && pushing && !p.pushes && p.steps == 1 && p.at == Packet::At::ENTER &&
+                connectable_ && c.rays.kernel && !a.segment_row_items && !a.lines && !a.value && r.stack.empty() &&
+                c.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && c.abilities.diffuse_point) {
+                ++st.observation_candidates;
+                Colour v{};
+                if (auto d = c.abilities.diffuse_point(a.handle);
+                    d && options_.observation->evaluate(*r.meeting, cell, xw, *d, v, st.observation_query)) {
+                    r.predicted = true;
+                    return L + p.share * (p.weight * v);
+                }
+            }
             // A camera event: the lattice of g x g draws of the field-law line, shifted
             // by a keyed offset, each carried on as a line that may read.
             const int g = options_.g;
@@ -1157,7 +1212,7 @@ namespace bolt {
                     unit.share = 1.0;
                     sum = sum + run(unit, r, true);
                 }
-                lref = Dp + (1.0 / (static_cast<Real>(g) * g)) * sum;
+                lref = Dp + slot_response + (1.0 / (static_cast<Real>(g) * g)) * sum;
                 // The reader's own light's lines are lines of the read: their answers, empty stretches and
                 // connections are kept (the bare run's counts go into the run's).
                 // The bare lines are lines of the read: the counts they made are the run's (their answers as
@@ -2403,6 +2458,7 @@ namespace bolt {
     }
 
     Colour Reader::sample(const CarryCamera& camera, int i, int j, int s, ReadStats* stats, LookupTally* tally) const {
+        if (options_.observation) throw std::invalid_argument("direct read needs sample_meeting");
         Run r;
         r.stats = stats;
         r.tally = tally;
@@ -2435,6 +2491,7 @@ namespace bolt {
         Run r;
         r.stats = stats;
         r.lookup = true;
+        r.meeting = &meeting;
         r.tally = tally;
         r.stream = mix64(line ^ mix64(options_.stream));
         r.sample = static_cast<std::uint64_t>(rep);
@@ -2472,6 +2529,9 @@ namespace bolt {
             Packet next = r.stack.back();
             r.stack.pop_back();
             L = L + run(next, r, false);
+        }
+        if (options_.observation) {
+            ++(r.predicted ? stats->observation_used : stats->observation_fallback);
         }
         if (tally && stats->area_draws != draws_before) {
             tally->random = true;

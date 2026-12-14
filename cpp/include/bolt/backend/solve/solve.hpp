@@ -50,6 +50,9 @@ namespace bolt {
         // laid (the field's arrival already holds the correction, once).
         const std::vector<Colour>* uncorrected_S = nullptr;
         const std::vector<Colour>* uncorrected_laid_in = nullptr;
+        // Iterate on equivalent response classes (sparse transport only).
+        // The full residual replaces the coarse correction as the acceptance test.
+        bool compressed = false;
     };
 
     // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|

@@ -17,6 +17,7 @@ namespace bolt {
         // What the gather's build counted (SPACE: made once for the frame, the rasters' cells and
         // fragments and the lines taken from them), the reader's gather_stats().
         ReadStats built;
+        ObservationBuild observation;
         long primary_lines = 0;
         // The pixels of the picture (what the PER PIXEL rows of the class table grow with).
         long pixels = 0;

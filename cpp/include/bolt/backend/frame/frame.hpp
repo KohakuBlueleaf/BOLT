@@ -45,6 +45,7 @@ namespace bolt {
         // (the first-order field), else that many solves added, each with the cells' correction
         // as its source.
         int order = 0;
+        bool retain_paths = false;
         // The count of the points of the emitting pieces (emitter_points.hpp), set before the stages
         // from what each piece's own pilot raster sees.
         EmitterPointCounts emitter;
@@ -57,6 +58,7 @@ namespace bolt {
     // what the stages made) and the cost of each stage, in the order they ran.
     struct FrameResult {
         Products products;
+        OutSlopes accepted_slopes;  // Empty if no vacuum correction retained or not requested.
         std::vector<StageCost> costs;
         Real seconds = 0.0;
         // What the count of the emitting pieces' points came to (emitter_points.hpp).

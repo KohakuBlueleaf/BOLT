@@ -33,6 +33,7 @@ namespace bolt {
     FieldSolution corrected_solution(const std::vector<UnifiedCell>& cells, const Operators& ops,
                                      const AssembledScene& scene, const std::vector<Colour>& S,
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
-                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost);
+                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
+                                     OutSlopes* accepted_slopes = nullptr);
 
 }  // namespace bolt

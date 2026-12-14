@@ -31,6 +31,11 @@ namespace bolt {
         Colour connection(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k, Vec2 u,
                           ReadStats* stats, bool skip_unreachable = false) const;
 
+        // The continuous ray slots' direct response to a source no continuation can hit.
+        // Per unit event weight. The field kernel is owned by the row, map or connection.
+        Colour discrete_slots(int e, const Answer& a, Vec3 xw, std::uint64_t key, std::size_t k, Vec2 u,
+                              ReadStats* stats) const;
+
     private:
         const Carrier& carrier_;
         std::vector<int> sources_;

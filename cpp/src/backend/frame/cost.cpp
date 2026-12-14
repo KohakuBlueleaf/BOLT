@@ -27,7 +27,7 @@ namespace bolt {
         // The field's look-ups of a read (an in-entry's, a table's, a row's, a lamp map's answer): ONE
         // booking, the class "look-ups"; the multiply-adds of the rows' entries are the matrix class.
         long long lookups_of(const ReadStats& s) {
-            return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked;
+            return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked + s.observation_query.node_reads;
         }
 
     }  // namespace
@@ -49,6 +49,15 @@ namespace bolt {
         // The rows' entries are the read's matrix multiply-adds; the field's look-ups are the class
         // table's own column and are in the note.
         row.matrices.push_back({"rows' entries", 0, 0, static_cast<OpCount>(s.row_entries)});
+        if (read.observation.nodes) {
+            const auto& q = s.observation_query;
+            row.geometric.push_back({"observation: support and visibility", read.observation.geometry()});
+            row.geometric.push_back({"observation: entries and polygon tests", q.entries + q.polygon_tests});
+            row.matrices.push_back({"observation: materialization", 0, 0, read.observation.multiply_adds()});
+            row.matrices.push_back({"observation: interpolation", 0, 0, q.products});
+            row.stored.push_back({"observation: nodes (load and mass)", 2*read.observation.nodes});
+            row.stored.push_back({"observation: region vertices", read.observation.region_vertices});
+        }
         row.seconds = read.seconds;
         row.note = "primary lines " + std::to_string(read.primary_lines) + ", lattice lines " +
                    std::to_string(s.lattice_lines) + ", connections " + std::to_string(s.connections) + " (blocked " +
@@ -310,6 +319,30 @@ namespace bolt {
             build.segments_space = segments_of(b);
             build.cacheable = false;
             rows.push_back(build);
+            const auto& o = read->observation;
+            if (o.nodes) {
+                const auto& q = s.observation_query;
+                ClassRow material;
+                material.name = "read: materialize";
+                material.cacheable = true;
+                material.vector = o.geometry();
+                material.madds = o.multiply_adds();
+                material.stored = 2*o.nodes + o.region_vertices;
+                rows.push_back(material);
+                ClassRow query;
+                query.name = "read: observation";
+                query.per_pixel = true;
+                query.cacheable = false;
+                query.vector = q.entries + q.polygon_tests;
+                query.madds = q.products;
+                // Node reads are already in lookups_of(s).
+                rows.push_back(query);
+                std::fprintf(out, "OBSERVATION: materialize_s=%.9g nodes=%lld query_entries=%lld node_reads=%lld "
+                             "products=%lld source_blocks=%lld source_H=%lld packets=%lld transfers=%lld "
+                             "cover=%lld samples=%lld gram=%lld node_sums=%lld\n",
+                             o.seconds, o.nodes, q.entries, q.node_reads, q.products, o.source_blocks, o.source_transport,
+                             o.packets, o.transfers, o.cover_products, o.sample_weights, o.gram_products, o.node_sums);
+            }
             // Pixel-dependent work, not cacheable: finite-light visibility, the raster
             // (the camera's pencil: a lattice point a pixel), its events and the lines drawn at them,
             // its look-ups (the field's reads and the lamps' maps' answers; the row entries are

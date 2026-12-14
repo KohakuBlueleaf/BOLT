@@ -1670,190 +1670,98 @@ namespace bolt {
             Real relative_pdf;  // area density times triangle area
         };
 
-        // On a long bin the uniform envelope can spend all 16 attempts far from
-        // the receiver. Split across its length at the receiver, then warp each
-        // triangle by reciprocal vertex distances. No visibility or law queries.
-        struct ChordPiece {
-            Triangle3 direction;
-            Vec3 inverse;
-            Real bound, weight;
-        };
-
-        bool chord_point(const Triangle3& v, Vec3 n, Real span, Real scale, Real upper, std::uint64_t key,
-                         int s, std::size_t k, ReadStats* stats, AreaPoint& result) {
-            int a = 0, b = 1;
-            for (int i = 1; i < 3; ++i) {
-                if (length(v[i] - v[(i + 1) % 3]) == span) {
-                    a = i;
-                    b = (i + 1) % 3;
-                }
-            }
-            const Vec3 axis = (1 / span) * (v[b] - v[a]);
-            const int c = 3 - a - b;
-            ChordPiece pieces[3];
+        // A full-support base for the two integrand candidates. In reciprocal-distance
+        // barycentrics the solid angle Jacobian is proportional to 1/|sum u_i t_i|^3,
+        // t_i the unit vertex directions. Split across the most opposed pair when
+        // its dot product is negative to avoid cancellation along that edge.
+        struct AreaBase {
+            struct Piece {
+                Triangle3 direction;
+                Vec3 inverse;
+                Real mass;
+            };
+            Piece pieces[3];
             int count = 0;
             Real total = 0;
+        };
+
+        AreaBase area_base(const Triangle3& v) {
+            AreaBase base{};
+            Real low = 0;
+            int a = 0, b = 1;
+            for (int i = 0; i < 3; ++i) {
+                const int j = (i + 1) % 3;
+                const Real product = length(v[i]) * length(v[j]);
+                if (!(product > 0)) {
+                    return {};
+                }
+                const Real cosine = dot(v[i], v[j]) / product;
+                if (cosine < low) {
+                    low = cosine;
+                    a = i;
+                    b = j;
+                }
+            }
+            const int c = 3 - a - b;
             const auto add = [&](Vec3 p, Vec3 q, Vec3 r, Real fraction) {
-                if (fraction == 0) {
-                    return true;
-                }
-                const Vec3 inv{1 / length(p), 1 / length(q), 1 / length(r)};
-                const Triangle3 t{inv.x * p, inv.y * q, inv.z * r};
-                // For barycentrics u, z = sum u_i t_i. Then |z| is at least
-                // its projection on any unit axis, and |n.z| <= |z|.
-                const Real xy = dot(t[0], t[1]), yz = dot(t[1], t[2]), zx = dot(t[2], t[0]);
-                const Vec3 pair = xy <= yz && xy <= zx ? t[0] + t[1] : (yz <= zx ? t[1] + t[2] : t[2] + t[0]);
-                if (!(length(pair) > Real(0.5))) {
+                const Vec3 distances{length(p), length(q), length(r)};
+                if (!(distances.x > 0 && distances.y > 0 && distances.z > 0)) {
                     return false;
                 }
-                const Vec3 pole = normalize(pair);
-                const Real d = std::min({dot(t[0], pole), dot(t[1], pole), dot(t[2], pole)});
-                if (!(d > Real(0.4))) {
+                const Vec3 inv{1 / distances.x, 1 / distances.y, 1 / distances.z};
+                const Real lo = std::min({inv.x, inv.y, inv.z}), hi = std::max({inv.x, inv.y, inv.z});
+                if (!(std::isnormal(lo * lo * lo) && std::isnormal(hi * hi * hi))) {
                     return false;
                 }
-                const Real bound = Real(1.00001) / (d * d * d);
-                const Real weight = fraction * inv.x * inv.y * inv.z * bound;
-                if (!(weight > 0 && total + weight > total)) {
-                    return false;
-                }
-                pieces[count++] = {t, inv, bound, weight};
-                total += weight;
-                return true;
+                const Real mass = fraction * inv.x * inv.y * inv.z;
+                base.total += mass;
+                base.pieces[base.count++] = {{inv.x * p, inv.y * q, inv.z * r}, inv, mass};
+                return std::isnormal(mass) && std::isfinite(base.total);
             };
-            if (dot(axis, v[a]) < 0 && dot(axis, v[b]) > 0) {
+            if (low < 0) {
+                const Vec3 axis = v[b] - v[a];
                 if (dot(axis, v[c]) < 0) {
                     std::swap(a, b);
                 }
                 const Real x = dot(axis, v[a]), y = dot(axis, v[b]), z = dot(axis, v[c]);
                 const Real u = x / (x - y), w = x / (x - z);
+                if (!(u > 0 && u < 1 && w > 0 && (w < 1 || z == 0))) {
+                    return {};
+                }
                 const Vec3 p = (1 - u) * v[a] + u * v[b], q = (1 - w) * v[a] + w * v[c];
-                if (!add(v[a], p, q, u * w) || !add(p, v[b], v[c], 1 - u) || !add(p, v[c], q, u * (1 - w))) {
-                    return false;
+                if (!add(v[a], p, q, u * w) || !add(p, v[b], v[c], 1 - u) ||
+                    (w < 1 && !add(p, v[c], q, u * (1 - w)))) {
+                    return {};
                 }
             } else if (!add(v[a], v[b], v[c], 1)) {
-                return false;
+                return {};
             }
-            if (!(scale * total >= Real(0.99) && scale * total < Real(0.75) * upper)) {
-                return false;
-            }
-            for (int j = 0; j < count; ++j) {
-                if (pieces[j].weight < 64 * std::numeric_limits<Real>::epsilon() * total) {
-                    return false;
+            // Fall back before drawing if a piece takes less than one ulp at unit mass.
+            for (int j = 0; j < base.count; ++j) {
+                if (base.pieces[j].mass / base.total < std::numeric_limits<Real>::epsilon()) {
+                    return {};
                 }
             }
-            // Map u to y=z/D, D=sum u_i/r_i. Its area Jacobian relative to
-            // the piece is 1/(D^3 prod r_i); thus the projected target divided
-            // by proposal density is scale * total * |n.z|/(bound |z|^4).
-            for (int i = 0; i <= 16; ++i) {
-                const std::uint64_t tag = 0x43484f5200ULL + 4 * i;
-                const Real pick = keyed_uniform(key, s, k, tag) * total;
-                int j = 0;
-                Real end = pieces[0].weight;
-                while (j + 1 < count && pick >= end) {
-                    end += pieces[++j].weight;
-                }
-                const auto& p = pieces[j];
-                const Real r = std::sqrt(keyed_uniform(key, s, k, tag + 1)), t = keyed_uniform(key, s, k, tag + 2);
-                const Vec3 u{1 - r, r * (1 - t), r * t};
-                const Vec3 z = u.x * p.direction[0] + u.y * p.direction[1] + u.z * p.direction[2];
-                const Real D = dot(u, p.inverse);
-                if (i == 16) {
-                    // Independent full-support draw, not the last rejected point.
-                    result = {(1 / D) * z, p.bound * D * D * D / total};
-                    return true;
-                }
-                if (stats) {
-                    ++stats->area_proposals;
-                }
-                const Real z2 = dot(z, z), density = std::abs(dot(n, z)) / (z2 * z2);
-                if (keyed_uniform(key, s, k, tag + 3) * p.bound < density) {
-                    if (stats) {
-                        ++stats->area_accepted;
-                    }
-                    result = {(1 / D) * z, scale * density * D * D * D};
-                    return true;
-                }
-            }
-            return false;
+            return base;
         }
 
-        // Projected solid angle on both sides of the shading horizon. A uniform
-        // component when the triangle straddles the horizon also covers kernels
-        // whose support there differs from a Lambertian. No visibility probes.
-        AreaPoint projected_point(const std::array<Vec3, 3>& world, Vec3 receiver, Vec3 n, std::uint64_t key, int s,
-                                  std::size_t k, ReadStats* stats) {
-            const std::array<Vec3, 3> v{world[0] - receiver, world[1] - receiver, world[2] - receiver};
-            const Vec3 x{};
-            const auto uniform = [&](std::uint64_t tag) {
-                const Real u = std::sqrt(keyed_uniform(key, s, k, tag));
-                const Real w = keyed_uniform(key, s, k, tag + 1);
-                return (1 - u) * v[0] + (u * (1 - w)) * v[1] + (u * w) * v[2];
-            };
-            const auto fresh = [&]() { return AreaPoint{uniform(0x4152454100ULL), 1}; };
-            const Vec3 face = cross(v[1] - v[0], v[2] - v[0]);
-            const Real twice = length(face);
-            if (!(twice > 0 && length(n) > 0)) {
-                return fresh();
+        AreaPoint area_point(const Triangle3& v, const AreaBase& base, Real pick, Real u, Real t) {
+            const Real r = std::sqrt(u);
+            const Vec3 b{1 - r, r * (1 - t), r * t};
+            if (!base.count) {
+                return {b.x * v[0] + b.y * v[1] + b.z * v[2], 1};
             }
-            n = normalize(n);
-            const Real h = std::abs(dot(face, v[0] - x)) / twice;
-            const Real a = dot(v[0] - x, n), b = dot(v[1] - x, n), c = dot(v[2] - x, n);
-            const Real low = std::min({a, b, c}), high = std::max({a, b, c});
-            const bool crosses = low <= 0 && high >= 0;
-            Real mass = 0;
-            if (high > 0) {
-                mass += dot(n, bin_moment(v.data(), 3, x, n));
+            pick *= base.total;
+            int j = 0;
+            while (j + 1 < base.count && pick >= base.pieces[j].mass) {
+                pick -= base.pieces[j++].mass;
             }
-            if (low < 0) {
-                mass -= dot(n, bin_moment(v.data(), 3, x, -1 * n));
-            }
-            // Distance to the plane and to the triangle's AABB both bound r below.
-            Real box2 = 0;
-            for (int i = 0; i < 3; ++i) {
-                const Real gap = std::max({Real(0), std::min({v[0][i], v[1][i], v[2][i]}) - x[i],
-                                           x[i] - std::max({v[0][i], v[1][i], v[2][i]})});
-                box2 += gap * gap;
-            }
-            const Real rmin = std::max(h, std::sqrt(box2));
-            // Avoid normalizing by a tiny difference of O(1) edge terms:
-            // preserve at least half the significand or use uniform area.
-            const Real reliable = std::sqrt(std::numeric_limits<Real>::epsilon());
-            // Before drawing, check whether the visibility API's world endpoint
-            // would lose more than half the significant digits of the bin scale.
-            const Real span = std::max({length(v[0] - v[1]), length(v[1] - v[2]), length(v[2] - v[0])});
-            const Real extent = std::max({length(receiver), length(v[0]), length(v[1]), length(v[2])});
-            if (!(span > 0 && std::min(h, twice / span) > reliable * extent && mass > reliable && rmin > 0)) {
-                return fresh();
-            }
-            const Real base = crosses ? Real(0.125) : Real(0);
-            const Real scale = (1 - base) * (twice / 2) * h / mass;
-            const Real upper = base + scale * std::min(rmin, std::max(-low, high)) / (rmin * rmin * rmin * rmin);
-            if (!(upper > 0 && std::isfinite(upper))) {
-                return fresh();
-            }
-            AreaPoint chord;
-            if (!crosses && upper > 4 && span * span > 8 * twice &&
-                chord_point(v, n, span, scale, upper, key, s, k, stats, chord)) {
-                return chord;
-            }
-            for (int i = 0; i < 16; ++i) {
-                if (stats) {
-                    ++stats->area_proposals;
-                }
-                const std::uint64_t tag = 0x50524f4a00ULL + 3 * i;
-                const Vec3 y = uniform(tag), d = y - x;
-                const Real r2 = dot(d, d);
-                const Real pdf = base + scale * std::abs(dot(n, d)) / (r2 * r2);
-                if (keyed_uniform(key, s, k, tag + 2) * upper < pdf) {
-                    if (stats) {
-                        ++stats->area_accepted;
-                    }
-                    return {y, pdf};
-                }
-            }
-            // Conditioned on success the sample has the target PDF, independent
-            // of attempt count. On exhaustion draw an independent uniform point.
-            return fresh();
+            const auto& p = base.pieces[j];
+            const Vec3 z = b.x * p.direction[0] + b.y * p.direction[1] + b.z * p.direction[2];
+            const Real d = dot(b, p.inverse);
+            // Relative area Jacobian on the piece: prod(inv_i)/d^3. Its mass
+            // includes both prod(inv_i) and the fraction of the triangle.
+            return {(1 / d) * z, d * d * d / base.total};
         }
     }  // namespace
 
@@ -2051,38 +1959,77 @@ namespace bolt {
                     }
                     return integral;
                 };
+                const auto sample = [&](const Triangle3& triangle, Vec3 origin, Real share, std::uint64_t seed,
+                                        bool query) -> Colour {
+                    const Triangle3 v{triangle[0] - origin, triangle[1] - origin, triangle[2] - origin};
+                    const AreaBase base = area_base(v);
+                    const Vec3 axis = S.placement.to_world_direction(sp.axis);
+                    // A pair is the smallest choice that lets the actual kernel
+                    // steer a single visibility query. Tags separate all draws.
+                    constexpr std::uint64_t tag = 0x4152454100ULL;
+                    Colour values[2]{};
+                    Vec3 points[2];
+                    for (int i = 0; i < 2; ++i) {
+                        const auto at = tag + 3 * i;
+                        const auto draw =
+                            area_point(v, base, keyed_uniform(seed, s, k, at), keyed_uniform(seed, s, k, at + 1),
+                                       keyed_uniform(seed, s, k, at + 2));
+                        const Vec3 y = xw + draw.delta;
+                        points[i] = y;
+                        const Vec3 delta = y - xw;
+                        const Real r2 = dot(delta, delta);
+                        if (!(r2 > 0)) {
+                            continue;
+                        }
+                        const Real cosine = -dot(axis, (1 / std::sqrt(r2)) * delta);
+                        if (!(cosine > 0)) {
+                            continue;
+                        }
+                        const Colour mask = resolved ? missing[dot(horizon, delta) < 0 ? 1 : 0] : Colour{1, 1, 1};
+                        const Real law = sp.law ? sp.law(cosine) : cosine;
+                        const Toward toward{true, E.placement.to_local(y)};
+                        values[i] = (share * law / r2 / draw.relative_pdf) * (mask * sp.strength) *
+                                    E.rays.kernel(a.handle, toward).value;
+                    }
+                    if (stats) {
+                        stats->area_proposals += 2;
+                        ++stats->area_accepted;  // one output per pair, including a zero pair
+                    }
+                    if (!query) {
+                        return Real(0.5) * values[0] + Real(0.5) * values[1];
+                    }
+                    // Conditional on the pair, probabilities proportional to
+                    // |weight * value| minimize the RGB second-moment bound for
+                    // transmission in [0,1]. Divide by twice the probability:
+                    // expectation is the mean of the two transmitted values.
+                    const auto score = [&](Colour value) {
+                        const Colour z = weight * value;
+                        return std::hypot(z.x, z.y, z.z);
+                    };
+                    const Real first = score(values[0]), second = score(values[1]);
+                    if (first == 0 && second == 0) {
+                        return {};
+                    }
+                    const int small = first < second ? 0 : 1;
+                    const Real ratio = std::min(first, second) / std::max(first, second);
+                    // The key has a discrete uniform grid. Round the smaller
+                    // probability up to whole grid points, and use that same
+                    // probability in the denominator even for tiny lobes.
+                    const Real step = std::numeric_limits<Real>::epsilon() / 2;
+                    const Real p = std::ceil((ratio / (1 + ratio)) / step) * step;
+                    const int chosen = keyed_uniform(seed, s, k, tag + 6) < p ? small : 1 - small;
+                    const Real probability = chosen == small ? p : 1 - p;
+                    const auto& map = *maps_[static_cast<std::size_t>(s)][k];
+                    const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                    ++tally.lines;
+                    const Colour trans = general_transmittance(carrier_, e, xw, points[chosen], target_cell, seed);
+                    return (Real(0.5) / probability) * values[chosen] * trans;
+                };
                 if (recover && !resolved) {
                     // A centre ray (or patch of such rays) does not certify a finite
                     // light bin. Integrate the unproven support with real connections.
                     ++tally.summed;
                     ++tally.undecided;
-                    const auto& map = *maps_[static_cast<std::size_t>(s)][k];
-                    const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
-                    const Vec3 axis = S.placement.to_world_direction(sp.axis);
-                    const auto sample = [&](const Triangle3& triangle, Vec3 origin, Real share, std::uint64_t seed,
-                                            bool query) -> Colour {
-                        const auto draw = projected_point(triangle, origin, horizon, seed, s, k, stats);
-                        const Vec3 y = xw + draw.delta;
-                        const Vec3 delta = y - xw;
-                        const Real r2 = dot(delta, delta);
-                        if (!(r2 > 0)) {
-                            return {};
-                        }
-                        const Real cosine = -dot(axis, (1 / std::sqrt(r2)) * delta);
-                        if (!(cosine > 0)) {
-                            return {};
-                        }
-                        const Real law = sp.law ? sp.law(cosine) : cosine;
-                        const Toward toward{true, E.placement.to_local(y)};
-                        const Colour at = (share * law / r2 / draw.relative_pdf) * sp.strength *
-                                          E.rays.kernel(a.handle, toward).value;
-                        if (!query || ((at.x == 0 || weight.x == 0) && (at.y == 0 || weight.y == 0) &&
-                                       (at.z == 0 || weight.z == 0))) {
-                            return at;
-                        }
-                        ++tally.lines;
-                        return at * general_transmittance(carrier_, e, xw, y, target_cell, seed);
-                    };
                     if (stats) {
                         ++stats->area_draws;
                     }
@@ -2142,30 +2089,7 @@ namespace bolt {
                     if (stats) {
                         ++stats->area_draws;
                     }
-                    const auto draw = projected_point(*domain, xw, {}, key, s, k, stats);
-                    const Vec3 y = xw + draw.delta;
-                    const Vec3 delta = y - xw;
-                    const Colour mask = missing[dot(horizon, delta) < 0 ? 1 : 0];
-                    const Real r2 = dot(delta, delta);
-                    if (!(r2 > 0) || (mask.x == 0 && mask.y == 0 && mask.z == 0)) {
-                        return {};
-                    }
-                    const Vec3 d = (1 / std::sqrt(r2)) * delta;
-                    const Real cosine = -dot(S.placement.to_world_direction(sp.axis), d);
-                    if (!(cosine > 0)) {
-                        return {};
-                    }
-                    const Real law = sp.law ? sp.law(cosine) : cosine;
-                    const Toward sampled{true, E.placement.to_local(y)};
-                    const Colour value =
-                        (share * law / r2) * (mask * sp.strength) * E.rays.kernel(a.handle, sampled).value;
-                    if (resolved || (value.x == 0 && value.y == 0 && value.z == 0)) {
-                        return value;
-                    }
-                    const auto& map = *maps_[static_cast<std::size_t>(s)][k];
-                    const int cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
-                    ++tally.lines;
-                    return value * general_transmittance(carrier_, e, xw, y, cell, key);
+                    return sample(*domain, xw, share, key, !resolved);
                 };
                 if (term.x <= 0.0 && term.y <= 0.0 && term.z <= 0.0) {
                     if (needs_draw) {

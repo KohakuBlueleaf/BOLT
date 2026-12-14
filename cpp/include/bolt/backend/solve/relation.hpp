@@ -18,6 +18,7 @@
 // are chosen are a vector by cell: the empty space never (its passage stays its table).
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
@@ -39,7 +40,24 @@ namespace bolt {
         Colour weight{};
     };
 
+    enum class PathHistory : unsigned char { UNKNOWN, STRAIGHT, CHANGED };
+
+    // One crossing before reduction by entry. Incoming records also retain the
+    // preceding outgoing entry; a terminal arrival is not a transit crossing.
+    struct RelationVisit {
+        int entry, preceding;
+        Colour weight;
+        PathHistory history;
+        bool terminal;
+    };
+    struct RelationPath {
+        int origin = -1;
+        std::vector<RelationVisit> visits;
+    };
+    using RelationPaths = std::vector<RelationPath>;
+
     struct EntryRelation {
+        std::shared_ptr<const RelationPaths> paths;
         // The number of global entries (in and out together: the assembly's numbering), and
         // the number of unknowns of the field (the entries, then the cells' private unknowns).
         int entries = 0, unknowns = 0;

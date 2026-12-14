@@ -27,6 +27,8 @@ namespace bolt {
         std::vector<Real> mean, error, delta, span, value, carried, row_sum;
         // Per pixel, the paths its lines took (a bit each).
         static constexpr std::uint8_t LOOKUP = 1, LINES = 2, FACES = 4, WALKED = 8, RANDOM = 16;
+        // An initial subpixel used the direct observation (not just eligible).
+        static constexpr std::uint8_t PREDICTED = 32;
         std::vector<std::uint8_t> path;
         // Per pixel, the cell its first line meets first (-1: nothing: the empty space's).
         std::vector<int> cell;

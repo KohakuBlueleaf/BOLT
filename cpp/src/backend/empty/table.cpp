@@ -1,4 +1,5 @@
 #include "bolt/backend/empty/table.hpp"
+#include "coverage.hpp"
 
 #include "bolt/unified/ray_share.hpp"
 
@@ -147,9 +148,25 @@ namespace bolt {
             return std::abs(0.5 * twice);
         }
 
+        // A cut at an existing endpoint must reproduce that endpoint exactly.
+        // Evaluating a + (b - a) can instead move b across a second face,
+        // turning a tangent into a self-intersection. Use the nearer endpoint
+        // in both the area and moment walks, independent of cover retention.
+        Vec2 overlap_crossing(Vec2 a, Vec2 b, Real fa, Real fb, Vec2 u, Vec2 v) {
+            if (fa == 0) return a;
+            if (fb == 0) return b;
+            Vec2 cut = std::abs(fb) < std::abs(fa) ? b + (fb / (fb - fa)) * (a - b)
+                                                  : a + (fa / (fa - fb)) * (b - a);
+            // An axis-aligned edge fixes one coordinate exactly. Interpolating
+            // it can create a spurious strip outside the receiving piece.
+            if (u.x == v.x) cut.x = u.x;
+            if (u.y == v.y) cut.y = u.y;
+            return cut;
+        }
+
         // The area and centroid of the convex `there` clipped by the convex counter-clockwise
         // `poly` (Sutherland-Hodgman, as overlap_area).
-        Real overlap_centroid(const Polygon& there, const Polygon& poly, Vec2* centroid) {
+        Real overlap_centroid(const Polygon& there, const Polygon& poly, Vec2* centroid, Polygon* clipped) {
             Polygon from(there.begin(), there.end()), into;
             const std::size_t n = poly.size();
             for (std::size_t i = 0; i < n && from.size() >= 3; ++i) {
@@ -163,7 +180,7 @@ namespace bolt {
                         into.push_back(a);
                     }
                     if ((fa >= 0.0) != (fb >= 0.0)) {
-                        into.push_back(a + (fa / (fa - fb)) * (b - a));
+                        into.push_back(overlap_crossing(a, b, fa, fb, poly[i], poly[(i + 1) % n]));
                     }
                 }
                 std::swap(from, into);
@@ -174,6 +191,7 @@ namespace bolt {
             }
             // The overlap may be tiny compared with its distance from the face
             // origin. Use the same local origin as signed_area to retain its moment.
+            if (clipped) *clipped = from;
             const Vec2 origin = from.front();
             for (Vec2& q : from) q = q - origin;
             const Real a = polygon_area_centroid(from, centroid);
@@ -218,7 +236,7 @@ namespace bolt {
                         into.push_back(a);
                     }
                     if ((fa >= 0.0) != (fb >= 0.0)) {
-                        into.push_back(a + (fa / (fa - fb)) * (b - a));
+                        into.push_back(overlap_crossing(a, b, fa, fb, poly[i], poly[(i + 1) % n]));
                     }
                 }
                 std::swap(from, into);
@@ -343,7 +361,7 @@ namespace bolt {
     }
 
     Landing land(const Interface& itf, const ReceiverIndex& index, const std::vector<FaceRef>& faces, int piece_id,
-                 Vec3 d, const Vec2* medians) {
+                 Vec3 d, const Vec2* medians, bool retain_cover) {
         Landing out;
         const PositionPiece& piece = itf.pieces[piece_id];
         const PlaneCoords pe = itf.plane(piece.cell, piece.face);
@@ -515,6 +533,7 @@ namespace bolt {
                 cs = (1.0 / weight) * cs;
             }
         }
+        if (retain_cover) out.donor_centre = cs;
         // Each owned fragment carried to its receiving face and divided by its pieces.
         if (medians) {
             // Each fragment's share of each quarter, by the face it lands on.
@@ -633,6 +652,7 @@ namespace bolt {
                             continue;
                         }
                         Real a = 0.0, own = 0.0;
+                        const auto first_overlap = out.overlaps.size();
                         Vec2 ov_moment{0.0, 0.0};
                         for (const Polygon& poly : rp.polygons) {
                             const Real part_a = overlap_area(there, there_area, poly);
@@ -640,13 +660,21 @@ namespace bolt {
                             own += area(poly);
                             if (part_a > 0.0) {
                                 Vec2 cov;
-                                overlap_centroid(there, poly, &cov);
+                                Polygon clipped;
+                                overlap_centroid(there, poly, &cov, retain_cover ? &clipped : nullptr);
+                                if (retain_cover) {
+                                    Polygon donor;
+                                    for (Vec2 q : clipped) donor.push_back(back(q));
+                                    out.overlaps.push_back({pid, share * (part_a / there_area),
+                                                            std::move(clipped), std::move(donor)});
+                                }
                                 ov_moment = ov_moment + part_a * back(cov);
                             }
                         }
                         // Under 1e-12 of the smaller of the two: they touch along an edge,
                         // a rounding sliver (as a piece); it stays in `lost`.
                         if (a <= numerics().landing_touch_overlap * std::min(own, there_area)) {
+                            if (retain_cover) out.overlaps.resize(first_overlap);
                             continue;
                         }
                         landed += a;
@@ -1150,7 +1178,7 @@ namespace bolt {
 
     }  // namespace
 
-    EmptyTable empty_table(const Interface& itf, int s, Real c) {
+    EmptyTable empty_table(const Interface& itf, int s, Real c, bool retain_cover) {
         if (s < 1) {
             throw std::invalid_argument("empty_table: s must be at least 1");
         }
@@ -1166,6 +1194,13 @@ namespace bolt {
         t.spread.assign(ne, 0.0);
         t.distance.assign(ne, 0.0);
         const int P = static_cast<int>(itf.pieces.size());
+        std::vector<int> space_id;
+        std::vector<HatSpace> spaces;
+        if (retain_cover) {
+            t.cover.resize(P);
+            space_id.assign(P, -1);
+            spaces = HatSpace::build_spaces(itf, space_id, &t.cover_support_tests);
+        }
         std::vector<Triplets> by_piece(P);
         std::vector<std::vector<std::array<Real, 4>>> moments_by_piece(P);
         t.sink_moment.assign(ne, std::array<Real, 4>{});
@@ -1194,6 +1229,7 @@ namespace bolt {
                 of_piece.square(k, &faces);
                 rule.nodes(k % K, k / K, faces, &leaves);
                 SumsN<5> column;
+                std::map<int, receiver_cover::Row> hats;
                 // The landings by position quarter of the piece: face (-1 the sink) -> its share in each.
                 std::map<int, std::array<Real, SUB_CELLS>> landed;
                 Real depth_sum = 0.0, depth_weight = 0.0;
@@ -1204,7 +1240,7 @@ namespace bolt {
                     // The faces of the square's list that this node's one direction can meet.
                     const Vec3 d_node = face_square_direction(frame, leaf.point, true);
                     of_piece.direction_among(d_node, faces, &node_faces);
-                    const Landing l = land(itf, index, node_faces, p, d_node, &medians);
+                    const Landing l = land(itf, index, node_faces, p, d_node, &medians, retain_cover);
                     n.directions += 1;
                     depth_sum += leaf.weight * l.depth_mass;
                     depth_weight += leaf.weight * l.landed_mass;
@@ -1260,6 +1296,27 @@ namespace bolt {
                         }
                     }
                     n.sub_directions += weights.lookups;
+                    if (retain_cover) {
+                        auto& cv = t.cover[p];
+                        receiver_cover::Row basis;
+                        for (const auto& patch : l.overlaps) {
+                            const int space = space_id[patch.piece];
+                            if (space < 0 || !receiver_cover::moments(spaces[space], patch, l.donor_centre, basis, cv)) {
+                                cv.invalid = true;
+                                continue;
+                            }
+                            for (const auto& [sq, sw] : weights.of(itf, itf.pieces[patch.piece], dirs)) {
+                                auto& row = hats[itf.entry(patch.piece, SIDE_IN, sq)];
+                                const Real w = leaf.weight * sw[0] * patch.share;
+                                cv.moment_terms += 5 * basis.size();
+                                for (const auto& [id, phi] : basis) {
+                                    auto& a = row[id];
+                                    for (int k = 0; k < 3; ++k) a[k] += w * phi[k];
+                                    for (int k = 3; k < 5; ++k) a[k] += leaf.weight * patch.share * sw[k-2] * phi[0];
+                                }
+                            }
+                        }
+                    }
                     sink += leaf.weight * l.sink;
                     lost += leaf.weight * l.lost;
                     sink_m[0] += leaf.weight * l.sink_pos[0];
@@ -1290,6 +1347,7 @@ namespace bolt {
                     t.spread[col] = table_effect(table, 4, static_cast<int>(landed.size()), false, nullptr);
                 }
                 for (const auto& [row, v] : column.done()) {
+                    if (retain_cover) receiver_cover::emit(hats[row], v, t.cover[p]);
                     by_piece[p].rows.push_back(row);
                     by_piece[p].cols.push_back(col);
                     by_piece[p].vals.push_back(v[0]);

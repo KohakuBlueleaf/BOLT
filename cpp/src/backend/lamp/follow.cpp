@@ -689,6 +689,7 @@ namespace bolt {
             p.cell = cell;
             p.home = cell;
             p.first_visit = true;
+            p.history = PathHistory::STRAIGHT;
             p.at = Packet::At::ENTER;
             p.face = face;
             p.st = st;
@@ -751,7 +752,9 @@ namespace bolt {
             }
             Packet p = exit.p;
             p.weight = weight;
+            p.preceding = exit.out;
             if (exit.out >= 0) {
+                if (path) path->visits.push_back({exit.out, -1, weight, p.history, false});
                 cross(exit.out, weight);
             }
             const Vec3 d =
@@ -771,6 +774,8 @@ namespace bolt {
             p.visit_mixed = false;
             p.first_visit = false;
             p.stage += 1;
+            p.preceding = record.out;
+            if (path) path->visits.push_back({record.out, -1, weight, p.history, false});
             cross(record.out, weight);
             leave(&p, record.face, record.st);
             ++ledger_.dispatched;
@@ -874,6 +879,7 @@ namespace bolt {
             r.p.key = key;
             r.p.cut_at = numerics().walk_cut_weight * largest(draw.weight);
             r.p.mixed = false;
+            r.p.history = continues_straight(line, a.direction) ? PathHistory::STRAIGHT : PathHistory::CHANGED;
             r.face = a.face;
             r.st = a.st;
             r.out_local = out;
@@ -896,6 +902,7 @@ namespace bolt {
             r.p.key = x.key;
             r.p.cut_at = numerics().builder_cut_weight * x.start;
             r.p.mixed = x.field_law;
+            if (x.field_law) r.p.history = PathHistory::CHANGED;
             r.face = x.face;
             r.st = x.st;
             r.out_local = x.out;
@@ -1460,6 +1467,7 @@ namespace bolt {
                             // writes it, and it has no incident light (a side of squares, whose
                             // arrival is by direction, Receiver::add_incident).
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
+                            if (path) path->visits.push_back({p.in_entry, p.preceding, p.weight, p.history, true});
                             touch(unknowns_ + g);
                             buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;
                             if (!p.mixed) {
@@ -1472,6 +1480,7 @@ namespace bolt {
                     // A ray enters a cell that carries it: the crossing (not the entry a relation's
                     // line STARTS in: that light is the field's, not a ray's).
                     if (!tally_ && p.at == Packet::At::ENTER && in >= 0 && !p.first_visit) {
+                        if (path) path->visits.push_back({p.in_entry, p.preceding, p.weight, p.history, false});
                         cross(p.in_entry, p.weight);
                     }
                     Line line;
@@ -1525,6 +1534,7 @@ namespace bolt {
                             break;
                         case Answer::Kind::PASS: {
                             const bool turns = !continues_straight(line, a.direction);
+                            if (turns) p.history = PathHistory::CHANGED;
                             const Vec3 d = turns ? c.placement.to_world_direction(a.direction) : p.direction;
                             ledger_.passes += 1;
                             ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
@@ -1692,9 +1702,12 @@ namespace bolt {
                                 const int out =
                                     locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                 if (out >= 0) {
-                                    cross(scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
-                                                                     [static_cast<std::size_t>(out)],
-                                          a.weight);
+                                    p.preceding = scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
+                                                                             [static_cast<std::size_t>(out)];
+                                    if (path) path->visits.push_back({p.preceding, -1, a.weight, p.history, false});
+                                    cross(p.preceding, a.weight);
+                                } else {
+                                    p.preceding = -1;
                                 }
                             }
                             p.weight = a.weight;
@@ -1764,6 +1777,7 @@ namespace bolt {
                                         continue;
                                     }
                                     Packet child = p;
+                                    child.history = PathHistory::CHANGED;
                                     // A line after an event has no footprint.
                                     child.beam_u = child.beam_v = child.beam_growth_u = child.beam_growth_v = Vec3{};
                                     child.at = Packet::At::LEAVE;

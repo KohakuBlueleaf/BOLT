@@ -50,6 +50,7 @@ namespace bolt {
         // is a FORCED constant for comparison only (-1: by need). `event_depth` bounds the chain.
         Real event_share = -1.0;
         int event_depth = 1;
+        bool retain_paths = false;
     };
 
     // (exit_relation: by global UNKNOWN, an in-entry's or a private unknown's; kept_relation: by entry.)

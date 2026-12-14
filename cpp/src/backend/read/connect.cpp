@@ -26,6 +26,40 @@ namespace bolt {
         }
     }
 
+    Colour Connector::discrete_slots(int e, const Answer& a, Vec3 xw, std::uint64_t key, std::size_t k, Vec2 u,
+                                     ReadStats* stats) const {
+        const UnifiedCell& event = carrier_.cell(e);
+        const int s = sources_[k];
+        const UnifiedCell& source = carrier_.cell(s);
+        const SourceToward t = source.source.toward(source.placement.to_local(xw), u);
+        // Only the unreachable part of the source measure is missing from the lines.
+        // Its radiance already includes falloff; density includes the choice of source.
+        if (t.reachable || !(t.density > 0.0) || !(largest(t.radiance) > 0.0)) {
+            return {};
+        }
+        const Vec3 target = source.placement.to_world(t.point);
+        if (!(dot(target - xw, target - xw) > 0.0)) {
+            return {};
+        }
+        const Toward to{true, event.placement.to_local(target)};
+        Colour sum{};
+        // Each public slot includes its own share and has its own leaving segment.
+        for (int i = 0; i < a.lines; ++i) {
+            const auto kv = event.rays.line_kernel(a.handle, i, to);
+            if (!kv || !(largest(kv->value) > 0.0)) {
+                continue;
+            }
+            ++stats->connections;
+            const Colour T = segment_transmittance(carrier_, e, kv->leaving, target, s, key);
+            if (!(largest(T) > 0.0)) {
+                ++stats->blocked;
+                continue;
+            }
+            sum = sum + (Real(1) / t.density) * (kv->value * T * t.radiance);
+        }
+        return sum;
+    }
+
     Colour Connector::connection(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k,
                                  Vec2 u, ReadStats* stats, bool skip_unreachable) const {
         const UnifiedCell& E = carrier_.cell(e);

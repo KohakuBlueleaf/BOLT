@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "bolt/core/colour.hpp"
+#include "bolt/backend/read/observation_cost.hpp"
 #include "bolt/core/real.hpp"
 
 namespace bolt {
@@ -64,6 +65,9 @@ namespace bolt {
         // and were walked from the camera; lines the sharp chains went on as; the maps' answers
         // (asked, seen, hidden, not sure and resolved by a line of the general path).
         long lookup_events = 0, fallback_events = 0, row_entries = 0;
+        // Counts per primary sample, separate from event/row fallback.
+        long observation_candidates = 0, observation_used = 0, observation_fallback = 0;
+        ObservationQuery observation_query;
         long arrival_map = 0;
         // What the read could not read and did not say before: rows of answers that are not an event
         // (a medium's in-scatter along a segment) taken, row items whose product the solution does not
@@ -149,6 +153,10 @@ namespace bolt {
             unresolved_weight = unresolved_weight + o.unresolved_weight;
             lookup_events += o.lookup_events;
             fallback_events += o.fallback_events;
+            observation_query.add(o.observation_query);
+            observation_candidates += o.observation_candidates;
+            observation_used += o.observation_used;
+            observation_fallback += o.observation_fallback;
             row_entries += o.row_entries;
             arrival_map += o.arrival_map;
             segment_rows += o.segment_rows;

@@ -55,6 +55,7 @@ namespace {
         long long segments_space = 0, segments_pixel = 0;
         long long raster_space = 0, raster_pixel = 0;
         long long lookups_space = 0, lookups_pixel = 0;
+        long long geometry = 0, multiply_adds = 0, stored = 0;
         long long lines_space = 0, lines_pixel = 0;
         Real seconds = 0.0;
         // The forms' counts a pixel: the gather's (nodes cut, undecided, sub-lines sent, finer look-ups) and the
@@ -65,7 +66,7 @@ namespace {
     // The look-ups of a read's stats, as the cost table books them (a field read of an in-entry, a table or a row,
     // and a lamp map's answer).
     long long lookups_of(const ReadStats& s) {
-        return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked;
+        return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked + s.observation_query.node_reads;
     }
 
     // The lines of a read's stats: the lattice lines drawn at events and the connections.
@@ -144,12 +145,28 @@ namespace {
         m.seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         m.mean = pic.mean;
         ReadCost cost;
+        if (options.observation) {
+            cost.observation = options.observation->build_cost();
+            m.seconds += Real(cost.observation.seconds);
+        }
         cost.stats = pic.stats;
         // Include every executed repetition, but only one camera raster and gather build.
         cost.stats.add(pic.repeated_stats);
+        if (options.observation) {
+            std::printf("DIRECT candidates=%ld used=%ld fallback=%ld\n", cost.stats.observation_candidates,
+                        cost.stats.observation_used, cost.stats.observation_fallback);
+            const bool first_ok = report_direct_samples("PRIMARY", pic.stats, pic.lines);
+            const bool repeat_ok = report_direct_samples("REPEAT", pic.repeated_stats, pic.repeated_lines);
+            if (!pic.stats.observation_used || !first_ok || !repeat_ok)
+                throw std::runtime_error("direct read unavailable or incomplete");
+        }
         cost.built = reader.gather_stats();
         cost.primary_lines = pic.lines;
         cost.pixels = static_cast<long>(width) * height;
+        const StageCost read = read_row(cost);
+        m.geometry = read.geometric_total();
+        m.multiply_adds = read.multiply_adds;
+        m.stored = read.stored_values;
         const ReadSegments seg = read_segments(cost);
         m.segments_space = seg.space;
         m.segments_pixel = seg.pixel;
@@ -332,6 +349,19 @@ static int program_main(int argc, char** argv) {
         }
         setting_keys_list.push_back(sk);
     }
+    // The reference and all actual settings, not an unused base reader,
+    // determine the common frame. A mixed list must state its order explicitly.
+    bool retain = ref_keys.word("reader") == "direct";
+    for (const auto& sk : setting_keys_list) {
+        retain = retain || sk.word("reader") == "direct";
+        if (!base.given("order") && sk.word("reader") != ref_keys.word("reader")) {
+            std::fprintf(stderr, "mixed readers require an explicit shared order (defaults: rank=%ld, direct=%ld)\n",
+                         rank_order, direct_order);
+            return 2;
+        }
+    }
+    report_read_selection(ref_keys);
+    for (const auto& sk : setting_keys_list) report_read_selection(sk);
     const std::string out_dir = base.word("out");
     std::filesystem::create_directories(out_dir);
     const std::string tag = base.given("tag") ? "_" + base.word("tag") : "";
@@ -343,7 +373,7 @@ static int program_main(int argc, char** argv) {
     // The one frame.
     say_begin("read_bench: the one frame");
     ReadFrame rf;
-    build_read_frame(rf, name, width, height, base);
+    build_read_frame(rf, name, width, height, ref_keys, retain);
     std::printf("bench: one frame (%.1f s), %zu settings, region %d,%d,%d,%d of %d x %d; reference: %s\n",
                 rf.frame_seconds, settings.size(), box.x0, box.y0, box.x1, box.y1, width, height, ref_text.c_str());
 
@@ -359,20 +389,20 @@ static int program_main(int argc, char** argv) {
                 ref.segments_pixel);
 
     char head[512];
-    std::snprintf(head, sizeof head, "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s  %s",
+    std::snprintf(head, sizeof head, "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s  %s",
                   "no", "mean-ratio", "rms", "rms-low4", "worst-low4", "segments SP", "segments PX", "raster SP",
-                  "raster PX", "look-ups SP", "look-ups PX", "lines SP", "lines PX", "read s",
+                  "raster PX", "look-ups SP", "look-ups PX", "lines SP", "lines PX", "geometry", "mult-adds", "stored", "read s",
                   "gather cut/undec/sub-lines/fine a px; direct summed/cut/undec/lines a px", "setting");
     std::vector<std::string> table;
     table.push_back(head);
     const auto row = [&](const char* number, const Errors& e, const Made& m, const std::string& text) {
         char line[768];
         std::snprintf(line, sizeof line,
-                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %9.2f  "
+                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %9.2f  "
                       "%.2f/%.2f/%.2f/%.2f; %.2f/%.2f/%.2f/%.2f  %s",
                       number, e.mean_ratio, e.rms, e.rms_low, e.worst_low, m.segments_space, m.segments_pixel,
                       m.raster_space, m.raster_pixel, m.lookups_space, m.lookups_pixel, m.lines_space, m.lines_pixel,
-                      m.seconds, m.gather_form[0], m.gather_form[1], m.gather_form[2], m.gather_form[3],
+                      m.geometry, m.multiply_adds, m.stored, m.seconds, m.gather_form[0], m.gather_form[1], m.gather_form[2], m.gather_form[3],
                       m.direct_form[0], m.direct_form[1], m.direct_form[2], m.direct_form[3], text.c_str());
         table.push_back(line);
     };
@@ -408,7 +438,8 @@ static int program_main(int argc, char** argv) {
                 ref_text.c_str());
     std::ofstream file(files + "_table.txt");
     file << "region " << box.x0 << "," << box.y0 << "," << box.x1 << "," << box.y1 << " of " << width << "x" << height
-         << "; reference: " << ref_text << "\n";
+         << "; reference: " << ref_text << "; solve=" << ref_keys.word("solve") << " order=" << ref_keys.key("order")
+         << " order_source=" << (base.given("order") ? "explicit" : "reader_default") << "\n";
     for (const std::string& line : table) {
         std::printf("%s\n", line.c_str());
         file << line << "\n";

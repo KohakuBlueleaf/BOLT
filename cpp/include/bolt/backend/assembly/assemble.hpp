@@ -21,7 +21,7 @@ namespace bolt {
     // the receiving piece, empty_table): its default is named, not hidden.
     constexpr Real EMPTY_TABLE_C_DEFAULT = 0.5;
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s,
-                            Real table_c = EMPTY_TABLE_C_DEFAULT);
+                            Real table_c = EMPTY_TABLE_C_DEFAULT, bool retain_cover = false);
 
     // The same from cells already in the assembly's own input form (the scene's regions
     // through cells/scene_cells.hpp); every cell has a region.

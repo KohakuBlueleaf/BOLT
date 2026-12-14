@@ -110,6 +110,7 @@ static int program_main(int argc, char** argv) {
                              tag + (keys.count("batch") ? "_b" + std::to_string(batch) : "");
 
     // The frame (docs/implementation.md 7): built once from the keys, in place.
+    report_read_selection(rk);
     say_begin("read_scene: the frame");
     ReadFrame rf;
     build_read_frame(rf, name, width, height, rk);
@@ -121,7 +122,13 @@ static int program_main(int argc, char** argv) {
     const Real frame_seconds = rf.frame_seconds;
     const Carrier& carrier = rf.carrier();
     const ReadInputs inputs = make_read_inputs(rf, rk, true);
-    const ReadOptions options = make_read_options(rf, rk);
+    ReadOptions options;
+    try {
+        options = make_read_options(rf, rk);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "read_scene: %s\n", e.what());
+        return 4;
+    }
     Reader reader(carrier, inputs, options);
     const std::size_t cell_count = static_cast<std::size_t>(carrier.count());
     const auto cell_name = [&](std::size_t c) { return rf.cell_name(c); };
@@ -236,7 +243,20 @@ static int program_main(int argc, char** argv) {
         stats = pic.stats;
         lines = static_cast<long>(width) * height * samples;
     }
-    const Real read_seconds = seconds_since(t0);
+    const ObservationBuild observation = options.observation ? options.observation->build_cost() : ObservationBuild{};
+    const Real read_seconds = seconds_since(t0) + Real(observation.seconds);
+    if (options.observation) {
+        const auto used = stats.observation_used + repeat_work.observation_used;
+        const auto fallback = stats.observation_fallback + repeat_work.observation_fallback;
+        std::printf("DIRECT candidates=%ld used=%ld fallback=%ld primary=%ld repeated=%ld\n",
+                    stats.observation_candidates + repeat_work.observation_candidates, used, fallback, lines, repeated);
+        const bool first_ok = report_direct_samples("PRIMARY", stats, lines);
+        const bool repeat_ok = report_direct_samples("REPEAT", repeat_work, repeated);
+        if (!stats.observation_used || !first_ok || !repeat_ok) {
+            std::fprintf(stderr, "direct read unavailable or incomplete; not a direct result\n");
+            return 4;
+        }
+    }
     const long pixels = static_cast<long>(width) * height;
     std::printf("read %s %dx%d: %.1f s (frame %.1f s); camera lines %ld (%.2f a pixel), repetitions of "
                 "lines with random parts %ld\n",
@@ -377,6 +397,7 @@ static int program_main(int argc, char** argv) {
                 stats.branch_trials, stats.branch_skips, stats.cut_by_weight);
     read_cost.stats = stats;
     read_cost.built = reader.gather_stats();
+    read_cost.observation = observation;
     read_cost.primary_lines = lines;
     read_cost.pixels = static_cast<long>(width) * height;
     read_cost.seconds = read_seconds;
@@ -400,9 +421,12 @@ static int program_main(int argc, char** argv) {
     const long long seg_read = read_seg.total();
     geo += read_row_cost.geometric_total();
     mad += read_row_cost.multiply_adds;
+    stored += read_row_cost.stored_values;
     const long long combined = seg_frame + seg_read + geo + mad;
     {
         std::ofstream cost_file(base + "_cost.txt");
+        cost_file << "solve " << word("solve") << "\nreader " << word("reader") << "\norder " << key("order")
+                  << "\norder_source " << (rk.given("order") ? "explicit" : "reader_default") << "\n";
         cost_file << "segments_frame " << seg_frame << "\nsegments_read " << seg_read << "\nsegments_read_space "
                   << read_seg.space << "\nsegments_read_pixel " << read_seg.pixel << "\ngeometric " << geo
                   << "\nmultiply_adds " << mad << "\nstored " << stored << "\ncombined " << combined << "\ndraws "
@@ -427,7 +451,7 @@ static int program_main(int argc, char** argv) {
                   << reader.gather_stats().box_made << "\nbox_values " << reader.gather_stats().box_values
                   << "\nbox_reads " << stats.box_reads << "\nscatter_evals " << stats.scatter_evals << "\nmap_lookups "
                   << stats.map_asked << "\npixels " << pixels << "\nframe_seconds " << frame_seconds
-                  << "\nread_seconds " << read_seconds << "\n";
+                  << "\nread_seconds " << read_seconds << "\nmaterialize_seconds " << observation.seconds << "\n";
     }
     // The gather's cost by class, SPACE against PIXEL (docs/implementation.md 7.1): the rasters made once for the
     // frame (cells, fragments, fragment answers: rows read once a fragment) and what a pixel costs (look-ups: one a

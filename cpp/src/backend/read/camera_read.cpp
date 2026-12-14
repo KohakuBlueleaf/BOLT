@@ -145,6 +145,7 @@ namespace bolt {
                 std::vector<Colour> by_rep(static_cast<std::size_t>(reps), Colour{});
                 Colour delta{}, span{}, value{}, carried{}, row_sum{};
                 bool random = false;
+                const long used = local.observation_used;
                 const long lookups = local.lookup_events, fallbacks = local.fallback_events, faces = local.table_reads,
                            walked = local.walked_from_camera;
                 for (int b = 0; b < lattice; ++b) {
@@ -219,6 +220,7 @@ namespace bolt {
                 bits |= local.table_reads > faces ? LookupPicture::FACES : 0;
                 bits |= local.walked_from_camera > walked ? LookupPicture::WALKED : 0;
                 bits |= random ? LookupPicture::RANDOM : 0;
+                bits |= local.observation_used > used ? LookupPicture::PREDICTED : 0;
                 out.path[static_cast<std::size_t>(p)] = bits;
             }
 #pragma omp critical

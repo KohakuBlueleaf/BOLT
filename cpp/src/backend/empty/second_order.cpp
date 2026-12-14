@@ -52,7 +52,7 @@ namespace bolt {
     std::vector<std::array<Real, 3>> second_order_correction(const Interface& itf, const EmptyTable& table,
                                                              const std::vector<std::array<Real, 3>>& out_flux,
                                                              const std::vector<char>* dark,
-                                                             BoundaryCorrection* boundary) {
+                                                             BoundaryCorrection* boundary, OutSlopes* slopes) {
         if (boundary) {
             *boundary = {};
         }
@@ -234,6 +234,7 @@ namespace bolt {
                     itf.measure(o) * retained(o) * (m[0] * g[0] + m[1] * g[1] + m[2] * g[2] + m[3] * g[3]);
             }
         }
+        if (slopes) *slopes = std::move(slope);
         return correction;
     }
 

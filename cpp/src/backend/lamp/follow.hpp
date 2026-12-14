@@ -16,6 +16,7 @@
 #include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/channels/landing.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
+#include "bolt/backend/solve/relation.hpp"
 #include "bolt/backend/pencil/visibility_map.hpp"
 #include "bolt/unified/build_field.hpp"
 #include "bolt/unified/locate.hpp"
@@ -72,6 +73,8 @@ namespace bolt {
 
         // One line of LIGHT in the world.
         struct Packet {
+            PathHistory history = PathHistory::UNKNOWN;
+            int preceding = -1;
             // EMPTY: travelling from `point` in the empty space with no bundle (it started
             // there: `cell` is -1); ENTER: entering `cell` through `face` at `st`; INSIDE:
             // starting inside `cell`; LEAVE: leaving the event `handle` of `cell`; SINK:
@@ -341,6 +344,9 @@ namespace bolt {
             void take_row(std::vector<std::pair<int, Colour>>* row,
                           std::vector<std::pair<int, Colour>>* crossings = nullptr,
                           std::vector<std::pair<int, Colour>>* incident = nullptr);
+            // Each worker owns one origin during a stage. Only that worker
+            // may append to its path until the next stage barrier.
+            RelationPath* path = nullptr;
             // Suspend a home pass before crossing. Resume the same walk after
             // conditioning its departure weights on the cell's KEPT column.
             void collect_home(std::vector<HomeExit>* exits, std::vector<Packet>* rays = nullptr) {

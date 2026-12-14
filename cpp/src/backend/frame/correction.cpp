@@ -1,4 +1,5 @@
 #include "bolt/backend/frame/correction.hpp"
+#include "solve_cost.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -14,7 +15,9 @@ namespace bolt {
     FieldSolution corrected_solution(const std::vector<UnifiedCell>& cells, const Operators& ops,
                                      const AssembledScene& scene, const std::vector<Colour>& S,
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
-                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost) {
+                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
+                                     OutSlopes* accepted_slopes) {
+        if (accepted_slopes) accepted_slopes->clear();
         const auto t0 = std::chrono::steady_clock::now();
         const EntryNumbering& num = scene.numbering;
         FieldSolution solution = std::move(first);
@@ -22,7 +25,8 @@ namespace bolt {
         // and would light everything they reach), except where the correction itself lays light: an
         // unknown it lays light on is lit (its light is not dropped).
         const std::vector<char> dark = solution.dark;
-        OpCount multiply_adds = 0, rounds = 0;
+        OpCount rounds = 0;
+        cost->matrices.clear();
         long values = 0;
         // What the corrections lay in all, summed over the targets (a channel mean; printed). The
         // correction moves light between targets, so the sum is zero WHERE the table's first moments of
@@ -37,6 +41,7 @@ namespace bolt {
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
             BoundaryCorrection boundary;
+            OutSlopes trial_slopes;
             Colour vacuum{};
             values = 0;
             // The empty space's table at second order (section 4): from the solved out-flux the flux
@@ -50,7 +55,8 @@ namespace bolt {
                     flux[e] = {solution.u[e].x, solution.u[e].y, solution.u[e].z};
                 }
                 const std::vector<std::array<Real, 3>> c =
-                    second_order_correction(scene.faces, scene.table, flux, &dark, &boundary);
+                    second_order_correction(scene.faces, scene.table, flux, &dark, &boundary,
+                                            accepted_slopes ? &trial_slopes : nullptr);
                 for (std::size_t e = 0; e < ne; ++e) {
                     const Colour delta{c[e][0], c[e][1], c[e][2]};
                     laid[e] = laid[e] + delta;
@@ -153,7 +159,8 @@ namespace bolt {
             with_dark.uncorrected_S = &S;
             with_dark.uncorrected_laid_in = &laid_in;
             FieldSolution candidate = solve(cells, ops, scene, source, laid, with_dark, relation);
-            multiply_adds += candidate.blocks_multiply_adds * candidate.rounds;
+            // Charge the work before deciding whether to retain the result.
+            append_solve_work(*cost, candidate, num.unknown_count);
             rounds += candidate.rounds;
             // Slopes were limited against the old donor flux. The corrected
             // fixed point may no longer have that flux. Refuse the whole step
@@ -179,6 +186,9 @@ namespace bolt {
             candidate.ledger.vacuum_deposit = vacuum;
             candidate.ledger.sink_moment = rgb(boundary.sink);
             candidate.ledger.lost_moment = rgb(boundary.lost);
+            // These are the derivatives that supplied this candidate, not derivatives
+            // reconstructed from it. A rejected trial must leave the prior pair intact.
+            if (accepted_slopes) *accepted_slopes = std::move(trial_slopes);
             solution = std::move(candidate);
             ++accepted;
         }
@@ -187,8 +197,6 @@ namespace bolt {
         cost->entries = scene.numbering.entry_count;
         cost->rounds = rounds;
         cost->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        cost->matrices = {{"the same solve with the correction as its source (a solve each)",
-                           solution.blocks_multiply_adds, rounds, 0}};
         cost->stored = {{"correction sources (private unknowns and out-entries)", values}};
         char note[200];
         std::snprintf(note, sizeof note,
@@ -208,7 +216,6 @@ namespace bolt {
                           static_cast<double>(laid_sum), static_cast<double>(laid_abs));
             cost->note += sums;
         }
-        (void)multiply_adds;
         return solution;
     }
 

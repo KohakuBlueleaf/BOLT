@@ -48,7 +48,8 @@ namespace bolt::setup {
     }
 
     // `lookup_read`: the default of push depends on the read (1 with read=lookup, 0 with read=lines).
-    inline std::vector<KeyInfo> key_table(bool lookup_read) {
+    inline constexpr long rank_order = 2, direct_order = 0;
+    inline std::vector<KeyInfo> key_table(bool lookup_read, bool direct = false) {
         const FieldBuildCounts build{};
         const KindChoice kind{};
         const FrameCounts frame{};
@@ -59,6 +60,8 @@ namespace bolt::setup {
             {"out", 'w', BOLT_OUT_DIR, "where the files go"},
             {"tag", 'w', "", "added to the file names"},
             {"read", 'w', "lookup", "lookup | lines: the read"},
+            {"solve", 'w', "standard", "standard | compressed: field iteration"},
+            {"reader", 'w', "rank", "rank | direct: ordinary read or diffuse primary prediction"},
             {"arrival", 'w', reader.arrival == ArrivalMode::MAP ? "map" : "connect",
              "map | connect: how a pushed event takes the sources (read=lookup)"},
             {"push", 'i', lookup_read ? text_of(reader.push) : "0",
@@ -135,7 +138,9 @@ namespace bolt::setup {
             {"bfine", 'i', "0",
              "with breport: the points along the polar angle of the fine quadrature of the law's integral printed "
              "beside each lobe's budget (0: none; 512: about a second an arrival)"},
-            {"order", 'i', "2", "the kind's first-moment correction order and the frame's number of corrections"},
+            {"order", 'i', text_of(direct ? direct_order : rank_order),
+             "correction order (reader defaults: rank=" + text_of(rank_order) + ", direct=" + text_of(direct_order) +
+             "); specify one shared order for mixed readers in read_bench"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
             {"handon", 'w', "none",
              "none | bound | point: what the exits' hand-on weight is multiplied by, in the builder and the solve "
@@ -279,7 +284,8 @@ namespace bolt::setup {
         ReadKeys k;
         k.keys = given;
         const bool lookup = read == given.end() || read->second == "lookup";
-        k.table = key_table(lookup);
+        const auto reader = given.find("reader");
+        k.table = key_table(lookup, reader != given.end() && reader->second == "direct");
         // Resolve defaults on the complete setting, not on the shared frame.
         // Legacy raster-specific controls still select that gather implicitly.
         if (lookup && k.key("push") > 0) {
@@ -301,6 +307,12 @@ namespace bolt::setup {
         return k;
     }
 
+    inline void report_read_selection(const ReadKeys& k) {
+        std::printf("SETTINGS solve=%s reader=%s order=%ld order_source=%s\n", k.word("solve").c_str(),
+                    k.word("reader").c_str(), k.key("order"), k.given("order") ? "explicit" : "reader_default");
+        std::fflush(stdout);
+    }
+
     // The keys that made the frame, or that only print or place files: they are one value for every read of one
     // frame. Every other key of the table is a read's, and can differ between two reads of one frame (a key a
     // later writer adds to the table is a read key unless it is listed here).
@@ -309,7 +321,7 @@ namespace bolt::setup {
             "out",     "tag",    "ref",         "cam",     "kind",    "skyd",   "lp",      "ld",     "lu",     "ep",
             "sources", "handon", "deposit",     "breport", "bsweeps", "bfine",  "certify", "order",  "tent",   "n",
             "K",       "hm",     "lamp",        "lampd",   "rounds",  "events", "steps",   "stream", "eshare", "edepth",
-            "ejoin",   "emax",   "arrangement", "share",   "batch",   "diag",   "cost",    "compare"};
+            "ejoin",   "emax",   "arrangement", "share",   "batch",   "diag",   "cost",    "compare", "solve"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
     }
 
@@ -342,6 +354,28 @@ namespace bolt::setup {
         }
         const std::string read = rk.word("read"), arrival = rk.word("arrival"), cammap = rk.word("cammap"),
                           share = rk.word("share"), gather = rk.word("gather");
+        if (rk.word("reader") != "rank" && rk.word("reader") != "direct") {
+            std::fprintf(err, "reader is rank or direct\n");
+            return false;
+        }
+        if (rk.word("reader") == "direct" && (read != "lookup" || gather != "rank" || rk.key("push") != 1 ||
+                                               rk.word("sources") == "rays")) {
+            std::fprintf(err, "reader=direct needs read=lookup gather=rank push=1 and field sources\n");
+            return false;
+        }
+        if (rk.word("reader") == "direct" && rk.key("order") > direct_order) {
+            std::fprintf(err, "reader=direct supports at most order=%ld; corrected source separation is unavailable\n",
+                         direct_order);
+            return false;
+        }
+        if (rk.word("solve") != "standard" && rk.word("solve") != "compressed") {
+            std::fprintf(err, "solve is standard or compressed\n");
+            return false;
+        }
+        if (rk.word("solve") == "compressed" && read == "lines" && rk.real("e") == 0) {
+            std::fprintf(err, "read=lines e=0 bypasses the solver\n");
+            return false;
+        }
         if (gather != "raster" && gather != "lines" && gather != "rank") {
             std::fprintf(err, "gather is raster, lines or rank\n");
             return false;

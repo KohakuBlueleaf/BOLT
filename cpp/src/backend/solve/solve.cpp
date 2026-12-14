@@ -11,6 +11,7 @@
 #include "bolt/backend/solve/dark.hpp"
 #include "bolt/backend/solve/relation.hpp"
 #include "bolt/backend/solve/transport.hpp"
+#include "response.hpp"
 
 namespace bolt {
 
@@ -166,6 +167,9 @@ namespace bolt {
         if (cells.size() != ops.parts.size()) {
             throw std::invalid_argument("solve: the cells of the operators");
         }
+        if (options.compressed && ops.mode.format != BlockFormat::SPARSE) {
+            throw std::invalid_argument("compressed solve needs sparse H");
+        }
         expect_places(S, num, false, "S");
         const std::vector<Colour> laid_in = laid_in_given.empty() ? std::vector<Colour>(N) : laid_in_given;
         expect_places(laid_in, num, true, "laid_in");
@@ -219,7 +223,7 @@ namespace bolt {
         fs.t_count = values;
         fs.relation_count = relation ? static_cast<OpCount>(relation->multiply_adds()) : 0;
         int coarse_unknowns = 0;
-        int block = options.coarse_block;
+        int block = options.compressed ? COARSE_NONE : options.coarse_block;
         if (block == COARSE_BY_COUNTS) {
             block = coarse_block_size(scene, static_cast<Real>(values), &coarse_unknowns);
         } else if (block >= 0) {
@@ -238,9 +242,13 @@ namespace bolt {
 
         // The iterate holds the relation's IN deposits alongside OUT and private values.
         // On IN, x = u + H u feeds those deposits to the receiver in the next round.
-        std::vector<Colour> u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b, hu,
-                            x(N), next, d(N);
+        std::vector<Colour> u, x(N);
         const Real stop = numerics().solve_stop;
+        if (options.compressed) {
+            u = response::iterate(ops, scene, relation, transport, options, b, fs, stop);
+        } else {
+        u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b;
+        std::vector<Colour> hu, next, d(N);
         for (int it = 1;; ++it) {
             apply_transport(transport, u, hu);
             for (std::size_t k = 0; k < N; ++k) {
@@ -286,7 +294,9 @@ namespace bolt {
                 coarse->correct(d, u);
                 ++fs.corrections;
                 fs.apply_passes += coarse->has_apply() ? 1 : 0;
+                fs.coarse_h_calls += coarse->has_apply() ? 1 : 0;
             }
+        }
         }
         fs.u = u;
         apply_transport(transport, u, fs.xu);
@@ -484,6 +494,7 @@ namespace bolt {
             if (options.uncorrected_laid_in != nullptr && options.uncorrected_laid_in->size() == N) {
                 const std::vector<Colour> deposit =
                     apply(ops, scene, *options.uncorrected_laid_in, FORMAT_ALL, relation);
+                ++fs.callback_rhs_calls;
                 for (std::size_t k = 0; k < N; ++k) {
                     b_uncorrected[k] = b_uncorrected[k] + deposit[k];
                 }

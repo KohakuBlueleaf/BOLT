@@ -1,4 +1,5 @@
 #include "bolt/backend/frame/frame.hpp"
+#include "solve_cost.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -175,6 +176,24 @@ namespace bolt {
             row.stored = {{"hand-over", static_cast<OpCount>(scene.handover.vals.size())},
                           {"table", static_cast<OpCount>(scene.table.G.vals.size())},
                           {"table's sink by entry", static_cast<OpCount>(scene.table.sink.size())}};
+            if (!scene.table.cover.empty()) {
+                OpCount polygon = scene.table.cover_support_tests, fan = 0, clips = 0, products = 0;
+                OpCount weights = 0, indices = 0;
+                for (const auto& cv : scene.table.cover) {
+                    polygon += cv.polygon_tests;
+                    fan += cv.fan_triangles;
+                    clips += cv.clips;
+                    products += cv.moment_terms;
+                    weights += cv.fraction.size();
+                    indices += cv.node.size() + cv.end.size();
+                }
+                row.geometric.push_back({"receiver support polygon tests", polygon});
+                row.geometric.push_back({"receiver triangle clips", clips});
+                row.geometric.push_back({"receiver fan triangles", fan});
+                row.matrices.push_back({"receiver basis moments", 0, 0, products});
+                row.stored.push_back({"receiver moments", weights});
+                row.stored.push_back({"receiver node indices and edge offsets", indices});
+            }
             row.seconds = seconds;
             row.note = "pieces " + std::to_string(itf.pieces.size()) + ", shared parts " + std::to_string(f.shared) +
                        "; of the table's nodes made by division " + std::to_string(t.strata) + ", weight at the cap " +
@@ -335,28 +354,25 @@ namespace bolt {
                 // application of F), the in-field H u after the loop, the ledger's
                 // application of the blocks; the coarse level's set-up (R T and the
                 // factorisation of A_c, n_c^3 / 3 a channel) and its corrections.
-                const OpCount with_relation = static_cast<OpCount>(apply_count(r.operators(), relation));
-                const OpCount g = solution.relation_count;
-                const OpCount blocks = with_relation - g;
                 const OpCount unknowns = static_cast<OpCount>(r.scene().numbering.unknown_count);
-                const OpCount transport = solution.t_count - with_relation - unknowns;
-                const OpCount applications = solution.t_applications;
-                const OpCount nc = static_cast<OpCount>(solution.coarse_unknowns);
-                loop.matrices = {
-                    {"the cells' blocks", blocks, applications, 2 * blocks},
-                    {"G", g, applications, g},
-                    {"G on the private unknowns (the landed flux, once after the loop)", 0, 0,
-                     solution.relation_landed_count},
-                    {"the dark pass (the non-zeros read for the structurally dark unknowns, once before the loop)", 0,
-                     0, solution.dark_edges},
-                    {"the transport (hand-over and table)", transport, applications, transport},
-                    {"the unknowns", unknowns, applications, 0},
-                    {"the coarse correction", solution.coarse_correction_count, solution.corrections, 0},
-                    {"the coarse rows R T", 0, 0, solution.coarse_build_count},
-                    {"the factorisation of A_c (n_c^3 / 3, integer division)", 0, 0, nc * nc * nc / 3}};
+                const OpCount nc = solution.coarse_unknowns;
+                append_solve_work(loop, solution, unknowns);
                 loop.stored = {{"coarse rows R T", solution.coarse_row_values},
                                {"factors of A_c", nc * nc},
                                {"u, xu and the in-field", 3 * unknowns}};
+                if (relation && relation->paths) {
+                    OpCount visits = 0;
+                    for (const auto& path : *relation->paths) visits += path.visits.size();
+                    loop.stored.push_back({"path origins", static_cast<OpCount>(relation->paths->size())});
+                    loop.stored.push_back({"path visit weights", visits});
+                    loop.stored.push_back({"path entries, predecessors, histories and terminal flags", 4 * visits});
+                }
+                if (solution.projections) {
+                    loop.multiply_adds_per_round = solution.blocks_multiply_adds + unknowns +
+                                                   solution.projection_inputs + solution.ph_terms;
+                    loop.stored.push_back({"response group and representative indices", unknowns + solution.representatives});
+                    loop.stored.push_back({"projected transport weights", solution.ph_terms});
+                }
                 // The transport converted to a mode (DENSE, LOW_RANK) is held beside the
                 // table the assembly row lists; the cells' blocks in the mode are the
                 // builder row's.
@@ -399,7 +415,8 @@ namespace bolt {
                 solution =
                     corrected_solution(cells, r.operators(), r.scene(), r.products.get<std::vector<Colour>>(product::S),
                                        r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options, relation,
-                                       std::move(solution), counts.order, &correction);
+                                       std::move(solution), counts.order, &correction,
+                                       counts.retain_paths ? &r.accepted_slopes : nullptr);
                 solution.block_rr += lamp_crossings;
                 {
                     // The four blocks at the solution the frame keeps (the corrected one).
@@ -476,6 +493,7 @@ namespace bolt {
             lines.max_steps = 64 * counts.builder.max_events;
             lines.stream = counts.builder.stream + 2000;
             lines.share = counts.builder.share;
+            lines.retain_paths = counts.retain_paths;
             all.push_back(kept_relation_stage(lines));
             return all;
         }
@@ -496,7 +514,8 @@ namespace bolt {
         auto t0 = Clock::now();
         // The scene is the registry's from here on (the channels refer to it, and it must not move).
         AssembledScene& scene = r.products.make<AssembledScene>(
-            product::SCENE, assemble(bound, counts.handover_m, counts.table_s, counts.table_c), "frame");
+            product::SCENE, assemble(bound, counts.handover_m, counts.table_s, counts.table_c,
+                                     counts.retain_paths), "frame");
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
         // The carrier and the channels need the cells' geometry and placement and the assembly's
         // entries only: made ONCE here, before the builder, which hands them to the landing rule,

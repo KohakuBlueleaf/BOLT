@@ -449,6 +449,12 @@ namespace bolt {
                 sink(n_origins), lost_walk(n_origins), laid(n_origins), dropped(n_origins);
             std::vector<std::vector<lamp_detail::ExitRecord>> records(n_origins);
             long lines_total = 0, answers_total = 0;
+            std::shared_ptr<RelationPaths> paths;
+            if (counts.retain_paths && !pilot) {
+                paths = std::make_shared<RelationPaths>(n_origins);
+                for (std::size_t w = 0; w < n_origins; ++w)
+                    (*paths)[w].origin = origins[w].global;
+            }
             long long dispatches = 0, pilots = 0;
             std::string error;
             const auto book = [&](std::size_t w, lamp_detail::Follower& follower, long long& issued) {
@@ -573,6 +579,7 @@ namespace bolt {
                                 continue;
                             }
                             try {
+                                follower.path = nullptr;  // unscaled departures are not arrivals
                                 answers_total += depart(follower, w, pilots);
                                 lines_total += leaving_lines;
                             } catch (const std::exception& ex) {
@@ -606,6 +613,7 @@ namespace bolt {
                         const std::size_t w = static_cast<std::size_t>(wi);
                         try {
                             const Origin& o = origins[w];
+                            follower.path = paths ? &(*paths)[w] : nullptr;
                             if (pilot != nullptr) {
                                 follower.record_events(&(*pilot)[w], o.global);
                             }
@@ -811,6 +819,7 @@ namespace bolt {
                                 continue;
                             }
                             try {
+                                follower.path = paths ? &(*paths)[w] : nullptr;
                                 if (pilot != nullptr) {
                                     follower.record_events(&(*pilot)[w], origins[w].global);
                                 }
@@ -935,6 +944,7 @@ namespace bolt {
             made.dispatched += pilots;
             EntryRelation relation = make_relation(num.entry_count, num.unknown_count, values, std::move(kept),
                                                    std::move(lost), by_lines, made, incident_values);
+            relation.paths = std::move(paths);
             relation.cross_start = std::move(cross_start);
             relation.cross_entry = std::move(cross_entry);
             relation.cross_weight = std::move(cross_weight);
