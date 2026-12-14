@@ -2,6 +2,7 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/geometry/triangle_coordinates.hpp"
 
 #include <algorithm>
 #include <array>
@@ -430,16 +431,10 @@ namespace bolt {
 
     namespace {
 
-        // The ramp of a PARALLEL pencil, the edge ONE object found the same from both sides. A lattice
-        // cell is lit for the point when what its line first meets is not nearer than the point (within
-        // a rounding tolerance), shadow when nearer (a blocker). The edge is the boundary between a lit
-        // cell and a shadowed cell, half way between their centres; the point's position in the lattice
-        // (fi, fj, the cell centres at the integers) gives the signed distance t to the nearest such
-        // boundary (positive on the lit side), and the blocker is the SHADOWED cell's meeting (it is
-        // what casts the edge), used by both sides for the span (depth - blocker) x width. The share
-        // is clamp(1/2 + t / span, 0, 1) on both sides, antisymmetric about the edge, so across an edge
-        // the mean share equals the hard visibility's. `nearest` (the distance transform of the cells
-        // whose first meeting differs, in cells) only bounds where to look.
+        // Linearized parallel pencil: a square footprint at the nearest shadow edge's
+        // blocker depth. Find the nearest edge in the square's maximum norm, then
+        // integrate all lit cells under the footprint, not just that edge's half-plane.
+        // This remains a single-depth approximation when several blockers overlap.
         Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth, Real cell_size,
                           Real width, Real nearest, bool point_lit, int w, int h, Vec3 xw, Vec3 normal) {
             const PencilView& pv = map.pencil.views[vw];
@@ -457,12 +452,16 @@ namespace bolt {
                 return dot(xw - start, normal) / across_normal;
             };
             const Real tol = numerics().edge_depth_tolerance * std::max<Real>(1.0, std::abs(depth));
-            const Real reach = 0.5 * depth * width;
-            if ((nearest - 1.5) * cell_size >= reach) {
+            if (!(cell_size > 0 && depth > 0 && width > 0)) {
+                return -1.0;
+            }
+            const Real reach = Real(0.5) * depth * width;
+            // The edge field stores Euclidean distances; include the corners.
+            if ((nearest - 1.5) * cell_size >= std::sqrt(Real(2)) * reach) {
                 return -1.0;
             }
             const int i = static_cast<int>(std::floor(fi + 0.5)), j = static_cast<int>(std::floor(fj + 0.5));
-            const int limit = static_cast<int>(std::ceil(reach / cell_size)) + 2;
+            const int limit = static_cast<int>(std::min(Real(std::max(w, h)), std::ceil(reach / cell_size) + 2));
             // The point's own cell must hold the state the point has (an unsure cell resolved by a
             // line against the map's meeting is not one continuous surface with its neighbours).
             if (i < 0 || i >= w || j < 0 || j >= h ||
@@ -471,7 +470,6 @@ namespace bolt {
             }
             const auto lit_for = [&](int x, int y) { return map.at(vw, x, y).distance >= plane_depth(x, y) - tol; };
             Real best = std::numeric_limits<Real>::infinity(), best_blocker = 0.0;
-            bool best_lit_side = true;
             for (int r = 0; r <= limit; ++r) {
                 if (static_cast<Real>(r) - 1.5 > best) {
                     break;
@@ -509,13 +507,11 @@ namespace bolt {
                                 d1 = std::abs(fj - by);
                                 d2 = std::max<Real>(0.0, std::abs(fi - bx) - 0.5);
                             }
-                            const Real dist = std::sqrt(d1 * d1 + d2 * d2);
+                            const Real dist = std::max(d1, d2);
                             if (dist < best) {
                                 best = dist;
                                 const int sx = here ? nx : x, sy = here ? ny : y;
                                 best_blocker = plane_depth(sx, sy) - map.at(vw, sx, sy).distance;
-                                // Which side of this boundary the point is on: the side of its own cell.
-                                best_lit_side = point_lit;
                             }
                         }
                     }
@@ -524,12 +520,35 @@ namespace bolt {
             if (!std::isfinite(best)) {
                 return -1.0;
             }
-            const Real span = best_blocker * width;
-            const Real away = best * cell_size;
-            if (!(span > 0.0) || away >= 0.5 * span) {
+            const Real half = (Real(0.5) * best_blocker * width) / cell_size;
+            // Outside the recorded footprint the map has no visibility samples.
+            // Return the original point answer rather than renormalize a partial box.
+            if (!(best < half && fi - half >= -0.5 && fj - half >= -0.5 &&
+                  fi + half <= w - 0.5 && fj + half <= h - 0.5)) {
                 return -1.0;
             }
-            return std::clamp<Real>(0.5 + (best_lit_side ? away : -away) / span, 0.0, 1.0);
+            const auto overlap = [half](Real delta) {
+                return std::max(Real(0), std::min(half, delta + Real(0.5)) - std::max(-half, delta - Real(0.5)));
+            };
+            const int x0 = std::max(0, static_cast<int>(std::floor(fi - half + 0.5)));
+            const int x1 = std::min(w, static_cast<int>(std::ceil(fi + half + 0.5)));
+            const int y0 = std::max(0, static_cast<int>(std::floor(fj - half + 0.5)));
+            const int y1 = std::min(h, static_cast<int>(std::ceil(fj + half + 0.5)));
+            Real lit = 0, area = 0;
+            for (int y = y0; y < y1; ++y) {
+                const Real dy = overlap(y - fj);
+                Real row = 0, extent = 0;
+                for (int x = x0; x < x1; ++x) {
+                    const Real dx = overlap(x - fi);
+                    extent += dx;
+                    if (lit_for(x, y)) {
+                        row += dx;
+                    }
+                }
+                lit += row * dy;
+                area += extent * dy;
+            }
+            return area > 0 ? lit / area : Real(-1);
         }
 
     }  // namespace
@@ -537,8 +556,8 @@ namespace bolt {
     // The share of the pencil's directions that see the point (1 lit, 0 shadow): the pencil's node
     // stands for a width of directions, and turning the direction by delta moves a shadow's edge on
     // the receiver by d_b delta (d_b the blocker's distance from the point), so a point at the signed
-    // distance t from the edge (across it, lit side positive, in the lattice plane where the map
-    // cells are) sees the share clamp(1/2 + t / (d_b width), 0, 1) of the node. The edge and the
+    // distance t from one axis-aligned edge sees clamp(1/2 + t / (d_b width), 0, 1) of the node.
+    // For a parallel pencil, multiple edges instead divide the same footprint. The edge and the
     // blocker's depth are the map's: the nearest cell whose first meeting changes (the field of the
     // constructor), and its depth. Where no change is within the ramp, or the nearest change is not a
     // blocker of this point, the map's own answer.
@@ -704,12 +723,11 @@ namespace bolt {
                    w2 = E.placement.to_world(lt.p[2]);
         // The point's barycentric coordinates in the triangle, and the patch they fall in.
         const Vec3 e1 = w1 - w0, e2 = w2 - w0, d = xw - w0;
-        const Real d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2), dd1 = dot(d, e1), dd2 = dot(d, e2);
-        const Real det = d11 * d22 - d12 * d12;
-        if (!(std::abs(det) > 0.0)) {
+        const auto coords = triangle_coordinates(e1, e2, d);
+        if (!coords || coords->x < 0 || coords->y < 0 || coords->x + coords->y > 1) {
             return PatchState::MIXED;
         }
-        const Real b1 = (d22 * dd1 - d12 * dd2) / det, b2 = (d11 * dd2 - d12 * dd1) / det;
+        const Real b1 = coords->x, b2 = coords->y;
         const int n = patch_split_;
         const Real u = b1 * n, v = b2 * n;
         const int i = std::clamp(static_cast<int>(std::floor(u)), 0, n - 1);
@@ -868,13 +886,13 @@ namespace bolt {
             if (f.partner[at] >= 0) {
                 const Real nearest =
                     std::sqrt(static_cast<Real>(f.dx[at]) * f.dx[at] + static_cast<Real>(f.dy[at]) * f.dy[at]);
-                // The ramp's reach in cells: PARALLEL half of the blocker's gap x width (at most the
-                // point's depth x width), a point's cube half of the spacing's angle at the nearest
+                // The ramp's reach in cells: PARALLEL half the diagonal of the model square,
+                // a point's cube half of the spacing's angle at the nearest
                 // blocker seen in the change.
                 Real reach;
                 const Real cell_size = pv.step_a() * length(pv.ax);
                 if (parallel) {
-                    reach = 0.5 * depth_max * sp.width / cell_size;
+                    reach = std::sqrt(Real(2)) * Real(0.5) * depth_max * sp.width / cell_size;
                 } else {
                     const int sx = std::clamp(ii + f.dx[at], 0, f.width - 1),
                               sy = std::clamp(jj + f.dy[at], 0, f.height - 1);

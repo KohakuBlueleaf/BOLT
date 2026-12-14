@@ -57,6 +57,7 @@ static int run(int argc, char** argv) {
     const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3};
     write_picture(base, r.width, r.height, r.mean);
     write_npy(base + "_error.npy", r.error, shape);
+    write_npy(base + "_pixel_error.npy", r.pixel_error, {shape[0], shape[1]});
     std::printf("reference %s %dx%d %d spp: mean pixel %.6f +- %.6f; %.1f s -> %s.npy\n", scene.name.c_str(), r.width,
                 r.height, samples, mean / N, std::sqrt(var) / static_cast<Real>(r.pixel_error.size()), secs,
                 base.c_str());

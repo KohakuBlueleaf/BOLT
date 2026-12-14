@@ -1,4 +1,5 @@
 #include "bolt/backend/read/reader.hpp"
+#include "bolt/geometry/triangle_coordinates.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -1833,13 +1834,11 @@ namespace bolt {
                 bool inside = false;
                 for (const std::array<Vec3, 3>& t : patch.triangles) {
                     const Vec3 e1 = t[1] - t[0], e2 = t[2] - t[0], e3 = point - t[0];
-                    const Real d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2);
-                    const Real d31 = dot(e3, e1), d32 = dot(e3, e2);
-                    const Real det = d11 * d22 - d12 * d12;
-                    if (!(det > 0.0)) {
+                    const auto coords = triangle_coordinates(e1, e2, e3);
+                    if (!coords) {
                         continue;
                     }
-                    const Real b1 = (d22 * d31 - d12 * d32) / det, b2 = (d11 * d32 - d12 * d31) / det;
+                    const Real b1 = coords->x, b2 = coords->y;
                     const Real eps = static_cast<Real>(1e-9);
                     if (b1 >= -eps && b2 >= -eps && b1 + b2 <= 1.0 + eps) {
                         inside = true;

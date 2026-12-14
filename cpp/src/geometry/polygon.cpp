@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "bolt/core/numerics.hpp"
 
@@ -292,6 +293,10 @@ namespace bolt {
     ConvexSet canonical(const ConvexSet& s, Real drop_below) {
         ConvexSet out;
         for (const Polygon& raw : s) {
+            const Real original = area(raw);
+            if (!(original > 0) || original < drop_below) {
+                continue;
+            }
             Polygon p = counter_clockwise(tidy(raw));
             // Vertices closer than 1e-12 of the polygon's extent merged: an edge that short
             // has no direction but rounding, which scales with the coordinates (up to 1 in
@@ -330,8 +335,21 @@ namespace bolt {
                     }
                 }
             }
-            if (p.size() < 3 || !(area(p) >= drop_below) || signed_area(p) <= 0.0) {
-                continue;
+            // A thin trapezoid can lose one end yet still have positive
+            // area. Never spend more than the component discard budget on
+            // simplification. Otherwise keep all distinct original vertices.
+            const Real retained = signed_area(p);
+            if (!(retained > 0) || retained < drop_below || std::abs(retained - original) > drop_below) {
+                p.clear();
+                const auto same = [](Vec2 a, Vec2 b) { return a.x == b.x && a.y == b.y; };
+                std::unique_copy(raw.begin(), raw.end(), std::back_inserter(p), same);
+                if (p.size() > 1 && same(p.front(), p.back())) {
+                    p.pop_back();
+                }
+                p = counter_clockwise(std::move(p));
+                if (!(signed_area(p) > 0)) {
+                    continue;
+                }
             }
             size_t first = 0;
             for (size_t i = 1; i < p.size(); ++i) {

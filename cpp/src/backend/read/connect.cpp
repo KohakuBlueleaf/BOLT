@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <bit>
+#include <array>
 
 #include "bolt/backend/carry/transmittance.hpp"
 
@@ -43,16 +45,37 @@ namespace bolt {
         }
         const Toward to{true, event.placement.to_local(target)};
         Colour sum{};
-        // Each public slot includes its own share and has its own leaving segment.
+        // Adjacent slots often leave by the same segment. Only reuse its
+        // transmission inside this event, target and key. Keep the slot sum
+        // in its original order and count only actual visibility tests.
+        const auto same = [](Real x, Real y) {
+            using Bits = std::array<unsigned char, sizeof(Real)>;
+            return std::bit_cast<Bits>(x) == std::bit_cast<Bits>(y);
+        };
+        const auto equal = [&](const LineSegment& x, const LineSegment& y) {
+            return x.face == y.face && same(x.length, y.length) && same(x.origin.x, y.origin.x) &&
+                   same(x.origin.y, y.origin.y) && same(x.origin.z, y.origin.z) &&
+                   same(x.direction.x, y.direction.x) && same(x.direction.y, y.direction.y) &&
+                   same(x.direction.z, y.direction.z) && same(x.st.x, y.st.x) && same(x.st.y, y.st.y);
+        };
+        bool have = false;
+        LineSegment last{};
+        Colour T{};
         for (int i = 0; i < a.lines; ++i) {
             const auto kv = event.rays.line_kernel(a.handle, i, to);
             if (!kv || !(largest(kv->value) > 0.0)) {
                 continue;
             }
-            ++stats->connections;
-            const Colour T = segment_transmittance(carrier_, e, kv->leaving, target, s, key);
+            if (!have || !equal(last, kv->leaving)) {
+                last = kv->leaving;
+                have = true;
+                ++stats->connections;
+                T = segment_transmittance(carrier_, e, last, target, s, key);
+                if (!(largest(T) > 0.0)) {
+                    ++stats->blocked;
+                }
+            }
             if (!(largest(T) > 0.0)) {
-                ++stats->blocked;
                 continue;
             }
             sum = sum + (Real(1) / t.density) * (kv->value * T * t.radiance);

@@ -297,14 +297,14 @@ namespace bolt::interface_build {
                                             res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                             continue;
                                         }
-                                        // Its polygons in the canonical form; a polygon under 1e-12
-                                        // of the piece left out keeps its area in the piece's area.
+                                        // Weigh exactly the surviving support, not the pre-cleanup polygons.
                                         ConvexSet poly = canonical(part, numerics().piece_polygon_sliver * a);
                                         if (poly.empty()) {
                                             res.dropped.push_back({c, f, pid, iu, iv, a * face_scale(pc)});
                                             continue;
                                         }
-                                        found.push_back({c, f, pid, iu, iv, std::move(poly), a * face_scale(pc)});
+                                        const Real retained = area(poly) * face_scale(pc);
+                                        found.push_back({c, f, pid, iu, iv, std::move(poly), retained});
                                     }
                                 }
                                 std::sort(found.begin(), found.end(),

@@ -342,8 +342,14 @@ static int program_main(int argc, char** argv) {
         }
     }
     const std::vector<Real> ref = read_npy_f8(keys["ref"] + ".npy");
-    const std::vector<Real> ref_error = read_npy_f8(keys["ref"] + "_error.npy");
-    if (ref.size() != 3 * pixels || ref_error.size() != 3 * pixels) {
+    // RGB from one path is correlated. Use the SE measured on each path's
+    // channel mean. For legacy files only a bound is available: the triangle
+    // inequality on centred errors gives SE(mean) <= mean(SE).
+    const std::string path = keys["ref"] + "_pixel_error.npy";
+    const bool have_pixel_se = std::ifstream(path).good();
+    const auto ref_error = read_npy_f8(have_pixel_se ? path : keys["ref"] + "_error.npy");
+    std::printf("reference pixel SE: %s\n", have_pixel_se ? "measured" : "upper bound (legacy RGB; z conservative)");
+    if (ref.size() != 3 * pixels || ref_error.size() != (have_pixel_se ? pixels : 3 * pixels)) {
         std::fprintf(stderr, "the reference has another size\n");
         return 2;
     }
@@ -359,9 +365,8 @@ static int program_main(int argc, char** argv) {
             const Accum mean = m[p] / R;
             const Accum v = std::max(0.0, (m2[p] - R * mean * mean) / std::max(1, R - 1));
             const Accum r = pixel_mean(ref, p);
-            const Accum sr2 = (ref_error[3 * p] * ref_error[3 * p] + ref_error[3 * p + 1] * ref_error[3 * p + 1] +
-                               ref_error[3 * p + 2] * ref_error[3 * p + 2]) /
-                              9.0;
+            const Accum sr = have_pixel_se ? ref_error[p] : pixel_mean(ref_error, p);
+            const Accum sr2 = sr * sr;
             const Accum d = mean - r;
             Accum b = bias[p] / R, var_diff = v / R + sr2;
             const Accum s0 = std::sqrt(v / R + sr2);
@@ -419,7 +424,8 @@ static int program_main(int argc, char** argv) {
         std::ostringstream t;
         char line[400];
         t << "configuration " << label << ": R = " << R << " runs, " << width << " x " << height << " pixels, "
-          << static_cast<long>(dof) << " degrees of freedom; the reference's standard error is in every z\n";
+          << static_cast<long>(dof) << " degrees of freedom; reference SE in z: "
+          << (have_pixel_se ? "measured" : "upper bound from RGB") << '\n';
         std::snprintf(line, sizeof line, "%-34s %10s %10s %10s | %10s %10s %10s\n", "share of pixels with |z| below",
                       "1", "2", "3", "t(1)", "t(2)", "t(3)");
         t << line;
@@ -441,9 +447,10 @@ static int program_main(int argc, char** argv) {
                       f_all.slope, f_all.correlation, f_est.slope, f_est.correlation);
         t << line;
         std::snprintf(line, sizeof line,
-                      "mean squared bias: measured %.4e (mean of (m - r)^2 %.4e less the mean variance of m - r %.4e), "
-                      "predicted %.4e (mean of bias^2); pixels with an estimate: measured %.4e, predicted %.4e\n",
-                      measured, mean_sq_diff / n, mean_var / n, predicted, measured_est, predicted_est);
+                      "mean squared bias: %s %.4e (mean of (m - r)^2 %.4e less variance term %.4e), "
+                      "predicted %.4e (mean of bias^2); pixels with an estimate: %s %.4e, predicted %.4e\n",
+                      have_pixel_se ? "measured" : "lower estimate", measured, mean_sq_diff / n, mean_var / n,
+                      predicted, have_pixel_se ? "measured" : "lower estimate", measured_est, predicted_est);
         t << line;
         std::snprintf(line, sizeof line, "mean of m - r %+.4e, mean of the predicted bias %+.4e\n", mean_diff / n,
                       mean_bias / n);
@@ -451,11 +458,12 @@ static int program_main(int argc, char** argv) {
         std::printf("%s", t.str().c_str());
         std::ofstream(out + suffix + "_stats.txt") << t.str();
         std::printf("STATS %s R=%d dof=%d inside1=%.4f(t %.4f) inside2=%.4f(t %.4f) inside3=%.4f(t %.4f) "
-                    "z0_inside1=%.4f z0_inside2=%.4f z0_inside3=%.4f slope=%.3f corr=%.3f msb_measured=%.4e "
+                    "z0_inside1=%.4f z0_inside2=%.4f z0_inside3=%.4f slope=%.3f corr=%.3f %s=%.4e "
                     "msb_predicted=%.4e noest_pixels=%ld\n",
                     label.c_str(), R, static_cast<int>(dof), all_z.share(1), student_inside(dof, 1.0), all_z.share(2),
                     student_inside(dof, 2.0), all_z.share(3), student_inside(dof, 3.0), all_z0.share(1),
-                    all_z0.share(2), all_z0.share(3), f_all.slope, f_all.correlation, measured, predicted, no_z.n);
+                    all_z0.share(2), all_z0.share(3), f_all.slope, f_all.correlation,
+                    have_pixel_se ? "msb_measured" : "msb_lower_estimate", measured, predicted, no_z.n);
     };
     if (refine) {
         analyse("_f2", tag + " refinement f=2", 2.0);

@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "bolt/frontend/triangles/guard.hpp"
+#include "bolt/frontend/common/triangle_barycentric.hpp"
 #include "bolt/scene/material_rules.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
@@ -77,12 +78,8 @@ namespace bolt {
         // The barycentric weights of the point p of the plane of triangle t (the corners'
         // order).
         Vec3 barycentric(const std::array<Vec3, 3>& t, Vec3 p) {
-            const Vec3 v0 = t[1] - t[0], v1 = t[2] - t[0], v2 = p - t[0];
-            const Real d00 = dot(v0, v0), d01 = dot(v0, v1), d11 = dot(v1, v1);
-            const Real d20 = dot(v2, v0), d21 = dot(v2, v1);
-            const Real den = d00 * d11 - d01 * d01;
-            const Real v = (d11 * d20 - d01 * d21) / den;
-            const Real w = (d00 * d21 - d01 * d20) / den;
+            const Vec2 b = triangle_barycentric(t, p);
+            const Real v = b.x, w = b.y;
             return {Real(1.0 - v - w), v, w};
         }
 

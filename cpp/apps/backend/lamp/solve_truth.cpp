@@ -730,6 +730,8 @@ static int run(int argc, char** argv) {
         // The formula kind's own ledger (the cost table's builder row has its lines, segments and
         // the counts the part says; the ledger adds the tables' sizes and the measure's gap).
         const FormulaLedger fl = formula_ledger();
+        std::printf("formula after-solve arrivals: %ld callbacks, %.6f s summed, %.6f s longest (included in stages)\n",
+                    fl.arrival_callbacks, fl.arrival_seconds, fl.arrival_worst_seconds);
         std::printf("formula cells: %ld cells, %ld private unknowns (patch sides, %ld fragments); regular lines %ld "
                     "(crossings of the content %ld; segments %ld; ends no state holds %ld; draws 0); tables' non-zeros "
                     "S_x %ld S_z %ld E_x %ld E_z %ld; stored values %ld; the quadrature's measure differs from the "
