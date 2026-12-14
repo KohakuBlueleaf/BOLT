@@ -168,6 +168,27 @@
   }
  },
  {
+  "block": "read_pt",
+  "label": {
+   "en": "The read beside path tracing",
+   "zh": "讀出與 path tracing 並排"
+  },
+  "alt": {
+   "en": "The read beside path tracing: the angular read, path tracing at 1 and at 4 samples a pixel, and the reference, the same crop at native pixels in five scenes; the costs are close.",
+   "zh": "讀出與 path tracing 並排:角域讀出、每像素 1 與 4 個樣本的 path tracing 與參考,五個場景裡同一個區域、原始像素;成本相近。"
+  },
+  "files": {
+   "en": {
+    "light": "cards/teaser-block-read_pt-light.png",
+    "dark": "cards/teaser-block-read_pt-dark.png"
+   },
+   "zh": {
+    "light": "cards/teaser-block-read_pt-zh-light.png",
+    "dark": "cards/teaser-block-read_pt-zh-dark.png"
+   }
+  }
+ },
+ {
   "block": "meas_knobs",
   "label": {
    "en": "Measured: the read's settings",

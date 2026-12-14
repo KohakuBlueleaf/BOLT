@@ -193,7 +193,7 @@ chooses the integration points first: at a camera event it takes a lattice of di
 directions, each pixel's lattice shifted so that no direction is shared by two pixels and no outline is left in the
 picture) and asks each one's response. This is the program's default. The **finite angular domain** divides the same
 integral by visible support first and computes each piece's share; it is an optional read of the program
-(`gather=angular push=2 g=4 leaves=1024`), experimental, and its effect on special geometry is under review. The two stand equally in the derivation, and their maturity is stated apart: the rank gather is the default,
+(`gather=angular push=2 g=4 leaves=1024`), experimental, and its effect on special geometry rests on the scenes rendered so far. The two stand equally in the derivation, and their maturity is stated apart: the rank gather is the default,
 the angular domain is optional. The read is the youngest part of the implementation; its research continues apart
 from the first version. [`docs/formulation.md`](docs/formulation.md) sections 5 and 9, [`docs/implementation.md`](docs/implementation.md) section 7.
 

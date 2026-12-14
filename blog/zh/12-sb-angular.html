@@ -4,7 +4,7 @@
 <p>質量為零的塊貢獻零,不作除法。這一步只是分割積分,沒有近似。rank gather 用落在各塊裡的點連同權重估計各塊的貢獻;若能直接求出 \(m'_i\),就可以把預算集中在 \(B\) 在塊內怎麼變化。</p>
 <p id="r-def-angular-vector-area"><b>每一塊的份額。</b>在不透明 Lambert 的前提下(接收點被它的 cell 證明為不透明的漫射點,幾何與法則的法線相同),\(m'_i=\rho_h m_i\)。把每個可見的凸多邊形裁到正半球,沿接收點 \(x\) 投影到單位球上。由向量面積的公式 \(\int_\Omega\omega\,d\omega=\tfrac12\oint\omega\times d\omega\),每條大圓的短弧,單位法向量是 \((a\times b)/|a\times b|\),弧長是 \(\operatorname{atan2}(|a\times b|,a\cdot b)\),其中 \(a,b\) 是由 \(x\) 指向相鄰兩個頂點的向量。所以一個定向一致、沒有洞的可見片的份額是</p>
 \[ m=\frac1{2\pi}\Bigl|\sum_{\text{邊}}\frac{n\cdot(a\times b)}{|a\times b|}\,\operatorname{atan2}\bigl(|a\times b|,\,a\cdot b\bigr)\Bigr| \]
-<p>(\(n\) 是接收點的法線;整個半球的 \(m\) 是 1)。方向重合的零長邊貢獻零;退化的、或無法可靠地裁切的情形不能套這個式子。遮擋物要扣<b>聯集</b>,不能把重疊的部分扣兩次。這個公式精確地算出這些片的幾何份額,並不使片內的照明變成常數(<a class="figref" href="#r-fig-ashare"></a>)。</p>
+<p>(\(n\) 是接收點的法線;整個半球的 \(m\) 是 1)。方向重合的零長邊貢獻零;退化的、或無法可靠地裁切的情形不能套這個式子。遮擋物要扣<b>聯集</b>,不能把重疊的部分扣兩次。這個公式精確地算出這些片的幾何份額,片內的照明仍是變化的(<a class="figref" href="#r-fig-ashare"></a>)。</p>
 
 <figure id="r-fig-ashare" data-fig="read-angular-share">
 <figcaption>一個漫射點的半球與它的可見支撐。每個支撐裁到正半球、投影到以 \(x\) 為中心的單位球,份額 \(m_i\) 是它的投影立體角;\(J=\rho\sum_im_iB_i\)。玩具數值。概念圖。</figcaption>

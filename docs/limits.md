@@ -99,7 +99,7 @@ maturity is stated apart.
 - **The finite angular domain: optional, experimental** (`gather=angular push=2 g=4 leaves=1024`, with `certify=1`). It
   divides the same integral by visible support. Its quadrature is finite only where the support is certified opaque diffuse
   (`DIFFUSE_SUPPORT`); where it is not, the whole general integral is taken. Its effect
-  on special geometry is under review and it is not the default (`implementation.md` 7.1.1). It runs on `small_lamp` at 160 x 90.
+  on special geometry rests on the scenes rendered so far; the rank gather is the default (`implementation.md` 7.1.1). It runs on `small_lamp` at 160 x 90.
 - **What the rank gather leaves.** Grain, pixel by pixel, with no low-frequency pattern under it. `g=16` lowers the block error of `blog_mirror` at 480 x 270 from 1.7 % to 1.2 % at 894 line segments a pixel against 236, 3.8 times the read's segments; only that scene was tried at `g=16` for this page.
 - **The earlier gather** (`gather=raster reps=4`, one fixed lattice of directions for the frame) is kept for comparison.
   On the same build the mean is the same and the block error is higher than the default's in each of the three scenes compared at 480 x 270 (`enclosure` 1.7 % against 0.3 %, `blog_bleed` 2.9 % against 1.9 %, `blog_mirror` 3.9 % against 1.7 %). It shows the outline of its directions: in `enclosure`, shapes of light and dark in the box and over the wall behind it (seen in the run of this page); and, from a record, slanted polygons across the walls of `workshop` and arcs on the back wall of `blog_bleed`.

@@ -6,6 +6,6 @@
 <figcaption>渲染的脈絡分成四個階段:特化(一種現象一個技巧)、通用化(Whitted 的 ray tracing、radiosity、rendering equation 與 path tracing)、性能驅動的再特化(即時渲染的各種專門化做法,第 <a class="ref" href="#s-3"></a> 節)、統一表達下的有界特化(BOLT,第 <a class="ref" href="#s-8"></a> 節以後);每一欄下方寫它統一了或得到了什麼、留下什麼,左下的圖例把 path tracing 那張圖裡的一條路徑切成 BOLT 分配的三段(光源端、中間段、相機端),這是每個事件都在兩端時的樣子;一般的事件兩份都有(第 <a class="ref" href="#s-11"></a> 節)。</figcaption>
 </figure>
 
-<p>Kajiya 的 rendering equation<cite data-key="kajiya1986"></cite>把這些放進同一條方程,並指出 path tracing 是它一般的數值估計:不再分辨「這是哪一種現象」,沿路徑取樣就是同一個估計式。之後的 bidirectional path tracing<cite data-key="lafortune1993"></cite>、photon mapping<cite data-key="jensen1996"></cite>與 multiple importance sampling<cite data-key="veach1997"></cite>,都在同一條方程之內改進路徑如何建構與組合。統一帶來四個價值:正確性有單一的定義,畫面是一條方程的解,不是各個做法的近似加總;沒有為每種現象維護的特例;研究與優化累積在同一個對象上;它是 reference,其他方法的誤差以它為準。電影製作已大致以 path tracing 為標準<cite data-key="christensen2016,burley2018"></cite>。Path tracing 因此是這條線上最簡單的正確做法,也是本文所有比較的 reference。</p>
+<p>Kajiya 的 rendering equation<cite data-key="kajiya1986"></cite>把這些放進同一條方程,並指出 path tracing 是它一般的數值估計:不再分辨「這是哪一種現象」,沿路徑取樣就是同一個估計式。之後的 bidirectional path tracing<cite data-key="lafortune1993"></cite>、photon mapping<cite data-key="jensen1996"></cite>與 multiple importance sampling<cite data-key="veach1997"></cite>,都在同一條方程之內改進路徑如何建構與組合。統一帶來四個價值:正確性有單一的定義,畫面是同一條方程的解;沒有為每種現象維護的特例;研究與優化累積在同一個對象上;它是 reference,其他方法的誤差以它為準。電影製作已大致以 path tracing 為標準<cite data-key="christensen2016,burley2018"></cite>。Path tracing 因此是這條線上最簡單的正確做法,也是本文所有比較的 reference。</p>
 
 <p>這條路線有一個前提:每個樣本的成本付得起。離線渲染接受了這個前提;即時渲染一幀只有幾毫秒,前提不再成立,下一節看接著發生什麼。</p>
