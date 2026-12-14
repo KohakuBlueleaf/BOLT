@@ -1,6 +1,64 @@
-__pycache__/
-*.pyc
+# Build trees. The documented build is cmake -S cpp -B cpp/out/build; any folder named out/
+# (cpp/out, build/out for the blog, studies/*/out) holds generated files only.
 out/
+/build-*/
+cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+.cache/
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# What the programs write when out=DIR points elsewhere: pictures, arrays and their numerics.
+*.npy
+*.npz
+*.ppm
+*.pfm
+*.exr
+*.numerics
+
+# Measurement records stay on disk; the README tables are the committed side.
 records/
+*.tsv
+*.csv
+*.log
+
+# Caches of the builders and tools.
 cache/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Python environments.
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Profilers and debuggers.
+perf.data
+perf.data.old
+gmon.out
+callgrind.out.*
+*.prof
+core.[0-9]*
+
+# Editors and systems.
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local, never published.
 .internal/
+.env
+.claude/
