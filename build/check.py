@@ -28,7 +28,7 @@ def check(page, math=True):
         if o != c:
             problems.append(f"<{g}> opened {o} times, closed {c} times")
     # an absolute path in the text of the page (the script and the style are not text, but a path there would be as wrong)
-    for m in re.finditer(r"(/home/|/tmp/|/Users/|/mnt/|file://|[A-Za-z]:\\\\)", t):
+    for m in re.finditer(r"((?<![\w./:<=-])/(?:[A-Za-z0-9_.-]+/){2,}[A-Za-z0-9_.-]|file://|[A-Za-z]:\\\\)", t):
         problems.append(f"absolute path in the page: ...{t[max(0, m.start() - 30):m.end() + 40]!r}")
         break
     for src in sorted(set(re.findall(r'\bsrc="([^"]+)"', t))):
