@@ -989,7 +989,7 @@ events, `N` the least number with `rho_max^N <= 1e-9` for the scene's largest al
 BUILDER's walk is cut by its weight at `builder_cut_weight` = 1e-4 (a quality knob, as the line
 count is): a line whose largest channel is at most that of the weight it started with is cut and
 its weight booked as `cut` in the cell's ledger, so at most 1e-4 of an in-entry's light is taken
-by a chain, far inside the noise of the 18 lines a column is made of (the arithmetic of 5.2); a
+by a chain, far inside the noise of a column built with 18 lines (`ld=3`) (the arithmetic of 5.2); a
 walk to 1e-9 costs `log(1e-9) / log(1e-4)`, 2.25 times the events of a chain, and as many again in
 the number of chains a tree of glass events makes.
 An event that leaves several lines (a smooth dielectric's two ray lines beside the line of the
@@ -1054,7 +1054,7 @@ A beam is the lines of ONE IN-FACE of the cell that leave by the out-entry after
 (lines that came in by another face are another beam: their light is another light; the share table is
 by cell, out-entry and in-face, the last slot being lines that started inside: the lamp end's and the
 stages' key is the face the line entered the cell by). A beam has few lines in one entry (9 to 27 at
-the default 18 lines a column), so `u2` takes the form its lines can carry (`beam_stat`): POSITION, the
+18 lines a column with `ld=3`), so `u2` takes the form its lines can carry (`beam_stat`): POSITION, the
 beam's lines in all the entries of the piece pooled over the direction squares, by the cells of a
 grid of the piece as fine as the pooled lines carry (a `q x q` grid by the quantiles of the piece's
 measure, `q` the largest integer for which a cell expects at least 5 lines, the chi-square's own
@@ -1068,11 +1068,11 @@ table of the entry's sub-cells (rows) by what the receiver does with the light t
 them (columns), `sum (N_sk - R_s C_k / T)^2 / (R_s C_k)`, not clipped:
 - for a cell, its builder's own lines of that in-entry (no new line): the column is the outcome
   class of the line (the face it leaves by after a field-law event, a pass or ray line, no exit),
-  the row the cell of the piece's grid (as fine as the 288 pooled lines carry, 5 lines a cell, each
+  the row the cell of the piece's grid (in the `ld=3` example, as fine as the 288 pooled lines carry, 5 lines a cell, each
   cell cut by the entry's four direction quarters: `q = 3` at K = 4) and the direction quarter the
   line started in, and the expectation under no dependence, `(R - 1)(C - 1) /
   (T - 1)` of `phi^2` (the permutation mean of the chi-square), is taken off. One entry's lines are
-  too few to carry it (18 lines against 16 rows), so it is POOLED over the direction squares of the
+  too few to carry it (even `ld=3` gives only 18 lines against 16 rows), so it is POOLED over the direction squares of the
   entry's piece (the entries of a piece hold one value); the noise left, `sqrt(2 (R - 1) (C - 1)) / T`
   (`BuiltFieldPart::in_spread_noise`), is printed by the ruler;
 - PLUS WHAT IT HANDS ON: a receiver that is a bare surface lying in its face has one outcome class
@@ -1171,11 +1171,11 @@ on (`BuiltFieldPart::exits`: the out-entry, the face point, the direction, the w
 field-law line was taken, the start weight for the cut, the key): the entry relation continues
 their ray parts and never walks the entry's cell again (one walk).
 
-**The builder's default counts** (`l_p`, `l_d`) are a QUALITY KNOB; the default is `l_p 1, l_d 3`. A piece
+**The builder's default counts** (`l_p`, `l_d`) are a QUALITY KNOB; the default is `l_p 1, l_d 1`. A piece
 that is a grid cell has two triangles, each `k x k` positions with `k = round(0.707 l_p)`, so a column
-has `2 k^2 l_d^2` lines: 18 at the default (`l_p 3, l_d 6` is 288). The lines of an in-entry are a count of the entry, not of its polygons: any other piece has the count of a plain rectangle of its area, `2 max(1, round(l_p sqrt(A / (2 A_cell))))^2` strata of equal area cut along its fan triangles in their order, `l_d^2` lines each. The expected noise is arithmetic.
+has `2 k^2 l_d^2` lines: 2 at the default (18 with `ld=3`; `l_p 3, l_d 6` gives 288). The lines of an in-entry are a count of the entry, not of its polygons: any other piece has the count of a plain rectangle of its area, `2 max(1, round(l_p sqrt(A / (2 A_cell))))^2` strata of equal area cut along its fan triangles in their order, `l_d^2` lines each. The expected noise is arithmetic.
 A column's value made of `N` lines, each an independent draw in its own stratum, has a standard error
-of at most `sqrt(p (1 - p) / N)` on a share `p`: 0.24 at `p = 1/2` for `N = 18`, and it falls as
+of at most `sqrt(p (1 - p) / N)` on a share `p`: about 0.354 at `p = 1/2` for `N = 2` and 0.118 for `N = 18`, and it falls as
 `1/sqrt(N)`. A face's flux is a sum of `E` entries whose lines are independent, so its noise falls by
 a further `sqrt(E)`. A column's mean never exceeds 1 however few the lines: each line carries
 its stratum's share of the entry, so what the lines deposit and what they lose add up to the whole

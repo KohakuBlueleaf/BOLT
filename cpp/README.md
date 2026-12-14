@@ -335,7 +335,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `cam` | (empty) | ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical) |
 | `skyd` | `8` | the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines) |
 | `lp` | `1` | the builder's and the formula kind's regular lines a side |
-| `ld` | `3` | the builder's and the formula kind's directions a side |
+| `ld` | `1` | the builder's and the formula kind's directions a side |
 | `lu` | `4` | the formula kind's law's lattice |
 | `ep` | `4` | the kind's emitters are P x P cone pencils a piece (0: lines) |
 | `breport` | `0` | 1: each formula cell prints the measurement of its tables (row sums, furnace, pair gap, refused part) |

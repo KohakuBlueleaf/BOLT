@@ -16,18 +16,15 @@
 
 namespace bolt {
 
-    // The counts of a build: a QUALITY KNOB. The default l_p 1, l_d 3 is 18 lines an
-    // in-entry for a piece that is a grid cell (its two triangles one position each, 9
-    // sub-squares of the direction square each; docs/implementation.md 5.2 gives the
-    // noise as arithmetic). Every program that has a key for them takes this default.
-    // max_events has none.
+    // The default gives two lines per in-entry of a grid cell: one position on each
+    // triangle and one direction per square (docs/implementation.md 5.2).
     struct FieldBuildCounts {
         // Positions: l_p x l_p for a piece of average shape (a piece's triangles get
         // lattices in proportion to their share of the piece's area, never less than one
         // point).
         int l_p = 1;
         // Directions: l_d x l_d sub-squares of an entry's square.
-        int l_d = 3;
+        int l_d = 1;
         // A walk is cut (booked to `cut`) after this many events.
         int max_events = 0;
         // The run's key of the random numbers; the numbers are a function of this and

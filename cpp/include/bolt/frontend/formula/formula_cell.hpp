@@ -47,6 +47,7 @@
 
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "bolt/scene/types.hpp"
+#include "bolt/unified/build_field.hpp"
 #include "bolt/unified/unified_cell.hpp"
 
 namespace bolt {
@@ -55,8 +56,8 @@ namespace bolt {
     // average shape and l_d x l_d directions in each direction square (the builder's counts of
     // build_field.hpp, with the same meaning).
     struct FormulaCounts {
-        int l_p = 1;
-        int l_d = 3;
+        int l_p = FieldBuildCounts{}.l_p;
+        int l_d = FieldBuildCounts{}.l_d;
         // The law's numbers: a regular lattice l_u x l_u of them over which the density part of
         // a surface's response is drawn where the material's matrix is made and where a line that
         // meets a surface writes its row.
