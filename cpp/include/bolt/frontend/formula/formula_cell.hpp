@@ -171,6 +171,11 @@ namespace bolt {
         // The mass the rows of the kept candidates do not match (absolute, summed over the cells) and
         // the cells whose sweeps did not decrease the residual (the candidates of least loss stand).
         LedgerReal balance_unmatched = 0.0;
+        // The seconds of the cells' AFTER-solve `arrival` callback (the slopes of the patches, the correction's
+        // arrivals): the sum over the cells and the longest of one cell, and how many ran. The back end times a stage,
+        // not a cell's callback inside it: a callback that does not return looks like the solve that does not.
+        double arrival_seconds = 0.0, arrival_worst_seconds = 0.0;
+        long arrival_callbacks = 0;
         long balance_no_solution = 0;
         // The cells by the reason their balance's sweeps ended (formula_tau.hpp, `balance_stop`):
         // within rounding, settled (a sweep moved no factor by more than the solve's own stop: the

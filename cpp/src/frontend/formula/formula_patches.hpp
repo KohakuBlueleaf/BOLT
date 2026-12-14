@@ -84,6 +84,11 @@ namespace bolt {
             int surface = -1;
             Vec3 centroid{};
             Real radius = 0.0;
+            // A surface patch: the vertices of the CONVEX HULL, in the patch's plane, of its fragments' vertices (cell
+            // frame), the patch's frame and centroid being those above; the constraint 'not negative at a vertex' of
+            // the slope is linear in the vertex, so it binds only on these (tens, against thousands of vertices of a
+            // tessellated floor). Made once with the patch.
+            std::vector<Vec3> hull;
             Vec2 half{};
             std::vector<int> neighbours;
             // The support of the LIGHT rows (the patches a line's footprint is split among, written by

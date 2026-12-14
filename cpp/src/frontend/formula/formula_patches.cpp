@@ -56,6 +56,65 @@ namespace bolt {
                 }
             };
 
+
+            // The vertices of the convex hull of the points (Andrew's monotone chain on their coordinates in the
+            // patch's plane, `at`: the offsets from its centroid along t1 and t2), as the points themselves: exact for
+            // the coordinates given (a point inside the hull or on one of its edges is dropped; the points that
+            // coincide to the rounding of their coordinates, 4 eps of the largest, are one). A point or a segment gives
+            // its one or its two ends.
+            std::vector<Vec3> convex_hull(const std::vector<Vec3>& points, Vec3 centroid, const Frame& frame) {
+                struct Point {
+                    Real x, y;
+                    std::size_t index;
+                };
+                std::vector<Point> q;
+                Real extent = 0.0;
+                for (std::size_t k = 0; k < points.size(); ++k) {
+                    const Vec3 d = points[k] - centroid;
+                    q.push_back({dot(d, frame.t1), dot(d, frame.t2), k});
+                    extent = std::max({extent, std::abs(q.back().x), std::abs(q.back().y)});
+                }
+                std::sort(q.begin(), q.end(),
+                          [](const Point& a, const Point& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+                const Real same = 4.0 * std::numeric_limits<Real>::epsilon() * extent;
+                std::vector<Point> unique;
+                for (const Point& p : q) {
+                    if (unique.empty() || std::abs(p.x - unique.back().x) > same ||
+                        std::abs(p.y - unique.back().y) > same) {
+                        unique.push_back(p);
+                    }
+                }
+                std::vector<Vec3> out;
+                if (unique.size() <= 2) {
+                    for (const Point& p : unique) {
+                        out.push_back(points[p.index]);
+                    }
+                    return out;
+                }
+                const auto turn = [](const Point& o, const Point& a, const Point& b) {
+                    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+                };
+                std::vector<Point> chain(2 * unique.size());
+                std::size_t n = 0;
+                for (std::size_t k = 0; k < unique.size(); ++k) {  // the lower hull
+                    while (n >= 2 && !(turn(chain[n - 2], chain[n - 1], unique[k]) > 0.0)) {
+                        --n;
+                    }
+                    chain[n++] = unique[k];
+                }
+                for (std::size_t k = unique.size() - 1, lower = n + 1; k-- > 0;) {  // the upper hull
+                    while (n >= lower && !(turn(chain[n - 2], chain[n - 1], unique[k]) > 0.0)) {
+                        --n;
+                    }
+                    chain[n++] = unique[k];
+                }
+                --n;  // the first point is the last
+                for (std::size_t k = 0; k < n; ++k) {
+                    out.push_back(points[chain[k].index]);
+                }
+                return out;
+            }
+
         }  // namespace
 
         namespace {
@@ -113,6 +172,224 @@ namespace bolt {
                 return out;
             }
 
+            using Vec3a = std::array<Real, 3>;
+
+            // a . g <= c
+            struct HalfSpace3 {
+                Vec3a a;
+                Real c;
+            };
+
+            Real dot3(const Vec3a& x, const Vec3a& y) {
+                return x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+            }
+
+            // THE PROJECTION IN THE METRIC OF THE FIT, written at its count. The slope g (a vector of `dim` = 2 or 3
+            // components, in the span of the `rank` orthonormal directions u_i, the eigenvectors of A = sum d d^T of
+            // the stencil with eigenvalue lambda_i above the floor) nearest to g0 in the metric A, (g - g0)^T A (g -
+            // g0) = sum_i lambda_i (u_i . (g - g0))^2, among those with a . g <= c for every half-space of `all`; the
+            // set contains 0 (every c is not negative), so it is not empty, and the objective is strictly convex on the
+            // span: the minimiser is UNIQUE. It is the point of the intersection of the planes of its ACTIVE
+            // half-spaces nearest to g0 (the optimality conditions: A (g0 - g) = sum of mu_k a_k, mu_k >= 0 on the
+            // active ones), at most `rank` of them. The method is the CUTTING PLANES: the working set W starts empty;
+            // the minimiser over W is found by trying every subset of up to `rank` members of W (the point of the
+            // planes' intersection nearest to g0 in the metric: g0 - A+ B^T (B A+ B^T)^-1 (B g0 - c), A+ the
+            // pseudo-inverse on the span; the corner itself, B g = c, when the subset has `dim` members, so that no
+            // cancellation against g0 enters; the feasible candidate of least residual is the minimiser: it is a
+            // feasible point and the true minimiser is among the candidates); then the most violated half-space of the
+            // whole set (a scan of `all`, beyond the rounding of its evaluation: 4 eps times the magnitudes of its
+            // terms and `scale` the largest coordinate of the points the offsets are made of) joins W, and so on until
+            // none is violated. Termination: a half-space in W is satisfied by the minimiser over W, so each pass adds
+            // a half-space that is not in W: at most |all| passes, and the last minimiser, feasible for the whole set
+            // and optimal over a subset of it, is the minimiser of the whole. The count: a pass is one scan of |all|
+            // half-spaces and the subsets of W (|W|^rank); the passes are as many as half-spaces the search has to add
+            // (the active ones and a few more), never all pairs of half-spaces times a scan of all of them.
+            Vec3a project_slope(const Vec3a& g0, int dim, int rank, const Real lambda[3], const Vec3a u[3],
+                                const std::vector<HalfSpace3>& all, Real scale) {
+                const Real eps = std::numeric_limits<Real>::epsilon();
+                const auto tolerance = [&](const HalfSpace3& h, const Vec3a& g) {
+                    return 4.0 * eps *
+                           (std::abs(h.a[0] * g[0]) + std::abs(h.a[1] * g[1]) + std::abs(h.a[2] * g[2]) +
+                            std::abs(h.c) + scale * (std::abs(g[0]) + std::abs(g[1]) + std::abs(g[2])));
+                };
+                const auto violation = [&](const HalfSpace3& h, const Vec3a& g) {
+                    return dot3(h.a, g) - h.c - tolerance(h, g);
+                };
+                // A+ on the span
+                Real pinv[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+                for (int i = 0; i < rank; ++i) {
+                    for (std::size_t x = 0; x < 3; ++x) {
+                        for (std::size_t y = 0; y < 3; ++y) {
+                            pinv[x][y] += u[i][x] * u[i][y] / lambda[i];
+                        }
+                    }
+                }
+                const auto residual = [&](const Vec3a& g) {
+                    const Vec3a d = {g[0] - g0[0], g[1] - g0[1], g[2] - g0[2]};
+                    Real r = 0.0;
+                    for (int i = 0; i < rank; ++i) {
+                        const Real w = dot3(u[i], d);
+                        r += lambda[i] * w * w;
+                    }
+                    return r;
+                };
+                std::vector<int> working;
+                Vec3a g = g0;
+                for (std::size_t pass = 0; pass <= all.size(); ++pass) {
+                    int worst = -1;
+                    Real worst_value = 0.0;
+                    // (the members of W hold at g by construction, to the rounding of the point: only the others are
+                    // asked)
+                    for (std::size_t k = 0; k < all.size(); ++k) {
+                        if (std::find(working.begin(), working.end(), static_cast<int>(k)) != working.end()) {
+                            continue;
+                        }
+                        const Real v = violation(all[k], g);
+                        if (v > worst_value) {
+                            worst_value = v;
+                            worst = static_cast<int>(k);
+                        }
+                    }
+                    if (worst < 0) {
+                        return g;
+                    }
+                    working.push_back(worst);
+                    const std::size_t m = working.size();
+                    bool found = false;
+                    Real best_residual = std::numeric_limits<Real>::infinity();
+                    Vec3a best = g;
+                    // the subset (indices into W) of size t: the point of its planes' intersection nearest to g0
+                    const auto try_subset = [&](const std::size_t* pick, std::size_t t) {
+                        const HalfSpace3* h[3];
+                        for (std::size_t x = 0; x < t; ++x) {
+                            h[x] = &all[static_cast<std::size_t>(working[pick[x]])];
+                        }
+                        Vec3a cand;
+                        if (static_cast<int>(t) == dim) {
+                            // the corner: B g = c (Cramer), no g0 in it
+                            if (t == 2) {
+                                const Real det = h[0]->a[0] * h[1]->a[1] - h[0]->a[1] * h[1]->a[0];
+                                if (std::abs(det) <=
+                                    4.0 * eps *
+                                        (std::abs(h[0]->a[0] * h[1]->a[1]) + std::abs(h[0]->a[1] * h[1]->a[0]))) {
+                                    return;  // parallel
+                                }
+                                cand = {(h[0]->c * h[1]->a[1] - h[0]->a[1] * h[1]->c) / det,
+                                        (h[0]->a[0] * h[1]->c - h[0]->c * h[1]->a[0]) / det, 0.0};
+                            } else {
+                                const auto det3 = [](const Vec3a& p, const Vec3a& q, const Vec3a& r) {
+                                    return p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) +
+                                           p[2] * (q[0] * r[1] - q[1] * r[0]);
+                                };
+                                const Real det = det3(h[0]->a, h[1]->a, h[2]->a);
+                                const Real size =
+                                    std::sqrt(dot3(h[0]->a, h[0]->a) * dot3(h[1]->a, h[1]->a) * dot3(h[2]->a, h[2]->a));
+                                if (!(std::abs(det) > 16.0 * eps * size)) {
+                                    return;
+                                }
+                                // the rows of B are the a's: B g = c; Cramer by replacing a column
+                                const Vec3a col0 = {h[0]->a[0], h[1]->a[0], h[2]->a[0]},
+                                            col1 = {h[0]->a[1], h[1]->a[1], h[2]->a[1]},
+                                            col2 = {h[0]->a[2], h[1]->a[2], h[2]->a[2]},
+                                            rhs = {h[0]->c, h[1]->c, h[2]->c};
+                                cand = {det3(rhs, col1, col2) / det, det3(col0, rhs, col2) / det,
+                                        det3(col0, col1, rhs) / det};
+                            }
+                        } else {
+                            // M = B A+ B^T, mu = M^-1 (B g0 - c), g = g0 - A+ B^T mu
+                            Vec3a pa[3];
+                            for (std::size_t x = 0; x < t; ++x) {
+                                for (std::size_t d = 0; d < 3; ++d) {
+                                    pa[x][d] =
+                                        pinv[d][0] * h[x]->a[0] + pinv[d][1] * h[x]->a[1] + pinv[d][2] * h[x]->a[2];
+                                }
+                            }
+                            Real mm[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+                            Real rhs[3] = {0, 0, 0};
+                            Real product = 1.0;
+                            for (std::size_t x = 0; x < t; ++x) {
+                                rhs[x] = dot3(h[x]->a, g0) - h[x]->c;
+                                for (std::size_t y = 0; y < t; ++y) {
+                                    mm[x][y] = dot3(h[x]->a, pa[y]);
+                                }
+                                product *= mm[x][x];
+                            }
+                            Real mu[3] = {0, 0, 0};
+                            if (t == 1) {
+                                if (!(mm[0][0] > 0.0)) {
+                                    return;
+                                }
+                                mu[0] = rhs[0] / mm[0][0];
+                            } else {
+                                const Real det = mm[0][0] * mm[1][1] - mm[0][1] * mm[1][0];
+                                if (!(det > 16.0 * eps * product)) {
+                                    return;
+                                }
+                                mu[0] = (rhs[0] * mm[1][1] - mm[0][1] * rhs[1]) / det;
+                                mu[1] = (mm[0][0] * rhs[1] - mm[1][0] * rhs[0]) / det;
+                            }
+                            cand = g0;
+                            for (std::size_t x = 0; x < t; ++x) {
+                                for (std::size_t d = 0; d < 3; ++d) {
+                                    cand[d] -= mu[x] * pa[x][d];
+                                }
+                            }
+                        }
+                        // (the planes of the subset hold at the candidate by construction, to the rounding of the
+                        // point: the other members of W are asked)
+                        for (std::size_t x = 0; x < m; ++x) {
+                            bool defining = false;
+                            for (std::size_t y = 0; y < t; ++y) {
+                                defining = defining || pick[y] == x;
+                            }
+                            if (!defining && violation(all[static_cast<std::size_t>(working[x])], cand) > 0.0) {
+                                return;
+                            }
+                        }
+                        const Real r = residual(cand);
+                        if (r < best_residual) {
+                            best_residual = r;
+                            best = cand;
+                            found = true;
+                        }
+                    };
+                    for (std::size_t a = 0; a < m; ++a) {
+                        const std::size_t one[1] = {a};
+                        try_subset(one, 1);
+                        if (rank < 2) {
+                            continue;
+                        }
+                        for (std::size_t b = a + 1; b < m; ++b) {
+                            const std::size_t two[2] = {a, b};
+                            try_subset(two, 2);
+                            if (rank < 3) {
+                                continue;
+                            }
+                            for (std::size_t c = b + 1; c < m; ++c) {
+                                const std::size_t three[3] = {a, b, c};
+                                try_subset(three, 3);
+                            }
+                        }
+                    }
+                    if (!found) {
+                        break;
+                    }
+                    g = best;
+                }
+                // Not reached in exact arithmetic (a pass that finds no feasible candidate over the working set, whose
+                // minimiser exists since the set holds 0): the set is convex and holds 0, so the slope is shrunk toward
+                // 0 until every half-space holds, which is admissible and the nearest point of the segment from 0 to
+                // the last minimiser.
+                Real shrink = 1.0;
+                for (const HalfSpace3& h : all) {
+                    const Real along = dot3(h.a, g);
+                    if (along > h.c && along > 0.0) {
+                        shrink = std::min(shrink, std::max<Real>(h.c, 0.0) / along);
+                    }
+                }
+                return {shrink * g[0], shrink * g[1], shrink * g[2]};
+            }
+
             // THE CONSTRAINED SLOPE of one colour channel. The patch's slope g (two numbers along its axes) is the
             // minimiser of the least-squares residual of the fit over its stencil, the sum over the neighbours of
             // (g . d_r - (S_r - S_p))^2 = (g - g0)^T A (g - g0) + const (g0 the unconstrained fit, A the sum of d d^T),
@@ -162,64 +439,28 @@ namespace bolt {
                     const Real t = std::min(high, std::max(low, g0[0] * e1.x + g0[1] * e1.y));
                     return {t * e1.x, t * e1.y};
                 }
-                const auto admissible = [&](const std::array<Real, 2>& g) {
-                    for (const auto& c : planes) {
-                        if (excess(c, g) > 0.0) {
-                            return false;
-                        }
-                    }
-                    return true;
-                };
-                std::vector<std::size_t> violated;
-                for (std::size_t k = 0; k < planes.size(); ++k) {
-                    if (excess(planes[k], g0) > 0.0) {
-                        violated.push_back(k);
+                // (the unconstrained fit admissible: it is the answer)
+                bool any_violated = false;
+                for (const auto& c : planes) {
+                    if (excess(c, g0) > 0.0) {
+                        any_violated = true;
+                        break;
                     }
                 }
-                if (violated.empty()) {
+                if (!any_violated) {
                     return g0;
                 }
-                const Real det = a00 * a11 - a01 * a01;
-                const auto residual = [&](const std::array<Real, 2>& g) {
-                    const Real x = g[0] - g0[0], y = g[1] - g0[1];
-                    return a00 * x * x + 2.0 * a01 * x * y + a11 * y * y;
-                };
-                std::array<Real, 2> best = {0.0, 0.0};
-                Real best_residual = std::numeric_limits<Real>::infinity();
-                const auto consider = [&](const std::array<Real, 2>& g) {
-                    if (!admissible(g)) {
-                        return;
-                    }
-                    const Real r = residual(g);
-                    if (r < best_residual) {
-                        best_residual = r;
-                        best = g;
-                    }
-                };
-                for (const std::size_t k : violated) {
-                    const auto& c = planes[k];
-                    // the projection onto the line c . g = b in the metric A: g0 - (s / (c^T A^-1 c)) A^-1 c
-                    const Real inv0 = (a11 * c[0] - a01 * c[1]) / det, inv1 = (-a01 * c[0] + a00 * c[1]) / det;
-                    const Real s = c[0] * g0[0] + c[1] * g0[1] - c[2];
-                    const Real norm = c[0] * inv0 + c[1] * inv1;
-                    if (norm > 0.0) {
-                        consider({g0[0] - s / norm * inv0, g0[1] - s / norm * inv1});
-                    }
-                    for (std::size_t j = 0; j < planes.size(); ++j) {
-                        if (j == k) {
-                            continue;
-                        }
-                        const auto& d = planes[j];
-                        const Real corner_det = c[0] * d[1] - c[1] * d[0];
-                        // (the lines of two parallel constraints meet nowhere: the determinant is below the rounding of
-                        // its two products)
-                        if (std::abs(corner_det) <= 4.0 * eps * (std::abs(c[0] * d[1]) + std::abs(c[1] * d[0]))) {
-                            continue;
-                        }
-                        consider({(c[2] * d[1] - c[1] * d[2]) / corner_det, (c[0] * d[2] - c[2] * d[0]) / corner_det});
-                    }
+                const Real trace = a00 + a11, det = a00 * a11 - a01 * a01;
+                const Real discriminant = std::sqrt(std::max<Real>(0.0, 0.25 * trace * trace - det));
+                const Real lambda[3] = {Real(0.5 * trace + discriminant), Real(0.5 * trace - discriminant), 1.0};
+                const Vec3a u[3] = {{e1.x, e1.y, 0.0}, {-e1.y, e1.x, 0.0}, {0.0, 0.0, 1.0}};
+                std::vector<HalfSpace3> all;
+                all.reserve(planes.size());
+                for (const auto& c : planes) {
+                    all.push_back({{c[0], c[1], 0.0}, c[2]});
                 }
-                return best;
+                const Vec3a g = project_slope({g0[0], g0[1], 0.0}, 2, 2, lambda, u, all, scale);
+                return {g[0], g[1]};
             }
 
             // The weight's reach of a surface patch is its own size in each of its two axes: its
@@ -993,6 +1234,15 @@ namespace bolt {
                     }
                     p.half = half;
                     p.radius = 2.0 * std::max(half.x, half.y);
+                    {
+                        std::vector<Vec3> all;
+                        for (const int fi : p.fragments) {
+                            for (const Vec3& v : S.fragments[static_cast<std::size_t>(fi)].poly) {
+                                all.push_back(v);
+                            }
+                        }
+                        p.hull = convex_hull(all, p.centroid, p.frame);
+                    }
                 }
                 build_support_of(S.patches, S.adjacent, nullptr, nullptr);
                 // The support of the light rows: by the same edges, but only within one part of the faces'
@@ -1912,11 +2162,10 @@ namespace bolt {
                     const Vec3 c = patches_[static_cast<std::size_t>(r)].centroid;
                     scale = std::max({scale, std::abs(c.x), std::abs(c.y), std::abs(c.z)});
                 }
-                for (const int fi : P.fragments) {
-                    for (const Vec3& v : shape_->fragments[static_cast<std::size_t>(fi)].poly) {
-                        scale = std::max({scale, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
-                        vertex.push_back({dot(v - P.centroid, P.frame.t1), dot(v - P.centroid, P.frame.t2)});
-                    }
+                // (the constraint at a vertex is linear in it: the hull's vertices carry all of them)
+                for (const Vec3& v : P.hull) {
+                    scale = std::max({scale, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+                    vertex.push_back({dot(v - P.centroid, P.frame.t1), dot(v - P.centroid, P.frame.t2)});
                 }
                 Colour gx, gy;
                 if (stencil_slope(offsets, vertex, scale, own, values, &gx, &gy)) {

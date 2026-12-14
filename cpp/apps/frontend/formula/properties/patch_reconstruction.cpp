@@ -16,6 +16,7 @@
 // The program is built for double precision only (bolt_property); nothing here depends on a path or a machine.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -266,6 +267,31 @@ namespace {
         }
     }
 
+    // A patch of 20,000 vertices on a hull of 4 corners (a tessellated floor): the unit square of counter-example 1
+    // with its interior filled with vertices; the slope is that of its 4 corners, and is found within a stated time
+    // (the search that tried every pair of planes and scanned every plane for each took hours on such a patch).
+    void big_patch() {
+        Stencil corners;
+        corners.offsets = {{1, 0}, {0, 1}};
+        corners.values = {5, 1};
+        Stencil big = corners;
+        Random rng;
+        for (int k = 0; k < 20000; ++k) {
+            big.vertex.push_back({rng.between(-0.5, 0.5), rng.between(-0.5, 0.5)});
+        }
+        const Offset g4 = slope_of(corners);
+        const auto start = std::chrono::steady_clock::now();
+        const Offset gb = slope_of(big);
+        const Real seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - start).count();
+        identity("a patch of 20,000 vertices on a hull of 4 corners gives the slope of its 4 corners",
+                 "the unit square, means 1 / 5 / 1, 20,004 vertices (the 4 corners and 20,000 inside)",
+                 "g = (" + num(gb[0]) + ", " + num(gb[1]) + ") against (" + num(g4[0]) + ", " + num(g4[1]) + ")",
+                 "the same, within 4 eps", std::max(std::abs(gb[0] - g4[0]), std::abs(gb[1] - g4[1])), 4 * EPS);
+        identity("... in a stated time",
+                 "the same, one slope call (the planes: 2 neighbours' range and 20,004 vertices)", num(seconds) + " s",
+                 "at most 1 s", seconds, 1.0);
+    }
+
     // Random affine data in each class of stencil: g_true reproduced, the vertex order reversed with the same bits.
     void random_stencils() {
         struct Class {
@@ -417,7 +443,8 @@ namespace {
         const Ownership own = own_scene(*scene);
         Random rng;
         long patches = 0, cells = 0;
-        Real worst_conservation = 0.0, worst_constant = 0.0;
+        Real worst_conservation = 0.0, worst_constant = 0.0, worst_hull = 0.0;
+        long hull_patches = 0, hull_vertices = 0, all_vertices = 0;
         struct Conservation {
             long patches = 0;
             Real worst_ratio = 0.0, worst_bound_units = 0.0;
@@ -553,6 +580,57 @@ namespace {
                     }
                 }
             }
+            // the HULL of a patch's vertices carries every one of its constraints: the slope with the hull's vertices
+            // and with all the fragments' vertices (a random positive mean on every patch)
+            {
+                std::vector<Colour> arrival(static_cast<std::size_t>(arriving), Colour{}), slopes;
+                for (const int q : uniform) {
+                    // (about half of the patches dark: a mean of the solve's noise, where most vertices bind)
+                    const Real size = rng.next() < 0.5 ? Real(1e-8) : Real(1.0);
+                    arrival[static_cast<std::size_t>(set.arriving_first(q))] = Colour{
+                        size * rng.between(0.5, 3.0), size * rng.between(0.5, 3.0), size * rng.between(0.5, 3.0)};
+                }
+                for (const int q : uniform) {
+                    const detail::Patch& P = set.patch(q);
+                    std::vector<Offset> offsets, with_hull, with_all;
+                    std::vector<Colour> values;
+                    Real scale = std::max({std::abs(P.centroid.x), std::abs(P.centroid.y), std::abs(P.centroid.z)});
+                    for (const int r : P.neighbours) {
+                        const detail::Patch& Q = set.patch(r);
+                        if (r == q || Q.box || !Q.uniform) {
+                            continue;
+                        }
+                        const Vec3 d = Q.centroid - P.centroid;
+                        offsets.push_back({dot(d, P.frame.t1), dot(d, P.frame.t2)});
+                        values.push_back(arrival[static_cast<std::size_t>(set.arriving_first(r))]);
+                        scale =
+                            std::max({scale, std::abs(Q.centroid.x), std::abs(Q.centroid.y), std::abs(Q.centroid.z)});
+                    }
+                    for (const Vec3& v : P.hull) {
+                        with_hull.push_back({dot(v - P.centroid, P.frame.t1), dot(v - P.centroid, P.frame.t2)});
+                        scale = std::max({scale, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+                    }
+                    for (const int fi : P.fragments) {
+                        for (const Vec3& v : set.fragments()[static_cast<std::size_t>(fi)].poly) {
+                            with_all.push_back({dot(v - P.centroid, P.frame.t1), dot(v - P.centroid, P.frame.t2)});
+                        }
+                    }
+                    Colour hx, hy, ax, ay;
+                    const Colour own = arrival[static_cast<std::size_t>(set.arriving_first(q))];
+                    if (!detail::stencil_slope(offsets, with_hull, scale, own, values, &hx, &hy) ||
+                        !detail::stencil_slope(offsets, with_all, scale, own, values, &ax, &ay)) {
+                        continue;
+                    }
+                    const Real size = std::max({std::abs(ax.x), std::abs(ay.x), std::abs(ax.y), std::abs(ay.y),
+                                                std::abs(ax.z), std::abs(ay.z), Real(1e-300)});
+                    const Real diff = std::max({std::abs(hx.x - ax.x), std::abs(hy.x - ay.x), std::abs(hx.y - ax.y),
+                                                std::abs(hy.y - ay.y), std::abs(hx.z - ax.z), std::abs(hy.z - ay.z)});
+                    worst_hull = std::max(worst_hull, diff / size);
+                    hull_vertices += static_cast<long>(P.hull.size());
+                    all_vertices += static_cast<long>(with_all.size());
+                    ++hull_patches;
+                }
+            }
             // an affine field, positive on the cell: S is its mean over each patch
             {
                 Real extent = 0.0;
@@ -615,6 +693,14 @@ namespace {
                     "; in units of the summation's rounding bound (n + 8) eps sum|R| / A: " + sci(K.worst_bound_units),
                 "ratio 1 within the bound", K.worst_bound_units, 1.0);
         }
+        identity("the hull of a patch's vertices carries all its constraints: the slope with the hull's vertices is "
+                 "the slope "
+                 "with every fragment's vertex",
+                 condition + ", a random mean on every patch, about half of them dark (1e-8)",
+                 num(double(hull_patches)) + " patches, " + num(double(hull_vertices)) + " hull vertices against " +
+                     num(double(all_vertices)) +
+                     " fragment vertices; worst |difference| over the largest slope component " + sci(worst_hull),
+                 "0 (rounding only)", worst_hull, 1e-9);
         identity("a constant field is reproduced exactly", condition,
                  "largest |R - 3.25| over every patch's quadrature points " + sci(worst_constant), "0", worst_constant,
                  0.0);
@@ -642,6 +728,7 @@ namespace {
     int program_main(int, char**) {
         patches_of_scene("slit");
         counter_examples();
+        big_patch();
         random_stencils();
         std::printf("%s\n", failures == 0 ? "all identities hold" : "AN IDENTITY FAILED");
         return failures == 0 ? 0 : 1;

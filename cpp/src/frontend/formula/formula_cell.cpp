@@ -857,6 +857,7 @@ namespace bolt {
                             "correction_private",   "correction_out",     "correction_out_private",
                             "correction_out_other", "omitted_first_rays", "slopes"};
         arrival.run = [state](CellVectors& v) {
+            const auto arrival_start = std::chrono::steady_clock::now();
             if (!state->made || !state->patches) {
                 throw std::logic_error("formula cell: the arrival before its operator");
             }
@@ -937,6 +938,12 @@ namespace bolt {
             }
             (*v.products)["slopes"] = std::move(slopes);
             (*v.products)["arrival_field"] = std::move(field);
+            const double arrival_seconds =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - arrival_start).count();
+            std::lock_guard<std::mutex> lock(ledger_mutex);
+            the_ledger.arrival_seconds += arrival_seconds;
+            the_ledger.arrival_worst_seconds = std::max(the_ledger.arrival_worst_seconds, arrival_seconds);
+            the_ledger.arrival_callbacks += 1;
         };
         cell.callbacks.add("arrival", arrival);
         // Before the solve: the frame says which private unknowns nothing can ever put light on (the
