@@ -29,11 +29,25 @@ namespace bolt {
         //                    off 0.
         //   plane_distance:  DERIVED the rounding bound of the distance of a point from a triangle's
         //                    plane, relative to the scene's largest coordinate (plane_distance_bound).
+        //   face_distance:   DERIVED the rounding bound of the distance of a point from a region's face
+        //                    plane, relative to S, the size of the coordinates the distance is computed
+        //                    from (the scene's largest |coordinate|; the tolerance is owner_face_plane x S
+        //                    where the triangle kind says so: face_distance_bound).
         //   parallel_normals: DERIVED the rounding bound of 1 - |m . m'| of two normals of one plane
         //                    (parallel_normals_bound).
         //   grid:            DERIVED 2 sqrt(2 t), t the value of parallel_normals: twice the least
         //                    width its own comment demands (see plane_group_grid).
-        enum class Single { same, root, multiple, cube_root, smallest_normal, plane_distance, parallel_normals, grid };
+        enum class Single {
+            same,
+            root,
+            multiple,
+            cube_root,
+            smallest_normal,
+            plane_distance,
+            face_distance,
+            parallel_normals,
+            grid
+        };
 
         // gamma_m = m u / (1 - m u), u = eps / 2 the unit roundoff of the type: a quantity made of m
         // operations, each rounded to nearest, has a relative error of at most gamma_m (Higham,
@@ -66,6 +80,27 @@ namespace bolt {
         // the type when they were given: sqrt(3) u size each, 1 % of this bound.)
         double plane_distance_bound(double eps) {
             return NORMAL_CONDITIONING * gamma(17, eps) * 2.0 * std::sqrt(3.0);
+        }
+
+        // owner_face_plane: a vertex p against the plane of face f of a region, the signed distance
+        // d = beyond(region_local(p)), relative to S the size of the coordinates (the scene's largest
+        // |coordinate|; the regions lie in the cube of side 2 S, so |p - centre| <= 2 sqrt(3) S).
+        //   The frame: q = p - c (gamma_1), the coordinate along a unit axis a, l = q . a (three
+        //   products, two sums: gamma_3), the axis itself a normalised vector (gamma_7: three squares,
+        //   two sums, the root, the division); a general region's plane gives d = n . (p - o) the same
+        //   way (a unit normal, gamma_7; the dot, gamma_3; the difference, gamma_1). The last step,
+        //   l - half, is a difference of two numbers whose result is the small quantity tested: exact
+        //   to rounding of the result, which is below the tolerance by the size of the result, so no
+        //   term. So |d_computed - d| <= |q| (gamma_1 + gamma_3 + gamma_7) <= gamma_11 |q|.
+        //   The data: p, the region's centre (or a plane's point) and its half side are numbers of the
+        //   type, each coordinate rounded by at most u S, so a vertex and a centre are each off by
+        //   sqrt(3) u S, the half side by u S: (2 sqrt(3) + 1) u S between a triangle drawn in the
+        //   face and the face as the file gives it.
+        //   The bound is the sum of these worst cases, with no safety factor: each is a bound and they
+        //   are added, not combined in quadrature, and the test is made against each vertex alone.
+        double face_distance_bound(double eps) {
+            const double u = eps / 2.0, root3 = std::sqrt(3.0);
+            return gamma(11, eps) * 2.0 * root3 + (2.0 * root3 + 1.0) * u;
         }
 
         // plane_group_normal: 1 - |m . m'| for the unit normals of two triangles of one plane. The dot
@@ -103,6 +138,8 @@ namespace bolt {
                     return static_cast<Real>(std::numeric_limits<float>::min());
                 case Single::plane_distance:
                     return static_cast<Real>(plane_distance_bound(eps));
+                case Single::face_distance:
+                    return static_cast<Real>(face_distance_bound(eps));
                 case Single::parallel_normals:
                     return static_cast<Real>(parallel_normals_bound(eps));
                 case Single::grid:
@@ -139,7 +176,7 @@ namespace bolt {
             {"region_tree_pad", &Numerics::region_tree_pad, 1e-9, Single::root},
             {"piece_tree_pad", &Numerics::piece_tree_pad, 1e-9, Single::root},
             {"control_cull_pad", &Numerics::control_cull_pad, 1e-9, Single::root},
-            {"owner_face_plane", &Numerics::owner_face_plane, 1e-12, Single::root},
+            {"owner_face_plane", &Numerics::owner_face_plane, 1e-12, Single::face_distance},
             {"plane_group_distance", &Numerics::plane_group_distance, 1e-12, Single::plane_distance},
             {"plane_group_normal", &Numerics::plane_group_normal, 1e-12, Single::parallel_normals},
             {"plane_group_grid", &Numerics::plane_group_grid, 1e-4, Single::grid},
