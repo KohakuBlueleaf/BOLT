@@ -177,6 +177,7 @@ scenes".) The property programs (built for double precision only, as `bolt_prope
 | `frosted_control` | `pathtracer/properties` | the frosted dielectric in a furnace tends to the smooth law as the roughness falls and loses only what the microfacets shadow |
 | `rough_control` | `pathtracer/properties` | a ball of the metallic-roughness law in a furnace shows the law's directional albedo (the quadrature of `include/bolt/material/rough_quadrature.hpp`) |
 | `shading_control` | `pathtracer/properties` | smooth-shaded balls in a furnace: a Lambert ball shows rho (1 + cos tau) / 2, a mirror ball k |
+| `furnace_crossings` | `pathtracer/properties` | the furnace of crossings: a closed room whose every surface reflects rho and emits E, with a perforated plate, a half-covering sheet, glass blocks or a glass ball standing in it, reads E / (1 - rho) at every camera line; the picture's mean with its standard error and the worst 8 x 8 block against it, by next-event estimation and by the walk's own form of the direct light |
 | `particles_ledger`, `particles_ledger_glass`, `particles_ledger_rough` | `pathtracer/properties` | the light particles' ledger closes (emitted = absorbed + sink + cut, and per region), on the diffuse and mirror scenes, the glass scenes, the metallic-roughness scenes (`ledger_scene.hpp`: the three could be one program) |
 | `particles_laws` | `pathtracer/properties` | the flux across a face counted by the particles equals the adjoint estimate of the path tracer, law by law |
 | `ownership` | `frontend/triangles/properties` | on every scene, plain and moved by a scale and a rigid motion, the pieces of a triangle sum to its area and every point has one owner |
@@ -184,6 +185,7 @@ scenes".) The property programs (built for double precision only, as `bolt_prope
 | `patch_reconstruction` | `frontend/formula/properties` | the formula kind's surface reconstruction (a patch is read by its own mean and slope): conservation on every patch of a built-in scene, a constant and an affine field by class of stencil, the three counter-examples of a limiter and random affine data; prints FAILED where an identity does not hold |
 | `unified_convergence` | `frontend/handmade/properties` | the field part of a hand-written diffuse slab built with 18 to 15488 lines converges as the lines grow |
 | `interface_rigid_motion` | `backend/interface/properties` | a configuration scaled by 10, turned by 37 degrees and moved has the same pieces, entries and hand-over; so has the scene given as cells each in its own frame |
+| `landing_properties` | `backend/empty/properties` | exact fixed-direction checks of the empty space's landing: a normal projection from one face to a parallel receiving face keeps each piece's area and position moment (no table, quadrature, solver or scene) |
 | `hand_over` | `backend/assembly/properties` | between unequal grids with one cell turned, the hand-over's columns and rows sum to 1, the table's columns plus the sink sum to 1, and its weighted reciprocity is measured; a linear field treated as uniform over each piece has an error that falls as the bins are refined |
 | `empty_table_properties` | `backend/empty/properties` | the empty space's table: the column of every exposed out-entry plus its sink is 1, the weighted reciprocity and the rows for uniform radiance as the table's parameter c is refined, the difference against dense lines, and invariance under scale, rotation and motion |
 | `lamp_side` | `backend/lamp/properties` | the lamp side against closed forms (a diffuse slab under a point light: S = rho I Omega; under an environment: S = rho L pi A) with the lines' own scatter, and its ledger of the emitted power |
@@ -300,6 +302,8 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `out` | `cpp/out` | where the files go |
 | `tag` | (empty) | added to the file names |
 | `read` | `lookup` | lookup \| lines: the read |
+| `solve` | `standard` | standard \| compressed: field iteration |
+| `reader` | `rank` | rank \| direct: ordinary read or diffuse primary prediction |
 | `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
 | `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
 | `gather` | `rank` (`raster` with `read=lines`) | raster \| lines \| rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
@@ -337,7 +341,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `bsweeps` | `1024` | the most sweeps of the formula kind's balance of its tables |
 | `certify` | `1` | 1: a formula cell certifies its plain diffuse surface points (Ability::DIFFUSE_SURFACE_POINT); 0: no certificate, the cell as it was |
 | `bfine` | `0` | with breport: the points along the polar angle of the fine quadrature of the law's integral printed beside each lobe's budget (0: none; 512: about a second an arrival) |
-| `order` | `2` | the kind's first-moment correction order and the frame's number of corrections |
+| `order` | `2` | correction order (reader defaults: rank=2, direct=0); specify one shared order for mixed readers in read_bench |
 | `tent` | `1` | 1: the direction tent of the formula kind |
 | `handon` | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
 | `deposit` | `footprint` | footprint \| hit \| weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison) |
@@ -413,6 +417,10 @@ code has none, the row says so and gives what the builder makes.
 | `glass_slab_furnace` | the furnace room with a slab of attenuating glass |
 | `frosted_row` | three frosted glass balls of increasing roughness before a red box and a green ball, under a ceiling panel |
 | `frosted_slab` | `glass_slab`'s room with a frosted slab, tinted a little |
+| `frosted_slab_clear` | `frosted_slab` with no attenuation: the same body and law, no volume |
+| `frosted_slab_smooth` | `frosted_slab` with the smooth dielectric of the same body and attenuation |
+| `frosted_slab_inset` | `frosted_slab` with the slab 3 cm inside its region on every side: no face of the region is a face of the slab |
+| `frosted_slab_narrow` | `frosted_slab` with roughness 0.05: a lobe narrower than a direction square, every line of the response a first ray |
 | `frosted_furnace` | the furnace room with a frosted ball |
 | `glint_ball` | a rough metal ball lit by a small lamp over a diffuse floor: the glint of a non-smooth reflection |
 | `mirror_patch` | a flat mirror turned to throw the light of a ceiling lamp onto the back wall in a sharp patch; the room is otherwise dark |
@@ -495,3 +503,4 @@ code has none, the row says so and gives what the builder makes.
 | `toy_fog_slab` | a path through a fog that only absorbs, from a camera outside it to an emitting wall, with an index-matched clear closed glass slab in the path |
 | `toy_fog_sheet` | the same with a thin sheet of the same glass instead (not closed) |
 | `toy_black_channel` | a wall of base colour (0, 0.6, 0.6) lit by a sun straight on, beside an emitting patch of albedo 0: no channel is read as known where the albedo is zero |
+| `furnace_crossings_<variant>_05`, `_08` | the furnace of crossings (for the control path tracer; no regions): a closed room whose every surface reflects 0.5 or 0.8 and emits the same radiance, with a plate, a sheet, glass blocks or a glass ball standing in it (the variants are listed in `docs/scenes.md`) |
