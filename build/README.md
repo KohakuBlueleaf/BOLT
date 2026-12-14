@@ -18,7 +18,7 @@ self-contained page each, a whole HTML document), and `figs/` and `res/`, the fi
 | `words.py` | every word the builder writes into a page, per language |
 | `theme.css`, `look_blog.css`, `teaser.css`, `script.js`, `math.html`, `widgets/` | the page's look, its script (the contents rail, the jumps, the showcase), the MathJax setting and the interactive pieces |
 | `check.py`, `checks/` | the static checks and two mathematics checks in a browser (every formula typeset; the race with a slowly arriving page); these need `pip install -r build/requirements-check.txt` and `python3 -m playwright install chromium`; MathJax is fetched once from its CDN into `build/out/cache/` (or `BOLT_MATHJAX` names a copy) |
-| `shots.py` | screenshots of a built edition, light and dark, at four widths, in `build/out/shots/<lang>/`, and a report of anything that scrolls sideways |
+| `shots.py` | screenshots of a built edition (`shots.py LANG [PIECES]`): PIECES screens spread over the page, light and dark, at four widths, in `build/out/shots/<lang>/`, and a report of anything that scrolls sideways |
 
 `script.js`, the stylesheets, `math.html`, `words.py` and `widgets/` are copied by `tools/sync_blog.py` from where the page is written;
 the other programs of this folder are this repository's own.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""shots.py LANG: screenshots of the built page, light and dark, at 1280, 1920, 2560 and 400 px wide, as numbered pieces of one screen
-height in build/out/shots/<lang>/<theme>_<width>_<nn>.png. Also reports a page that scrolls sideways and elements wider than
+"""shots.py LANG [PIECES]: screenshots of the built page, light and dark, at 1280, 1920, 2560 and 400 px wide: PIECES (default 10) pieces of one
+screen height, evenly spread over the page, in build/out/shots/<lang>/<theme>_<width>_<nn>.png (PIECES 0: every piece of the page). Also reports a page that scrolls sideways and elements wider than
 the screen that are not inside a box that scrolls on its own."""
 import shutil
 import sys
@@ -19,7 +19,7 @@ OVERFLOW = """() => {
 }"""
 
 
-def main(lang, widths=(1280, 1920, 2560, 400), height=900):
+def main(lang, pieces=10, widths=(1280, 1920, 2560, 400), height=900):
     local = common.page_file(lang)
     shots = common.OUT / "shots" / lang
     shutil.rmtree(shots, ignore_errors=True)
@@ -51,11 +51,12 @@ def main(lang, widths=(1280, 1920, 2560, 400), height=900):
                 for w in r["wide"]:
                     print("      wider than the screen:", w)
                 vh = pg.evaluate("window.innerHeight")
-                n, y = 0, 0
-                while y < r["total"]:
-                    pg.screenshot(path=str(shots / f"{theme}_{width}_{n:02d}.png"), clip={"x": 0, "y": y, "width": width, "height": min(vh, r["total"] - y)}, full_page=True)
-                    y += vh
-                    n += 1
+                count = -(-r["total"] // vh)
+                picks = range(count) if pieces <= 0 or pieces >= count else sorted({round(i * (count - 1) / (pieces - 1)) for i in range(pieces)})
+                for n in picks:
+                    pg.evaluate(f"window.scrollTo(0, {n * vh})")
+                    pg.wait_for_timeout(250)
+                    pg.screenshot(path=str(shots / f"{theme}_{width}_{n:03d}.png"))
                 ctx.close()
         br.close()
     print(f"{len(list(shots.glob('*.png')))} pieces in {shots}")
@@ -63,6 +64,6 @@ def main(lang, widths=(1280, 1920, 2560, 400), height=900):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    sys.exit(1 if main(sys.argv[1]) else 0)
+    sys.exit(1 if main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) == 3 else 10) else 0)
