@@ -6,7 +6,7 @@
 RUN_FOLDER holds one folder a toy scene with the `run.log` of `read_scene` (tools/render_toys.sh makes it). The
 program prints, after the scene is loaded, `expected <label> = <value>` lines (the closed form) and, after the read,
 one `measured <label> = <value>  expected <value>  relative difference <r>` (or `abs difference <d>`, where the
-expected value is 0) line for each of them, or `n/a` with the reason where the picture cannot give the quantity.
+expected value is 0) line for each of them, or `n/a` with the reason where the picture cannot give the quantity. A helper value of the closed form that no picture gives (an area fraction) is left out.
 The rows are put between the two comment lines
     <!-- BEGIN toy -->      and      <!-- END toy -->
 of each --into file; without --into the table is printed. Nothing is made up: a scene with no log, and a quantity the
@@ -49,8 +49,13 @@ def rows(folder, name):
             continue
         m = NOT_AVAILABLE.match(line)
         if m:
-            out.append([name, m.group(1), '-', 'n/a', m.group(2).strip() or '-'])
             seen.add(m.group(1))
+            rest = m.group(2).strip()
+            if 'is not a thing a picture gives' in rest:
+                continue  # a helper value of the closed form (an area fraction), not a quantity of the picture
+            e = re.search(r'expected (\S+)\s*$', rest)
+            why = re.sub(r'\s*expected \S+\s*$', '', rest).strip('() ')
+            out.append([name, m.group(1), number(e.group(1)) if e else '-', 'n/a', why or '-'])
     for line in open(log, errors='replace'):
         m = EXPECTED.match(line)
         if m and m.group(1) not in seen:
