@@ -2,12 +2,14 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/squares.hpp"
 #include "bolt/geometry/triangle_coordinates.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace bolt {
@@ -1673,6 +1675,175 @@ namespace bolt {
             return true;
         }
 
+        // For a Lambert pair the density of the unoccluded contribution on the plane is
+        // proportional to (n . direction)+ / distance^3. Its integral in projected solid
+        // angle is n . moment. Sample that same measure on the surviving polygons; only
+        // transmission remains random. Constant transmission then has zero variance.
+        struct ProjectedDraw {
+            Vec3 point;
+            Real measure;
+            Real clear;
+        };
+
+        // Clip only against planes with a strict gap to the omitted cell. The remaining
+        // cone is an outer bound (the ball need not be solid). Use the emitter normal to
+        // orient it, independently of the triangle diagonal. Invalid planes do nothing.
+        std::vector<Vec3> cone_planes(Vec3 c, Real radius, Real slack, Vec3 axis) {
+            const Real d = length(c);
+            const Real enlarged = radius + 2 * slack;
+            if (!(d > enlarged && slack > 0)) {
+                return {};
+            }
+            const Vec3 unit = (1 / d) * c;
+            const Vec3 across = cross(unit, axis);
+            if (!(length(across) > 0)) {
+                return {};
+            }
+            const Vec3 u = normalize(across), v = cross(unit, u);
+            const Real sine = enlarged / d;
+            std::vector<Vec3> planes;
+            // The two axes of the projected cross section and their bisectors.
+            for (const Vec3 a : {u, v, u + v, u - v}) {
+                for (const Real sign : {Real(-1), Real(1)}) {
+                    const Vec3 n = (sign * std::sqrt(1 - sine * sine)) * normalize(a) - sine * unit;
+                    if (dot(c, n) + (radius + slack) * length(n) < 0) {
+                        planes.push_back(n);
+                    }
+                }
+            }
+            return planes;
+        }
+
+        // A single uniform grid cannot select every positive sliver. Compare successive
+        // blocks of the binary expansion only when the current block straddles p.
+        bool projected_pick(Real p, std::uint64_t seed, int s, std::size_t k, std::uint64_t purpose) {
+            constexpr int bits = std::numeric_limits<Real>::digits;
+            while (p > 0) {
+                const Real u = keyed_uniform(seed, s, k, purpose);
+                if (u >= p) {
+                    return false;
+                }
+                p = std::ldexp(p - u, bits);
+                if (p >= 1) {
+                    return true;
+                }
+                seed = mix64(seed);
+            }
+            return false;
+        }
+
+        std::optional<ProjectedDraw> projected_draw(const std::vector<LitPolygon>& pieces, Vec3 x, Vec3 normal,
+                                                    Vec3 geometric, Vec3 axis, std::uint64_t key, int s, std::size_t k,
+                                                    std::size_t budget, ReadStats* stats,
+                                                    const std::vector<Vec3>& planes) {
+            AreaPartition domain;
+            Vec3 whole{}, moment{};
+            Real height = std::numeric_limits<Real>::max();
+            LitPolygon live, next;
+            for (const auto& piece : pieces) {
+                live.clear();
+                for (Vec3 p : piece) {
+                    live.push_back(p - x);
+                }
+                const auto keep_positive = [&](Vec3 plane) {
+                    next.resize(2 * live.size());
+                    if (stats) {
+                        stats->shadow_clip_edges += live.size();
+                    }
+                    next.resize(clip_bin(live.data(), static_cast<int>(live.size()), {}, plane, 0, next.data()));
+                    live.swap(next);
+                };
+                // Clip the domain itself, not just its moment. Both the clear complement
+                // and the sampled fan must obey the diffuse point's two hemispheres.
+                keep_positive(normal);
+                if (geometric.x != normal.x || geometric.y != normal.y || geometric.z != normal.z) {
+                    keep_positive(geometric);
+                }
+                if (live.size() < 3) {
+                    continue;
+                }
+                for (std::size_t j = 2; j < live.size(); ++j) {
+                    const Triangle3 tri{live[0], live[j - 1], live[j]};
+                    whole = whole + bin_moment(tri.data(), 3, {}, normal);
+                }
+                for (Vec3 plane : planes) {
+                    if (live.size() < 3) {
+                        break;
+                    }
+                    keep_positive(-1 * plane);
+                }
+                for (std::size_t j = 2; j < live.size(); ++j) {
+                    const Triangle3 tri{live[0], live[j - 1], live[j]};
+                    const Vec3 a = cross(tri[1] - tri[0], tri[2] - tri[0]);
+                    const Real area = std::hypot(a.x, a.y, a.z);
+                    if (!std::isnormal(area)) {
+                        const auto same = [](Vec3 p, Vec3 q) { return p.x == q.x && p.y == q.y && p.z == q.z; };
+                        if (same(tri[0], tri[1]) || same(tri[1], tri[2]) || same(tri[2], tri[0])) {
+                            continue;
+                        }
+                        return std::nullopt;
+                    }
+                    domain.fan.push_back({tri, area});
+                    moment = moment + bin_moment(tri.data(), 3, {}, normal);
+                    for (Vec3 v : tri) {
+                        height = std::min(height, -dot(axis, v));
+                    }
+                }
+            }
+            const Real measure = dot(normal, moment), full = dot(normal, whole);
+            if (!(full > 0 && std::isfinite(full))) {
+                return std::nullopt;
+            }
+            if (domain.fan.empty()) {
+                return std::nullopt;
+            }
+            if (!(std::isnormal(measure) && measure > 0 && height > 0 && full >= measure)) {
+                return std::nullopt;
+            }
+            // Reservoir probabilities: introduce smaller fans last so that their
+            // probability, not one minus their probability, is represented explicitly.
+            std::sort(domain.fan.begin(), domain.fan.end(), [](const auto& a, const auto& b) { return a.end > b.end; });
+            for (auto& fan : domain.fan) {
+                domain.area += fan.end;
+                fan.end /= domain.area;
+                if (!(fan.end > 0)) {
+                    return std::nullopt;
+                }
+            }
+            // The distance to the emitter plane bounds every distance from below.
+            // Each attempt draws the whole domain anew. On exhaustion use the existing
+            // independent full-support estimator, never a zero or the last rejected point.
+            constexpr std::uint64_t tag = 0x50524f4a00000000ULL;
+            for (std::size_t j = 0; j < budget; ++j) {
+                const auto offset = tag + 4 * j;
+                std::size_t index = domain.fan.size() - 1;
+                const auto seed = mix64(key ^ offset);
+                while (index > 0 && !projected_pick(domain.fan[index].end, seed, s, k, index)) {
+                    --index;
+                }
+                const auto& t = domain.fan[index].vertices;
+                const Real u = std::sqrt(keyed_uniform(key, s, k, offset + 1));
+                const Real v = keyed_uniform(key, s, k, offset + 2);
+                const Vec3 delta = (1 - u) * t[0] + (u * (1 - v)) * t[1] + (u * v) * t[2];
+                const Real r = length(delta);
+                const Real ratio = height / r;
+                const Real accept = (dot(normal, delta) / r) * ratio * ratio * ratio;
+                if (stats) {
+                    ++stats->area_proposals;
+                }
+                const Vec3 point = x + delta;
+                const Vec3 ray = point - x;
+                if (dot(geometric, delta) > 0 && dot(normal, ray) > 0 && dot(geometric, ray) > 0 &&
+                    dot(axis, ray) < 0 && projected_pick(accept, key, s, k, offset + 3)) {
+                    if (stats) {
+                        ++stats->area_accepted;
+                    }
+                    return ProjectedDraw{point, measure, full - measure};
+                }
+            }
+            return std::nullopt;
+        }
+
         // A rounded zero is not a half-space certificate. Require strict separation
         // at all vertices before dropping an emitter or one side of the receiver.
         bool wholly_positive(const Triangle3& vertices, Vec3 x, Vec3 axis) {
@@ -2050,6 +2221,44 @@ namespace bolt {
                     ++tally.undecided;
                     if (stats) {
                         ++stats->area_draws;
+                    }
+                    // This certificate and the default cosine pencil are both required:
+                    // an arbitrary BSDF or angular emission law need not have this moment.
+                    if (clipped && excluded_.size() == 1 && !sp.law && E.abilities.has(Ability::DIFFUSE_SURFACE_POINT) &&
+                        E.abilities.diffuse_point) {
+                        const auto diffuse = E.abilities.diffuse_point(a.handle);
+                        const Vec3 axis = S.placement.to_world_direction(sp.axis);
+                        const auto& v = bin.vertex;
+                        if (diffuse && wholly_positive(v, xw, -1 * axis)) {
+                            const Vec3 n = E.placement.to_world_direction(diffuse->law_normal);
+                            const auto& ball = excluded_.front();
+                            const Vec3 d = ball.centre - xw;
+                            const Real scale =
+                                std::max({length(d), length(v[0] - xw), length(v[1] - xw), length(v[2] - xw)});
+                            const Real slack = numerics().gather_in_face * (scale + length(xw));
+                            const Vec3 face = cross(v[1] - v[0], v[2] - v[0]);
+                            const Real full = length(face);
+                            const Real span = std::max({length(v[1] - v[0]), length(v[2] - v[0]), length(v[2] - v[1])});
+                            const Real precision = std::sqrt(std::numeric_limits<Real>::epsilon());
+                            const bool stable = std::isnormal(dot(face, face)) && span > 0 &&
+                                                full / span > precision * std::max(scale, length(xw)) &&
+                                                std::abs(dot(face, v[0] - xw)) > full * slack;
+                            std::optional<ProjectedDraw> draw;
+                            if (stable) {
+                                const auto planes = cone_planes(d, ball.radius, slack, axis);
+                                const Vec3 geometric = E.placement.to_world_direction(diffuse->geometric_normal);
+                                draw = projected_draw(pieces, xw, n, geometric, axis, key, s, k, budget, stats, planes);
+                            }
+                            if (draw) {
+                                const auto& map = *maps_[static_cast<std::size_t>(s)][k];
+                                const int target = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                                ++tally.lines;
+                                const auto trans = general_transmittance(carrier_, e, xw, draw->point, target, key);
+                                const Colour flux = draw->clear * Colour{1, 1, 1} + draw->measure * trans;
+                                total = total + weight * ((2 / (PI * full)) * sp.strength * diffuse->reflectance * flux);
+                                continue;
+                            }
+                        }
                     }
                     AreaPartition clear, rest;
                     if (clipped && excluded_.size() == 1 &&

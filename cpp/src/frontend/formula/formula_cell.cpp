@@ -1742,7 +1742,7 @@ namespace bolt {
                             pencil.shape = SourcePencil::Shape::HEMISPHERE;
                             pencil.origin = origin;
                             pencil.axis = normal;
-                            pencil.law = [](Real cosine) { return cosine; };
+                            // The default HEMISPHERE law declares the cosine exactly.
                             pencil.strength = point_area * emitted;
                             pencil.power = PI * pencil.strength;
                             // The point stands for the patch of the emitter between the lattice's
