@@ -264,10 +264,10 @@ def one_light(s):
     s.text(rx0 + 18, py + 44, 'one derivation, two algorithms of equal standing', 12.5, c['muted'], style='italic')
     s.rect(rx0 + 18, py + 56, 324, 34, c['readbg'], c['read'], 8, 1.6)
     s.text(rx0 + 30, py + 78, 'rank gather', 14, c['ink'], weight='700')
-    s.text(rx0 + 330, py + 78, 'the program\'s default', 12.5, c['muted'], 'end')
+    s.text(rx0 + 330, py + 78, 'the default', 12.5, c['muted'], 'end')
     s.rect(rx0 + 18, py + 98, 324, 34, c['card'], c['read'], 8, 1.4, '5 4')
     s.text(rx0 + 30, py + 120, 'finite angular domain', 14, c['ink'], weight='700')
-    s.text(rx0 + 330, py + 120, 'a direction under review', 12.5, c['muted'], 'end')
+    s.text(rx0 + 330, py + 120, 'optional, experimental', 12.5, c['muted'], 'end')
 
 
 def foot(s):
