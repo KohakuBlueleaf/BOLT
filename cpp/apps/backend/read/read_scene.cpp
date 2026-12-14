@@ -29,6 +29,7 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
 #include "bolt/backend/frame/cost.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/pencil/compare.hpp"
@@ -110,10 +111,12 @@ static int program_main(int argc, char** argv) {
                              tag + (keys.count("batch") ? "_b" + std::to_string(batch) : "");
 
     // The frame (docs/implementation.md 7): built once from the keys, in place.
+    QueryLedger ledger(key("cost") != 0);
     report_read_selection(rk);
     say_begin("read_scene: the frame");
     ReadFrame rf;
     build_read_frame(rf, name, width, height, rk);
+    ledger.report(rf.solved ? "frame_end" : "assembly");
     say_begin("read_scene: the reader's inputs and options");
     const CarryCamera& camera = rf.camera;
     const bool solved = rf.solved;
@@ -189,15 +192,18 @@ static int program_main(int argc, char** argv) {
     std::vector<std::uint8_t> path;
     std::vector<int> first_cell;
     long long camera_raster_points = 0;
+    ledger.report("reader_setup");
     say_begin("the read: the gather's build");
     auto t0 = Clock::now();
     reader.build_gather(camera);
+    ledger.report("gather_build");
     ReadStats stats, repeat_work;
     long lines = 0, repeated = 0;
     say_begin("the read: the picture");
     if (lookup) {
         LookupPicture pic = lookup_render(reader, carrier, camera, lat, reps,
                                           cammap == "lines" ? PencilMode::LINES : PencilMode::RASTER);
+        ledger.report("pixel");
         mean = pic.mean;
         error = pic.error;
         span = pic.span;
@@ -211,7 +217,7 @@ static int program_main(int argc, char** argv) {
         repeated = pic.repeated_lines;
         repeat_work = pic.repeated_stats;
         const PencilCounts& m = pic.map_counts;
-        camera_raster_points = m.points_tested;
+        camera_raster_points = m.points_tested + m.face_points_tested;
         std::printf("camera's map by %s on a %d x %d lattice (%d lines a pixel): points %ld; by raster: "
                     "triangles %ld (set aside %ld), points tested %ld covered %ld, face triangles %ld, "
                     "merged lines %ld; by lines: answers %ld, empty stretches %ld, cells crossed %ld\n",
@@ -233,6 +239,7 @@ static int program_main(int argc, char** argv) {
         }
     } else {
         const ReadPicture pic = read_render(reader, camera, samples);
+        ledger.report("pixel");
         mean = pic.mean;
         error = pic.error;
         sumsq = pic.sumsq;
@@ -408,6 +415,7 @@ static int program_main(int argc, char** argv) {
     read_cost.built = reader.gather_stats();
     read_cost.observation = observation;
     read_cost.primary_lines = lines;
+    read_cost.camera_tests = camera_raster_points;
     read_cost.pixels = static_cast<long>(width) * height;
     read_cost.seconds = read_seconds;
     const StageCost read_row_cost = read_row(read_cost);
@@ -541,6 +549,28 @@ static int program_main(int argc, char** argv) {
         const long long issued = stats.read_launches() + read_cost.built.read_launches();
         std::printf("RAY LIMIT: primary %lld outgoing %lld connect %ld TOTAL %lld PIXELS %ld\n", stats.primary_walks,
                     stats.outgoing_walks, stats.connections, issued, read_cost.pixels);
+    }
+    ledger.report("diagnostics");
+    if (key("cost") != 0) {
+        const auto& b = read_cost.built;
+        const auto work = [](const char* stage, const ReadStats& s) {
+            std::printf("READ_WORK stage=%s dispatch=%lld events=%ld steps=%ld bare_steps=%ld empty_stretches=%ld "
+                        "entries=%ld tables=%ld rows=%ld row_items=%ld lamp_maps=%ld gather=%ld gather_nodes=%ld "
+                        "angular_lines=%lld products=%lld pairs=%lld edges=%lld cuts=%lld splits=%lld masses=%lld\n",
+                        stage, s.read_launches(), s.camera_events + s.reader_events, s.steps, s.bare_steps,
+                        s.empty_stretches, s.reads, s.table_reads, s.row_reads + s.lookup_events + s.segment_rows,
+                        s.row_entries, s.map_asked, s.gather_lookups, s.gather_node_lookups, s.angular_lines,
+                        s.angular_products, s.angular_pairs, s.angular_edges, s.angular_cuts, s.angular_splits,
+                        s.angular_masses);
+        };
+        work("gather_build", b);
+        work("pixel", stats);
+        std::printf("READ_COUNTS pixels=%ld primary=%ld repeats=%ld lattice=%ld chain=%ld "
+                    "gather_cells=%ld fragments=%ld answers=%ld marked=%ld "
+                    "gather_lookups=%ld fallback=%ld projected=%lld\n",
+                    read_cost.pixels, lines, repeated, stats.lattice_lines, stats.chain_lines, b.gather_raster_cells,
+                    b.gather_fragments, b.gather_answers, b.gather_marked, stats.gather_lookups,
+                    stats.gather_fallback_lines, stats.angular_projected);
     }
     if (solved && key("cost") != 0) {
         print_cost_table(stdout, *frame);

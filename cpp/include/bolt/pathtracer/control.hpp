@@ -44,6 +44,12 @@ namespace bolt {
         Resume(int plane_, int past_) : plane(plane_), past(past_) {}
     };
 
+    // Work for one request kind, accumulated by a single worker. The control visits mesh and
+    // triangle-run boxes; a primitive test includes a coplanar containment test after exclusions.
+    struct ControlCounts {
+        long long requests = 0, traces = 0, nodes = 0, tests = 0;
+    };
+
     class ControlTracer {
     public:
         explicit ControlTracer(const Scene& scene);
@@ -63,8 +69,8 @@ namespace bolt {
         // starts; at each sharp event the line then survives by the unbiased roulette on that
         // weight times its own (survives with probability min(1, w), continues with weight / q).
         PathEvent trace_ray(Vec3 o, Vec3 d, const Resume& from, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                            int target = -1, Real carried = 0.0, int target_piece = -1,
-                            Roulette* roulette = nullptr) const;
+                            int target = -1, Real carried = 0.0, int target_piece = -1, Roulette* roulette = nullptr,
+                            ControlCounts* counts = nullptr) const;
         // True if triangle i is a sharp surface: a mirror (cells/surface_law) or a smooth
         // dielectric.
         bool sharp(int i) const;
@@ -98,9 +104,9 @@ namespace bolt {
         // The body's volume factor over a segment of length l inside triangle i's glass.
         Colour glass_volume(int i, Real length) const;
         PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                               Roulette* roulette = nullptr) const;
+                               Roulette* roulette = nullptr, ControlCounts* counts = nullptr) const;
         PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
-                             Real carried = 0.0, Roulette* roulette = nullptr) const;
+                             Real carried = 0.0, Roulette* roulette = nullptr, ControlCounts* counts = nullptr) const;
         // The roulette's N (docs/implementation.md 7): the first N events of a path never end by it. A count a program
         // takes (--roulette-from): the value here is the one in force, set before a picture is made.
         int roulette_from() const { return roulette_from_; }
@@ -112,13 +118,14 @@ namespace bolt {
         Resume resume_after(int i, Vec3 d_out) const;
         // The shadow line from an event along d toward the emitter's point `to`: it passes the
         // partly covered surfaces on its way with their 1 - a and ends at the emitter's plane.
-        PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const;
+        PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to,
+                              ControlCounts* counts = nullptr) const;
         // The lamps with no geometry and the sky map (1.3).
         const LampLight& lamps() const { return lamps_; }
         // What a connection from the event along d over the distance t_max keeps: 0 where a
         // surface stands in the way (a sharp one too: a shadow line passes none), else the
         // media's transmittance times 1 - a of every partly covered surface crossed (13.5).
-        Colour unoccluded(const PathEvent& from, Vec3 d, Real t_max) const;
+        Colour unoccluded(const PathEvent& from, Vec3 d, Real t_max, ControlCounts* counts = nullptr) const;
         Vec3 sample(const PathEvent& at, Vec2 u) const;
         // pi times the density of sample toward a direction (cells/cell.hpp).
         Real response(const PathEvent& at, Vec3 toward) const;
@@ -195,7 +202,7 @@ namespace bolt {
         // The nearest triangle met by o + t d, t > 0, and the surfaces a crossing still owes at
         // o (t = 0), none of a plane the line leaves: its index (or -1), t and whether it was met
         // from behind.
-        int nearest(Vec3 o, Vec3 d, const Resume& from, Real& t, bool& back) const;
+        int nearest(Vec3 o, Vec3 d, const Resume& from, Real& t, bool& back, ControlCounts* counts = nullptr) const;
         // The event of meeting triangle i at p.
         PathEvent event(int i, Vec3 p, bool back) const;
 

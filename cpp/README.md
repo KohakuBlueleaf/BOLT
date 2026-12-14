@@ -361,8 +361,23 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `ejoin` | `8` | the emitter points' join, in hundredths (acts only with sources=rays) |
 | `emax` | `16` | the most points an emitting piece has a side (acts only with sources=rays) |
 | `diag` | `0` | 1: print where the relation G lands on private unknowns |
-| `cost` | `0` | 1: print the stage table of the frame as well as the class table |
+| `cost` | `0` | 1: count searches and raster work by stage and print the detailed frame table |
 <!-- END keys -->
+
+### Counting work
+
+With the FP32 programs on the path, run each command in a separate output directory:
+
+```sh
+read_scene.fp32 blog_bleed 64 40 cost=1 gather=raster gk=4
+control_segments.fp32 blog_bleed 64 40 1
+```
+
+`cost=1` writes `QUERY_COUNTS`, `RASTER_COUNTS`, `FIELD_DRAWS`, `READ_WORK` and `READ_COUNTS`
+to standard output alongside the stage table. Keep `gather_build`, `camera` and `pixel` separate:
+preparing fragments can search a cell tree even when no line was dispatched. `PT_COUNTS` gives
+camera, bounce and shadow requests and actual searches. See [the units and scope](../docs/implementation.md)
+under **Work at the query site**. The weighted class table is not a trace count.
 
 ### The scenes
 

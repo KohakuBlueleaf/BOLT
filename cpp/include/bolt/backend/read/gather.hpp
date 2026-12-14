@@ -104,6 +104,7 @@ namespace bolt {
         const std::vector<DirectionNode>& nodes() const { return nodes_; }
         int cells_a_side() const { return cells_; }
         long raster_cells() const { return raster_cells_; }
+        long long raster_tests() const { return raster_tests_; }
         long fragment_count() const { return fragment_count_; }
         // The world size of a raster cell (the lattices of all nodes are alike).
         Real cell_size() const { return cell_size_; }
@@ -147,6 +148,7 @@ namespace bolt {
             int footprint, next;
         };
         struct Layer {
+            long long tests = 0;
             PencilView view;
             // The first fragment of raster cell (j * width + i); size cells^2 + 1.
             std::vector<long> first;
@@ -162,6 +164,7 @@ namespace bolt {
 
         std::vector<DirectionNode> nodes_;
         int cells_ = 0;
+        long long raster_tests_ = 0;
         long max_fragments_ = 0, raster_cells_ = 0, fragment_count_ = 0;
         Vec3 centre_{};
         Real radius_ = 0.0, cell_size_ = 0.0;

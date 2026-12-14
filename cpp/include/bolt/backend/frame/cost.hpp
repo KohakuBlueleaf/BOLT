@@ -19,6 +19,8 @@ namespace bolt {
         ReadStats built;
         ObservationBuild observation;
         long primary_lines = 0;
+        // Point tests of submitted triangles and cell faces. A line-based camera makes none.
+        OpCount camera_tests = 0;
         // The pixels of the picture (what the PER PIXEL rows of the class table grow with).
         long pixels = 0;
         Real seconds = 0.0;

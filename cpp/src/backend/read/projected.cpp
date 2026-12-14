@@ -273,6 +273,8 @@ namespace bolt {
                                   }
                                   const auto work = adaptive::refine(model, parts, budget);
                                   cost.geometric = {{"source-wall", work.pairs},
+                                                    {"source edge", work.edges},
+                                                    {"candidate cone", work.tests},
                                                     {"clip", work.splits},
                                                     {"projected edge", work.masses}};
                                   auto p = std::make_shared<Projection>();

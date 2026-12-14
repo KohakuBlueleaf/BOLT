@@ -1,4 +1,5 @@
 #include "bolt/backend/read/reader.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/backend/read/angular.hpp"
 #include "angular/domains.hpp"
 #include "angular/conditional.hpp"
@@ -857,6 +858,9 @@ namespace bolt {
                     }
                     const auto purpose = PURPOSE_LINE + 2 * j;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
+                    if (auto* q = query_counts()) {
+                        ++q->slots;
+                    }
                     const LineDraw d = c.rays.line(a.handle, j, u);
                     Packet side = child;
                     side.slots_only = true;
@@ -983,6 +987,9 @@ namespace bolt {
                     const int i = g.index;
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
+                    if (auto* q = query_counts()) {
+                        ++q->slots;
+                    }
                     const LineDraw d = c.rays.line(a.handle, i, u);
                     Packet child = p;
                     child.at = Packet::At::LEAVE;
@@ -1166,6 +1173,9 @@ namespace bolt {
                     const int i = g.index;
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
+                    if (auto* q = query_counts()) {
+                        ++q->slots;
+                    }
                     const LineDraw d = c.rays.line(a.handle, i, u);
                     st.chain_lines += 1;
                     if (r.tally != nullptr) {
@@ -1240,6 +1250,9 @@ namespace bolt {
                                    ? p.conditional->sample(cell)
                                    : Vec2{uniform(p, PURPOSE_LINE + 2 * n), uniform(p, PURPOSE_LINE + 2 * n + 1)};
                 p.conditional = nullptr;
+                if (auto* q = query_counts()) {
+                    ++q->continuations;
+                }
                 const LineDraw d = c.rays.line(a.handle, n, u);
                 p.at = Packet::At::LEAVE;
                 p.point = c.placement.to_world(d.origin);
@@ -1309,7 +1322,11 @@ namespace bolt {
                 inner.sample = r.sample;
                 angular::Conditional conditional;
                 const bool paired = options_.push == 2 && !p.pushes;
+                auto* counts = query_counts();
                 const auto evaluate = [&](Vec2 u, std::uint64_t key, bool pilot, Real area) {
+                    if (counts) {
+                        ++counts->angular_draws;
+                    }
                     ++(pilot ? st.angular_pilots : st.angular_domains);
                     const LineDraw d = c.rays.line(a.handle, n, u);
                     Packet child = p;
@@ -1366,6 +1383,9 @@ namespace bolt {
             const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
             const bool rank = options_.gather == GatherMode::RANK && pushing && !bare && !r.fragment;
             const int stride = rank ? rank_stride(g) : 0;
+            if (auto* counts = query_counts()) {
+                (rank ? counts->rank_draws : counts->grid_draws) += static_cast<long long>(g) * g;
+            }
             // Both lattices use a random shift, including a raster fallback. Decide before
             // discarding zero weights: a different repetition may reach a nonzero direction.
             if (r.lookup && !bare && !r.fragment && r.tally != nullptr) {
@@ -1859,6 +1879,9 @@ namespace bolt {
         const std::vector<DirectionNode>& nodes = field_->nodes();
         const int n = a.lines;
         constexpr int M = 4;
+        if (auto* q = query_counts()) {
+            q->mass_probes += M * M;
+        }
         Colour mass{};
         for (int b = 0; b < M; ++b) {
             for (int aa = 0; aa < M; ++aa) {
@@ -2594,6 +2617,7 @@ namespace bolt {
         }
         field_ = std::make_unique<GatherField>(carrier_, direction_lattice(options_.gather_k), cells,
                                                options_.gather_max_fragments);
+        build_stats_.gather_tests += field_->raster_tests();
         if (!field_->usable()) {
             field_.reset();
             return;
@@ -2612,6 +2636,7 @@ namespace bolt {
         if (options_.gather_form == GatherForm::LEVELS) {
             fine_ = std::make_unique<GatherField>(carrier_, direction_lattice(2 * options_.gather_k), cells,
                                                   options_.gather_max_fragments);
+            build_stats_.gather_tests += fine_->raster_tests();
             if (!fine_->usable()) {
                 fine_.reset();
             } else {

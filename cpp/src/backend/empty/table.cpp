@@ -1,5 +1,6 @@
 #include "bolt/backend/empty/table.hpp"
 #include "coverage.hpp"
+#include "bolt/core/query_counts.hpp"
 
 #include "bolt/unified/ray_share.hpp"
 
@@ -153,14 +154,17 @@ namespace bolt {
         // turning a tangent into a self-intersection. Use the nearer endpoint
         // in both the area and moment walks, independent of cover retention.
         Vec2 overlap_crossing(Vec2 a, Vec2 b, Real fa, Real fb, Vec2 u, Vec2 v) {
-            if (fa == 0) return a;
-            if (fb == 0) return b;
-            Vec2 cut = std::abs(fb) < std::abs(fa) ? b + (fb / (fb - fa)) * (a - b)
-                                                  : a + (fa / (fa - fb)) * (b - a);
+            if (fa == 0)
+                return a;
+            if (fb == 0)
+                return b;
+            Vec2 cut = std::abs(fb) < std::abs(fa) ? b + (fb / (fb - fa)) * (a - b) : a + (fa / (fa - fb)) * (b - a);
             // An axis-aligned edge fixes one coordinate exactly. Interpolating
             // it can create a spurious strip outside the receiving piece.
-            if (u.x == v.x) cut.x = u.x;
-            if (u.y == v.y) cut.y = u.y;
+            if (u.x == v.x)
+                cut.x = u.x;
+            if (u.y == v.y)
+                cut.y = u.y;
             return cut;
         }
 
@@ -191,9 +195,11 @@ namespace bolt {
             }
             // The overlap may be tiny compared with its distance from the face
             // origin. Use the same local origin as signed_area to retain its moment.
-            if (clipped) *clipped = from;
+            if (clipped)
+                *clipped = from;
             const Vec2 origin = from.front();
-            for (Vec2& q : from) q = q - origin;
+            for (Vec2& q : from)
+                q = q - origin;
             const Real a = polygon_area_centroid(from, centroid);
             *centroid = *centroid + origin;
             return a;
@@ -269,7 +275,14 @@ namespace bolt {
                        Vec3 w) {
             int best = -1;
             Real best_t = INFINITY;
+            auto* q = query_counts();
+            if (q) {
+                ++q->first_face.traces;
+            }
             for (const int r : regions) {
+                if (q) {
+                    ++q->first_face.nodes;
+                }
                 if (!index.ray_meets_box(r, x, w)) {
                     continue;
                 }
@@ -277,6 +290,9 @@ namespace bolt {
                 int in_face = -1;
                 bool miss = false;
                 for (int f = 0; f < itf.face_count(r) && !miss; ++f) {
+                    if (q) {
+                        ++q->first_face.tests;
+                    }
                     const Region::Plane pl = itf.regions[r].plane(f);
                     const Real dn = dot(w, pl.normal);
                     const Real h = dot(pl.point - x, pl.normal);
@@ -670,7 +686,8 @@ namespace bolt {
                         // Under 1e-12 of the smaller of the two: they touch along an edge,
                         // a rounding sliver (as a piece); it stays in `lost`.
                         if (a <= numerics().landing_touch_overlap * std::min(own, there_area)) {
-                            if (retain_cover) out.overlaps.resize(first_overlap);
+                            if (retain_cover)
+                                out.overlaps.resize(first_overlap);
                             continue;
                         }
                         landed += a;
@@ -1339,7 +1356,8 @@ namespace bolt {
                     t.spread[col] = table_effect(table, 4, static_cast<int>(landed.size()), false, nullptr);
                 }
                 for (const auto& [row, v] : column.done()) {
-                    if (retain_cover) receiver_cover::emit(hats[row], v, t.cover[p]);
+                    if (retain_cover)
+                        receiver_cover::emit(hats[row], v, t.cover[p]);
                     by_piece[p].rows.push_back(row);
                     by_piece[p].cols.push_back(col);
                     by_piece[p].vals.push_back(v[0]);

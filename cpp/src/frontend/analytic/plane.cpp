@@ -2,6 +2,7 @@
 #include <limits>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/geometry/polygon.hpp"
 #include "shapes.hpp"
 
@@ -82,6 +83,10 @@ namespace bolt {
                 if (!ray_exit(G, o, d, x)) {
                     return ended(0.0);
                 }
+                if (auto* counts = query_counts()) {
+                    ++counts->cell_analytic.traces;
+                    ++counts->cell_analytic.tests;
+                }
                 bool hit = false, front = true;
                 Real t = 0.0;
                 Vec3 q = o;
@@ -141,6 +146,10 @@ namespace bolt {
             }
 
             Colour transmit(const Plane& p, const LineSegment& s) {
+                if (auto* counts = query_counts()) {
+                    ++counts->cell_analytic.traces;
+                    ++counts->cell_analytic.tests;
+                }
                 const Colour clear{1.0, 1.0, 1.0};
                 const Real d0 = dot(s.origin - p.p0, p.n), dn = dot(s.direction, p.n);
                 const Real inf = std::numeric_limits<Real>::infinity();

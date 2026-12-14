@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/core/numerics.hpp"
 #include "realisations.hpp"
 #include "surfaces.hpp"
@@ -829,6 +830,18 @@ namespace bolt {
 #pragma omp critical
                 total.add(local);
             }
+        }
+        if (auto* q = query_counts()) {
+            q->views += static_cast<long long>(pencil.views.size());
+            q->points += total.lattice_points;
+            q->triangles += total.triangles_submitted;
+            q->tested += total.points_tested;
+            q->covered += total.points_covered;
+            q->face_triangles += total.face_triangles;
+            q->face_tested += total.face_points_tested;
+            q->face_covered += total.face_points_covered;
+            q->merged_lines += total.merged_lines;
+            q->merged_answers += total.merged_answers;
         }
         if (counts != nullptr) {
             counts->add(total);

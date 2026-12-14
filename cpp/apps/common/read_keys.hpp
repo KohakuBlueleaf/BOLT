@@ -172,7 +172,7 @@ namespace bolt::setup {
             {"emax", 'i', text_of(frame.emitter.max_points),
              "the most points an emitting piece has a side (acts only with sources=rays)"},
             {"diag", 'i', "0", "1: print where the relation G lands on private unknowns"},
-            {"cost", 'i', "0", "1: print the stage table of the frame as well as the class table"},
+            {"cost", 'i', "0", "1: count searches and raster work by stage and print the detailed frame table"},
         };
     }
 

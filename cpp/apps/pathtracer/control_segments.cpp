@@ -2,7 +2,8 @@
 // a tracer that counts its calls (the continuation and the shadow rays apart), for a cost
 // line beside a picture of the field read.
 // Usage: control_segments [--roulette-from=N (default ROULETTE_FROM_DEFAULT, 3)] SCENE WIDTH HEIGHT SAMPLES
-#include <atomic>
+#include <omp.h>
+#include <vector>
 #include <chrono>
 #include <cstdio>
 #include <stdexcept>
@@ -19,35 +20,49 @@ using namespace bolt;
 
 namespace {
 
-    struct Counting {
-        const ControlTracer& tr;
-        mutable std::atomic<long> segments{0};
-        // The control's own calls, as the estimator makes them for the control (the branch's keyed number, the
-        // weight the path carries for the roulette): each counted as one segment.
+    struct Worker {
+        ControlCounts camera, bounce, shadow;
+    };
+
+    // Inherit the control's full estimator interface, including its material laws and lamps.
+    // Only the entry points that launch searches need to select a counter.
+    struct Counting : ControlTracer {
+        using ControlTracer::ControlTracer;
+        mutable std::vector<Worker> workers{static_cast<std::size_t>(omp_get_max_threads())};
+        Worker& local() const { return workers[static_cast<std::size_t>(omp_get_thread_num())]; }
+
+        ControlCounts sum(ControlCounts Worker::* member) const {
+            ControlCounts total;
+            for (const auto& worker : workers) {
+                const auto& c = worker.*member;
+                total.requests += c.requests;
+                total.traces += c.traces;
+                total.nodes += c.nodes;
+                total.tests += c.tests;
+            }
+            return total;
+        }
+
         PathEvent trace_camera(Vec3 o, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
                                Roulette* roulette = nullptr) const {
-            segments += 1;
-            return tr.trace_camera(o, d, depth, branch, roulette);
+            return ControlTracer::trace_camera(o, d, depth, branch, roulette, &local().camera);
         }
         PathEvent trace_from(const PathEvent& from, Vec3 d, Real depth = TRANSMITTANCE, Real branch = 0.0,
                              Real carried = 0.0, Roulette* roulette = nullptr) const {
-            segments += 1;
-            return tr.trace_from(from, d, depth, branch, carried, roulette);
+            return ControlTracer::trace_from(from, d, depth, branch, carried, roulette, &local().bounce);
         }
-        int roulette_from() const { return tr.roulette_from(); }
         PathEvent shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {
-            segments += 1;
-            return tr.shadow_from(from, d, to);
+            return ControlTracer::shadow_from(from, d, to, &local().shadow);
         }
-        bool coplanar(int a, int b) const { return tr.coplanar(a, b); }
-        Vec3 sample(const PathEvent& at, Vec2 u) const { return tr.sample(at, u); }
-        Real response(const PathEvent& at, Vec3 toward) const { return tr.response(at, toward); }
-        LightPoint light(Real u, Vec2 uv, Vec3 x) const { return tr.light(u, uv, x); }
-        int cut() const { return tr.cut(); }
-        Real total_light_area() const { return tr.total_light_area(); }
-        bool is(const PathEvent& e, const LightPoint& l) const { return tr.is(e, l); }
-        Colour environment() const { return tr.environment(); }
+        Colour unoccluded(const PathEvent& from, Vec3 d, Real t_max) const {
+            return ControlTracer::unoccluded(from, d, t_max, &local().shadow);
+        }
     };
+
+    void print_counts(const char* kind, const ControlCounts& c) {
+        std::printf("PT_COUNTS kind=%s requests=%lld traces=%lld nodes=%lld tests=%lld\n", kind, c.requests, c.traces,
+                    c.nodes, c.tests);
+    }
 
 }  // namespace
 
@@ -80,19 +95,24 @@ static int run(int argc, char** argv) {
         apply_camera_key(scene, camera_key, std::atoi(argv[2]), std::atoi(argv[3]));
     }
     const int samples = std::atoi(argv[4]);
-    ControlTracer control(scene);
-    control.set_roulette_from(roulette_from);
-    const Counting counting{control};
+    Counting counting(scene);
+    counting.set_roulette_from(roulette_from);
     const auto t0 = std::chrono::steady_clock::now();
     const Rendering r = render(counting, scene.camera, samples);
     const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
+    const auto camera = counting.sum(&Worker::camera);
+    const auto bounce = counting.sum(&Worker::bounce);
+    const auto shadows = counting.sum(&Worker::shadow);
+    const auto segments = camera.requests + bounce.requests + shadows.requests;
     const Real pixels = static_cast<Real>(r.width) * r.height;
     const Real shadow = static_cast<Real>(r.stats.shadow_rays) / pixels;
     std::printf("control %s %dx%d %d spp: a pixel %.1f segments (%.1f of them shadow rays) per %d samples, %.1f a "
                 "sample; %.1f s; the sharp chains' stop absorbed %.3e of the camera weight\n",
-                scene.name.c_str(), r.width, r.height, samples, static_cast<Real>(counting.segments.load()) / pixels,
-                shadow, samples, static_cast<Real>(counting.segments.load()) / (pixels * samples), secs,
-                r.stats.cut / static_cast<Real>(r.stats.paths));
+                scene.name.c_str(), r.width, r.height, samples, static_cast<Real>(segments) / pixels, shadow, samples,
+                static_cast<Real>(segments) / (pixels * samples), secs, r.stats.cut / static_cast<Real>(r.stats.paths));
+    print_counts("camera", camera);
+    print_counts("bounce", bounce);
+    print_counts("shadow", shadows);
     return 0;
 }
 

@@ -1,4 +1,5 @@
 #include "bolt/backend/read/gather.hpp"
+#include "bolt/core/query_counts.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -99,7 +100,15 @@ namespace bolt {
             rasterise(k);
         }
         for (const Layer& l : layers_) {
+            raster_tests_ += l.tests;
             fragment_count_ += static_cast<long>(l.fragments.size());
+        }
+        if (auto* counts = query_counts()) {
+            counts->views += static_cast<long long>(nodes_.size());
+            counts->points += raster_cells_;
+            counts->triangles += static_cast<long long>(nodes_.size()) * static_cast<long long>(triangles_.size());
+            counts->tested += raster_tests_;
+            counts->covered += fragment_count_;
         }
         if (fragment_count_ > max_fragments_) {
             usable_ = false;
@@ -178,6 +187,7 @@ namespace bolt {
                 reach[k] = std::fabs(ex) * (v.half_a() + slack) + std::fabs(ey) * (v.half_b() + slack);
             }
             const Vec3 unit = (1.0 / nl) * n;
+            layer.tests += static_cast<long long>(j1 - j0 + 1) * (i1 - i0 + 1);
             for (int j = j0; j <= j1; ++j) {
                 const Real bb = v.coord_b(j);
                 for (int i = i0; i <= i1; ++i) {

@@ -66,7 +66,8 @@ namespace {
     // The look-ups of a read's stats, as the cost table books them (a field read of an in-entry, a table or a row,
     // and a lamp map's answer).
     long long lookups_of(const ReadStats& s) {
-        return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked + s.observation_query.node_reads;
+        return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked +
+               s.observation_query.node_reads;
     }
 
     // The lines of a read's stats: the lattice lines drawn at events and the connections.
@@ -162,6 +163,7 @@ namespace {
         }
         cost.built = reader.gather_stats();
         cost.primary_lines = pic.lines;
+        cost.camera_tests = pic.map_counts.points_tested + pic.map_counts.face_points_tested;
         cost.pixels = static_cast<long>(width) * height;
         const StageCost read = read_row(cost);
         m.geometry = read.geometric_total();
@@ -361,7 +363,8 @@ static int program_main(int argc, char** argv) {
         }
     }
     report_read_selection(ref_keys);
-    for (const auto& sk : setting_keys_list) report_read_selection(sk);
+    for (const auto& sk : setting_keys_list)
+        report_read_selection(sk);
     const std::string out_dir = base.word("out");
     std::filesystem::create_directories(out_dir);
     const std::string tag = base.given("tag") ? "_" + base.word("tag") : "";
@@ -389,21 +392,24 @@ static int program_main(int argc, char** argv) {
                 ref.segments_pixel);
 
     char head[512];
-    std::snprintf(head, sizeof head, "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s  %s",
-                  "no", "mean-ratio", "rms", "rms-low4", "worst-low4", "segments SP", "segments PX", "raster SP",
-                  "raster PX", "look-ups SP", "look-ups PX", "lines SP", "lines PX", "geometry", "mult-adds", "stored", "read s",
+    std::snprintf(head, sizeof head,
+                  "%-3s %-9s %-9s %-9s %-9s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %14s %9s  %s  %s", "no",
+                  "mean-ratio", "rms", "rms-low4", "worst-low4", "segments SP", "segments PX", "raster SP", "raster PX",
+                  "look-ups SP", "look-ups PX", "lines SP", "lines PX", "geometry", "mult-adds", "stored", "read s",
                   "gather cut/undec/sub-lines/fine a px; direct summed/cut/undec/lines a px", "setting");
     std::vector<std::string> table;
     table.push_back(head);
     const auto row = [&](const char* number, const Errors& e, const Made& m, const std::string& text) {
         char line[768];
         std::snprintf(line, sizeof line,
-                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %9.2f  "
+                      "%-3s %-9.5f %-9.3e %-9.3e %-9.3e %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld %14lld "
+                      "%14lld %14lld %9.2f  "
                       "%.2f/%.2f/%.2f/%.2f; %.2f/%.2f/%.2f/%.2f  %s",
                       number, e.mean_ratio, e.rms, e.rms_low, e.worst_low, m.segments_space, m.segments_pixel,
                       m.raster_space, m.raster_pixel, m.lookups_space, m.lookups_pixel, m.lines_space, m.lines_pixel,
-                      m.geometry, m.multiply_adds, m.stored, m.seconds, m.gather_form[0], m.gather_form[1], m.gather_form[2], m.gather_form[3],
-                      m.direct_form[0], m.direct_form[1], m.direct_form[2], m.direct_form[3], text.c_str());
+                      m.geometry, m.multiply_adds, m.stored, m.seconds, m.gather_form[0], m.gather_form[1],
+                      m.gather_form[2], m.gather_form[3], m.direct_form[0], m.direct_form[1], m.direct_form[2],
+                      m.direct_form[3], text.c_str());
         table.push_back(line);
     };
     Errors zero;

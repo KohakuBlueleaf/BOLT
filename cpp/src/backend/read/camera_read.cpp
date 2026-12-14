@@ -1,4 +1,5 @@
 #include "bolt/backend/read/camera_read.hpp"
+#include "bolt/core/query_counts.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -116,6 +117,7 @@ namespace bolt {
         fine.width = camera.width * lattice;
         fine.height = camera.height * lattice;
         out.map = make_map(carrier, camera_pencil(fine), mode, &out.map_counts, true);
+        report_queries("camera");
         out.stats.primary_walks += out.map_counts.traced_points + out.map_counts.merged_lines;
         std::vector<int> field_only;
         for (int c = 0; c < carrier.count(); ++c) {

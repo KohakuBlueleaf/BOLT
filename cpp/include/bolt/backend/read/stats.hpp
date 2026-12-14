@@ -98,6 +98,7 @@ namespace bolt {
         // gathered at, look-ups a node made at those events, lines the gather took by lines (a
         // line that lands on a marked fragment, or on nothing), and events whose cell could not
         // say its density (taken by lines).
+        long long gather_tests = 0;  // Triangle/point tests, including discarded layers.
         long gather_raster_cells = 0, gather_fragments = 0, gather_answers = 0, gather_marked = 0, gather_events = 0,
              gather_lookups = 0, gather_fallback_lines = 0, gather_unknown = 0;
         // The gather at nodes on the visible patches (ReadOptions::nodes): nodes made (SPACE: each holds
@@ -210,6 +211,7 @@ namespace bolt {
             map_hidden += o.map_hidden;
             map_unsure += o.map_unsure;
             add_to(map_reasons, o.map_reasons);
+            gather_tests += o.gather_tests;
             gather_raster_cells += o.gather_raster_cells;
             gather_fragments += o.gather_fragments;
             gather_answers += o.gather_answers;

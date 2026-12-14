@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "glass.hpp"
 #include "shapes.hpp"
 
@@ -70,6 +71,10 @@ namespace bolt {
 
             // The first hit of the line from outside, or false.
             bool hit_from_outside(const Sphere& s, Vec3 o, Vec3 d, Real* t) {
+                if (auto* q = query_counts()) {
+                    ++q->cell_analytic.traces;
+                    ++q->cell_analytic.tests;
+                }
                 const Vec3 rel = o - s.centre;
                 const Real b = dot(rel, d), c = dot(rel, rel) - s.radius * s.radius;
                 const Real disc = b * b - c;
@@ -116,6 +121,10 @@ namespace bolt {
             }
 
             Colour transmit(const Sphere& s, const LineSegment& seg) {
+                if (auto* q = query_counts()) {
+                    ++q->cell_analytic.traces;
+                    ++q->cell_analytic.tests;
+                }
                 const Vec3 rel = seg.origin - s.centre;
                 const Real b = dot(rel, seg.direction), c = dot(rel, rel) - s.radius * s.radius;
                 const Real disc = b * b - c;

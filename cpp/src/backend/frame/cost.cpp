@@ -27,7 +27,8 @@ namespace bolt {
         // The field's look-ups of a read (an in-entry's, a table's, a row's, a lamp map's answer): ONE
         // booking, the class "look-ups"; the multiply-adds of the rows' entries are the matrix class.
         long long lookups_of(const ReadStats& s) {
-            return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.map_asked + s.observation_query.node_reads;
+            return static_cast<long long>(s.reads) + s.table_reads + s.row_reads + s.lookup_events + s.segment_rows +
+                   s.map_asked + s.gather_lookups + s.gather_node_lookups + s.observation_query.node_reads;
         }
 
     }  // namespace
@@ -55,7 +56,7 @@ namespace bolt {
             row.geometric.push_back({"observation: entries and polygon tests", q.entries + q.polygon_tests});
             row.matrices.push_back({"observation: materialization", 0, 0, read.observation.multiply_adds()});
             row.matrices.push_back({"observation: interpolation", 0, 0, q.products});
-            row.stored.push_back({"observation: nodes (load and mass)", 2*read.observation.nodes});
+            row.stored.push_back({"observation: nodes (load and mass)", 2 * read.observation.nodes});
             row.stored.push_back({"observation: region vertices", read.observation.region_vertices});
         }
         row.seconds = read.seconds;
@@ -310,7 +311,7 @@ namespace bolt {
             // cacheable across cameras: its raster cells, its events and draws, its look-ups, its segments.
             ClassRow build;
             build.name = "read: gather build";
-            build.raster = b.gather_raster_cells;
+            build.raster = b.gather_tests;
             build.events = b.camera_events + b.reader_events;
             build.vector = area_geometry(b);
             build.draws = b.lattice_lines + b.reader_events + area_samples(b);
@@ -327,7 +328,7 @@ namespace bolt {
                 material.cacheable = true;
                 material.vector = o.geometry();
                 material.madds = o.multiply_adds();
-                material.stored = 2*o.nodes + o.region_vertices;
+                material.stored = 2 * o.nodes + o.region_vertices;
                 rows.push_back(material);
                 ClassRow query;
                 query.name = "read: observation";
@@ -337,23 +338,35 @@ namespace bolt {
                 query.madds = q.products;
                 // Node reads are already in lookups_of(s).
                 rows.push_back(query);
-                std::fprintf(out, "OBSERVATION: materialize_s=%.9g nodes=%lld query_entries=%lld node_reads=%lld "
+                std::fprintf(out,
+                             "OBSERVATION: materialize_s=%.9g nodes=%lld query_entries=%lld node_reads=%lld "
                              "products=%lld source_blocks=%lld source_H=%lld packets=%lld transfers=%lld "
                              "cover=%lld samples=%lld gram=%lld node_sums=%lld\n",
-                             o.seconds, o.nodes, q.entries, q.node_reads, q.products, o.source_blocks, o.source_transport,
-                             o.packets, o.transfers, o.cover_products, o.sample_weights, o.gram_products, o.node_sums);
+                             o.seconds, o.nodes, q.entries, q.node_reads, q.products, o.source_blocks,
+                             o.source_transport, o.packets, o.transfers, o.cover_products, o.sample_weights,
+                             o.gram_products, o.node_sums);
             }
             // Pixel-dependent work, not cacheable: finite-light visibility, the raster
-            // (the camera's pencil: a lattice point a pixel), its events and the lines drawn at them,
+            // (point tests of the camera's content and region faces), its events and the lines drawn at them,
             // its look-ups (the field's reads and the lamps' maps' answers; the row entries are
             // matrix multiply-adds), its lines (the answers asked: the segments of the pixel).
             ClassRow area;
             area.name = "read: area visibility";
             area.vector = area_geometry(s);
+            if (s.angular_prepares || s.angular_pairs || s.angular_edges || s.angular_cuts || s.angular_splits ||
+                s.angular_masses) {
+                ClassRow projection;
+                projection.name = "read: angular projection";
+                projection.per_pixel = true;
+                projection.cacheable = false;
+                projection.vector =
+                    s.angular_pairs + s.angular_edges + s.angular_cuts + s.angular_splits + s.angular_masses;
+                rows.push_back(projection);
+            }
             area.draws = area_samples(s);
             ClassRow raster;
             raster.name = "read: camera raster";
-            raster.raster = read->primary_lines;
+            raster.raster = read->camera_tests;
             ClassRow events;
             events.name = "read: events";
             events.events = s.camera_events + s.reader_events;
@@ -371,7 +384,7 @@ namespace bolt {
                 rows.push_back(*r);
             }
         }
-        std::fprintf(out, "COST BY CLASS (each class apart; a segment is a cell's answer to a line; SPACE segments are "
+        std::fprintf(out, "COST BY CLASS (weighted model, not trace counts; SPACE segments are "
                           "made once for the "
                           "scene, PIXEL segments grow with the pixels)\n");
         std::fprintf(out, "%-26s %-9s %-9s %12s %14s %11s %11s %14s %13s %13s %11s %11s %13s %16s\n", "stage",

@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/frontend/common/triangle_barycentric.hpp"
 
 namespace bolt {
@@ -215,8 +216,15 @@ namespace bolt {
         }
 
         int TriangleTree::nearest(Vec3 o, Vec3 d, int skip_plane, Real* t) const {
+            auto* q = query_counts();
             if (nodes_.empty()) {
+                if (q) {
+                    ++q->cell_nearest.empty;
+                }
                 return -1;
+            }
+            if (q) {
+                ++q->cell_nearest.traces;
             }
             const Real inf = std::numeric_limits<Real>::infinity();
             const Vec3 inv{Real(d.x == 0.0 ? inf : Real(1.0) / d.x), Real(d.y == 0.0 ? inf : Real(1.0) / d.y),
@@ -228,6 +236,9 @@ namespace bolt {
             stack[top++] = 0;
             while (top > 0) {
                 const Node& node = nodes_[static_cast<std::size_t>(stack[--top])];
+                if (q) {
+                    ++q->cell_nearest.nodes;
+                }
                 if (!hits_box(o, inv, node.lo, node.hi, best_t)) {
                     continue;
                 }
@@ -236,6 +247,9 @@ namespace bolt {
                         const int m = members_[static_cast<std::size_t>(k)];
                         if (skip_plane >= 0 && (*plane_)[static_cast<std::size_t>(m)] == skip_plane) {
                             continue;
+                        }
+                        if (q) {
+                            ++q->cell_nearest.tests;
                         }
                         Real h = 0.0;
                         if (ray_triangle(o, d, (*triangles_)[static_cast<std::size_t>(m)], h) &&
@@ -257,8 +271,15 @@ namespace bolt {
 
         void TriangleTree::all_hits(Vec3 o, Vec3 d, Real tmax, std::vector<std::pair<Real, int>>* out) const {
             out->clear();
+            auto* q = query_counts();
             if (nodes_.empty()) {
+                if (q) {
+                    ++q->cell_all.empty;
+                }
                 return;
+            }
+            if (q) {
+                ++q->cell_all.traces;
             }
             const Real inf = std::numeric_limits<Real>::infinity();
             const Vec3 inv{Real(d.x == 0.0 ? inf : Real(1.0) / d.x), Real(d.y == 0.0 ? inf : Real(1.0) / d.y),
@@ -268,12 +289,18 @@ namespace bolt {
             stack[top++] = 0;
             while (top > 0) {
                 const Node& node = nodes_[static_cast<std::size_t>(stack[--top])];
+                if (q) {
+                    ++q->cell_all.nodes;
+                }
                 if (!hits_box(o, inv, node.lo, node.hi, tmax)) {
                     continue;
                 }
                 if (node.count > 0) {
                     for (int k = node.first; k < node.first + node.count; ++k) {
                         const int m = members_[static_cast<std::size_t>(k)];
+                        if (q) {
+                            ++q->cell_all.tests;
+                        }
                         Real h = 0.0;
                         if (ray_triangle(o, d, (*triangles_)[static_cast<std::size_t>(m)], h) && h < tmax) {
                             out->push_back({h, m});

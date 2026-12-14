@@ -1,5 +1,6 @@
 #include "bolt/backend/frame/frame.hpp"
 #include "solve_cost.hpp"
+#include "bolt/core/query_counts.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -241,6 +242,7 @@ namespace bolt {
             const auto t0 = Clock::now();
             stage.run(ctx, cost);
             cost.seconds = seconds_since(t0);
+            report_queries(stage.name.c_str());
             cost.name = stage.name;
             cost.when = stage.when;
             settle_cost(cost);
@@ -287,6 +289,7 @@ namespace bolt {
             const auto t_channels = Clock::now();
             const Channels& channels =
                 r.products.make<Channels>(product::CHANNELS, Channels(carrier, r.scene()), "frame");
+            report_queries("channels");
             return channels_row_of(channels, seconds_since(t_channels));
         }
 
@@ -362,15 +365,17 @@ namespace bolt {
                                {"u, xu and the in-field", 3 * unknowns}};
                 if (relation && relation->paths) {
                     OpCount visits = 0;
-                    for (const auto& path : *relation->paths) visits += path.visits.size();
+                    for (const auto& path : *relation->paths)
+                        visits += path.visits.size();
                     loop.stored.push_back({"path origins", static_cast<OpCount>(relation->paths->size())});
                     loop.stored.push_back({"path visit weights", visits});
                     loop.stored.push_back({"path entries, predecessors, histories and terminal flags", 4 * visits});
                 }
                 if (solution.projections) {
-                    loop.multiply_adds_per_round = solution.blocks_multiply_adds + unknowns +
-                                                   solution.projection_inputs + solution.ph_terms;
-                    loop.stored.push_back({"response group and representative indices", unknowns + solution.representatives});
+                    loop.multiply_adds_per_round =
+                        solution.blocks_multiply_adds + unknowns + solution.projection_inputs + solution.ph_terms;
+                    loop.stored.push_back(
+                        {"response group and representative indices", unknowns + solution.representatives});
                     loop.stored.push_back({"projected transport weights", solution.ph_terms});
                 }
                 // The transport converted to a mode (DENSE, LOW_RANK) is held beside the
@@ -403,6 +408,7 @@ namespace bolt {
                                                                                 relation->by_lines.end(), char(0)))) +
                              " cells by lines";
             }
+            report_queries("loop");
             settle_cost(loop);
             StageCost correction;
             if (counts.order > 0) {
@@ -412,11 +418,10 @@ namespace bolt {
                 // A rejected trial can return the original solve. Add the lamp's
                 // crossings once, regardless of which solution is retained.
                 solution.block_rr = relation_crossings;
-                solution =
-                    corrected_solution(cells, r.operators(), r.scene(), r.products.get<std::vector<Colour>>(product::S),
-                                       r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options, relation,
-                                       std::move(solution), counts.order, &correction,
-                                       counts.retain_paths ? &r.accepted_slopes : nullptr);
+                solution = corrected_solution(
+                    cells, r.operators(), r.scene(), r.products.get<std::vector<Colour>>(product::S),
+                    r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options, relation, std::move(solution),
+                    counts.order, &correction, counts.retain_paths ? &r.accepted_slopes : nullptr);
                 solution.block_rr += lamp_crossings;
                 {
                     // The four blocks at the solution the frame keeps (the corrected one).
@@ -424,6 +429,7 @@ namespace bolt {
                                        blocks_text("blocks (flux) at the retained solution", solution);
                     correction.note += "; " + ledger_text(solution.ledger);
                 }
+                report_queries("correction");
                 settle_cost(correction);
             }
             r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");
@@ -514,9 +520,10 @@ namespace bolt {
         auto t0 = Clock::now();
         // The scene is the registry's from here on (the channels refer to it, and it must not move).
         AssembledScene& scene = r.products.make<AssembledScene>(
-            product::SCENE, assemble(bound, counts.handover_m, counts.table_s, counts.table_c,
-                                     counts.retain_paths), "frame");
+            product::SCENE, assemble(bound, counts.handover_m, counts.table_s, counts.table_c, counts.retain_paths),
+            "frame");
         r.costs.push_back(assembly_row(scene, seconds_since(t0)));
+        report_queries("assembly");
         // The carrier and the channels need the cells' geometry and placement and the assembly's
         // entries only: made ONCE here, before the builder, which hands them to the landing rule,
         // and kept as the frame's products. Their row follows the builder's (the order of the table).
@@ -537,8 +544,10 @@ namespace bolt {
             }
         }
         r.costs.push_back(builder_row(ops, seconds_since(t0)));
+        report_queries("builder");
         r.costs.push_back(channels_row);
         r.emitter_report = refine_emitter_points(bound, counts.emitter);
+        report_queries("emitter_points");
         r.products.make<Operators>(product::OPERATORS, std::move(ops), "frame");
         run_from_bound(r, counts, stages, order);
         r.seconds = seconds_since(t_all);
@@ -554,6 +563,7 @@ namespace bolt {
         std::vector<UnifiedCell>& bound =
             r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
         r.emitter_report = refine_emitter_points(bound, counts.emitter);
+        report_queries("emitter_points");
         r.costs.push_back(assembly_row(scene, 0.0));
         r.costs.push_back(builder_row(operators, 0.0));
         // The carrier and the channels the caller's prepare_operators made for its landing rule

@@ -1,4 +1,5 @@
 #include "bolt/backend/carry/carrier.hpp"
+#include "bolt/core/query_counts.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -195,7 +196,11 @@ namespace bolt {
         const WorldCell& w = world_[static_cast<std::size_t>(c)];
         Real t_in = -INF, t_out = INF;
         int f_in = -1;
+        auto* q = query_counts();
         for (std::size_t f = 0; f < w.faces.size(); ++f) {
+            if (q) {
+                ++q->region.tests;
+            }
             const WorldFace& wf = w.faces[f];
             const Real dn = dot(d, wf.normal);
             // The plane's signed distance ahead of o along its normal's opposite: > 0
@@ -226,6 +231,10 @@ namespace bolt {
     }
 
     bool Carrier::first_region(Vec3 o, Vec3 d, int skip, std::uint64_t key, CarrierHit* hit, long* faces_tested) const {
+        auto* q = query_counts();
+        if (q) {
+            ++(nodes_.empty() ? q->region.empty : q->region.traces);
+        }
         if (nodes_.empty()) {
             return false;
         }
@@ -237,6 +246,9 @@ namespace bolt {
         while (!stack.empty()) {
             const Node& n = nodes_[static_cast<std::size_t>(stack.back())];
             stack.pop_back();
+            if (q) {
+                ++q->region.nodes;
+            }
             if (!ray_meets_box(o, d, n.lo, n.hi, best)) {
                 continue;
             }

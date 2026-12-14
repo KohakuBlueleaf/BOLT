@@ -243,7 +243,16 @@ namespace bolt {
         }
     }
 
-    int ControlTracer::nearest(Vec3 o, Vec3 d, const Resume& from, Real& t, bool& back) const {
+    int ControlTracer::nearest(Vec3 o, Vec3 d, const Resume& from, Real& t, bool& back, ControlCounts* counts) const {
+        if (counts) {
+            ++counts->traces;
+        }
+        const auto visit = [&](Vec3 lo, Vec3 hi) {
+            if (counts) {
+                ++counts->nodes;
+            }
+            return may_meet(o, d, lo, hi);
+        };
         t = std::numeric_limits<Real>::infinity();
         int hit = -1;
         bool hit_back = false;
@@ -265,12 +274,20 @@ namespace bolt {
                     c[static_cast<std::size_t>(v)] = {dot(p[static_cast<std::size_t>(v)] - p[0], f.t1),
                                                       dot(p[static_cast<std::size_t>(v)] - p[0], f.t2)};
                 }
+                if (counts) {
+                    ++counts->tests;
+                }
                 if (!point_in_triangle_2d({dot(o - p[0], f.t1), dot(o - p[0], f.t2)}, c)) {
                     return;
                 }
                 ti = 0.0;
-            } else if (!ray_triangle(o, d, scene_.triangles[k].p, ti)) {
-                return;
+            } else {
+                if (counts) {
+                    ++counts->tests;
+                }
+                if (!ray_triangle(o, d, scene_.triangles[k].p, ti)) {
+                    return;
+                }
             }
             // Two events in one plane are at one distance (a ray meets a plane once):
             // of them the one met from behind comes first (docs/implementation.md 2:
@@ -302,14 +319,14 @@ namespace bolt {
             if (g.mesh >= 0) {
                 signed char& decided = mesh_met[static_cast<std::size_t>(g.mesh)];
                 if (decided < 0) {
-                    decided = may_meet(o, d, mesh_lo_[static_cast<std::size_t>(g.mesh)],
-                                       mesh_hi_[static_cast<std::size_t>(g.mesh)])
-                                  ? 1
-                                  : 0;
+                    decided =
+                        visit(mesh_lo_[static_cast<std::size_t>(g.mesh)], mesh_hi_[static_cast<std::size_t>(g.mesh)])
+                            ? 1
+                            : 0;
                 }
                 met = decided;
             }
-            if (met == 1 && may_meet(o, d, g.lo, g.hi)) {
+            if (met == 1 && visit(g.lo, g.hi)) {
                 for (int i : g.triangles) {
                     test(i);
                 }
@@ -494,7 +511,11 @@ namespace bolt {
     }
 
     PathEvent ControlTracer::trace_ray(Vec3 o, Vec3 d, const Resume& start, Real depth, Real branch, int target,
-                                       Real carried, int target_piece, Roulette* roulette) const {
+                                       Real carried, int target_piece, Roulette* roulette,
+                                       ControlCounts* counts) const {
+        if (counts) {
+            ++counts->requests;
+        }
         Resume from = start;
         Passage pass;
         // Inside a body (13.2), and the number of branches drawn on this passage.
@@ -544,7 +565,7 @@ namespace bolt {
         while (true) {
             Real t;
             bool back = false;
-            const int i = nearest(o, d, from, t, back);
+            const int i = nearest(o, d, from, t, back, counts);
             if (!scene_.media.empty()) {
                 // The media before the surface met (13).
                 if (depth < 0.0) {
@@ -684,21 +705,26 @@ namespace bolt {
         return resume_after(piece, d);
     }
 
-    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth, Real branch, Roulette* roulette) const {
-        return trace_ray(o, d, Resume(), depth, branch, -1, Real(1.0), -1, roulette);
+    PathEvent ControlTracer::trace_camera(Vec3 o, Vec3 d, Real depth, Real branch, Roulette* roulette,
+                                          ControlCounts* counts) const {
+        return trace_ray(o, d, Resume(), depth, branch, -1, Real(1.0), -1, roulette, counts);
     }
 
     PathEvent ControlTracer::trace_from(const PathEvent& from, Vec3 d, Real depth, Real branch, Real carried,
-                                        Roulette* roulette) const {
-        return trace_ray(from.surface.point, d, resume_from(from, d), depth, branch, -1, carried, -1, roulette);
+                                        Roulette* roulette, ControlCounts* counts) const {
+        return trace_ray(from.surface.point, d, resume_from(from, d), depth, branch, -1, carried, -1, roulette, counts);
     }
 
-    PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to) const {
+    PathEvent ControlTracer::shadow_from(const PathEvent& from, Vec3 d, const LightPoint& to,
+                                         ControlCounts* counts) const {
         return trace_ray(from.surface.point, d, resume_from(from, d), TRANSMITTANCE, 0.0,
-                         plane_[static_cast<std::size_t>(to.piece)], Real(0.0), to.piece);
+                         plane_[static_cast<std::size_t>(to.piece)], Real(0.0), to.piece, nullptr, counts);
     }
 
-    Colour ControlTracer::unoccluded(const PathEvent& from, Vec3 d, Real t_max) const {
+    Colour ControlTracer::unoccluded(const PathEvent& from, Vec3 d, Real t_max, ControlCounts* counts) const {
+        if (counts) {
+            ++counts->requests;
+        }
         Vec3 o = from.surface.point;
         Resume resume = resume_from(from, d);
         Real keep = scene_.media.empty() ? Real(1.0) : transmittance(o, d, t_max);
@@ -706,7 +732,7 @@ namespace bolt {
         while (true) {
             Real t;
             bool back = false;
-            const int i = nearest(o, d, resume, t, back);
+            const int i = nearest(o, d, resume, t, back, counts);
             if (i < 0 || !(t < left)) {
                 break;
             }

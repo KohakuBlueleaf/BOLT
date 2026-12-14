@@ -1,4 +1,5 @@
 #include "bolt/backend/lamp/kept_relation.hpp"
+#include "bolt/core/query_counts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1000,6 +1001,7 @@ namespace bolt {
             }
             const std::vector<std::unique_ptr<SubCells>> sub = lamp_detail::make_sub_cells(carrier, scene);
             table = lamp_detail::make_event_shares(carrier, scene, pooled, counts.share, sub, &ops.spread);
+            report_queries("relation_pilot");
         } else {
             const std::vector<std::unique_ptr<SubCells>> none;
             table = lamp_detail::make_event_shares(carrier, scene, {}, counts.share, none, nullptr);

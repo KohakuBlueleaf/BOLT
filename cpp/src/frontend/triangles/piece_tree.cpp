@@ -5,6 +5,7 @@
 
 #include "bolt/frontend/triangles/primitive.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/query_counts.hpp"
 
 namespace bolt {
 
@@ -104,8 +105,15 @@ namespace bolt {
 
     int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t,
                            Real t_lo) const {
+        auto* q = query_counts();
         if (nodes_.empty()) {
+            if (q) {
+                ++q->cell_nearest.empty;
+            }
             return -1;
+        }
+        if (q) {
+            ++q->cell_nearest.traces;
         }
         const Vec3 inv{Real(1.0 / d.x), Real(1.0 / d.y), Real(1.0 / d.z)};
         int hit = -1;
@@ -114,6 +122,9 @@ namespace bolt {
         stack[top++] = 0;
         while (top > 0) {
             const Node& n = nodes_[static_cast<std::size_t>(stack[--top])];
+            if (q) {
+                ++q->cell_nearest.nodes;
+            }
             if (box_entry(o, inv, n.lo, n.hi) > *t) {
                 continue;
             }
@@ -127,6 +138,9 @@ namespace bolt {
                 const Piece& pc = pieces[static_cast<std::size_t>(i)];
                 if (pc.plane == skip_a || pc.plane == skip_b) {
                     continue;
+                }
+                if (q) {
+                    ++q->cell_nearest.tests;
                 }
                 Real ti;
                 if (ray_triangle(o, d, pc.p, ti) && ti > t_lo && (ti < *t || (ti == *t && i < hit))) {
