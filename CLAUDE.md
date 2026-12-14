@@ -14,10 +14,10 @@ scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
   sizes) is an argument with no hidden default elsewhere.
 - No scaling, clamp or renormalisation that makes a sum come out right. An identity that
   does not hold is a fault to find, and a check or a property that shows it is read until its cause is found.
-- Every real is a `Real` (`core/real.hpp`; the user picks `--dtype=fp64|fp32` at start-up);
+- Every real is a `Real` (`core/real.hpp`; single precision `fp32` is the type of use and the default, double precision `fp64` is for research and is built only with `-DBOLT_RESEARCH_FP64=ON`; the user picks `--dtype=fp32|fp64` at start-up);
   `double` and `float` are written nowhere else. Every threshold that exists because of
   rounding or truncation is a named member of `core/numerics.hpp`, adjustable by
-  `--numerics=FILE`, with one written default under every type; no such literal in
+  `--numerics=FILE`, with a written default under each type (under `fp32` a stated formula of epsilon, `cpp/src/core/numerics.cpp`); no such literal in
   the code or the checks. No length is a parameter; tolerances are relative to what they
   guard. No ray is offset to get off a surface or through a face.
 - A stage outside `frontend/` never tests a primitive or reads a material: it asks the cell.
