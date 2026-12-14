@@ -131,6 +131,8 @@ namespace bolt {
         // The event this line left took its direct light by the maps: the emission of a source
         // that has a map, met by this line, is that same light and is not counted again.
         bool mapped_taken = false;
+        // Fraction of a certified emitter's straight hit still owned by this line.
+        Real hit_share = 1;
         int tail_entry = -1;
         // The camera's pencil said that nothing is met (EMPTY): the line leaves every region
         // and is the empty space's, with no walk.
@@ -232,6 +234,21 @@ namespace bolt {
         : carrier_(carrier), in_(inputs), options_(options), connector_(carrier),
           lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split, options.direct) {
         lights_.index_cost(build_stats_);
+        // A surface certificate does not cover volume emission or field stops.
+        for (int i = 0; i < carrier.count(); ++i) {
+            const UnifiedCell& c = carrier.cell(i);
+            if (!c.rays.present() || !c.rays.transmit || c.declaration.gives == Gives::FIELD_ONLY ||
+                !(c.abilities.has(Ability::EMPTY) || c.abilities.has(Ability::PASSES_UNCHANGED)) ||
+                (c.rays.medium_boxes ? !c.rays.medium_boxes().centre.empty()
+                                     : (c.rays.medium_row || c.rays.collision_handle))) {
+                surface_sources_.clear();
+                break;
+            }
+            if (c.source.toward_complete && c.source.toward && c.source.toward_density_lower &&
+                !c.source.sky && !c.abilities.has(Ability::EMPTY)) {
+                surface_sources_.push_back(i);
+            }
+        }
         if (!in_.scene || !in_.solution) {
             throw std::invalid_argument("read: the scene and the solution are given");
         }
@@ -596,6 +613,9 @@ namespace bolt {
             st.tail_steps += p.ray_only ? 1 : 0;
             const int cell = p.cell;
             const UnifiedCell& c = carrier_.cell(cell);
+            const bool split_hit = p.hit_share != 1 &&
+                                   std::binary_search(surface_sources_.begin(), surface_sources_.end(), cell);
+            const Real hit_share = split_hit ? p.hit_share : Real(1);
             Line line;
             line.carries = Line::Carries::RADIANCE;
             line.weight = p.weight;
@@ -699,8 +719,8 @@ namespace bolt {
                 case Answer::Kind::EMIT:
                     read_segment_row();
                     if (counted(p, cell) && !taken_by_map(p, cell)) {
-                        L = L + p.share * a.radiance;
-                        note(p, a.radiance);
+                        L = L + p.share * (hit_share * a.radiance);
+                        note(p, hit_share * a.radiance);
                     } else if (r.fragment && p.fragment_root) {
                         r.suppressed = r.suppressed + p.share * a.radiance;
                     }
@@ -715,6 +735,7 @@ namespace bolt {
                         // stands for what it meets.
                         p.connected = false;
                         p.mapped_taken = false;
+                        p.hit_share = 1;
                     }
                     p.since += length(pw - p.point);
                     p.weight = a.weight;
@@ -825,6 +846,86 @@ namespace bolt {
                     L = L + run(side, r, bare);
                 }
             };
+            // Partition the integrand, not the mass of a stored node. For the slot's
+            // continuous density p and a common lower bound b of the source proposal,
+            // the line keeps p/(p+b). Connect the complement using the actual PDF.
+            Real proposal_floor = -1;
+            const auto split_surface = [&](Packet& child, const GoesOn& g, Vec3 direction, bool straight) {
+                child.hit_share = straight ? p.hit_share : Real(1);
+                if (surface_sources_.empty() || !c.rays.line_kernel || bare) {
+                    return;
+                }
+                const auto response = c.rays.line_kernel(a.handle, g.index, Toward{false, direction});
+                if (!response) {
+                    return;
+                }
+                const Vec3 x = c.placement.to_world(a.point);
+                if (proposal_floor < 0) {
+                    proposal_floor = std::numeric_limits<Real>::infinity();
+                    for (const int s : surface_sources_) {
+                        const auto& src = carrier_.cell(s);
+                        const Real b = src.source.toward_density_lower(src.placement.to_local(x));
+                        if (!(b > 0) || !std::isfinite(b)) {
+                            proposal_floor = 0;
+                            break;
+                        }
+                        proposal_floor = std::min(proposal_floor, b);
+                    }
+                }
+                if (!(proposal_floor > 0)) {
+                    return;
+                }
+                const auto lamp_share = [&](Real density) {
+                    return density >= 0 && std::isfinite(density) ? Real(1) / (1 + density / proposal_floor) : Real(0);
+                };
+                // Avoid cancellation for a small but nonzero line share.
+                const Real pdf = response->density;
+                child.hit_share = pdf >= 0 && pdf < proposal_floor
+                                      ? (pdf / proposal_floor) / (1 + pdf / proposal_floor)
+                                      : 1 - lamp_share(pdf);
+                Colour light{};
+                for (const int s : surface_sources_) {
+                    const auto& src = carrier_.cell(s);
+                    const auto seed = mix64(child.key ^ mix64(static_cast<std::uint64_t>(s)));
+                    const Vec2 u{keyed_uniform(r.stream, r.sample, seed, PURPOSE_POINTS),
+                                 keyed_uniform(r.stream, r.sample, seed, PURPOSE_POINTS + 1)};
+                    const auto t = src.source.toward(src.placement.to_local(x), u);
+                    if (!t.reachable || !(t.density > 0) || !(largest(t.radiance) > 0)) {
+                        continue;
+                    }
+                    const Vec3 target = src.placement.to_world(t.point);
+                    const Vec3 d = target - x;
+                    const Real r2 = dot(d, d);
+                    if (!(r2 > 0)) {
+                        continue;
+                    }
+                    Real inv_pdf = 1 / t.density;
+                    if (t.measure == DensityMeasure::AREA) {
+                        const Real cosine = -dot(src.placement.to_world_direction(t.normal), d) / std::sqrt(r2);
+                        if (!(cosine > 0)) {
+                            continue;
+                        }
+                        inv_pdf *= cosine / r2;
+                    }
+                    const auto kv = c.rays.line_kernel(a.handle, g.index, Toward{true, c.placement.to_local(target)});
+                    if (!kv || !(largest(kv->value) > 0)) {
+                        continue;
+                    }
+                    ++st.connections;
+                    const Colour T = segment_transmittance(carrier_, cell, kv->leaving, target, s, child.key);
+                    if (!(largest(T) > 0)) {
+                        ++st.blocked;
+                        continue;
+                    }
+                    light = light + (lamp_share(kv->density) * inv_pdf) * (kv->value * T * t.radiance);
+                }
+                const Colour direct = g.factor * (p.weight * light);
+                L = L + p.share * direct;
+                note(p, direct);
+                if (!p.reader && r.tally != nullptr) {
+                    r.tally->carried = r.tally->carried + p.share * direct;
+                }
+            };
             // An event of a ray-only line: it takes the emission the event gives by the
             // classical rule and goes on along the event's ray lines; it takes nothing from
             // a field law (no connection, no lattice, no read: that light is mixed and has
@@ -832,8 +933,8 @@ namespace bolt {
             if (p.ray_only) {
                 p.events += 1;
                 if (a.value && counted(p, cell)) {
-                    L = L + p.share * *a.value;
-                    note(p, *a.value);
+                    L = L + p.share * (hit_share * *a.value);
+                    note(p, hit_share * *a.value);
                 }
                 // Only the mixed component was read at the face. A discrete source
                 // followed by a ray slot is part of the never-mixed tail.
@@ -871,6 +972,7 @@ namespace bolt {
                     child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    split_surface(child, g, d.direction, straight);
                     next_slots(child, g);
                     if (sharp_split(a.lines, a.handle.lattice, i) && !selected(child)) {
                         continue;
@@ -909,9 +1011,9 @@ namespace bolt {
             (camera_event ? st.camera_events : st.reader_events) += 1;
             const Vec3 xw = c.placement.to_world(a.point);
             if (a.value && counted(p, cell) && !taken_by_map(p, cell)) {
-                L = L + p.share * *a.value;
+                L = L + p.share * (hit_share * *a.value);
                 if (camera_event && r.tally != nullptr && !bare) {
-                    r.tally->value = r.tally->value + p.share * *a.value;
+                    r.tally->value = r.tally->value + p.share * (hit_share * *a.value);
                 }
             } else if (a.value && r.fragment && p.fragment_root) {
                 r.suppressed = r.suppressed + p.share * *a.value;
@@ -1064,12 +1166,15 @@ namespace bolt {
                     child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    split_surface(child, g, d.direction, straight);
                     next_slots(child, g);
                     if (!sharp_split(a.lines, a.handle.lattice, i) || selected(child)) {
                         r.stack.push_back(child);
                     }
                 }
             }
+            // A field-law continuation starts its own accounting.
+            p.hit_share = 1;
             // The event's field part by look-up: its row times the solution; the line-carried
             // arrival was taken above, the ray lines go on above.
             if (lookup_event) {

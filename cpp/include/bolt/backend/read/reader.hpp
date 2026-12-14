@@ -355,6 +355,8 @@ namespace bolt {
         // Every source of the scene can be connected to: only then may a line read (the
         // emission it does not count beyond a read is taken by a connection).
         bool connectable_ = true;
+        // Surface emitters whose direct hits and connections have matching support.
+        std::vector<int> surface_sources_;
         // By direction of the gather's lattice: the radiance of the environment toward it where no source
         // term of an event takes that source (a source with no `toward`), else 0: the light of a node whose
         // line leaves the scene.
