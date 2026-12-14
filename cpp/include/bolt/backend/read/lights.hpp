@@ -122,7 +122,7 @@ namespace bolt {
         // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
         // whose map answered `t` (1 or 0): t where no change is within the ramp.
         Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw, Real t,
-                  Vec3 normal) const;
+                  int receiver, const Answer& event, bool classify_only) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
         bool edge_ramp_ = true;

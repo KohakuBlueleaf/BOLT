@@ -433,12 +433,116 @@ namespace bolt {
 
     namespace {
 
+        int clip_bin(const Vec3* vertices, int count, Vec3 origin, Vec3 normal, Real offset, Vec3* out);
+
+        // The first recorded surface from the sky can hide an entire second layer
+        // in the receiving cell. Project that layer from the receiver itself. In
+        // coordinates (u,v,1) a direction is L + u*U + v*V; a triangle subtends
+        // three linear half spaces in these coordinates, at any positive depth.
+        using SkyCone = std::array<Vec3, 4>;
+        void local_shadows(const UnifiedCell& cell, const PencilView& pv, const Answer& event, Real width,
+                           std::vector<SkyCone>& cones) {
+            const Vec3 x = event.point;
+            const Vec3 L = cell.placement.to_local_direction(-1 * pv.forward);
+            const Vec3 U = width * cell.placement.to_local_direction(normalize(pv.ax));
+            const Vec3 V = width * cell.placement.to_local_direction(normalize(pv.ay));
+            // Only subtract directions on the receiver's outgoing geometric
+            // hemisphere. The other side keeps the original map estimate.
+            const Vec3 normal = event.visibility.geometric_normal;
+            const Vec3 horizon{dot(U, normal), dot(V, normal), dot(L, normal)};
+            if (!(horizon.z > 0)) {
+                return;
+            }
+            for (const LentTriangle& t : cell.abilities.triangles) {
+                // Opaque backs absorb too. Exclude the actual receiving triangle
+                // by identity even when round-off moves x off its plane.
+                if (t.key == event.visibility.key || t.cover_varies || t.cover != 1) {
+                    continue;
+                }
+                const Vec3 a = t.p[0] - x, b = t.p[1] - x, c = t.p[2] - x;
+                if (std::max({dot(a, L), dot(b, L), dot(c, L)}) <= 0) {
+                    continue;
+                }
+                const Vec3 n = cross(b - a, c - a);
+                const Real h = dot(a, n);
+                const Real slack = numerics().gather_in_face * length(n) * (length(a) + length(b - a) + length(c - a));
+                if (std::abs(h) <= slack) {
+                    continue;
+                }
+                const auto plane = [&](Vec3 edge) {
+                    const Vec3 p{dot(U, edge), dot(V, edge), dot(L, edge)};
+                    return h > 0 ? p : -1 * p;
+                };
+                const SkyCone cone{plane(cross(a, b)), plane(cross(b, c)), plane(cross(c, a)), horizon};
+                if (std::none_of(cone.begin(), cone.end(), [](Vec3 p) {
+                        return p.z + Real(0.5) * (std::abs(p.x) + std::abs(p.y)) <= 0;
+                    })) {
+                    cones.push_back(cone);
+                }
+            }
+        }
+
+        // Subtract the union from an already visible strip. Intersecting masks in
+        // direction space avoids counting the same shadow twice. On exhaustion
+        // the caller retains the original map integral for the entire node.
+        bool open_strip(Real left, Real right, Real bottom, Real top, const std::vector<SkyCone>& cones,
+                        std::size_t& work, Real& area) {
+            using Polygon = std::vector<Vec3>;
+            std::vector<Polygon> live{{{left, bottom, 1}, {right, bottom, 1}, {right, top, 1}, {left, top, 1}}};
+            for (const auto& cone : cones) {
+                if (live.empty()) {
+                    break;
+                }
+                std::vector<Polygon> next;
+                for (auto& poly : live) {
+                    for (Vec3 p : cone) {
+                        if (poly.size() > work) {
+                            return false;
+                        }
+                        work -= poly.size();
+                        const int count = static_cast<int>(poly.size());
+                        bool negative = false, positive = false;
+                        for (Vec3 v : poly) {
+                            const Real d = dot(v, p);
+                            negative = negative || d < 0;
+                            positive = positive || d > 0;
+                        }
+                        if (!positive) {
+                            next.push_back(std::move(poly));
+                            break;
+                        }
+                        if (!negative) {
+                            continue;
+                        }
+                        Polygon outside(2 * count), inside(2 * count);
+                        outside.resize(clip_bin(poly.data(), count, {}, -1 * p, 0, outside.data()));
+                        if (outside.size() >= 3) {
+                            next.push_back(std::move(outside));
+                        }
+                        inside.resize(clip_bin(poly.data(), count, {}, p, 0, inside.data()));
+                        if (inside.size() < 3) {
+                            break;
+                        }
+                        poly.swap(inside);
+                    }
+                }
+                live.swap(next);
+            }
+            for (const auto& poly : live) {
+                for (std::size_t j = 2; j < poly.size(); ++j) {
+                    area += Real(0.5) * std::abs(cross(poly[j - 1] - poly[0], poly[j] - poly[0]).z);
+                }
+            }
+            return true;
+        }
+
         // Linearized parallel pencil: a square footprint at the nearest shadow edge's
         // blocker depth. Find the nearest edge in the square's maximum norm, then
         // integrate all lit cells under the footprint, not just that edge's half-plane.
         // This remains a single-depth approximation when several blockers overlap.
         Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth, Real cell_size,
-                          Real width, Real nearest, bool point_lit, int w, int h, Vec3 xw, Vec3 normal) {
+                          Real width, Real nearest, bool point_lit, int w, int h, Vec3 xw, Vec3 normal,
+                          const UnifiedCell& receiver, int receiver_id, const Answer& event, bool classify_only) {
             const PencilView& pv = map.pencil.views[vw];
             // The distance along the line of cell (x, y) to the receiver's PLANE (through the point,
             // with its normal): a cell whose first meeting is nearer than that is a blocker; the
@@ -550,7 +654,43 @@ namespace bolt {
                 lit += row * dy;
                 area += extent * dy;
             }
-            return area > 0 ? lit / area : Real(-1);
+            const Real share = area > 0 ? lit / area : Real(-1);
+            const auto& abilities = receiver.abilities;
+            std::size_t work = static_cast<std::size_t>(w) * h;
+            // Target shadow centres whose first hit is in a different cell.
+            // Where the map already sees the local layer at the centre we
+            // retain its own estimate. Neighbours can still mix depths.
+            // A classification probe uses the patch centre, not event.point.
+            // Leave it fractional so that the actual event is evaluated.
+            if (classify_only || point_lit || map.at(vw, i, j).cell < 0 || map.at(vw, i, j).cell == receiver_id ||
+                !(share > 0 && share < 1) || event.kind != Answer::Kind::EVENT ||
+                !abilities.has(Ability::LENDS_TRIANGLES) ||
+                !abilities.has(Ability::PASSES_UNCHANGED) || abilities.triangles.size() > work) {
+                return share;
+            }
+            std::vector<SkyCone> cones;
+            local_shadows(receiver, pv, event, width, cones);
+            if (cones.empty()) {
+                return share;
+            }
+            const auto edge = [half](Real offset) {
+                return std::clamp(offset, -half, half) / (2 * half);
+            };
+            Real open = 0;
+            for (int y = y0; y < y1; ++y) {
+                int start = x0;
+                for (int x = x0; x <= x1; ++x) {
+                    if (x == x1 || !lit_for(x, y)) {
+                        if (start < x && !open_strip(edge(start - fi - Real(0.5)), edge(x - fi - Real(0.5)),
+                                                     edge(y - fj - Real(0.5)), edge(y - fj + Real(0.5)),
+                                                     cones, work, open)) {
+                            return share;
+                        }
+                        start = x + 1;
+                    }
+                }
+            }
+            return std::min(share, open);
         }
 
     }  // namespace
@@ -564,7 +704,7 @@ namespace bolt {
     // constructor), and its depth. Where no change is within the ramp, or the nearest change is not a
     // blocker of this point, the map's own answer.
     Real LightMaps::ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw,
-                         Real t, Vec3 normal) const {
+                         Real t, int receiver, const Answer& event, bool classify_only) const {
         // The view that holds the point, its lattice cell, the point's distance along its line and
         // the length of one lattice cell in the units the width is given in: PARALLEL across the
         // lines (the width an angle, the blocker's depth multiplies it); a point's cube in angle at
@@ -620,8 +760,10 @@ namespace bolt {
             }
             const Real nearest =
                 std::sqrt(static_cast<Real>(f.dx[at0]) * f.dx[at0] + static_cast<Real>(f.dy[at0]) * f.dy[at0]);
+            const UnifiedCell& cell = carrier_.cell(receiver);
+            const Vec3 normal = cell.placement.to_world_direction(event.visibility.geometric_normal);
             const Real share = ramp_by_edge(map, vw, fi, fj, depth, cell_size, sp.width, nearest, t > 0.5, f.width,
-                                            f.height, xw, normal);
+                                            f.height, xw, normal, cell, receiver, event, classify_only);
             return share < 0.0 ? t : share;
         }
         const std::size_t at = static_cast<std::size_t>(j) * f.width + i;
@@ -671,7 +813,6 @@ namespace bolt {
 
     Colour LightMaps::visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
                                  PencilLookupCounts* counts, bool classify_only) const {
-        const UnifiedCell& E = carrier_.cell(e);
         const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
         const auto& pencil = *maps_[static_cast<std::size_t>(s)][k];
         Colour transmittance{};
@@ -700,7 +841,7 @@ namespace bolt {
         if (edge_ramp_ && ramped && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
             transmittance.y == transmittance.z && (transmittance.x == 0.0 || transmittance.x == 1.0)) {
             const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x,
-                                    E.placement.to_world_direction(a.visibility.geometric_normal));
+                                    e, a, classify_only);
             transmittance = {share, share, share};
         }
         return transmittance;
