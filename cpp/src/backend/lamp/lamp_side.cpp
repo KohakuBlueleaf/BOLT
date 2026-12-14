@@ -616,8 +616,8 @@ namespace bolt {
         }
 
         // The lamp end with the count the rule gives (counts.lines 0): pilots of doubling size
-        // measure E_eff, f_S and f_stay; the lamp end of N = lines_a_entry E_eff / (f_S
-        // f_stay) lines is made when no pilot has that many; the work of the pilots is added to
+        // measure E_eff, f_S and f_stay (f_stay is reported only); the lamp end of
+        // N = lines_a_entry E_eff / f_S lines is made when no pilot has that many; the work of the pilots is added to
         // the ledger's counts (pilot_lines).
         LampSide lamp_side_by_rule(const Carrier& carrier, const AssembledScene& scene, const LampCounts& counts,
                                    const std::vector<LampPencil>& pencils, const Channels* channels,

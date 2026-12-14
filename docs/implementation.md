@@ -1959,10 +1959,10 @@ row (6.7); with `share=rays` every part is `R`.
   **The lamp end's count follows the scene** (`LampCounts::lines` 0, `lines_a_entry`): each
   effectively lit out-entry receives as many lamp lines that stay in the scene as a builder
   column has lines (`builder_lines_a_column`: the mean of the lines the builder drew a column, 18 for
-  a plain piece at the defaults, read from the built parts), `N = N_col E_eff / (f_S f_stay)`, with `E_eff = (sum S)^2 / sum S^2` the
-  effective number of out-entries the lamp's first laying lands on, `f_S` the share of the
-  emitted power in `S` and `f_stay` the share that does not go to the sink (the lamp end's own
-  ledger). They are measured by a pilot, a lamp end of its own of doubling size until it has
+  a plain piece at the defaults, read from the built parts), `N = N_col E_eff / f_S`, with `E_eff = (sum S)^2 / sum S^2` the
+  effective number of out-entries the lamp's first laying lands on and `f_S` the share of the
+  emitted power in `S` (the lamp end's own ledger; what went to the sink is already outside it, so
+  the lines that land in `S` are `n f_S`). They are measured by a pilot, a lamp end of its own of doubling size until it has
   at least `pilot_fraction` (1/16) of the `N` it gives; `sum S^2` of `n` lines holds their own
   weights' diagonal, which is taken out (`1 / E_eff = sum S^2 / (sum S)^2 - 1 / (n f_S)`), and a pilot
   that cannot resolve the entries (`E_eff` not below the unknowns) is doubled. The pilot that

@@ -62,9 +62,9 @@ namespace bolt {
     //
     // The count of lines follows the scene when `lines` is 0 (the rule of 6.6): each
     // effectively lit out-entry receives `lines_a_entry` lamp lines that stay in the scene,
-    // lines = lines_a_entry E_eff / (f_S f_stay), with E_eff = (sum S)^2 / sum S^2 the
-    // effective number of out-entries the lamp's first laying lands on, f_S the share of the
-    // emitted power in S and f_stay the share that does not go to the sink. They are
+    // lines = lines_a_entry E_eff / f_S, with E_eff = (sum S)^2 / sum S^2 the
+    // effective number of out-entries the lamp's first laying lands on and f_S the share of the
+    // emitted power in S (what went to the sink is already outside it). They are
     // measured by a pilot (a lamp end of its own, doubled in size until it is at least
     // `pilot_fraction` of the lines the rule gives; the last one is the result when it
     // already has them). `lines` > 0 is an explicit count and holds as given.
