@@ -308,6 +308,13 @@ def build(lang, files=None):
         body.insert(0, h1)
     head = new(master, "header", "titleblock")
     h1.insert_before(head)
+    # the explicit language switch: the other edition, at the same place (both editions carry the same ids)
+    other = "en" if lang == "zh" else "zh"
+    head.append(fragment_soup(
+        f'<nav class="lang-switch" aria-label="{SWITCH[lang]["aria"]}">'
+        f'<span class="cur" aria-current="page">{SWITCH[lang]["label"]}</span>'
+        f'<a href="../{other}/" hreflang="{SWITCH[other]["lang"]}" lang="{SWITCH[other]["lang"]}" data-lang="{other}">'
+        f'{SWITCH[other]["label"]}</a></nav>'))
     node = h1
     while node is not None:
         nxt = node.next_sibling
@@ -614,11 +621,11 @@ def build(lang, files=None):
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
         f"<title>{html.escape(name)}</title>\n"
         f"<style>\n{SKELETON_CSS}</style>\n"
-        f"<style>\n{css}</style>\n</head><body>\n"
+        f"<style>\n{css}\n{SWITCH_CSS}</style>\n</head><body>\n"
         + (HERE / "math.html").read_text()
         + str(body)
         + f'\n<button type="button" class="back" hidden>{words["back"]}</button>\n'
-        + f'<script>\n{widget_js}{(HERE / "script.js").read_text()}</script>\n'
+        + f'<script>\n{widget_js}{(HERE / "script.js").read_text()}\n{SWITCH_JS}</script>\n'
         "</body></html>\n"
     )
     ids = re.findall(r'\bid="([^"]+)"', page)
@@ -639,14 +646,32 @@ body { max-width: 34em; margin: 12vh auto; padding: 0 20px; text-align: center }
 a { display: inline-block; margin: 8px 12px; padding: 8px 22px; border: 1px solid currentColor; border-radius: 999px; color: inherit; text-decoration: none }
 </style>
 <script>
-var l = (navigator.language || '').toLowerCase();
-location.replace(l.indexOf('zh') === 0 ? 'zh/' : 'en/');
+var l = '';
+try { l = localStorage.getItem('bolt-lang') || ''; } catch (e) {}
+if (l !== 'zh' && l !== 'en') l = (navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+location.replace(l + '/' + location.hash);
 </script>
 </head><body>
 <h1>BOLT</h1>
 <p>Blockwise Operator Light Transport</p>
 <p><a href="en/">English</a><a href="zh/">&#32321;&#39636;&#20013;&#25991;</a></p>
 </body></html>
+"""
+
+# the language switch at the head of each edition: its words, its look (the theme's tokens), and its script
+# (the chosen edition is remembered for the root page, and the reader lands at the same section)
+SWITCH = {"zh": {"label": "繁體中文", "lang": "zh-Hant", "aria": "語言"},
+          "en": {"label": "English", "lang": "en", "aria": "Language"}}
+SWITCH_CSS = (".lang-switch{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin:0 0 6px;font:14px/1.4 var(--sans)}"
+              ".lang-switch>*{padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--mute);text-decoration:none}"
+              ".lang-switch .cur{color:var(--fg);border-color:var(--fg);font-weight:600}"
+              ".lang-switch a:hover,.lang-switch a:focus-visible{color:var(--accent);border-color:var(--accent)}")
+SWITCH_JS = """document.querySelectorAll('.lang-switch a[data-lang]').forEach(function (a) {
+  a.addEventListener('click', function () {
+    try { localStorage.setItem('bolt-lang', a.getAttribute('data-lang')); } catch (e) {}
+    a.setAttribute('href', '../' + a.getAttribute('data-lang') + '/' + location.hash);
+  });
+});
 """
 
 # the frame the page expects around it (a margin-free body, images no wider than the screen, `hidden` that always hides)
