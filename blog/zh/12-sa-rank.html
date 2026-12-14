@@ -1,5 +1,5 @@
 <h3 id="r-gather">一個被積函數,兩條路</h3>
-<p>被積函數 \(f(u)=w_h(u)\,B_{k-1}(\ell_h(u))\) 定義在 cell 自己的取樣方格上。同一個積分可以用兩種次序算:<b>先選積分點,再問每個點的響應</b>(算法一);或<b>先把積分按可見的支撐分解,再算每一塊的份額</b>(算法二)。它們是同一條推導末端的兩條分支,同樣重要,成熟度分別標明:算法一是程式預設的讀出<span class="mat" data-m="renderer"></span>;算法二是程式裡可選的讀出,屬於實驗階段<span class="mat" data-m="research"></span>,它對特殊幾何的效果不宣稱對每一張畫面都成立(<a class="figref" href="#r-fig-branch"></a>)。</p>
+<p>被積函數 \(f(u)=w_h(u)\,B_{k-1}(\ell_h(u))\) 定義在 cell 自己的取樣方格上。同一個積分可以用兩種次序算:<b>先選積分點,再問每個點的響應</b>(算法一);或<b>先把積分按可見的支撐分解,再算每一塊的份額</b>(算法二)。它們是同一條推導末端的兩條分支,同樣重要,成熟度分別標明:算法一是程式預設的讀出<span class="mat" data-m="renderer"></span>;算法二是程式裡可選的讀出,屬於實驗階段<span class="mat" data-m="renderer"></span>,它對特殊幾何的效果不宣稱對每一張畫面都成立(<a class="figref" href="#r-fig-branch"></a>)。</p>
 
 <figure id="r-fig-branch" data-fig="read-branch">
 <figcaption>一條推導,兩個算法。從解好的場到像素,一條相機分支在一個積分事件的被積函數是共同的;從這裡分成先選積分點(rank gather)與先按可見支撐分解(有限角域)。概念圖。</figcaption>
