@@ -4,12 +4,12 @@ strip of thumbnails to pick from; the caption changes with the item.
 Reads blog/showcase/: `cards.json` (the cards, each in four files: two languages, light and dark, in `cards/`) and `scenes.json`
 (the scenes, one picture each in `scenes/`). `showcase(lang, files, asset)` returns the markup and adds to `files` (published path ->
 source path) every picture the markup uses. The strip's thumbnails and the one picture of all scenes for download are made here from the
-cards and scenes (Pillow) and kept in build/out/cache/."""
+cards and scenes (Pillow) and kept in blog/builder/out/cache/."""
 import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SHOW = HERE.parent / "blog" / "showcase"
+SHOW = HERE.parent / "showcase"
 CACHE = HERE / "out" / "cache"
 SHEET = "scenes-grid-3x6.jpg"  # the download: all scenes but the overview, 3 rows x 6 columns
 

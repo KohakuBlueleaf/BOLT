@@ -1,3 +1,0 @@
-# to build the blog (python3 build/build.py)
-beautifulsoup4>=4.12
-Pillow>=10

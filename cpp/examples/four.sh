@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: sh examples/four.sh PATH/TO/read_scene NEW_OUTPUT_DIRECTORY
+# Usage: sh cpp/examples/four.sh PATH/TO/read_scene NEW_OUTPUT_DIRECTORY
 # Default precision: fp32. These small images illustrate the CLI, not a quality benchmark.
 set -eu
 renderer=${1:?provide the path to the read_scene launcher}

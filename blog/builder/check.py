@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""check.py [zh] [en] [--no-math]: the built pages of build/out/site/: duplicate ids, dangling #links, balanced tags, no absolute path in
+"""check.py [zh] [en] [--no-math]: the built pages of blog/builder/out/site/: duplicate ids, dangling #links, balanced tags, no absolute path in
 the text, every src a file beside the page, and two mathematics checks (every formula typeset; the race with a slow page).
-Exit 0 only if all pass. The mathematics checks need Playwright with Chromium (build/requirements.txt)."""
+Exit 0 only if all pass. The mathematics checks need Playwright with Chromium (blog/builder/requirements.txt)."""
 import collections
 import re
 import sys

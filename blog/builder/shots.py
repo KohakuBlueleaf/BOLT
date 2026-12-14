@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """shots.py LANG [PIECES]: screenshots of the built page, light and dark, at 1280, 1920, 2560 and 400 px wide: PIECES (default 10) pieces of one
-screen height, evenly spread over the page, in build/out/shots/<lang>/<theme>_<width>_<nn>.png (PIECES 0: every piece of the page). Also reports a page that scrolls sideways and elements wider than
+screen height, evenly spread over the page, in blog/builder/out/shots/<lang>/<theme>_<width>_<nn>.png (PIECES 0: every piece of the page). Also reports a page that scrolls sideways and elements wider than
 the screen that are not inside a box that scrolls on its own."""
 import shutil
 import sys

@@ -34,7 +34,7 @@ total over pixels and channels is built from the latter, since a pixel's three c
 the same paths.
 
 The programs that produce the numbers the articles quote are in
-[`studies/cell_contract/`](../studies/cell_contract/).
+[`cell_contract/`](cell_contract/).
 
 ## Modules
 

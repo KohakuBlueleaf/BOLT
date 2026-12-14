@@ -1,7 +1,7 @@
 # BOLT
 
-The algorithm's repository: the articles, the formulation, the Python reference on toy
-scenes, the studies, and `cpp/`, the C++ implementation on the CPU.
+The algorithm's repository: the blog, the formulation, the Python reference on toy
+scenes with its study, and `cpp/`, the C++ implementation on the CPU.
 
 ## cpp: rules
 

@@ -1,6 +1,6 @@
 # The light-cell contract: what a cell must answer, and what that costs
 
-The study behind this document is `studies/cell_contract/`. Its checks (section 4) run with the package in
+The study behind this document is `reference/cell_contract/`. Its checks (section 4) run with the package in
 `reference/`; the study's README says which program gives which number and how long it takes.
 
 Each statement carries one of four marks:
@@ -51,7 +51,7 @@ definition, not of an implementation.
    it never belongs to the cell.
 
    The global algorithm does three things: it carries rays between boundaries (the hand-over is the identity), it solves
-   the field on the bins, and it asks cells. It never touches a cell's content. The drawing made by `studies/cell_contract/figs.py` shows it.
+   the field on the bins, and it asks cells. It never touches a cell's content. The drawing made by `reference/cell_contract/figs.py` shows it.
 3. **It holds.**
    - The partition by the smoothing event is exact, complete and free of double counting [P]; in exact linear algebra it
      reproduces the solution to 3e-16 [C, iv-b].
@@ -101,7 +101,7 @@ definition, not of an implementation.
    The two forms are consistent when the field form is the bin projection of the ray form. Today's patch tables are not
    that projection: under light from above they are about 3 % off for a diffuse box and about 70 % off for the light
    through a glass sphere, at any line density [C, iii]. The consistent form, built from each cell's own ray form,
-   runs the field mode end to end [C, v]; the figure made by `studies/cell_contract/figs_field.py` shows it.
+   runs the field mode end to end [C, v]; the figure made by `reference/cell_contract/figs_field.py` shows it.
 
 ## 2. The candidates
 
@@ -561,7 +561,7 @@ Reading the table:
 
 ## 4. The checks
 
-Environment: Python with numpy and torch and the package in `reference/`; see `studies/cell_contract/README.md`.
+Environment: Python with numpy and torch and the package in `reference/`; see `reference/cell_contract/README.md`.
 
 **The scene.** The toy room (`bolt.toy_room`): 1.5 × 1.0 × 1.5 m, 3 × 2 × 3 cells of 0.5 m, 32 × 24 pixels. Its cells hold:
 - a triangle-mesh open box;

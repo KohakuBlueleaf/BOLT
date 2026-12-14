@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The teaser figure of the readme: BOLT in one figure, in a light and a dark variant.
 
-    python3 figures/teaser.py [OUT_FOLDER]        (default: docs/images)
+    python3 tools/teaser.py [OUT_FOLDER]        (default: docs/images)
 
 writes OUT_FOLDER/teaser-light.svg and OUT_FOLDER/teaser-dark.svg. The figure is a concept drawing: it holds no
 measured number. From the numbers of the formulation it draws only the two toy shapes (a smooth curve, its bin

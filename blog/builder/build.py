@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """build.py [zh] [en]: the blog's editions -> one static site (default: both editions).
 
-    python3 build/build.py            # both
-    python3 build/build.py en
+    python3 blog/builder/build.py            # both
+    python3 blog/builder/build.py en
 
 Reads blog/<lang>/NN-slug.html in name order (the fragment vocabulary is in blog/README.md), the drawings in blog/figs/, the
-pictures in blog/res/ and the showcase in blog/showcase/, and writes build/out/site/: index.html (a page that chooses the
+pictures in blog/res/ and the showcase in blog/showcase/, and writes blog/builder/out/site/: index.html (a page that chooses the
 language), zh/index.html and en/index.html (one self-contained page each), and figs/ and res/ (the files the pages use,
 shared by both). A missing drawing, picture, reference key or id stops the build and names the fragment. Needs beautifulsoup4
-and Pillow (build/requirements.txt)."""
+and Pillow (blog/builder/requirements.txt)."""
 import html
 import json
 import re
@@ -23,7 +23,7 @@ sys.path.insert(0, str(HERE))
 from showcase import showcase  # noqa: E402
 from words import FIELD_LABELS, FIELDS, MATURITY, NAMES, STATUS, WORDS  # noqa: E402
 
-ROOT = HERE.parent
+ROOT = HERE.parent.parent
 BLOG = ROOT / "blog"
 OUT = HERE / "out" / "site"
 FIG_DIRS = [BLOG / "figs"]  # NAME-light.svg and NAME-dark.svg (NAME-zh-light.svg and NAME-zh-dark.svg for the zh edition)
@@ -280,12 +280,12 @@ def build(lang, files=None):
         ph.replace_with(fragment_soup(showcase(lang, files, ASSET)))
     stop_if_errors()
 
-    # ---- interactive pieces: <div class="widget" data-widget="NAME" id="w-NAME"><noscript>fallback</noscript></div>; the code is build/widgets/NAME.js
+    # ---- interactive pieces: <div class="widget" data-widget="NAME" id="w-NAME"><noscript>fallback</noscript></div>; the code is blog/builder/widgets/NAME.js
     used_widgets = []
     for w in body.find_all("div", attrs={"data-widget": True}):
         name = w["data-widget"]
         if not re.fullmatch(r"[a-z0-9-]+", name) or not (HERE / "widgets" / f"{name}.js").exists():
-            err(frag_of(w), f"data-widget={name!r}: no build/widgets/{name}.js")
+            err(frag_of(w), f"data-widget={name!r}: no blog/builder/widgets/{name}.js")
             continue
         if w.get("id") != f"w-{name}":
             err(frag_of(w), f"a widget needs id=\"w-{name}\"")

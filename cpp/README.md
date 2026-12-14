@@ -100,8 +100,8 @@ line says what the folder holds, from its headers.
 A module is `include/bolt/<path>/` and `src/<path>/`. `apps/<path>/` holds the programs of that
 module, one a stage, and `apps/<path>/properties/` its property programs (below); `apps/common/` holds what several
 programs share (their scenes included); `checks/material/` holds the implementation checks of the material laws
-(`tools/backend_includes.py` keeps the layering rule of the back end); `cmake/bolt.cmake` the build functions; `configs/` at
-the repository root an example of a numerics file.
+(`tools/backend_includes.py` keeps the layering rule of the back end); `cmake/bolt.cmake` the build functions; `configs/` an
+example of a numerics file; `examples/` a script that reads one scene under several solver settings.
 
 Where things go: a new kind of cell is a folder `frontend/<kind>/` (it produces unified cells; the
 build finds it by its folder); a new stage of the back end is a folder `backend/<stage>/`, which
@@ -229,7 +229,7 @@ of the tracked files, with other work running on the same machine).
 built is said so (with the option to build it) and the exit is non-zero; no program runs in another type than the
 one asked for or retries in one. `--numerics=FILE` (the first argument of the program, after the launcher has taken
 `--dtype`) sets thresholds; the single-precision thresholds are the program's own defaults and need no file, and
-`configs/numerics_fp32.txt` at the repository root is those defaults as a file, an example to copy and edit. The order
+`cpp/configs/numerics_fp32.txt` is those defaults as a file, an example to copy and edit. The order
 is `NAME [--dtype=...] [--numerics=FILE] POSITIONAL ... [key=value ...]`; an argument a program does not take (an option out of its place, an unknown key,
 a positional argument too many) is refused with one sentence, never ignored (`apps/common/arguments.hpp`).
 

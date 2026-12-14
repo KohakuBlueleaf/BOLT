@@ -1,7 +1,7 @@
 # blog
 
 The article about BOLT, in two editions that carry the same argument and the same evidence: `zh/` (Traditional Chinese) and `en/`
-(English). `../build/` builds both into one static site (`python3 build/build.py`; `build/README.md`), and
+(English). `builder/` builds both into one static site (`python3 blog/builder/build.py`; `builder/README.md`), and
 `.github/workflows/pages.yml` publishes that site to GitHub Pages when it is started by hand.
 
 | folder | holds |
@@ -33,6 +33,6 @@ fragments of an edition, and the two editions use the same ids. The builder numb
   `<cite data-key="key1,key2"></cite>`, the list is made at the end of the page from `refs.json`.
 - A maturity mark `<span class="mat" data-m="renderer|research|poc|derivation|idea"></span>` writes a small label in the page's language.
 - An interactive piece: `<div class="widget" data-widget="NAME" id="w-NAME"><noscript>the fallback</noscript></div>`; its code is
-  `build/widgets/NAME.js`, and the `<noscript>` text or figure is required (it carries what the piece shows without a script).
+  `builder/widgets/NAME.js`, and the `<noscript>` text or figure is required (it carries what the piece shows without a script).
 
 The builder also supports the working-note forms (`<section class="card">` with six fields, and `<section class="idea">`); the blog uses none.

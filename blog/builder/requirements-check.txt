@@ -1,0 +1,2 @@
+# to run the mathematics checks and take screenshots (blog/builder/check.py, blog/builder/shots.py); then: python3 -m playwright install chromium
+playwright>=1.40

@@ -25,17 +25,17 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: pip install -r build/requirements.txt
+        run: pip install -r blog/builder/requirements.txt
 
       - name: Build
-        run: python3 build/build.py
+        run: python3 blog/builder/build.py
 
       - name: Check
-        run: python3 build/check.py --no-math
+        run: python3 blog/builder/check.py --no-math
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: build/out/site
+          path: blog/builder/out/site
 
   deploy:
     needs: build

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keeps configs/numerics_fp32.txt equal to the single-precision defaults of the program.
+"""Keeps cpp/configs/numerics_fp32.txt equal to the single-precision defaults of the program.
 
     python3 tools/numerics_example.py BUILD_FOLDER            # compares: status 0 when the file is the defaults
     python3 tools/numerics_example.py BUILD_FOLDER --write    # writes the file from the defaults
@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXAMPLE = os.path.join(ROOT, 'configs', 'numerics_fp32.txt')
+EXAMPLE = os.path.join(ROOT, 'cpp', 'configs', 'numerics_fp32.txt')
 HEAD = """# The single-precision defaults of the program as a numerics file (--numerics=THIS FILE): an example to copy and
 # edit; a program needs no file to run in single precision, and a line below sets the one threshold it names.
 # Made by tools/numerics_example.py from the defaults, which it checks the file against: do not edit this copy.
@@ -46,14 +46,14 @@ def main():
         return 0
     have = open(EXAMPLE).read() if os.path.exists(EXAMPLE) else ''
     if have == text:
-        print('configs/numerics_fp32.txt is the single-precision defaults')
+        print('cpp/configs/numerics_fp32.txt is the single-precision defaults')
         return 0
     old = dict(l.split(' = ') for l in have.splitlines() if ' = ' in l)
     new = dict(l.split(' = ') for l in text.splitlines() if ' = ' in l)
     for k in sorted(set(old) | set(new)):
         if old.get(k) != new.get(k):
             print('%s: file %s, default %s' % (k, old.get(k), new.get(k)))
-    print('configs/numerics_fp32.txt differs from the defaults (run with --write)')
+    print('cpp/configs/numerics_fp32.txt differs from the defaults (run with --write)')
     return 1
 
 

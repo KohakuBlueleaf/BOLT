@@ -2,12 +2,12 @@
 
 Use `solve=standard|compressed` and `reader=rank|direct` independently.
 The default is `standard` with `rank`. `read=lookup|lines` still selects the
-underlying read operation. The examples in `examples/four.sh` use separate
+underlying read operation. The examples in `cpp/examples/four.sh` use separate
 tags so that different settings never overwrite each other.
 
 Use fp32 for rendering. To reproduce the single-precision settings on a build
 without the updated built-in numerics, put `--dtype=fp32` followed by
-`--numerics=configs/numerics_fp32.txt` before the scene name, from the repository root.
+`--numerics=cpp/configs/numerics_fp32.txt` before the scene name, from the repository root.
 
 Changing only `solve` does not change the correction order. With no explicit
 `order`, Rank defaults to 2 and experimental Direct to 0. These are not matched

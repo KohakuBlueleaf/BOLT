@@ -5,7 +5,7 @@
 // itself when the member is no rounding threshold, otherwise a stated formula of the
 // type's epsilon (the table in numerics.cpp gives each member's rule): nothing is
 // rescaled at run time, and no program changes a value on its own. A program sets any of
-// them by --numerics=FILE (configs/numerics_fp32.txt is the single-precision defaults as
+// them by --numerics=FILE (cpp/configs/numerics_fp32.txt is the single-precision defaults as
 // such a file); a product's header records the type and the values that made it
 // (numerics_text). Statistical bounds and counts are not of this list.
 #pragma once

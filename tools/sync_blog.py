@@ -9,10 +9,10 @@ ARTICLES is the folder where the blog's sources are written: ARTICLES/blog/{zh,e
 What it does (re-running it changes nothing when nothing changed; a file it manages that is no longer needed is removed):
   - blog/zh/ and blog/en/: the fragments and refs.json, with the figure and picture names renamed (below);
   - blog/figs/ and blog/res/: exactly the drawings and pictures the two editions use, found by the build's own lookup rules
-    (build/build.py `prep`, pointed at the source folders), so a figure the build would not use is not copied;
+    (blog/builder/build.py `prep`, pointed at the source folders), so a figure the build would not use is not copied;
   - blog/showcase/: the cards and scenes the showcase shows, with cards.json and scenes.json written from the approved entries;
-  - build/widgets/ (the widgets the fragments use), build/script.js, theme.css, look_blog.css, teaser.css, math.html, words.py.
-The build and check programs (build/build.py, showcase.py, check.py, shots.py, common.py, checks/) belong to this repository: they were
+  - blog/builder/widgets/ (the widgets the fragments use), build/script.js, theme.css, look_blog.css, teaser.css, math.html, words.py.
+The build and check programs (blog/builder/build.py, showcase.py, check.py, shots.py, common.py, checks/) belong to this repository: they were
 made from the ones in ARTICLES/build and differ from them (paths, one site for two editions); when one of those has changed since,
 this tool says so, and the change is ported by hand.
 
@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BLOG = ROOT / "blog"
-BUILD = ROOT / "build"
+BUILD = BLOG / "builder"
 sys.path.insert(0, str(BUILD))
 
 RENAME = (("bpst", "bolt"),)  # old prefix -> present prefix, in figure and picture names
@@ -89,7 +89,7 @@ def main():
     for name, digest in ADAPTED.items():
         src = art / "build" / name
         if src.exists() and hashlib.sha256(src.read_bytes()).hexdigest()[: len(digest)] != digest:
-            print(f"NOTE: {src.name} in the sources has changed since build/{name} was made from it; port the change by hand")
+            print(f"NOTE: {src.name} in the sources has changed since blog/builder/{name} was made from it; port the change by hand")
 
     plan = Plan()
     problems = []
@@ -145,9 +145,9 @@ def main():
 
     # ---- the widgets and the shared assets
     for w in ["_lib"] + widgets:
-        plan.add(f"build/widgets/{w}.js", art / "build" / "widgets" / f"{w}.js")
+        plan.add(f"blog/builder/widgets/{w}.js", art / "build" / "widgets" / f"{w}.js")
     for a in ASSETS:
-        plan.add(f"build/{a}", art / "build" / a)
+        plan.add(f"blog/builder/{a}", art / "build" / a)
 
     # ---- write: what changed is written, what is managed and no longer wanted is removed
     managed = [BLOG / "zh", BLOG / "en", BLOG / "figs", BLOG / "res", BLOG / "showcase", BUILD / "widgets"]
@@ -179,7 +179,7 @@ def main():
         return sum((s if isinstance(s, bytes) else s.read_bytes()).__len__() for d, s in plan.want.items() if d.startswith(prefix))
 
     print(f"{len(texts)} fragments, {len(files)} drawing and picture files, {len(cards)} cards, {len(scenes)} scenes, {len(widgets)} widgets")
-    for prefix in ("blog/zh/", "blog/en/", "blog/figs/", "blog/res/", "blog/showcase/", "build/"):
+    for prefix in ("blog/zh/", "blog/en/", "blog/figs/", "blog/res/", "blog/showcase/", "blog/builder/"):
         n = sum(1 for d in plan.want if d.startswith(prefix))
         print(f"  {prefix:16s} {n:4d} files {total(prefix) / 1e6:7.2f} MB")
     print(f"  total managed {len(plan.want)} files {total('') / 1e6:.2f} MB; written {written}, removed {removed}" + (" (dry run)" if args.dry_run else ""))

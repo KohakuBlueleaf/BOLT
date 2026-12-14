@@ -27,7 +27,7 @@ From the repository root, with Python, numpy and torch (and matplotlib for the f
 ```
 export PYTHONPATH=reference/src        # or: pip install -e reference
 export BOLT_DEVICE=cuda                # optional; the default is the CPU
-python studies/cell_contract/check_i_traced.py 2048
+python reference/cell_contract/check_i_traced.py 2048
 ```
 
 Each program writes its records (JSON, `.pt`, `.npy`) to `records/` and the figures to `out/` in

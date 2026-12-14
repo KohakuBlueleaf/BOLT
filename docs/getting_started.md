@@ -49,7 +49,7 @@ Every threshold that exists because of rounding or truncation is a named member 
 that guard rounding are stated in the table (`cpp/src/core/numerics.cpp`) as a formula of the type's epsilon, so a
 program runs in single precision with no file. A program takes `--numerics=FILE` as its first argument (after the
 launcher has taken `--dtype`): a file of lines `name = value` that sets the thresholds it names.
-`configs/numerics_fp32.txt` (at the root of the repository) is the single-precision defaults as such a file, an
+`cpp/configs/numerics_fp32.txt` is the single-precision defaults as such a file, an
 example to copy and edit. A picture's `.numerics` file records the type and the thresholds in force, in the same
 format.
 

@@ -14,8 +14,8 @@ BOLT is path tracing. It exists to be a matrix-heavy equivalent of path tracing,
 known before it runs, aimed at hardware that has neither a rasterisation unit nor a ray-tracing unit.
 
 This repository holds the algorithm: the formulation, the cell contract, the implementation in C++ on
-the CPU that is written from them, a reference implementation on toy scenes, and the studies behind the
-results. The renderer that implements BOLT on GPUs is a separate repository, Tomoshibi.
+the CPU that is written from them, a reference implementation on toy scenes with the study of the cell
+contract, and the blog. The renderer that implements BOLT on GPUs is a separate repository, Tomoshibi.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/teaser-dark.svg">
@@ -280,15 +280,9 @@ script makes the other sixteen) and the same `gallery.py`; the largest scenes ta
 | --- | --- |
 | `cpp/` | the implementation of the algorithm in C++ on the CPU, written from `docs/formulation.md` and `docs/implementation.md`: a front end (a folder a kind of cell), the unified cell, a back end (a folder a stage), the reference path tracer, with the programs and the checks of each; [`cpp/README.md`](cpp/README.md) has the folders, the programs and the keys |
 | `docs/` | the formulation, the cell contract and the specification of the C++ implementation, and the guides: an index with a reading order in [`docs/README.md`](docs/README.md) |
-| `tools/` | Python and shell tools: `render_gallery.sh` and `gallery.py` (the gallery's pictures), `results_table.py` with `pictures.py` and `reference_segments.sh` (the results table), `key_table.py` (the key and program tables of `cpp/README.md`), `numerics_example.py` (keeps `configs/numerics_fp32.txt` equal to the single-precision defaults), `backend_includes.py` (the back end's layering rule), `format.sh` (the code's layout) |
-| `configs/` | an example numerics file (`numerics_fp32.txt`): the single-precision defaults as a file to copy and edit, used as `--numerics=FILE` |
-| `examples/` | `four.sh`, a script that reads one scene under several solver settings |
-| `reference/` | the reference implementation of the algorithm in Python, on toy scenes |
-| `studies/` | one folder per result the articles quote: the question, the method, the figure, how to run it |
-| `figures/` | the programs that draw figures; `teaser.py` makes the picture at the top of this page |
-| `blog/` | the article about BOLT in its two editions, Traditional Chinese and English: one source fragment a section, the drawings, the pictures and the showcase; [`blog/README.md`](blog/README.md) |
-| `build/` | the tools that build the blog's page from `blog/` and check it: `pip install -r build/requirements.txt`, then `python3 build/build.py` writes the site to `build/out/site/`; `.github/workflows/pages.yml` publishes it to GitHub Pages and is started by hand only; [`build/README.md`](build/README.md) |
-| `paper/` | the place of the technical article in the form of a paper; it holds only its readme in this tree |
+| `tools/` | Python and shell tools: `render_gallery.sh` and `gallery.py` (the gallery's pictures), `results_table.py` with `pictures.py` and `reference_segments.sh` (the results table), `key_table.py` (the key and program tables of `cpp/README.md`), `numerics_example.py` (keeps `cpp/configs/numerics_fp32.txt` equal to the single-precision defaults), `backend_includes.py` (the back end's layering rule), `format.sh` (the code's layout), `teaser.py` (the picture at the top of this page) |
+| `reference/` | the reference implementation of the algorithm in Python, on toy scenes, with the study of the cell contract that the documents quote (`reference/cell_contract/`) |
+| `blog/` | the article about BOLT in its two editions, Traditional Chinese and English: one source fragment a section, the drawings, the pictures and the showcase, and in `blog/builder/` the tools that build the page and check it (`pip install -r blog/builder/requirements.txt`, then `python3 blog/builder/build.py` writes the site to `blog/builder/out/site/`; `.github/workflows/pages.yml` publishes it to GitHub Pages and is started by hand only); [`blog/README.md`](blog/README.md) |
 
 `CLAUDE.md` holds the rules of the repository's C++ code, `LICENSE` the licence.
 

@@ -1,5 +1,5 @@
 # Build trees. The documented build is cmake -S cpp -B cpp/out/build; any folder named out/
-# (cpp/out, build/out for the blog, studies/*/out) holds generated files only.
+# (cpp/out, blog/builder/out, reference/cell_contract/out) holds generated files only.
 out/
 /build-*/
 cmake-build-*/
