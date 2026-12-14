@@ -35,6 +35,9 @@ namespace bolt {
         //                    where the triangle kind says so: face_distance_bound).
         //   parallel_normals: DERIVED the rounding bound of 1 - |m . m'| of two normals of one plane
         //                    (parallel_normals_bound).
+        //   polygon_merge, polygon_collinear: DERIVED the rounding bounds of the position of a vertex of a
+        //                    polygon in a face's (s, t) coordinates, as a share of the polygon's extent
+        //                    (vertex_position_bound).
         //   grid:            DERIVED 2 sqrt(2 t), t the value of parallel_normals: twice the least
         //                    width its own comment demands (see plane_group_grid).
         enum class Single {
@@ -46,6 +49,8 @@ namespace bolt {
             plane_distance,
             face_distance,
             parallel_normals,
+            polygon_merge,
+            polygon_collinear,
             grid
         };
 
@@ -103,6 +108,40 @@ namespace bolt {
             return gamma(11, eps) * 2.0 * root3 + (2.0 * root3 + 1.0) * u;
         }
 
+        // The polygons of the cut (geometry/polygon.cpp: tidy, canonical) lie in a face's (s, t) coordinates,
+        // each at most 1 in magnitude (S = 1). A vertex of a piece's polygon is made by clipping: a + t (b - a),
+        // t = f(a) / (f(a) - f(b)), f a half-plane's value (a difference of two points, two products, a sum, the
+        // quotient): at most gamma_5 S for one clip. A piece is the grid cell and the other cell's leaf cut by
+        // their four sides each and by the footprint's lines: CLIPS_PER_POLYGON = 16 (4 + 4 + 8) clips at most
+        // lie between a vertex and the data, and the errors of a chain add: V = 16 gamma_5 S, the absolute
+        // error of a vertex position (4.8e-6 in single precision). The assumption stated: each clip line meets
+        // the edge it cuts at an angle that does not amplify the quotient (not nearly parallel to it), and
+        // the polygon's coordinates are a face's (s, t); a polygon in a frame of its own origin (S about E)
+        // has the same bound relative to its extent.
+        // The tests multiply their entry by the polygon's EXTENT E, not by S: the value below is the bound
+        // at E = REFERENCE_EXTENT, the face's own side (1): a polygon smaller than the face has a tolerance
+        // below its vertices' rounding, which leaves a vertex that rounding made unequal where it is
+        // (an extra, harmless vertex), never removes one that is real: the failure of a tolerance too large is
+        // the loss of a part (a sliver of 3.4e-4 of its own length was dropped at sqrt(eps)).
+        constexpr double CLIPS_PER_POLYGON = 16.0;
+        constexpr double REFERENCE_EXTENT = 1.0;
+        double vertex_position_bound(double eps) {
+            return CLIPS_PER_POLYGON * gamma(5, eps);
+        }
+        // polygon_vertex_merge and canonical_vertex_merge: two vertices that are one point differ by at most
+        // 2 V in each coordinate.
+        double polygon_merge_bound(double eps) {
+            return 2.0 * vertex_position_bound(eps) / REFERENCE_EXTENT;
+        }
+        // canonical_collinear: the distance of a vertex v from the line through its neighbours a and b, of
+        // three vertices that are collinear: v is off by V, the line at v by at most 2 V (the neighbours are
+        // not nearer to each other than to v: the line's displacement at v is at most the sum of the
+        // endpoints' errors times (1 + 2 |va| / |ab|) <= V + 2 V), and the computation of the distance
+        // (a difference, two products, a sum, the division by |ab|: gamma_5 of |v - a| <= E).
+        double polygon_collinear_bound(double eps) {
+            return (3.0 * vertex_position_bound(eps) + gamma(5, eps)) / REFERENCE_EXTENT;
+        }
+
         // plane_group_normal: 1 - |m . m'| for the unit normals of two triangles of one plane. The dot
         // product of two unit vectors has an error of at most gamma_3; each normal is off its exact
         // direction by an angle of at most a = normal_error, so the angle between the two is at most 2 a
@@ -142,6 +181,10 @@ namespace bolt {
                     return static_cast<Real>(face_distance_bound(eps));
                 case Single::parallel_normals:
                     return static_cast<Real>(parallel_normals_bound(eps));
+                case Single::polygon_merge:
+                    return static_cast<Real>(polygon_merge_bound(eps));
+                case Single::polygon_collinear:
+                    return static_cast<Real>(polygon_collinear_bound(eps));
                 case Single::grid:
                     return static_cast<Real>(2.0 * std::sqrt(2.0 * parallel_normals_bound(eps)));
                 case Single::same:
@@ -206,10 +249,10 @@ namespace bolt {
             {"check_rough_tables", &Numerics::check_rough_tables, 2e-3, Single::same},
             {"check_glass_law", &Numerics::check_glass_law, 1e-12, Single::root},
             {"check_shading_law", &Numerics::check_shading_law, 1e-9, Single::root},
-            {"polygon_vertex_merge", &Numerics::polygon_vertex_merge, 1e-14, Single::multiple},
+            {"polygon_vertex_merge", &Numerics::polygon_vertex_merge, 1e-14, Single::polygon_merge},
             {"convex_touch_overlap", &Numerics::convex_touch_overlap, 1e-12, Single::root},
-            {"canonical_vertex_merge", &Numerics::canonical_vertex_merge, 1e-12, Single::root},
-            {"canonical_collinear", &Numerics::canonical_collinear, 1e-12, Single::root},
+            {"canonical_vertex_merge", &Numerics::canonical_vertex_merge, 1e-12, Single::polygon_merge},
+            {"canonical_collinear", &Numerics::canonical_collinear, 1e-12, Single::polygon_collinear},
             {"component_edge", &Numerics::component_edge, 1e-12, Single::root},
             {"slice_on_plane", &Numerics::slice_on_plane, 1e-12, Single::root},
             {"mesh_box_pad", &Numerics::mesh_box_pad, 1e-9, Single::root},
