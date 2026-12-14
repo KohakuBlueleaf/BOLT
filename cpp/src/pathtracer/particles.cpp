@@ -38,8 +38,7 @@ namespace bolt {
                 o.region = -1;
                 return o;
             }
-            o.face = face_lying_in(s.regions[static_cast<std::size_t>(o.region)],
-                                   s.triangles[static_cast<std::size_t>(i)].p);
+            o.face = face_lying_in(s, o.region, s.triangles[static_cast<std::size_t>(i)].p);
             return o;
         }
 

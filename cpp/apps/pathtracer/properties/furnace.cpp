@@ -5,8 +5,10 @@
 //     estimator equals it to rounding (1e-12). A pixel that differs is a ray that
 //     reached the sink, a back face or a wrong owner.
 //     (The control's walk ends by the roulette, so its pixels are random: its picture's mean is judged against the
-//     uncut series Le / (1 - rho) within 4 standard errors, the error of the pixels' channel means (picture_mean.hpp);
-//     the traced estimator's pixels stay exact.)
+//     uncut series Le / (1 - rho) within 4 standard errors, the error of the pixels' channel means (picture_mean.hpp),
+//     a band the line prints; and with the roulette off (the walk cut after N events) every pixel of the control is
+//     the exact series, judged as the traced estimator's are, so a walk cut short is caught path by path; the traced
+//     estimator's pixels stay exact.)
 // (2) By next-event estimation (points uniform in the emitters' solid angle, bounded)
 //     the picture is Le (1 - rho^(N+1)) / (1 - rho) within its noise: the picture's
 //     mean within 4 standard errors (from 16 batch means), and channels beyond 4
@@ -22,6 +24,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <vector>
 
 #include "bolt/frontend/triangles/make_cells.hpp"
@@ -61,8 +64,8 @@ namespace {
         const bool ok = std::abs(m.mean - exact) <= 4.0 * m.error;
         std::printf(
             "%-7s walk's own form, by the roulette: mean pixel %.6f against the uncut series %.6f (%+.2f standard "
-            "errors of %.2e)\n",
-            what, m.mean, exact, (m.mean - exact) / m.error, m.error);
+            "errors of %.2e; the band of 4 is %.2f %% of the series)\n",
+            what, m.mean, exact, (m.mean - exact) / m.error, m.error, 400.0 * m.error / exact);
         return ok;
     }
 
@@ -145,11 +148,14 @@ static int program_main(int argc, char** argv) {
     const Real le = 1.0, rho = 0.5;
     const Scene s = scene_furnace(w, h, {le, le, le}, {rho, rho, rho});
     const ControlTracer control(s);
+    ControlTracer cut_control(s);
+    cut_control.set_roulette_from(std::numeric_limits<int>::max());
     const World world(s, make_cells(s, own_scene(s)));
     const int cut = walk_cut(rho);
     const Real walk_exact = le * (1.0 - std::pow(rho, cut)) / (1.0 - rho);
     std::printf("the walk's cut: N = %d (rho^N = %.3e)\n", cut, std::pow(rho, cut));
-    const bool a = judge_mean("control", render(control, s.camera, spp, Direct::WALK), le / (1.0 - rho));
+    bool a = judge_mean("control", render(control, s.camera, spp, Direct::WALK), le / (1.0 - rho));
+    a = judge("control, roulette off", render(cut_control, s.camera, spp, Direct::WALK, cut), walk_exact) && a;
     const bool b = judge("traced", render(world, s.camera, spp, Direct::WALK), walk_exact);
     // Next-event estimation counts the camera's emission and one estimate at each of
     // the N events: N + 1 terms.
@@ -166,9 +172,12 @@ static int program_main(int argc, char** argv) {
             m.emitted = {le, le, le};
         }
         const ControlTracer pc(p);
+        ControlTracer pc_cut(p);
+        pc_cut.set_roulette_from(std::numeric_limits<int>::max());
         const World pw(p, make_cells(p, own_scene(p)));
         std::printf("%s (regions of planes):\n", name);
         d = judge_mean("control", render(pc, p.camera, spp, Direct::WALK), le / (1.0 - rho)) && d;
+        d = judge("control, roulette off", render(pc_cut, p.camera, spp, Direct::WALK, cut), walk_exact) && d;
         d = judge("traced", render(pw, p.camera, spp, Direct::WALK), walk_exact) && d;
     }
     // The mirror furnace (11): every surface, diffuse or mirror, emits Le and returns
@@ -181,10 +190,15 @@ static int program_main(int argc, char** argv) {
             m.emitted = {le, le, le};
         }
         const ControlTracer pc(p);
+        ControlTracer pc_cut(p);
+        pc_cut.set_roulette_from(std::numeric_limits<int>::max());
         const World pw(p, make_cells(p, own_scene(p)));
         std::printf("%s (mirrors, every surface emitting):\n", name);
         const Real high = le / (1.0 - rho);
         e = judge_mean("control", render(pc, p.camera, spp, Direct::WALK), high) && e;
+        e = judge_between("control, roulette off", render(pc_cut, p.camera, spp, Direct::WALK, cut), walk_exact,
+                          high) &&
+            e;
         e = judge_between("traced", render(pw, p.camera, spp, Direct::WALK), walk_exact, high) && e;
     }
     static_cast<void>(a && b && c && d && e);

@@ -63,11 +63,17 @@ static int run(int argc, char** argv) {
         mean[k] = r.mean[k] + c.mean[k];
         error[k] = std::sqrt(r.error[k] * r.error[k] + c.error[k] * c.error[k]);
         total += mean[k];
-        var += error[k] * error[k];
         family += c.mean[k];
-        family_var += c.error[k] * c.error[k];
+    }
+    // The printed error of the mean pixel: the pixels' errors of their channels' mean (the channels of a sample and of
+    // a particle are one sample), the camera's samples and the particles' batches independent.
+    for (std::size_t p = 0; p < r.pixel_error.size(); ++p) {
+        const Real family_pixel = c.error_sum[p] / 3.0;
+        var += r.pixel_error[p] * r.pixel_error[p] + family_pixel * family_pixel;
+        family_var += family_pixel * family_pixel;
     }
     const Real N = static_cast<Real>(r.mean.size());
+    const Real P = static_cast<Real>(r.pixel_error.size());
     const std::string base = std::string(BOLT_OUT_DIR) + "/" + scene.name + "_caustic_" + std::to_string(samples) +
                              "_" + std::to_string(particles);
     const std::vector<std::size_t> shape{static_cast<std::size_t>(r.height), static_cast<std::size_t>(r.width), 3};
@@ -79,8 +85,8 @@ static int run(int argc, char** argv) {
     std::printf("caustic %s %dx%d %d spp + %ld particles: mean pixel %.6f +- %.6f, of it "
                 "the light-traced family %.6f +- %.6f; family particles %ld, connected "
                 "%ld; %.1f s + %.1f s -> %s.npy\n",
-                scene.name.c_str(), r.width, r.height, samples, particles, total / N, std::sqrt(var) / N, family / N,
-                std::sqrt(family_var) / N, c.family, c.connected, secs(t0, t1), secs(t1, t2), base.c_str());
+                scene.name.c_str(), r.width, r.height, samples, particles, total / N, std::sqrt(var) / P, family / N,
+                std::sqrt(family_var) / P, c.family, c.connected, secs(t0, t1), secs(t1, t2), base.c_str());
     return guard::outside() == 0 ? 0 : 1;
 }
 
