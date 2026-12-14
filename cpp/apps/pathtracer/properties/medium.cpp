@@ -2,10 +2,12 @@
 // 13). The cell side of a medium is not built, so every identity is of the control and
 // of the particles that share its walk.
 // (1) The medium furnace: scene furnace with a block of medium inside, the medium and
-//     every surface emitting Le and returning the share rho; by the walk's own form every
-//     pixel is Le (1 - rho^N) / (1 - rho) to rounding, the camera outside the medium and
-//     inside it; and the same furnace with the medium's albedo changed is NOT the exact
-//     value (the furnace sees the medium).
+//     every surface emitting Le and returning the share rho. The control's walk ends by the unbiased roulette
+//     (docs/implementation.md 7), so a pixel is a random number whose mean is exact, and the identity is stated twice:
+//     path by path with the roulette off, every pixel is Le (1 - rho^N) / (1 - rho) to rounding (the walk cut after N
+//     events), and with the roulette the picture's mean is the uncut series Le / (1 - rho) within 4 standard errors
+//     (picture_mean.hpp), the camera outside the medium and inside it; and the same furnace with the medium's albedo
+//     changed is NOT the exact value, in either form (the furnace sees the medium).
 // (2) The particles' ledger on fog and fog_pair: emitted = absorbed in surfaces +
 //     absorbed in the medium + sink + cut, and every region's net flux out is its
 //     emission less its absorption, to rounding; the crossings reported add up to the
@@ -20,10 +22,12 @@
 //     in a thousand, plus one.
 // (5) A scene with a medium is refused by the cells (their side is not built), and a
 //     medium outside its range is refused by the control.
-// Arguments: [WIDTH HEIGHT SAMPLES] (16 9 4).
+// The program ends with status 1 where a line prints FAIL.
+// Arguments: [WIDTH HEIGHT SAMPLES] (32 18 64).
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -38,8 +42,10 @@
 #include "bolt/pathtracer/sum.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "../../common/entry.hpp"
+#include "picture_mean.hpp"
 
 using namespace bolt;
+using namespace bolt::means;
 
 namespace {
 
@@ -75,16 +81,26 @@ namespace {
         return with_fog(s, {-1, 0.9, {rho, rho, rho}, 0.4, {le, le, le}});
     }
 
-    // (1) Every pixel of a rendering by the walk's own form equals the exact value.
+    // (1) Every pixel of a rendering by the walk's own form, the roulette off, equals the exact value.
     bool furnace(const char* what, const Rendering& r, Real exact) {
         Real worst = 0.0;
         for (Real v : r.mean) {
             worst = std::max(worst, std::abs(v - exact) / exact);
         }
         const bool ok = worst <= numerics().check_exact_walk;
-        std::printf("furnace_fog %-18s every pixel against the exact %.12f: largest "
+        std::printf("furnace_fog %-18s path by path (roulette off): every pixel against the exact %.12f: largest "
                     "difference %.3e  %s\n",
                     what, exact, worst, ok ? "ok" : "FAIL");
+        return ok;
+    }
+
+    // (1) The picture's mean of the control with its roulette equals the uncut series within 4 standard errors.
+    bool furnace_mean(const char* what, const PictureMean& m, Real exact) {
+        Real z = 0.0;
+        const bool ok = means_agree(m, {exact, 0.0}, numerics().check_exact_walk, &z);
+        std::printf("furnace_fog %-18s picture mean (roulette on): %.6f +- %.2e against the uncut series %.6f = %+.2f "
+                    "standard errors  %s\n",
+                    what, m.mean, m.error, exact, z, ok ? "ok" : "FAIL");
         return ok;
     }
 
@@ -206,8 +222,8 @@ namespace {
 
 static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
-    const int w = argc > 3 ? std::atoi(argv[1]) : 16, h = argc > 3 ? std::atoi(argv[2]) : 9;
-    const int spp = argc > 3 ? std::atoi(argv[3]) : 4;
+    const int w = argc > 3 ? std::atoi(argv[1]) : 32, h = argc > 3 ? std::atoi(argv[2]) : 18;
+    const int spp = argc > 3 ? std::atoi(argv[3]) : 64;
     int failures = 0;
     auto judge = [&](bool ok) { failures += ok ? 0 : 1; };
 
@@ -219,27 +235,40 @@ static int program_main(int argc, char** argv) {
             if (inside) {
                 s.camera = look_at({2.0, 0.9, 3.1}, {2.0, 0.9, 0.0}, 70.0, w, h);
             }
+            const char* where = inside ? "camera inside" : "camera outside";
             const int cut = walk_cut(largest_albedo(s));
-            const Real exact = le * (1.0 - std::pow(rho, cut)) / (1.0 - rho);
-            judge(furnace(inside ? "camera inside" : "camera outside",
-                          render(ControlTracer(s), s.camera, spp, Direct::WALK), exact));
+            ControlTracer cut_control(s);
+            cut_control.set_roulette_from(std::numeric_limits<int>::max());
+            judge(furnace(where, render(cut_control, s.camera, spp, Direct::WALK, cut),
+                          le * (1.0 - std::pow(rho, cut)) / (1.0 - rho)));
+            judge(furnace_mean(where, picture_mean(ControlTracer(s), s.camera, spp, Direct::WALK), le / (1.0 - rho)));
         }
     }
     {
-        // The furnace is sensitive to the medium: its albedo off by 0.1.
+        // The furnace is sensitive to the medium: its albedo off by 0.1, path by path and in the mean.
         Scene s = furnace_fog(w, h, 1.0, 0.5);
         s.media[0].albedo = {0.4, 0.4, 0.4};
-        const Rendering r = render(ControlTracer(s), s.camera, spp, Direct::WALK);
-        const Real exact = (1.0 - std::pow(0.5, walk_cut(0.5))) / (1.0 - 0.5);
+        const int cut = walk_cut(0.5);
+        ControlTracer cut_control(s);
+        cut_control.set_roulette_from(std::numeric_limits<int>::max());
+        const Rendering r = render(cut_control, s.camera, spp, Direct::WALK, cut);
+        const Real exact = (1.0 - std::pow(0.5, cut)) / (1.0 - 0.5);
         Real worst = 0.0;
         for (Real v : r.mean) {
             worst = std::max(worst, std::abs(v - exact) / exact);
         }
-        const bool ok = worst > numerics().check_exact_walk;
-        std::printf("furnace_fog albedo 0.4 against 0.5: largest difference from the "
+        const bool path_by_path = worst > numerics().check_exact_walk;
+        std::printf("furnace_fog albedo 0.4 against 0.5, path by path (roulette off): largest difference from the "
                     "exact %.3e  %s\n",
-                    worst, ok ? "ok" : "FAIL");
-        judge(ok);
+                    worst, path_by_path ? "ok" : "FAIL");
+        judge(path_by_path);
+        const PictureMean m = picture_mean(ControlTracer(s), s.camera, spp, Direct::WALK);
+        Real z = 0.0;
+        const bool differs = !means_agree(m, {1.0 / (1.0 - 0.5), 0.0}, numerics().check_exact_walk, &z);
+        std::printf("furnace_fog albedo 0.4 against 0.5, picture mean (roulette on): %.6f +- %.2e against the uncut "
+                    "series %.6f = %+.2f standard errors, beyond 4  %s\n",
+                    m.mean, m.error, 1.0 / (1.0 - 0.5), z, differs ? "ok" : "FAIL");
+        judge(differs);
     }
 
     // (2)
@@ -267,8 +296,7 @@ static int program_main(int argc, char** argv) {
         judge(refuses("a g of 1", "g outside (-1, 1)", [&] { ControlTracer control(bad); }));
     }
     std::printf("%s\n", failures == 0 ? "medium: ok" : "medium: FAIL");
-    static_cast<void>(failures == 0);
-    return 0;
+    return failures == 0 ? 0 : 1;
 }
 
 int main(int argc, char** argv) {
