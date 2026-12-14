@@ -7,15 +7,18 @@ A RUN FOLDER holds one folder a picture, as tools/render_gallery.sh writes it:
 A tag (read_scene's key `tag=T`) is part of the file name: `<stem>_lookup_map_T.npy`; pass it as `--tag T`.
 
 A REFERENCE FOLDER holds one folder a picture and a size, as the reference store does:
-    REF/<name>_<W>x<H>/<name>_ref2.npy   the reference picture of the cell-free path tracer (batches added by
-                                         read_combine), with <name>_ref2_error.npy, its standard error per pixel
+    REF/<name>_<W>x<H>/<name>_gpu.npy    the reference picture of the cell-free path tracer, 4096 samples a pixel
+                                         made by its OptiX realisation (render_control_optix, the batches added by
+                                         read_combine), with <name>_gpu_error.npy, its standard error per pixel
+    REF/<name>_<W>x<H>/<name>_ref2.npy   the same made on the CPU by render_control (read_combine), with _ref2_error.npy
     REF/<name>_<W>x<H>/<name>_ref.npy    an older reference, with <name>_ref_error.npy
-Where both exist `_ref2` is taken (the newer, the cell-free path tracer's); the tools say which they took. A
-picture with no reference there has no reference: its columns are left empty, never filled.
+Where several exist `_gpu` is taken, then `_ref2`, then `_ref` (all are the cell-free path tracer's; a folder
+of the picture's own size is taken before a smaller one); the tools say which they took. A picture with no
+reference there has no reference: its columns are left empty, never filled.
 
 A SEGMENTS FOLDER holds one text file a picture, <name>.txt, the output of `control_segments SCENE W H 1` (made
-by tools/reference_segments.sh): its line "a pixel N segments (M of them shadow rays)" is the segments a pixel of
-the reference path tracer at one sample.
+by tools/reference_segments.sh): its line "a pixel N segments (M of them shadow rays) per 1 samples" is the
+segments a pixel of the reference path tracer at one sample.
 
 Every path is an argument; nothing here names a path of its own.
 """
@@ -74,11 +77,11 @@ def cost_of(picture_path):
 
 def reference(ref_folder, name):
     """(picture, error, folder, file name) of the reference of `name`, or four None.
-    `_ref2` before `_ref`, and within a kind the largest size. The two dining cameras share one scene:
-    `dining_overview` and `dining_close` look for `dining`."""
+    `_gpu` before `_ref2` before `_ref`, and within a kind the largest size. The two dining cameras share one
+    scene: `dining_overview` and `dining_close` look for `dining` when their own folder has none."""
     if not ref_folder:
         return None, None, None, None
-    for suffix in ('_ref2', '_ref'):
+    for suffix in ('_gpu', '_ref2', '_ref'):
         for scene in (name, name.split('_')[0]):
             sizes = []
             for d in glob.glob(os.path.join(ref_folder, scene + '_*x*')):

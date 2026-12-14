@@ -2,7 +2,7 @@
 """Pictures of a run folder -> JPEG files for the gallery of the readme.
 
     python3 tools/gallery.py RUN_FOLDER OUT_FOLDER [--reference REF_FOLDER] [--tag TAG]
-                             [--names a,b,...] [--also-reference] [--quality 92]
+                             [--names a,b,...] [--also-reference] [--quality 92] [--width W]
 
 For each name (default: the eighteen of the first version, tools/pictures.py) the picture in
 RUN_FOLDER/<name>/ is written to OUT_FOLDER/<name>.jpg; `docs/pictures/` is the folder the readme
@@ -14,6 +14,8 @@ THE ONE TONE RULE (the same for every picture and for its reference):
     scene), or of the picture itself when the scene has no reference. A picture and its reference
     therefore have the same exposure; no other correction (no local tone mapping, no saturation,
     no sharpening) is applied. With --also-reference the reference is written to <name>_reference.jpg.
+    --width W brings the written picture to W pixels wide (the height in proportion) by a Lanczos filter, after
+    the tone rule: the pictures of the readme are 960 wide, small enough to keep in the tree.
 """
 import argparse
 import os
@@ -26,6 +28,13 @@ import pictures as P
 
 def tone(a, k):
     return (np.clip(np.nan_to_num(a) * k, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)
+
+
+def save(img, path, quality, width):
+    im = Image.fromarray(img)
+    if width and width != im.width:
+        im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
+    im.save(path, quality=quality, optimize=True)
 
 
 def exposure(a):
@@ -41,6 +50,7 @@ def main():
     ap.add_argument('--names', default='')
     ap.add_argument('--also-reference', action='store_true')
     ap.add_argument('--quality', type=int, default=92)
+    ap.add_argument('--width', type=int, default=0)
     a = ap.parse_args()
     names = a.names.split(',') if a.names else P.EIGHTEEN
     os.makedirs(a.out, exist_ok=True)
@@ -55,12 +65,12 @@ def main():
             continue
         ref = P.reference(a.reference, name)[0]
         k = exposure(ref if ref is not None else pic)
-        Image.fromarray(tone(pic, k)).save(os.path.join(a.out, name + '.jpg'), quality=a.quality)
+        save(tone(pic, k), os.path.join(a.out, name + '.jpg'), a.quality, a.width)
         line = '%-16s %dx%d exposure %.4g (%s)' % (name, pic.shape[1], pic.shape[0], k,
                                                     'of the reference' if ref is not None else 'of the picture: no reference')
         if a.also_reference and ref is not None:
-            Image.fromarray(tone(P.resize(ref, pic.shape[1], pic.shape[0]), k)).save(
-                os.path.join(a.out, name + '_reference.jpg'), quality=a.quality)
+            save(tone(P.resize(ref, pic.shape[1], pic.shape[0]), k), os.path.join(a.out, name + '_reference.jpg'),
+                 a.quality, a.width)
             line += ' + reference'
         print(line)
 
