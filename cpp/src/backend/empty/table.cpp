@@ -533,7 +533,6 @@ namespace bolt {
                 cs = (1.0 / weight) * cs;
             }
         }
-        if (retain_cover) out.donor_centre = cs;
         // Each owned fragment carried to its receiving face and divided by its pieces.
         if (medians) {
             // Each fragment's share of each quarter, by the face it lands on.
@@ -663,10 +662,7 @@ namespace bolt {
                                 Polygon clipped;
                                 overlap_centroid(there, poly, &cov, retain_cover ? &clipped : nullptr);
                                 if (retain_cover) {
-                                    Polygon donor;
-                                    for (Vec2 q : clipped) donor.push_back(back(q));
-                                    out.overlaps.push_back({pid, share * (part_a / there_area),
-                                                            std::move(clipped), std::move(donor)});
+                                    out.overlaps.push_back({pid, share * (part_a / there_area), std::move(clipped)});
                                 }
                                 ov_moment = ov_moment + part_a * back(cov);
                             }
@@ -1224,6 +1220,7 @@ namespace bolt {
             EmptyTable::Counts& n = counted[p];
             NodeRule rule(itf, index, p, c, &n);
             const Vec2 medians = piece_medians(itf.pieces[p].polygons);
+            receiver_cover::Basis basis;
             for (int k = 0; k < K * K; ++k) {
                 // The faces the bundle can meet, once; the nodes of the square by the bound.
                 of_piece.square(k, &faces);
@@ -1298,22 +1295,17 @@ namespace bolt {
                     n.sub_directions += weights.lookups;
                     if (retain_cover) {
                         auto& cv = t.cover[p];
-                        receiver_cover::Row basis;
                         for (const auto& patch : l.overlaps) {
                             const int space = space_id[patch.piece];
-                            if (space < 0 || !receiver_cover::moments(spaces[space], patch, l.donor_centre, basis, cv)) {
+                            if (space < 0 || !basis.integrate(spaces[space], patch.receiver, cv)) {
                                 cv.invalid = true;
                                 continue;
                             }
                             for (const auto& [sq, sw] : weights.of(itf, itf.pieces[patch.piece], dirs)) {
                                 auto& row = hats[itf.entry(patch.piece, SIDE_IN, sq)];
                                 const Real w = leaf.weight * sw[0] * patch.share;
-                                cv.moment_terms += 5 * basis.size();
-                                for (const auto& [id, phi] : basis) {
-                                    auto& a = row[id];
-                                    for (int k = 0; k < 3; ++k) a[k] += w * phi[k];
-                                    for (int k = 3; k < 5; ++k) a[k] += leaf.weight * patch.share * sw[k-2] * phi[0];
-                                }
+                                cv.moment_terms += basis.active.size();
+                                receiver_cover::accumulate(row, basis, w);
                             }
                         }
                     }

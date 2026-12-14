@@ -10,7 +10,6 @@
 
 namespace bolt::observation {
     using Field = std::vector<Colour>;
-    using Gradients = std::vector<std::array<Colour, 4>>;
     struct Packet { int out, entry; Colour flux; };
 
     inline bool valid(Colour c) {
@@ -65,9 +64,10 @@ namespace bolt::observation {
                     cost.sample_weights += 3;
                 }
             };
+            receiver_cover::Scratch<Vertex> scratch;
             for (const auto& poly : domain) {
                 Real twice = 0;
-                if (!receiver_cover::fans(space, poly, poly, {}, work, twice, integrate)) return false;
+                if (!receiver_cover::fans(space, poly, scratch, work, twice, integrate)) return false;
             }
             cost.polygon_tests += work.polygon_tests;
             cost.clipped_triangles += work.clips;
@@ -88,7 +88,7 @@ namespace bolt::observation {
         size_t accepted = 0, terms = 0, unmatched = 0, common_pairs = 0;
 
         bool build(const Interface& f, const EmptyTable& table, const Field& mean, const std::vector<Packet>& rays,
-                   const Field& field, const Gradients& gradient, const Field& common, size_t budget) {
+                   const Field& field, const Field& common, size_t budget) {
             const auto& g = table.G;
             const size_t pieces = f.pieces.size();
             if (table.cover.size() != pieces || mean.size() != pieces || common.size() != pieces ||
@@ -119,7 +119,7 @@ namespace bolt::observation {
                 const auto& cv = table.cover[i];
                 size_t last = offset.back();
                 while (last < g.vals.size() && f.entry_piece(g.cols[last]) == int(i)) ++last;
-                if (cv.invalid || last - offset.back() != cv.end.size() || cv.fraction.size() != 5*cv.node.size()) return false;
+                if (cv.invalid || last - offset.back() != cv.end.size() || cv.fraction.size() != cv.node.size()) return false;
                 offset.push_back(last);
                 terms += cv.node.size();
                 const auto& p = f.pieces[i];
@@ -222,10 +222,8 @@ namespace bolt::observation {
                     for (; k < size_t(end); ++k) {
                         const int node = cv.node[k];
                         if (node >= 0 || node < -spaces[owner[recv]].count) return false;
-                        cost.cover_products += 5;
-                        auto amount = cv.fraction[5*k] * transfer;
-                        for (int d = 0; d < 4; ++d)
-                            amount = amount + (g.vals[j] * cv.fraction[5*k+1+d]) * gradient.at(g.cols[j])[d];
+                        ++cost.cover_products;
+                        const auto amount = cv.fraction[k] * transfer;
                         integrated = integrated + amount;
                         if (!valid(amount)) return false;
                         if (!charts[recv].rejected && (amount.x || amount.y || amount.z)) {

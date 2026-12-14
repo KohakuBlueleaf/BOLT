@@ -1,35 +1,44 @@
 #pragma once
 #include "bolt/backend/empty/hat.hpp"
-#include <map>
+#include <algorithm>
+#include <array>
+#include <vector>
 
 namespace bolt::receiver_cover {
-    using Row = std::map<int, std::array<Real, 5>>;
-
-    // This is integration on support already accepted by land(), not a new
-    // geometry decision. In particular, polygon::tidy may merge an entire
-    // positive-area strip. Keep local displacements and the paired donor
-    // positions through clipping, without snapping or merging any vertices.
-    struct Vertex {
-        Vec2 position, delta;
+    // Table loads need only local displacements. Chart quadrature also
+    // carries the absolute receiver point for the projected-angle term.
+    struct LocalVertex {
+        Vec2 position;
         std::array<Real, 3> phi;
     };
+    struct Vertex : LocalVertex { Vec2 delta; };
 
-    inline void restrict_to_hat(std::vector<Vertex>& v, std::vector<Vertex>& scratch, int k) {
+    template<class V> struct Scratch {
+        std::vector<V> polygon, cut;
+        std::vector<Real> determinants;
+    };
+
+    template<class V> inline void restrict_to_hat(std::vector<V>& v, std::vector<V>& scratch, int k) {
         if (v.size() < 3) return;
         // A closed half-space can contain a vertex or a whole edge but no
         // interior. Such a contact has exactly zero area; do not construct
         // rounded intersections from it. Positive one-ulp strips still pass.
-        if (std::none_of(v.begin(), v.end(), [k](const Vertex& z) { return z.phi[k] > 0; })) {
-            v.clear();
-            return;
+        bool positive = false, negative = false;
+        for (const auto& z : v) {
+            positive |= z.phi[k] > 0;
+            negative |= z.phi[k] < 0;
         }
+        if (!positive) v.clear();
+        if (!positive || !negative) return;
         scratch.clear();
         auto a = v.back();
         for (const auto& b : v) {
             const Real x = a.phi[k], y = b.phi[k];
             if ((x < 0 && y > 0) || (x > 0 && y < 0)) {
                 const Real u = y / (y - x), w = x / (x - y);
-                Vertex edge{u * a.position + w * b.position, u * a.delta + w * b.delta, {}};
+                V edge{};
+                edge.position = u * a.position + w * b.position;
+                if constexpr (requires { edge.delta; }) edge.delta = u * a.delta + w * b.delta;
                 for (int j = 0; j < 3; ++j) {
                     if (j != k) edge.phi[j] = u * a.phi[j] + w * b.phi[j];
                 }
@@ -43,11 +52,11 @@ namespace bolt::receiver_cover {
 
     // Both the receiver mass matrix and incoming loads must integrate the
     // same restricted hats. A second clip with a vertex merge is not equivalent.
-    template<class Visit>
-    inline bool fans(const HatSpace& space, const Polygon& recv, const Polygon& donor, Vec2 centre,
+    template<class V, class Visit>
+    inline bool fans(const HatSpace& space, const Polygon& recv, Scratch<V>& work,
                      EmptyTable::Cover& cv, Real& mass, Visit visit) {
         ++cv.patches;
-        if (recv.size() < 3 || recv.size() != donor.size()) return false;
+        if (recv.size() < 3) return false;
         constexpr int n = HatSpace::n;
         auto bin = [](Real v) { return int(std::clamp(v * n, Real(0), Real(n - 1))); };
         auto det = [](Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; };
@@ -60,7 +69,9 @@ namespace bolt::receiver_cover {
             original += det(recv[j-1] - origin, recv[j] - origin);
         original = std::abs(original);
         if (!(original > 0 && std::isfinite(original))) return false;
-        std::vector<Vertex> v, scratch;
+        auto& v = work.polygon;
+        auto& scratch = work.cut;
+        auto& determinants = work.determinants;
         std::size_t operations = 0;
         for (int y = bin(lo.y); y <= bin(hi.y); ++y) for (int x = bin(lo.x); x <= bin(hi.x); ++x) for (int upper : {0, 1}) {
             if (hi.x <= Real(x)/n || lo.x >= Real(x+1)/n ||
@@ -80,17 +91,21 @@ namespace bolt::receiver_cover {
                 const Real high = large + small;
                 const Real low = small - (high - large);
                 const Real diagonal = (Real(x + y + 1) / n - high) - low;
-                v.push_back({recv[i] - origin, donor[i] - centre, {s * n * diagonal, u.x, u.y}});
+                V z{};
+                z.position = recv[i] - origin;
+                z.phi = {s * n * diagonal, u.x, u.y};
+                if constexpr (requires { z.delta; }) z.delta = recv[i];
+                v.push_back(z);
             }
             for (int k : {1, 2, 0}) restrict_to_hat(v, scratch, k);
             if (v.size() < 3) continue;
             // Anchor inside the convex overlap, not on a nearly collinear
             // boundary where a rounded vertex can reverse a fan triangle.
-            Vertex b{};
+            V b{};
             const Real w = Real(1) / Real(v.size());
             for (const auto& vertex : v) {
                 b.position = b.position + w * vertex.position;
-                b.delta = b.delta + w * vertex.delta;
+                if constexpr (requires { b.delta; }) b.delta = b.delta + w * vertex.delta;
                 for (int j = 0; j < 3; ++j) b.phi[j] += w * vertex.phi[j];
             }
             // The intersection of the convex patch with one hat triangle
@@ -113,7 +128,7 @@ namespace bolt::receiver_cover {
             const Real sx = std::min(b.phi[1], n*std::abs(b.position.x));
             const Real sy = std::min(b.phi[2], n*std::abs(b.position.y));
             const bool diag = b.phi[0] < std::max(sx,sy);
-            auto delta = [&](const Vertex& a) -> Vec2 {
+            auto delta = [&](const V& a) -> Vec2 {
                 Vec2 d = a.position - b.position;
                 if (use_x) d.x = s*(a.phi[1]-b.phi[1])/n;
                 if (use_y) d.y = s*(a.phi[2]-b.phi[2])/n;
@@ -121,8 +136,15 @@ namespace bolt::receiver_cover {
                 return d;
             };
             Real winding = 0;
-            for (size_t k = 0; k < v.size(); ++k)
-                winding += det(delta(v[k]), delta(v[(k+1)%v.size()]));
+            determinants.clear();
+            Vec2 from = delta(v.front());
+            for (size_t k = 1; k <= v.size(); ++k) {
+                const Vec2 to = delta(k == v.size() ? v.front() : v[k]);
+                const Real d = det(from, to);
+                determinants.push_back(d);
+                winding += d;
+                from = to;
+            }
             if (winding == 0) continue;
             std::array<int,3> indices{};
             for (int j = 0; j < 3; ++j) {
@@ -131,7 +153,7 @@ namespace bolt::receiver_cover {
             }
             for (size_t k = 0; k < v.size(); ++k) {
                 const auto &c = v[k], &d = v[(k+1) % v.size()];
-                const Real twice = std::copysign(Real(1), winding) * det(delta(c), delta(d));
+                const Real twice = std::copysign(Real(1), winding) * determinants[k];
                 if (twice == 0) continue;
                 ++cv.fan_triangles;
                 mass += twice;
@@ -158,46 +180,72 @@ namespace bolt::receiver_cover {
         return mass - original <= error && original - mass <= exterior + error;
     }
 
-    inline bool moments(const HatSpace& space, const Landing::Overlap& patch, Vec2 centre,
-                        Row& result, EmptyTable::Cover& cv) {
-        result.clear();
-        Real mass = 0;
-        auto integrate = [&](const auto& indices, const Vertex& b, const Vertex& c, const Vertex& d, Real twice) {
-            for (int j = 0; j < 3; ++j) {
-                const Real sum = b.phi[j] + c.phi[j] + d.phi[j];
-                if (sum == 0) continue;
-                // Mean of the product of two affine functions on a triangle.
-                const Vec2 m = sum * (b.delta + c.delta + d.delta) +
-                               b.phi[j] * b.delta + c.phi[j] * c.delta + d.phi[j] * d.delta;
-                auto& t = result[-1-indices[j]];
-                t[0] += twice * sum / 3;
-                t[1] += twice * m.x / 12;
-                t[2] += twice * m.y / 12;
+    // Sparse active list with direct indexing. One workspace per donor piece;
+    // the touched indices are reset even after a rejected overlap. The size
+    // follows split components rather than assuming a fixed number of hats.
+    struct Basis {
+        Scratch<LocalVertex> scratch;
+        std::vector<int> active;
+        std::vector<Real> value;
+        std::vector<unsigned char> touched;
+
+        bool integrate(const HatSpace& space, const Polygon& receiver, EmptyTable::Cover& cv) {
+            for (int id : active) {
+                value[id] = 0;
+                touched[id] = 0;
             }
-        };
-        if (!fans(space, patch.receiver, patch.donor, centre, cv, mass, integrate)) return false;
-        for (auto& [id, t] : result) {
-            for (auto& a : t) a /= mass;
-            if (!(t[0] >= 0)) return false;
+            active.clear();
+            if (value.size() < size_t(space.count)) {
+                value.resize(space.count);
+                touched.resize(space.count);
+            }
+            Real mass = 0;
+            auto add = [&](const auto& ids, const LocalVertex& b, const LocalVertex& c, const LocalVertex& d, Real twice) {
+                for (int j = 0; j < 3; ++j) {
+                    const Real sum = b.phi[j] + c.phi[j] + d.phi[j];
+                    if (sum == 0) continue;
+                    const int id = ids[j];
+                    if (!touched[id]) {
+                        touched[id] = 1;
+                        active.push_back(id);
+                    }
+                    value[id] += twice * sum / 3;
+                }
+            };
+            if (!fans(space, receiver, scratch, cv, mass, add)) return false;
+            for (int id : active) {
+                value[id] /= mass;
+                if (!(value[id] >= 0)) return false;
+            }
+            return true;
         }
-        return true;
+    };
+
+    using Row = std::vector<std::pair<int, Real>>;
+
+    // Maintain the same ascending encoded node order as the original tree.
+    // Node updates still follow the exact transport leaf order.
+    inline void accumulate(Row& row, const Basis& basis, Real weight) {
+        for (int id : basis.active) {
+            const int key = -1-id;
+            auto it = std::lower_bound(row.begin(), row.end(), key,
+                                       [](const auto& node, int k) { return node.first < k; });
+            if (it == row.end() || it->first != key) it = row.emplace(it, key, Real(0));
+            it->second += weight * basis.value[id];
+        }
     }
 
     inline void emit(const Row& nodes, const std::array<Real,5>& v, EmptyTable::Cover& cv) {
         if (nodes.empty() || !(v[0] > 0)) { cv.invalid = true; return; }
-        std::array<Real,5> sum{};
+        Real sum = 0;
         for (const auto& [id, t] : nodes) {
             cv.node.push_back(id);
-            for (int k = 0; k < 5; ++k) {
-                sum[k] += t[k];
-                // The edge flux already contains its mean moment. Store only the
-                // conditional covariance in the remaining four slots.
-                const Real fraction = k == 0 ? t[0] / v[0] : (t[k] - t[0] * (v[k] / v[0])) / v[0];
-                if (!std::isfinite(fraction)) cv.invalid = true;
-                cv.fraction.push_back(fraction);
-            }
+            sum += t;
+            const Real fraction = t / v[0];
+            if (!std::isfinite(fraction)) cv.invalid = true;
+            cv.fraction.push_back(fraction);
         }
-        for (int k = 0; k < 5; ++k) cv.max_error = std::max(cv.max_error, std::abs(sum[k] - v[k]));
+        cv.max_error = std::max(cv.max_error, std::abs(sum - v[0]));
         cv.end.push_back(int(cv.node.size()));
     }
 }

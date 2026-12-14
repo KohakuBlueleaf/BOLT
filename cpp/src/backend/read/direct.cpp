@@ -134,15 +134,11 @@ namespace bolt::observation {
                 mean[p] = mean[p] + v;
             }
             const auto& G = table.G;
-            require(table.M.size() == G.vals.size(), "missing transfer moments");
             atlas.cost.transfers = G.vals.size() + sc.handover.vals.size();
             Field values(G.vals.size()), sum(rhs.size());
             std::vector<size_t> terms(rhs.size());
             for (size_t j = 0; j < G.vals.size(); ++j) {
                 const int o = G.cols[j], e = G.rows[j], p = faces.entry_piece(e);
-                for (Real m : table.M[j]) require(std::isfinite(m), "nonfinite transfer moment");
-                if (!table.lines_moment.empty()) for (Real m : table.lines_moment.at(o))
-                    require(std::isfinite(m), "nonfinite line moment");
                 const Colour v = G.vals[j] * rest[o];
                 require(valid(v), "nonphysical edge");
                 values[j] = v;
@@ -170,7 +166,7 @@ namespace bolt::observation {
             }
             const auto common = common_field(faces, table, rest, values);
             constexpr size_t chart_budget = 64u << 20;
-            require(atlas.build(faces, table, mean, packets, values, Gradients(r.entries), common, chart_budget) &&
+            require(atlas.build(faces, table, mean, packets, values, common, chart_budget) &&
                     atlas.terms, "receiver projection failed");
             atlas.cost.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
             std::printf("MATERIALIZE charts=%zu terms=%zu packets=%zu unmatched=%zu common_pairs=%zu IN_peak=%.12g\n",

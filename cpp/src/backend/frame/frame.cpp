@@ -190,8 +190,8 @@ namespace bolt {
                 row.geometric.push_back({"receiver support polygon tests", polygon});
                 row.geometric.push_back({"receiver triangle clips", clips});
                 row.geometric.push_back({"receiver fan triangles", fan});
-                row.matrices.push_back({"receiver basis moments", 0, 0, products});
-                row.stored.push_back({"receiver moments", weights});
+                row.matrices.push_back({"receiver basis weights", 0, 0, products});
+                row.stored.push_back({"receiver mass fractions", weights});
                 row.stored.push_back({"receiver node indices and edge offsets", indices});
             }
             row.seconds = seconds;

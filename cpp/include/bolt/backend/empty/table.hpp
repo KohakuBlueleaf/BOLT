@@ -13,7 +13,8 @@
 namespace bolt {
 
     struct EmptyTable {
-        // Conditional receiving basis moments, one end offset per raw G edge.
+        // Order-zero Direct: one conditional mass per node, one end offset per raw G edge.
+        // The transport's own position and direction moments remain in M.
         struct Cover {
             std::vector<int> end, node;
             std::vector<Real> fraction;
@@ -133,10 +134,9 @@ namespace bolt {
         struct Overlap {
             int piece;
             Real share;
-            Polygon receiver, donor;
+            Polygon receiver;
         };
         std::vector<Overlap> overlaps;
-        Vec2 donor_centre{};
         std::vector<int> entries;
         std::vector<Real> shares;
         Real sink = 0.0, lost = 0.0;
