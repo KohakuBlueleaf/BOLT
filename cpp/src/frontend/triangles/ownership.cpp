@@ -36,27 +36,138 @@ namespace bolt {
             return ((f % 2 == 1) ? l[a] : -l[a]) - r.half[a];
         }
 
-        // The size of the coordinates a triangle's distance to region r's planes is computed from: the largest
-        // |coordinate| of its three corners and of the region's centre (the local coordinates are the corners
-        // less the centre, turned, so the rounding of a distance is of the order eps times this and no more).
-        // The plane grouping (plane_groups) takes the scene's largest |coordinate|, which is this or larger.
-        Real coordinate_size(const Region& r, const std::array<Vec3, 3>& p) {
-            Real size = std::max({std::abs(r.centre.x), std::abs(r.centre.y), std::abs(r.centre.z)});
+        // A face as the two cells that share it see it: ONE plane. A face is shared by exactly two cells, so whether a
+        // triangle lies in its plane is one fact about the triangle and the plane, and both regions must reach the same
+        // answer bit for bit. The regions' own planes of one face differ by the rounding of the file (two boxes written
+        // 2.7 and 2.6999998), so each face carries the plane of the CANONICAL member of its group of faces across (the
+        // faces_across relation, closed transitively: the group's least (region, face)) and the sign that turns the
+        // canonical normal into this face's outward one. The signed distance of a point to the face is then
+        // sign x dot(canonical normal, p - canonical point): the same number from both sides up to the sign, which is
+        // exact. A face with no face across is its own group (exposed: the empty space owns nothing and needs no twin).
+        struct FacePlane {
+            Vec3 normal, point;
+            Real sign = 1.0;
+            // The size S of the coordinates of the scene (0: unknown, the triangle's and the plane's own: see
+            // coordinate_size): one number for every face, so that triangles of one modelled offset are all in or all
+            // out of a plane and the two cells of a face have the same tolerance.
+            Real size = 0.0;
+        };
+        using RegionPlanes = std::vector<FacePlane>;
+
+        // S of a scene: the largest |coordinate| of the triangles' corners (as plane_groups takes it) and of the
+        // regions' planes' points.
+        Real scene_size(const Scene& s) {
+            Real size = 0.0;
+            for (const Triangle& t : s.triangles) {
+                for (const Vec3& p : t.p) {
+                    size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
+                }
+            }
+            for (const Region& r : s.regions) {
+                for (int f = 0; f < r.face_count(); ++f) {
+                    const Vec3 q = r.plane(f).point;
+                    size = std::max({size, std::abs(q.x), std::abs(q.y), std::abs(q.z)});
+                }
+            }
+            return size;
+        }
+
+        std::vector<RegionPlanes> canonical_planes(const Scene& scene) {
+            const std::vector<Region>& regions = scene.regions;
+            const Real size = scene_size(scene);
+            const FacesAcross across = faces_across(regions);
+            std::vector<std::size_t> first(regions.size() + 1, 0);
+            for (std::size_t r = 0; r < regions.size(); ++r) {
+                first[r + 1] = first[r] + static_cast<std::size_t>(regions[r].face_count());
+            }
+            std::vector<std::size_t> parent(first.back());
+            for (std::size_t k = 0; k < parent.size(); ++k) {
+                parent[k] = k;
+            }
+            auto root = [&](std::size_t k) {
+                while (parent[k] != k) {
+                    parent[k] = parent[parent[k]];
+                    k = parent[k];
+                }
+                return k;
+            };
+            for (std::size_t r = 0; r < regions.size(); ++r) {
+                for (int f = 0; f < regions[r].face_count(); ++f) {
+                    for (const auto& [b, g] : across[r][static_cast<std::size_t>(f)]) {
+                        const std::size_t x = root(first[r] + static_cast<std::size_t>(f));
+                        const std::size_t y = root(first[static_cast<std::size_t>(b)] + static_cast<std::size_t>(g));
+                        parent[std::max(x, y)] = std::min(x, y);
+                    }
+                }
+            }
+            std::vector<RegionPlanes> out(regions.size());
+            for (std::size_t r = 0; r < regions.size(); ++r) {
+                for (int f = 0; f < regions[r].face_count(); ++f) {
+                    const Region::Plane own = regions[r].plane(f);
+                    FacePlane fp{own.normal, own.point, 1.0, size};
+                    const std::size_t id = root(first[r] + static_cast<std::size_t>(f));
+                    if (id != first[r] + static_cast<std::size_t>(f)) {
+                        // The canonical member's region and face.
+                        const std::size_t cr = static_cast<std::size_t>(
+                            std::upper_bound(first.begin(), first.end(), id) - first.begin() - 1);
+                        const Region::Plane c = regions[cr].plane(static_cast<int>(id - first[cr]));
+                        // Two faces are one plane for the classification only where their planes agree to the rounding
+                        // of the data (the tolerance of "lies in the plane": a face written 2.7 here and 2.6999998
+                        // there): the faces-across relation is far coarser (a fraction of the region's scale), and two
+                        // planes a modelled gap apart (a block 10 micrometres above its pedestal) are two planes, each
+                        // cell classifying against its own. A chain of faces across may also drift from the canonical
+                        // one: a member that is not within the tolerance of it keeps its own.
+                        if (std::abs(dot(own.point - c.point, c.normal)) <= numerics().owner_face_plane * size) {
+                            fp = {c.normal, c.point, dot(own.normal, c.normal) >= 0.0 ? Real(1.0) : Real(-1.0), size};
+                        }
+                    }
+                    out[r].push_back(fp);
+                }
+            }
+            return out;
+        }
+
+        // The planes of one region alone (each face its own group): for a caller that has the region and no scene.
+        RegionPlanes own_planes(const Region& r) {
+            RegionPlanes out;
+            for (int f = 0; f < r.face_count(); ++f) {
+                const Region::Plane p = r.plane(f);
+                out.push_back({p.normal, p.point, 1.0, 0.0});
+            }
+            return out;
+        }
+
+        // The signed distance of the world point v beyond face f's plane (outward positive), in world coordinates.
+        Real face_distance(const FacePlane& p, Vec3 v) {
+            return p.sign * dot(p.normal, v - p.point);
+        }
+
+        // The size S of the coordinates the distance of triangle p to a face's plane is computed from: the scene's
+        // largest |coordinate| (the cube of side 2 S that holds the triangles and the regions' planes: what the entry's
+        // derivation assumes and what the plane grouping takes), the same for every face of the scene, so that the two
+        // cells of a face have one tolerance and the triangles of one modelled offset are classified alike. Without a
+        // scene (face_lying_in of a region alone) the largest |coordinate| of the triangle's corners and the plane's
+        // point: the numbers the difference p - point is made of.
+        Real coordinate_size(const FacePlane& plane, const std::array<Vec3, 3>& p) {
+            if (plane.size > 0.0) {
+                return plane.size;
+            }
+            Real size = std::max({std::abs(plane.point.x), std::abs(plane.point.y), std::abs(plane.point.z)});
             for (const Vec3& v : p) {
                 size = std::max({size, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
             }
             return size;
         }
 
-        // The tolerance of a distance to region r's planes near triangle p: numerics' owner_face_plane times the size
-        // of the coordinates the distance is computed from. The entry is a bound of the ROUNDING of such a distance
+        // The tolerance of a distance of triangle p to a face's plane: numerics' owner_face_plane times the size of
+        // the coordinates the distance is computed from. The entry is a bound of the ROUNDING of such a distance
         // relative to that size, so it does not grow with the triangle (a long triangle's distance is no less exact
         // than a short one's) nor with the region. A surface within the tolerance of a face's plane lies in it; one
         // farther is a surface of the cell, however large. Valid where the tolerance is below the region's
         // half-thickness (own_scene refuses a triangle that lies within it of a face of a thinner region: the planes
         // of its faces are then not told apart).
-        Real plane_tol(const Region& r, const std::array<Vec3, 3>& p) {
-            return numerics().owner_face_plane * coordinate_size(r, p);
+        Real plane_tol(const FacePlane& plane, const std::array<Vec3, 3>& p) {
+            return numerics().owner_face_plane * coordinate_size(plane, p);
         }
 
         // Half the region's thickness: the least distance from its centre to a face's plane.
@@ -69,19 +180,18 @@ namespace bolt {
             return least;
         }
 
-        // The face of r whose plane holds the whole triangle, or -1.
-        int face_holding(const Region& r, const std::array<Vec3, 3>& p, Real tol) {
-            Local l[3];
-            for (int k = 0; k < 3; ++k) {
-                l[k] = region_local(r, p[k]);
-            }
-            for (int f = 0; f < r.face_count(); ++f) {
+        // The face of the region (its planes) whose plane holds the whole triangle (the least such face when an edge
+        // of the region holds it in two), or -1; *tol the tolerance of that face.
+        int face_holding(const RegionPlanes& planes, const std::array<Vec3, 3>& p, Real* tol) {
+            for (std::size_t f = 0; f < planes.size(); ++f) {
+                const Real t = plane_tol(planes[f], p);
                 bool all = true;
                 for (int k = 0; k < 3 && all; ++k) {
-                    all = std::abs(beyond(r, f, l[k])) <= tol;
+                    all = std::abs(face_distance(planes[f], p[k])) <= t;
                 }
                 if (all) {
-                    return f;
+                    *tol = t;
+                    return static_cast<int>(f);
                 }
             }
             return -1;
@@ -340,6 +450,7 @@ namespace bolt {
         refuse_invalid(s);
         guard::CellScope scope;
         const std::vector<int> plane = plane_groups(s);
+        const std::vector<RegionPlanes> planes = canonical_planes(s);
         Ownership own;
         own.cells.resize(s.regions.size());
         // The pieces of two-sided triangles that lie in a face: the triangle, the region and index of the piece, the
@@ -360,8 +471,8 @@ namespace bolt {
             own.area[i] = triangle_area(tri.p);
             for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
                 const Region& r = s.regions[ri];
-                const Real tol = plane_tol(r, tri.p);
-                const int face = face_holding(r, tri.p, tol);
+                Real tol = 0.0;
+                const int face = face_holding(planes[ri], tri.p, &tol);
                 if (face >= 0 && !(tol < half_thickness(r))) {
                     char numbers[96];
                     std::snprintf(numbers, sizeof numbers, "%.3e) of a face of region ", static_cast<double>(tol));
@@ -394,7 +505,7 @@ namespace bolt {
                 bool cut = false;
                 for (int f = 0; f < r.face_count() && poly.size() >= 3; ++f) {
                     if (f != face) {
-                        poly = clip(poly, r, f, tol, &cut);
+                        poly = clip(poly, r, f, plane_tol(planes[ri][static_cast<std::size_t>(f)], tri.p), &cut);
                     }
                 }
                 if (poly.size() < 3) {
@@ -483,7 +594,8 @@ namespace bolt {
             std::string where;
             for (std::size_t ri = 0; ri < count_regions; ++ri) {
                 const Region& r = s.regions[ri];
-                const int face = face_holding(r, tri.p, plane_tol(r, tri.p));
+                Real tol = 0.0;
+                const int face = face_holding(planes[ri], tri.p, &tol);
                 if (face >= 0) {
                     where += std::string(where.empty() ? "" : ", ") + "region " + std::to_string(ri) + " (" + r.name +
                              ") face " + std::to_string(face) +
@@ -504,25 +616,78 @@ namespace bolt {
         return own;
     }
 
+    namespace {
+
+        // The canonical planes of a scene's regions, kept per thread for the scene last asked: face_lying_in and
+        // point_owner_count are asked once a particle's event, and the planes depend on the regions alone. The key is
+        // the regions' storage, their count and a sum of their numbers (a scene built in the place of another with the
+        // same storage changes the sum).
+        const std::vector<RegionPlanes>& scene_planes(const Scene& s) {
+            struct Cache {
+                const Region* data = nullptr;
+                std::size_t count = 0, triangles = 0;
+                const Triangle* triangle_data = nullptr;
+                double sum = 0.0;
+                std::vector<RegionPlanes> planes;
+            };
+            static thread_local Cache cache;
+            double sum = 0.0;
+            for (const Region& r : s.regions) {
+                sum += 3.0 * r.centre.x + 5.0 * r.centre.y + 7.0 * r.centre.z + 11.0 * r.half.x + 13.0 * r.half.y +
+                       17.0 * r.half.z + 19.0 * static_cast<double>(r.planes.size());
+            }
+            if (!s.triangles.empty()) {
+                const std::size_t n = s.triangles.size();
+                for (const std::size_t k : {std::size_t(0), n / 2, n - 1}) {
+                    const Vec3 p = s.triangles[k].p[0];
+                    sum += 23.0 * p.x + 29.0 * p.y + 31.0 * p.z;
+                }
+            }
+            if (cache.data != s.regions.data() || cache.count != s.regions.size() || cache.sum != sum ||
+                cache.triangle_data != s.triangles.data() || cache.triangles != s.triangles.size()) {
+                cache.planes = canonical_planes(s);
+                cache.data = s.regions.data();
+                cache.count = s.regions.size();
+                cache.sum = sum;
+                cache.triangle_data = s.triangles.data();
+                cache.triangles = s.triangles.size();
+            }
+            return cache.planes;
+        }
+
+        int lying_in(const Region& r, const RegionPlanes& planes, const std::array<Vec3, 3>& p) {
+            Real tol = 0.0;
+            const int f = face_holding(planes, p, &tol);
+            return (f >= 0 && dot(triangle_frame(p).m, r.face(f).normal) > 0.0) ? f : -1;
+        }
+
+    }  // namespace
+
     int face_lying_in(const Region& r, const std::array<Vec3, 3>& p) {
         guard::CellScope scope;
-        const int f = face_holding(r, p, plane_tol(r, p));
-        return (f >= 0 && dot(triangle_frame(p).m, r.face(f).normal) > 0.0) ? f : -1;
+        return lying_in(r, own_planes(r), p);
+    }
+
+    int face_lying_in(const Scene& s, int region, const std::array<Vec3, 3>& p) {
+        guard::CellScope scope;
+        return lying_in(s.regions[static_cast<std::size_t>(region)], scene_planes(s)[static_cast<std::size_t>(region)],
+                        p);
     }
 
     int point_owner_count(const Scene& s, int i, Vec3 p, int* owner) {
         guard::CellScope scope;
         const Triangle& tri = s.triangles[static_cast<std::size_t>(i)];
         const Frame frame = triangle_frame(tri.p);
+        const std::vector<RegionPlanes>& planes = scene_planes(s);
         int count = 0;
         for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
             const Region& r = s.regions[ri];
-            const Real tol = plane_tol(r, tri.p);
-            const Local l = region_local(r, p);
             bool outside = false, inside = true;
             int on_face = -1, on_count = 0;
             for (int f = 0; f < r.face_count(); ++f) {
-                const Real d = beyond(r, f, l);
+                const FacePlane& plane = planes[ri][static_cast<std::size_t>(f)];
+                const Real tol = plane_tol(plane, tri.p);
+                const Real d = face_distance(plane, p);
                 if (d > tol) {
                     outside = true;
                 } else if (d >= -tol) {
@@ -539,7 +704,8 @@ namespace bolt {
                 *owner = static_cast<int>(ri);
                 continue;
             }
-            const int face = face_holding(r, tri.p, tol);
+            Real tol = 0.0;
+            const int face = face_holding(planes[ri], tri.p, &tol);
             if (on_count != 1 || face != on_face) {
                 return -1;
             }

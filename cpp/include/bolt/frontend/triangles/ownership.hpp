@@ -78,6 +78,10 @@ namespace bolt {
     // The face of region r whose plane holds the triangle p and that p looks out of, or
     // -1.
     int face_lying_in(const Region& r, const std::array<Vec3, 3>& p);
+    // The same for region `region` of the scene, with the plane of the face it shares with the cell across (one plane
+    // for both cells: they reach the same answer, which own_scene's classification is): what a caller that holds the
+    // scene asks.
+    int face_lying_in(const Scene& scene, int region, const std::array<Vec3, 3>& p);
 
     // How many cells own the point p of triangle i by the rules of section 2 (the owner
     // in *owner); -1 when p lies on a region's boundary that the triangle crosses (a
