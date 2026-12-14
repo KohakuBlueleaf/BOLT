@@ -42,7 +42,7 @@ def row(run, ref_folder, segments, name, tag, block):
     px = pic.shape[0] * pic.shape[1]
     traced = '%.1f' % ((cost.get('segments_frame', 0) + cost.get('segments_read', 0)) / px) if cost else '-'
     seg = P.segments_of(segments, name)
-    seg_cell = ('%.0f' % seg) if seg is not None else '-'
+    seg_cell = ('%.1f' % seg) if seg is not None else '-'
     ref, _, d, took = P.reference(ref_folder, name)
     if ref is None:
         return [name, '-', '-', traced, seg_cell]
