@@ -306,7 +306,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `reader` | `rank` | rank \| direct: ordinary read or diffuse primary prediction |
 | `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
 | `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
-| `gather` | `rank` (`raster` with `read=lines`) | raster \| lines \| rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
+| `gather` | `rank` (`raster` with `read=lines`) | raster \| lines \| rank \| angular: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
 | `gform` | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
 | `gdetect` | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
 | `gm` | `2` | the form lines: gm x gm regular lines inside a cut node |
@@ -314,6 +314,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `dm` | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
 | `gk` | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
 | `gr` | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
+| `leaves` | `0` | angular only: projected support leaf budget, 0 for chart quadrature |
 | `nodes` | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
 | `patch` | `16` | the split of a visible patch's per-patch list (0: none) |
 | `edge` | `1` | 0 \| 1: the reader's edge handling of the patches |

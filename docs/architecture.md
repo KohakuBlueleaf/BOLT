@@ -33,8 +33,9 @@ Every stage writes its product under a name into one registry (`cpp/include/bolt
 and a later stage looks it up; the specification of each stage is a section of `implementation.md`: the
 interface 3, the empty space 4, the unified cell 5, the solve 6, the read 7.
 
-Two stages have more than one realisation, chosen independently by keys: the solve of the field (`solve=standard` or
-`compressed`) and the read's first diffuse integral (`reader=rank` or `direct`), see `backend_choices.md`.
+Two stages have more than one realisation, chosen by keys: the solve of the field (`solve=standard` or `compressed`,
+see `backend_choices.md`) and the read's gather (`gather=rank`, the default, or `gather=angular`, optional and
+experimental; `implementation.md` 7.1.1).
 
 Four short specifications refine single places, by the stage they belong to. Solve and the lamp side:
 `field_in.md` (a relation line that lands on an in-entry) and `transport_binding.md` (binding and
@@ -54,7 +55,7 @@ and the callables of `ray_part.hpp`), its emitters (`source`) and its private it
 | kind | folder | gives | geometry | field part | ray part | source | abilities |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | triangles | `frontend/triangles/` | rays only | `triangle_region.cpp` (from `region_content.*`) | built by the framework from the lines (`unified/build_field.hpp`) | `triangle_region.cpp` (`answer`), `piece_tree.cpp` | `region_emitters.cpp` | `LENDS_TRIANGLES`, `PASSES_UNCHANGED`, `FLAT_MIRRORS`, `ANALYTIC_SOURCE` (the formula kind adds more, next row) |
-| formula | `frontend/formula/` | the triangle kind's cell with its field part by formula | the triangle kind's | `formula_cell.cpp` (`express`, with `formula_operator.cpp`, `formula_tau.cpp`, `formula_law.cpp`, `formula_patches.cpp`, `formula_leaving.cpp`, `formula_phase.cpp`, `formula_correction.cpp`, `formula_geometry.cpp`) | the line-built triangle cell's | `express_source` (`SOURCE_FIELD`) | `PRIVATE_UNKNOWNS`, `DIFFUSE_SURFACE_POINT` (the certificate of a plain diffuse surface point, `formula_certificate.cpp`, key `certify`), plus the products `arrival` and `support` |
+| formula | `frontend/formula/` | the triangle kind's cell with its field part by formula | the triangle kind's | `formula_cell.cpp` (`express`, with `formula_operator.cpp`, `formula_tau.cpp`, `formula_law.cpp`, `formula_patches.cpp`, `formula_leaving.cpp`, `formula_phase.cpp`, `formula_correction.cpp`, `formula_geometry.cpp`) | the line-built triangle cell's | `express_source` (`SOURCE_FIELD`) | `PRIVATE_UNKNOWNS`, `DIFFUSE_SURFACE_POINT` (the certificate of a plain diffuse surface point, `formula_certificate.cpp`, key `certify`), `DIFFUSE_SUPPORT` (key `certify`, used by the angular read), plus the products `arrival` and `support` |
 | analytic | `frontend/analytic/` | rays only | `frontend/common/region_cell.cpp` | built by the framework | `analytic_cell.cpp` with `plane.cpp`, `sphere.cpp`, `glass.cpp` | none | `ANALYTIC_KERNEL` (a Lambert surface) |
 | emitter | `frontend/emitter/` | both | `frontend/common/region_cell.cpp` | `emitter_cell.cpp` (`express`: an empty block, the body is black) | `emitter_cell.cpp` (`answer`, `transmit`) | `emitter_cell.cpp` (`emit`) | `SOURCE_ONLY`, `ANALYTIC_SOURCE` |
 | medium | `frontend/medium/` | rays only | `medium_cell.cpp`, `region_geometry.cpp` | built by the framework | `medium_cell.cpp`, `inside_length.cpp` | none | none |
