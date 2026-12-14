@@ -1,5 +1,10 @@
 # Architecture
 
+The program has three parts: a front end (one folder a kind of cell), the unified cell (the one boundary type) and a
+back end (one folder a stage, from unified cells to pixels). `pathtracer/` is the reference path tracer, a module
+beside them that belongs to none. This page draws the chain, says who answers the questions of the cell contract and
+gives the rules of the folders; the readme says why the chain has this shape.
+
 ## The chain as data flow
 
 ```mermaid
@@ -27,6 +32,9 @@ differences. **The read** turns the solved light and the emission into the pictu
 Every stage writes its product under a name into one registry (`cpp/include/bolt/backend/frame/products.hpp`)
 and a later stage looks it up; the specification of each stage is a section of `implementation.md`: the
 interface 3, the empty space 4, the unified cell 5, the solve 6, the read 7.
+
+Two stages have more than one realisation, chosen independently by keys: the solve of the field (`solve=standard` or
+`compressed`) and the read's first diffuse integral (`reader=rank` or `direct`), see `backend_choices.md`.
 
 Four short specifications refine single places, by the stage they belong to. Solve and the lamp side:
 `field_in.md` (a relation line that lands on an in-entry) and `transport_binding.md` (binding and

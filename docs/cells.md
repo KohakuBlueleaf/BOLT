@@ -1,5 +1,8 @@
 # How a kind of cell is written
 
+What a cell is, and what the contract asks of it, is in [`contract.md`](contract.md) and in the readme's section on the
+lighting cell; this page is the order in which to read and write one in the code.
+
 A kind of cell is a folder `cpp/src/frontend/<kind>/` (headers in `cpp/include/bolt/frontend/<kind>/`)
 that reads its own content and produces a **unified cell**, the type in
 `cpp/include/bolt/unified/unified_cell.hpp`. The back end never sees the content. The specification is
@@ -46,7 +49,7 @@ source and no ability. Its files:
 | file | what it is |
 | --- | --- |
 | `cpp/include/bolt/frontend/table/table_cell.hpp` | the class `TableCell`: made `from_triplets` (the operator as `T[out, in]` on the cell's own entries) or `from_kernel` (a density per measure of two entries), and `unified()` |
-| `cpp/src/frontend/table/table_cell.cpp` | 231 lines: `make_state` takes the region's placement and geometry from `region_cell` and declares `Gives::FIELD_ONLY` with its premise; `express(entries)` re-expresses the table on whatever entries the assembly gives (by area, so that a column's sum is the table's own); `unified()` hands over the cell with `callbacks.express` set |
+| `cpp/src/frontend/table/table_cell.cpp` | about 200 lines: `make_state` takes the region's placement and geometry from `region_cell` and declares `Gives::FIELD_ONLY` with its premise; `express(entries)` re-expresses the table on whatever entries the assembly gives (by area, so that a column's sum is the table's own); `unified()` hands over the cell with `callbacks.express` set |
 | `cpp/src/frontend/table/CMakeLists.txt` | the module (`bolt_module`) and its program (`bolt_app`) |
 | `cpp/apps/frontend/table/render_table.cpp` | the program that renders the hand-made room with its floor replaced by a table |
 

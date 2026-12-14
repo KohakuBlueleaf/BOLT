@@ -1,7 +1,7 @@
 # docs
 
 The formulation of BOLT as reference text, the specification of its C++ implementation, and the
-guides to the code.
+guides to the code. The ideas in one page are in the [`../README.md`](../README.md).
 
 ## Reading order
 
@@ -14,6 +14,9 @@ the operator of a cell and the contract, 5 and 6 for the read-out and the finite
 path tracing as a special case), then [`contract.md`](contract.md) (what a cell must answer, with the
 candidates compared), then [`architecture.md`](architecture.md) (where each part is in the code) and
 [`implementation.md`](implementation.md) (what each stage computes and by which identity it is checked).
+
+**You want to choose a solver or a reader.** [`backend_choices.md`](backend_choices.md): `solve=standard|compressed` and
+`reader=rank|direct`, which are chosen independently, what each is and how to compare them (`../examples/four.sh`).
 
 **You want to write a kind of cell.** [`architecture.md`](architecture.md), then [`cells.md`](cells.md)
 (what a kind must hand over, the shortest existing kind as an example), then section 5 of
@@ -40,9 +43,11 @@ claimed. The programs and their arguments are in [`../cpp/README.md`](../cpp/REA
 | [`field_in.md`](field_in.md) | a relation line that lands on an in-entry: the equation of `implementation.md` 6.4, 6.6 and 6.7 for a cell with no ray part, and the ledger and the check that tell it. |
 | [`furnace.md`](furnace.md) | the direct term of a finite bin (`implementation.md` 7.1, `formulation.md` 9.3.1): who owns the emission met by a camera or by a push, a triangular bin as a finite measure, the visibility on its support, its finite penumbra. |
 | [`transport_binding.md`](transport_binding.md) | binding and transporting fields: only finite coefficients, a column conditioned on not continuing, the retained measure and the conditional centroid, the particle comparisons' classes, the parallel source's lattice, the launch ledger. |
-| [`getting_started.md`](getting_started.md) | prerequisites, build (with its time), the two real types and the numerics file, the order of a command line and the exit codes, the programs one runs first, what a run writes and how to look at it, pictures of a few scenes in minutes, the cost table's columns. |
+| [`backend_choices.md`](backend_choices.md) | the two solves (`standard`, `compressed`) and the two reads (`reader=rank`, `reader=direct`), each with its mathematics, framework, concept, logic and intuition, and how to compare them on equal terms. |
+| [`getting_started.md`](getting_started.md) | prerequisites, build (with its time), the two real types and the numerics file, the order of a command line and the exit codes, the first picture and the programs one runs after it, what a run writes and how to look at it, pictures of a few scenes in under a minute, the cost table's columns. |
 | [`architecture.md`](architecture.md) | the chain as data flow, the answer of each kind of cell to each question of the cell contract, the folder rules. |
 | [`cells.md`](cells.md) | how a kind of cell is written. |
-| [`scenes.md`](scenes.md) | the named scenes, the toy scenes with their closed forms, what of glTF is read and what is not. |
-| [`results.md`](results.md) | the eighteen pictures against their reference and the toy scenes against their closed forms, with the method. |
-| [`limits.md`](limits.md) | what is not built, what is refused, what is known not to work as it should (with the numbers and the runs they are from), the read-out's place, and the directions that follow. |
+| [`scenes.md`](scenes.md) | the eighteen scenes of the gallery, the other named scenes, the toy scenes with their closed forms, how two regions share a face, what of glTF is read and what is not. |
+| [`results.md`](results.md) | the eighteen pictures against their reference and the toy scenes against their closed forms, with the method and the tools that make the tables. |
+| [`limits.md`](limits.md) | what is not built, what is refused, what is known not to work as it should (with the numbers and the runs they are from), the read-out's place, the implementation's departures from its own rules, and the directions that follow. |
+| [`images/`](images/), [`pictures/`](pictures/) | the readme's teaser figure (light and dark SVG, drawn by `../figures/teaser.py`) and the gallery's eighteen pictures (JPEG, made by `../tools/gallery.py`). |
