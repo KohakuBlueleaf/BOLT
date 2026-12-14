@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -34,13 +36,37 @@ namespace bolt {
             return ((f % 2 == 1) ? l[a] : -l[a]) - r.half[a];
         }
 
-        Real extent(const std::array<Vec3, 3>& p) {
-            return std::max({length(p[1] - p[0]), length(p[2] - p[1]), length(p[0] - p[2])});
+        // The size of the coordinates a triangle's distance to region r's planes is computed from: the largest
+        // |coordinate| of its three corners and of the region's centre (the local coordinates are the corners
+        // less the centre, turned, so the rounding of a distance is of the order eps times this and no more).
+        // The plane grouping (plane_groups) takes the scene's largest |coordinate|, which is this or larger.
+        Real coordinate_size(const Region& r, const std::array<Vec3, 3>& p) {
+            Real size = std::max({std::abs(r.centre.x), std::abs(r.centre.y), std::abs(r.centre.z)});
+            for (const Vec3& v : p) {
+                size = std::max({size, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+            }
+            return size;
         }
 
-        // The tolerance of a distance to region r's planes near triangle p.
+        // The tolerance of a distance to region r's planes near triangle p: numerics' owner_face_plane times the size
+        // of the coordinates the distance is computed from. The entry is a bound of the ROUNDING of such a distance
+        // relative to that size, so it does not grow with the triangle (a long triangle's distance is no less exact
+        // than a short one's) nor with the region. A surface within the tolerance of a face's plane lies in it; one
+        // farther is a surface of the cell, however large. Valid where the tolerance is below the region's
+        // half-thickness (own_scene refuses a triangle that lies within it of a face of a thinner region: the planes
+        // of its faces are then not told apart).
         Real plane_tol(const Region& r, const std::array<Vec3, 3>& p) {
-            return numerics().owner_face_plane * std::max(region_scale(r), extent(p));
+            return numerics().owner_face_plane * coordinate_size(r, p);
+        }
+
+        // Half the region's thickness: the least distance from its centre to a face's plane.
+        Real half_thickness(const Region& r) {
+            Real least = std::numeric_limits<Real>::infinity();
+            for (int f = 0; f < r.face_count(); ++f) {
+                const Region::Plane plane = r.plane(f);
+                least = std::min(least, dot(plane.normal, plane.point - r.centre));
+            }
+            return least;
         }
 
         // The face of r whose plane holds the whole triangle, or -1.
@@ -336,6 +362,17 @@ namespace bolt {
                 const Region& r = s.regions[ri];
                 const Real tol = plane_tol(r, tri.p);
                 const int face = face_holding(r, tri.p, tol);
+                if (face >= 0 && !(tol < half_thickness(r))) {
+                    char numbers[96];
+                    std::snprintf(numbers, sizeof numbers, "%.3e) of a face of region ", static_cast<double>(tol));
+                    char thickness[48];
+                    std::snprintf(thickness, sizeof thickness, "%.3e", static_cast<double>(half_thickness(r)));
+                    throw std::invalid_argument(
+                        "scene " + s.name + ": triangle " + std::to_string(i) + " lies within the rounding of its "
+                        "coordinates (" + numbers + std::to_string(ri) + " (" + r.name +
+                        "), whose half-thickness is " + thickness +
+                        ": the planes of its faces are not told apart at this size of the coordinates");
+                }
                 // A surface in a face's plane belongs to the cell its front looks out of; a
                 // two-sided one is two one-sided surfaces, its back the one that belongs to
                 // the cell its front looks into: for r, the side that looks out of r.

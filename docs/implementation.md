@@ -211,7 +211,14 @@ kit's `point_room`, `spot_room`, `sun_room` (a window cut into a wall, the sun o
   the pieces meet without a gap.
 - A surface that **lies in the plane of a face** belongs to the cell out of which its front
   side looks: it lies "just inside" that cell, and a ray leaving it into the room crosses the
-  face at distance 0. A two-sided surface in a face's plane is two one-sided surfaces, one for
+  face at distance 0. A triangle lies in a face's plane when its three corners are within
+  `owner_face_plane x S` of it, `S` the largest |coordinate| among the three corners and the
+  region's centre (the numbers the distance is computed from: the entry is a bound of the
+  ROUNDING of that distance relative to `S`, so the tolerance does not grow with the triangle
+  or the region: a large surface a modelled millimetre inside a face is a surface of the cell,
+  not the face's). The test needs the tolerance below the region's half-thickness: a triangle
+  within it of a face of a thinner region is refused (its faces' planes are not told apart at
+  that size of the coordinates). A two-sided surface in a face's plane is two one-sided surfaces, one for
   each cell: the side that looks out of a cell is that cell's (met from outside at distance 0 by
   a line that enters through the face), and its other side, the one that faces the cell's own
   interior, is the neighbour's, which owns it as its own front: a line that reaches the face
