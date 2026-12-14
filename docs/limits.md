@@ -1,10 +1,10 @@
 # Limits
 
-What is not built, what is refused by name, and what is known not to work as it should, as the program stands at tag
-`main-764` (its default path is bit-identical to `main-763`'s, which made the pictures). The aim of the first version is a
+What is not built, what is refused by name, and what is known not to work as it should, as the program of this release
+stands (the pictures were made by the default read, which the optional angular read leaves bit-identical). The aim of the first version is a
 clear, workable rendering and its mathematical meaning, not the lowest error: this page says plainly where the pictures
 and the code fall short of it. Each item is a plain statement of what is so; a number is from the run named with it, and
-a number marked "from a record" was measured at the tag named and not run again.
+a number marked "from a record" was measured on an earlier version of the program and not run again.
 
 ## Not built
 
@@ -42,7 +42,7 @@ Each of these is a refusal the code makes where it is met.
 ## What is known not to work as it should
 
 - **Pictures against the reference.** The table of `results.md` (the eighteen at 1920 x 1080 against 4096 samples of
-  path tracing, tag `main-763`) is the account. The pictures are within a few percent of the reference in the mean and
+  path tracing) is the account. The pictures are within a few percent of the reference in the mean and
   within 0.3 % to 1.5 % in the error of 8 x 8 blocks in the scenes of diffuse content. They are visibly off in three:
   the slit is 4.7 % too bright (block error 5.2 %), the four spheres are 3.2 % too dark and the row of mirror balls
   2.1 % too dark; the arcade (3.9 %), the four spheres (3.4 %) and the row of mirror balls (2.6 %) have the largest
@@ -72,10 +72,10 @@ Each of these is a refusal the code makes where it is met.
   `cert_zero` and `cert_close` hold one class each. The ability `DIFFUSE_SUPPORT`, which the optional angular read uses,
   is given the same way: untextured uniform opaque diffuse surfaces only.
 - **The solved light against particles** (`solve_truth`, the total flux leaving the cells' faces, the model over light
-  particles; run at tag `main-763` for this page). Within 1.1 % in the scenes run for this page (`two_boxes` 1.0001, `slit` 1.0011, `blog_bleed` 0.9896) except `toy_two_sheets` 0.971, `toy_two_sheets_mirror` 0.963, `toy_occluders_small_lamp` 0.984 and `mat_glass_solid` 0.989 (the ratio over the faces' out-flux, the row `TOTAL, field + rays`). `arcade` was 0.973 (from a record, tag `main-664`; too long to run again here). The ratio is 1 in the total and not in how it is divided: for `slit` the flux-weighted deviation over the faces is 3.1 % while the total agrees to 0.1 %.
+  particles; run for this page). Within 1.1 % in the scenes run for this page (`two_boxes` 1.0001, `slit` 1.0011, `blog_bleed` 0.9896) except `toy_two_sheets` 0.971, `toy_two_sheets_mirror` 0.963, `toy_occluders_small_lamp` 0.984 and `mat_glass_solid` 0.989 (the ratio over the faces' out-flux, the row `TOTAL, field + rays`). `arcade` was 0.973 (from a record; too long to run again here). The ratio is 1 in the total and not in how it is divided: for `slit` the flux-weighted deviation over the faces is 3.1 % while the total agrees to 0.1 %.
 - **The toy scenes against their closed forms** (`results.md`). Every row is within 3.8 % of its closed form (the largest, `toy_occluders_overlap`) and the corner's floor lies between its first bounce and its all-bounces bound in every row, except `toy_two_sheets_mirror` (the lamp's image seen through two sheets twice): the default read gives 0.2037 for the coefficient whose closed form is 0.1486 (37 % high). The few lines that meet the mirrored lamp make one run's value unsteady, and it is not a converged value.
 - **Sources as rays.** `sources=rays` (the comparison setting, every source carried as rays) does not finish on
-  `big_lamp` within 2400 s (from a record, tag `main-651`), and on `slit` it ends out of memory at the lamp end under a
+  `big_lamp` within 2400 s (from a record), and on `slit` it ends out of memory at the lamp end under a
   25 GB limit (from a record).
 - **Single precision.** Single precision is the type of use: a program runs in it with no option and no numerics file, and the
   thresholds that guard rounding are formulas of the type's epsilon (`cpp/src/core/numerics.cpp`; `configs/numerics_fp32.txt`
@@ -83,7 +83,7 @@ Each of these is a refusal the code makes where it is met.
   is reported as refused, and nothing moves to double precision by itself (double precision is the research type, built only
   with `-DBOLT_RESEARCH_FP64=ON` and run with `--dtype=fp64`). The plane-grouping tolerances (two surfaces in one plane), the tolerance of a surface lying in a region's face and the tolerances of a polygon's vertices (merged, on a line) are the rounding bounds of the quantities they test;
   the other thresholds that guard rounding are a stated convention (the square root of epsilon for the tolerances of
-  geometric tests), supported only by the scenes that run with them. Run for this page at 160 x 90 (tag `main-764`): single and double precision agree in the mean to 0.1 % on `blog_bleed` (0.04631 against 0.04636) and on `two_lamps` (0.11492 in both); the eighteen pictures of the gallery are the evidence that the scenes of the gallery run to the end in single precision.
+  geometric tests), supported only by the scenes that run with them. Run for this page at 160 x 90: single and double precision agree in the mean to 0.1 % on `blog_bleed` (0.04631 against 0.04636) and on `two_lamps` (0.11492 in both); the eighteen pictures of the gallery are the evidence that the scenes of the gallery run to the end in single precision.
 - **Reproducibility.** The programs are not bit-reproducible from run to run: parallel sums are added in the threads'
   order. Two runs of `room` at 96 x 54 in single precision differ in the mean over the pixels by 3e-8 relative and in a pixel by at most 3e-7; 65 % of the values are equal. A comparison is within that, never bit for bit.
 
@@ -102,7 +102,7 @@ maturity is stated apart.
   on special geometry is under review and it is not the default (`implementation.md` 7.1.1). It runs on `small_lamp` at 160 x 90.
 - **What the rank gather leaves.** Grain, pixel by pixel, with no low-frequency pattern under it. `g=16` lowers the block error of `blog_mirror` at 480 x 270 from 1.7 % to 1.2 % at 894 line segments a pixel against 236, 3.8 times the read's segments; only that scene was tried at `g=16` for this page.
 - **The earlier gather** (`gather=raster reps=4`, one fixed lattice of directions for the frame) is kept for comparison.
-  On the same build the mean is the same and the block error is higher than the default's in each of the three scenes compared at 480 x 270 (`enclosure` 1.7 % against 0.3 %, `blog_bleed` 2.9 % against 1.9 %, `blog_mirror` 3.9 % against 1.7 %). It shows the outline of its directions: in `enclosure`, shapes of light and dark in the box and over the wall behind it (seen in the run of this page); and, from a record (tag `main-664`), slanted polygons across the walls of `workshop` and arcs on the back wall of `blog_bleed`.
+  On the same build the mean is the same and the block error is higher than the default's in each of the three scenes compared at 480 x 270 (`enclosure` 1.7 % against 0.3 %, `blog_bleed` 2.9 % against 1.9 %, `blog_mirror` 3.9 % against 1.7 %). It shows the outline of its directions: in `enclosure`, shapes of light and dark in the box and over the wall behind it (seen in the run of this page); and, from a record, slanted polygons across the walls of `workshop` and arcs on the back wall of `blog_bleed`.
 - **Its cost.** The table of `results.md` has it: the rank gather traces about 190 to 220 line segments a pixel in the
   simple scenes (`two_boxes` 193.5, `small_lamp` 197.1), 486 in `workshop`, 1026 in `arcade`, 957 in `blog_spheres` and 2768 in
   `blog_ladder`, at 1920 x 1080, beside the frame's own segments, which do not depend on the picture's size (`workshop`: 71
