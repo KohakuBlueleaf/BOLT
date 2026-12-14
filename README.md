@@ -287,7 +287,9 @@ script makes the other sixteen) and the same `gallery.py`; the largest scenes ta
 | `reference/` | the reference implementation of the algorithm in Python, on toy scenes |
 | `studies/` | one folder per result the articles quote: the question, the method, the figure, how to run it |
 | `figures/` | the programs that draw figures; `teaser.py` makes the picture at the top of this page |
-| `blog/`, `paper/`, `build/` | the places of the articles and of the tools that build their pages; each holds only its readme in this tree |
+| `blog/` | the article about BOLT in its two editions, Traditional Chinese and English: one source fragment a section, the drawings, the pictures and the showcase; [`blog/README.md`](blog/README.md) |
+| `build/` | the tools that build the blog's page from `blog/` and check it: `pip install -r build/requirements.txt`, then `python3 build/build.py` writes the site to `build/out/site/`; `.github/workflows/pages.yml` publishes it to GitHub Pages and is started by hand only; [`build/README.md`](build/README.md) |
+| `paper/` | the place of the technical article in the form of a paper; it holds only its readme in this tree |
 
 `CLAUDE.md` holds the rules of the repository's C++ code, `LICENSE` the licence.
 
