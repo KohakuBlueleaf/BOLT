@@ -3456,6 +3456,14 @@ quadrature by one named threshold (`check_rough_tables`, 2e-3 absolute), and mea
 (no albedo of the grid is above 1: the largest is 0.996; the closed form is within 1.5e-3 of
 the quadrature).
 
+**The law prepared.** What the law reads of the material and of the viewer alone (the layers' constants, the viewer's albedos
+A1 and A5 at `mu_o`, the dielectric layer's `E` there and at the means, the multiple scattering's and the diffuse base's
+factors of the viewer, the techniques' shares at `mu_o`, `G1(mu_o)`, the scatter normaliser) is made ONCE for an event
+(`rough_prepare(material, side, wo)`: `RoughPrepared`) and read by `rough_response`, `rough_sample` and `rough_density_bound`
+for every direction of that event; the plain signatures prepare and call the same overload (one implementation), and every
+value is the one the formulas give, with the same operations in the same order and in the same precision: bit for bit. The
+form lives with its event: nothing is kept across events.
+
 **Drawing a direction.** Three techniques, one for each term of the law, each drawing by a density
 proportional to its term:
 

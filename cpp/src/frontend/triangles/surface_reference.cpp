@@ -112,9 +112,10 @@ namespace bolt {
                     +1, theta_o, a_theta, a_phi, n);
             } else if (s.kind == SurfaceKind::ROUGH) {
                 const bool field = i == L.n;
+                const RoughPrepared law = rough_prepare(s.material, side, wo);
                 result = integrate(
                     [&](Vec3 wi) {
-                        const LawResponse r = rough_response(s.material, side, wo, wi);
+                        const LawResponse r = rough_response(law, side, wo, wi);
                         const Real att = coated ? coat_attenuation(coat, cos_o, wi.z) : Real(1.0);
                         return (att * wi.z) * (field ? r.diffuse : r.reflected);
                     },

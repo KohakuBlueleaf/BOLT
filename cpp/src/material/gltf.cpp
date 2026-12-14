@@ -136,16 +136,7 @@ namespace bolt {
         }
 
         // The material's constants of the law (13.1).
-        struct Layers {
-            Real metallic;
-            Colour base;
-            Colour f0_dielectric;
-            Real roughness;
-            Real a2;
-            LayerAlbedo mean;
-            // Kulla and Conty's F_ms of the metal lobe and of the dielectric layer.
-            Colour fms_metal, fms_dielectric;
-        };
+        using Layers = RoughLayers;
 
         Colour multiple_scattering_weight(Colour f, Real e1_avg) {
             auto one = [&](Real v) -> Real { return v * v * e1_avg / (1.0 - v * (1.0 - e1_avg)); };
@@ -208,9 +199,11 @@ namespace bolt {
             Real specular = 1.0, scatter = 0.0, diffuse = 0.0;
         };
 
-        Shares shares_of(const Layers& l, Real co) {
-            const TermAlbedos t = term_albedos(l, layer_albedo(co, l.roughness));
-            const bool scatters = l.mean.a1 < 1.0 && scatter_total(l.roughness) > 0.0;
+        // The shares from the viewer's albedos a = layer_albedo(co, roughness) and the scatter density's normaliser
+        // at the roughness (the two things shares_of reads of the viewer and the material).
+        Shares shares_from(const Layers& l, LayerAlbedo a, Real total) {
+            const TermAlbedos t = term_albedos(l, a);
+            const bool scatters = l.mean.a1 < 1.0 && total > 0.0;
             const Real s = mean(t.specular), m = scatters ? mean(t.scatter) : Real(0.0), d = mean(t.diffuse);
             Shares out;
             if (s + m + d > 0.0) {
@@ -221,15 +214,17 @@ namespace bolt {
             return out;
         }
 
+        Shares shares_of(const Layers& l, Real co) {
+            return shares_from(l, layer_albedo(co, l.roughness), scatter_total(l.roughness));
+        }
+
         // The density of the scatter technique at the cosine mu_i: (1 - A1(mu_i)) mu_i /
-        // (pi N), N the normaliser above.
-        Real scatter_density(Real roughness, Real ci) {
-            const Real total = scatter_total(roughness);
+        // (pi N), N the normaliser above (`total`) and A1 the layer's albedo at mu_i (`a1`).
+        Real scatter_density(Real total, Real a1, Real ci) {
             if (!(total > 0.0)) {
                 return 0.0;
             }
-            const LayerAlbedo a = layer_albedo(ci, roughness);
-            return std::max<Real>(0.0, 1.0 - a.a1) * ci / (PI * total);
+            return std::max<Real>(0.0, 1.0 - a1) * ci / (PI * total);
         }
 
         // The cosine mu_i of the scatter technique drawn by inversion: the density in
@@ -497,39 +492,88 @@ namespace bolt {
         return {linear(t.mean1, y), linear(t.mean5, y)};
     }
 
-    LawResponse rough_response(const Material& m, const Frame& side, Vec3 wo, Vec3 wi) {
+    RoughPrepared rough_prepare(const Material& m, Real cos_o) {
+        RoughPrepared p;
+        p.co = cos_o;
+        if (!(cos_o > 0.0)) {
+            return p;
+        }
+        p.above = true;
+        p.l = layers_of(m);
+        const Layers& l = p.l;
+        p.alpha = alpha_of(m.roughness);
+        p.total = scatter_total(l.roughness);
+        p.ao = layer_albedo(cos_o, l.roughness);
+        p.eo = layer_e(l, p.ao);
+        p.e_mean = layer_e(l, l.mean);
+        p.one_minus_ao = 1.0 - p.ao.a1;
+        const Real denominator = 1.0 - l.mean.a1;
+        p.has_k = denominator > 0.0;
+        p.pi_denominator = PI * denominator;
+        p.ms_colour = l.metallic * l.fms_metal + (1.0 - l.metallic) * l.fms_dielectric;
+        const Real base[3] = {l.base.x, l.base.y, l.base.z}, eo[3] = {p.eo.x, p.eo.y, p.eo.z},
+                   em[3] = {p.e_mean.x, p.e_mean.y, p.e_mean.z};
+        for (int c = 0; c < 3; ++c) {
+            const Real d = 1.0 - em[c];
+            p.has_diffuse[c] = d > 0.0;
+            p.diffuse_prefix[c] = (1.0 - l.metallic) * base[c] * (1.0 - eo[c]);
+            p.diffuse_denominator[c] = PI * d;
+        }
+        const Shares share = shares_from(l, p.ao, p.total);
+        p.share_specular = share.specular;
+        p.share_scatter = share.scatter;
+        p.share_diffuse = share.diffuse;
+        p.specular_g1 = share.specular * smith_g1(cos_o, l.a2);
+        p.four_co = 4.0 * cos_o;
+        return p;
+    }
+
+    RoughPrepared rough_prepare(const Material& m, const Frame& side, Vec3 wo) {
+        RoughPrepared p = rough_prepare(m, dot(side.m, wo));
+        if (p.above) {
+            p.wo_local = to_local(side, wo);
+        }
+        return p;
+    }
+
+    LawResponse rough_response(const RoughPrepared& p, const Frame& side, Vec3 wo, Vec3 wi) {
         LawResponse r;
-        const Real co = dot(side.m, wo), ci = dot(side.m, wi);
-        if (!(co > 0.0) || !(ci > 0.0)) {
+        const Real ci = dot(side.m, wi);
+        if (!p.above || !(ci > 0.0)) {
             return r;
         }
-        const Layers l = layers_of(m);
+        const Layers& l = p.l;
+        const Real co = p.co;
         const Vec3 h = normalize(wo + wi);
         const Real oh = dot(wo, h);
         const Real D = ggx_d(side.m, h, l.a2), V = smith_v(co, ci, l.a2);
         // The reflections: the metal's and the dielectric layer's, by their Fresnel
         // terms at o.h, with their multiple scattering.
         const Colour fresnel = l.metallic * schlick(l.base, oh) + (1.0 - l.metallic) * schlick(l.f0_dielectric, oh);
-        const LayerAlbedo ao = layer_albedo(co, l.roughness), ai = layer_albedo(ci, l.roughness);
-        const Real denominator = 1.0 - l.mean.a1;
-        const Real k = denominator > 0.0 ? (1.0 - ao.a1) * (1.0 - ai.a1) / (PI * denominator) : 0.0;
-        const Colour ms = k * (l.metallic * l.fms_metal + (1.0 - l.metallic) * l.fms_dielectric);
+        const LayerAlbedo ai = layer_albedo(ci, l.roughness);
+        const Real k = p.has_k ? p.one_minus_ao * (1.0 - ai.a1) / p.pi_denominator : 0.0;
+        const Colour ms = k * p.ms_colour;
         // The diffuse base under the layer (the coupling).
-        const Colour eo = layer_e(l, ao), ei = layer_e(l, ai);
-        const Colour e_mean = layer_e(l, l.mean);
-        auto base_of = [&](Real c, Real o, Real i, Real mean_e) -> Real {
-            const Real den = 1.0 - mean_e;
-            return den > 0.0 ? (1.0 - l.metallic) * c * (1.0 - o) * (1.0 - i) / (PI * den) : Real(0.0);
+        const Colour ei = layer_e(l, ai);
+        auto base_of = [&](int c, Real i) -> Real {
+            return p.has_diffuse[c] ? p.diffuse_prefix[c] * (1.0 - i) / p.diffuse_denominator[c] : Real(0.0);
         };
-        const Colour diffuse{base_of(l.base.x, eo.x, ei.x, e_mean.x), base_of(l.base.y, eo.y, ei.y, e_mean.y),
-                             base_of(l.base.z, eo.z, ei.z, e_mean.z)};
+        const Colour diffuse{base_of(0, ei.x), base_of(1, ei.y), base_of(2, ei.z)};
         r.reflected = (D * V) * fresnel + ms;
         r.diffuse = diffuse;
         r.f = r.reflected + r.diffuse;
-        const Shares share = shares_of(l, co);
-        r.pdf = share.specular * smith_g1(co, l.a2) * D / (4.0 * co) +
-                share.scatter * scatter_density(l.roughness, ci) + share.diffuse * ci / PI;
+        // (The scatter technique's albedo at ci is the one just read for the diffuse base.)
+        r.pdf = p.specular_g1 * D / p.four_co + p.share_scatter * scatter_density(p.total, ai.a1, ci) +
+                p.share_diffuse * ci / PI;
         return r;
+    }
+
+    LawResponse rough_response(const Material& m, const Frame& side, Vec3 wo, Vec3 wi) {
+        const Real co = dot(side.m, wo), ci = dot(side.m, wi);
+        if (!(co > 0.0) || !(ci > 0.0)) {
+            return LawResponse{};
+        }
+        return rough_response(rough_prepare(m, co), side, wo, wi);
     }
 
     namespace {
@@ -571,49 +615,59 @@ namespace bolt {
 
     }  // namespace
 
+    Real rough_density_bound(const RoughPrepared& p) {
+        if (!p.above) {
+            return 0.0;
+        }
+        const Layers& l = p.l;
+        // The reflections: G1(mu_o) D(h) / (4 mu_o) with D at most its value at h = n, 1 / (pi alpha^2) (the direction
+        // that reflects wo about n is above the side whenever mu_o > 0, so this is the supremum).
+        Real bound = p.specular_g1 / (4.0 * PI * l.a2 * p.co);
+        if (p.share_scatter > 0.0) {
+            bound += p.share_scatter * scatter_density_sup(l.roughness);
+        }
+        // The cosine technique: mu_i / pi at most 1 / pi.
+        return bound + p.share_diffuse / PI;
+    }
+
     Real rough_density_bound(const Material& m, Real cos_o) {
         if (!(cos_o > 0.0)) {
             return 0.0;
         }
-        const Layers l = layers_of(m);
-        const Shares share = shares_of(l, cos_o);
-        // The reflections: G1(mu_o) D(h) / (4 mu_o) with D at most its value at h = n, 1 / (pi alpha^2) (the direction
-        // that reflects wo about n is above the side whenever mu_o > 0, so this is the supremum).
-        Real bound = share.specular * smith_g1(cos_o, l.a2) / (4.0 * PI * l.a2 * cos_o);
-        if (share.scatter > 0.0) {
-            bound += share.scatter * scatter_density_sup(l.roughness);
-        }
-        // The cosine technique: mu_i / pi at most 1 / pi.
-        return bound + share.diffuse / PI;
+        return rough_density_bound(rough_prepare(m, cos_o));
     }
 
-    LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
+    LawSample rough_sample(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
         LawSample out;
-        const Real co = dot(side.m, wo);
-        if (!(co > 0.0)) {
+        if (!p.above) {
             return out;
         }
-        const Layers l = layers_of(m);
-        const Shares share = shares_of(l, co);
         Vec3 wi;
-        if (u_lobe < share.specular) {
-            const Vec3 h = to_world(side, visible_normal(alpha_of(m.roughness), to_local(side, wo), u));
+        if (u_lobe < p.share_specular) {
+            const Vec3 h = to_world(side, visible_normal(p.alpha, p.wo_local, u));
             wi = (2.0 * dot(wo, h)) * h - wo;
         } else {
             // The scatter technique's cosine by inversion, the cosine technique's by the
             // square; the azimuth uniform in both.
-            const bool scatter = u_lobe < share.specular + share.scatter;
-            const Real z = scatter ? scatter_cosine(l.roughness, u.x) : std::sqrt(std::max<Real>(0.0, 1.0 - u.x));
+            const bool scatter = u_lobe < p.share_specular + p.share_scatter;
+            const Real z = scatter ? scatter_cosine(p.l.roughness, u.x) : std::sqrt(std::max<Real>(0.0, 1.0 - u.x));
             const Real r = std::sqrt(std::max<Real>(0.0, 1.0 - z * z)), phi = 2.0 * PI * u.y;
             wi = to_world(side, Vec3{r * std::cos(phi), r * std::sin(phi), z});
         }
         out.direction = wi;
-        const LawResponse resp = rough_response(m, side, wo, wi);
+        const LawResponse resp = rough_response(p, side, wo, wi);
         out.pdf = resp.pdf;
         if (resp.pdf > 0.0) {
             out.weight = (dot(side.m, wi) / resp.pdf) * resp.f;
         }
         return out;
+    }
+
+    LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
+        if (!(dot(side.m, wo) > 0.0)) {
+            return LawSample{};
+        }
+        return rough_sample(rough_prepare(m, side, wo), side, wo, u_lobe, u);
     }
 
     Colour rough_albedo(const Material& m, Real cos_o) {

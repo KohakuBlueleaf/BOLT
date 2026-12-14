@@ -102,6 +102,64 @@ namespace bolt {
     // exact over the interpolation.
     LayerAlbedo layer_mean(Real roughness);
 
+    // The material's constants of the law (13.1): what `rough_response` and the rest read of the material alone.
+    struct RoughLayers {
+        Real metallic = 0.0;
+        Colour base;
+        Colour f0_dielectric;
+        Real roughness = 0.0;
+        Real a2 = 0.0;
+        LayerAlbedo mean;
+        // Kulla and Conty's F_ms of the metal lobe and of the dielectric layer.
+        Colour fms_metal, fms_dielectric;
+    };
+
+    // THE LAW PREPARED for one (material, side, viewer wo): exactly what `rough_response`, `rough_sample` and
+    // `rough_density_bound` compute from the material and the viewer alone, made once (not per direction asked), in
+    // the same operations in the same order as the functions made them: every value of the overloads below is the one
+    // the signatures with (m, side, wo) give, bit for bit. The viewer must be above the law's normal (`above`): a
+    // prepared form of a viewer at or below it holds nothing and the overloads return what the plain functions return
+    // there (a zero response, a zero draw, a zero bound). Holds no cache across events: a new event, a new form.
+    struct RoughPrepared {
+        bool above = false;
+        // cos_o = side.m . wo, and wo in the side's frame (the draw's visible normals).
+        Real co = 0.0;
+        Vec3 wo_local{};
+        RoughLayers l;
+        // alpha_of(roughness) and the scatter density's normaliser at the roughness.
+        Real alpha = 0.0, total = 0.0;
+        // The viewer's albedos A1, A5 (layer_albedo(co, roughness)) and the dielectric layer's E at them and at the
+        // means (layer_e).
+        LayerAlbedo ao;
+        Colour eo, e_mean;
+        // The multiple scattering: 1 - A1(co), pi (1 - A1_avg) (a denominator not above 0 gives k = 0), and the
+        // colour k multiplies. (Held in the type the plain functions' expressions have: 1 - A1 and 4 co and the
+        // diffuse prefix are DOUBLE expressions in single precision too, their literals being double: the same
+        // roundings, so the same bits.)
+        double one_minus_ao = 0.0;
+        Real pi_denominator = 0.0;
+        bool has_k = false;
+        Colour ms_colour;
+        // The diffuse base under the layer, per channel: (1 - metallic) c (1 - E(co)), and pi (1 - E_avg) with its
+        // positivity.
+        double diffuse_prefix[3] = {0.0, 0.0, 0.0};
+        Real diffuse_denominator[3] = {0.0, 0.0, 0.0};
+        bool has_diffuse[3] = {false, false, false};
+        // The techniques' shares at co and the reflections' G1(co) times theirs, 4 co.
+        Real share_specular = 1.0, share_scatter = 0.0, share_diffuse = 0.0;
+        Real specular_g1 = 0.0;
+        double four_co = 0.0;
+    };
+
+    // The law prepared for the viewer wo above the side (all that `rough_response` and `rough_sample` need of it).
+    RoughPrepared rough_prepare(const Material& m, const Frame& side, Vec3 wo);
+    // The law prepared for a cosine alone (what `rough_density_bound` needs): `wo_local` is not set.
+    RoughPrepared rough_prepare(const Material& m, Real cos_o);
+    // The same values as the signatures with (m, side, wo, ...), from the prepared form of (m, side, wo).
+    LawResponse rough_response(const RoughPrepared& p, const Frame& side, Vec3 wo, Vec3 wi);
+    LawSample rough_sample(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u);
+    Real rough_density_bound(const RoughPrepared& p);
+
     // The law's tables as the law reads them (13.1), for a realisation that holds its own copy: 48 x 48 values A1 and
     // A5 (row j the roughness node (j / 47)^2, column i the cosine node (i / 47)^2), their means over the cosine by
     // roughness node, the scatter density's cumulative by node (48 x 48) and its total by roughness node.

@@ -79,6 +79,9 @@ namespace bolt {
             Colour diffuse_base(const Material& m, const Frame& side, Vec3 wo, Vec3 wi) {
                 return rough_response(m, side, wo, wi).diffuse;
             }
+            Colour diffuse_base(const RoughPrepared& law, const Frame& side, Vec3 wo, Vec3 wi) {
+                return rough_response(law, side, wo, wi).diffuse;
+            }
 
         }  // namespace
 
@@ -357,7 +360,10 @@ namespace bolt {
 
             // The surface's own line i (< the base's ray lines, else its field-law line), in the frame
             // of the law's normal.
-            LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
+            // `prepared`: the metallic-roughness law prepared for this event's viewer (rough_prepare), when the caller
+            // draws several lines of the same event; none: made here, once for the draw.
+            LineDraw own_line(const MetSurface& s, const Handle& handle, int i, Vec2 u,
+                              const RoughPrepared* prepared = nullptr) {
                 LineDraw d;
                 d.origin = s.point;
                 const Vec3 n = s.law.m;
@@ -418,9 +424,12 @@ namespace bolt {
                     }
                     case SurfaceKind::ROUGH: {
                         const Vec3 wo = -1.0 * s.along;
+                        const RoughPrepared made =
+                            prepared != nullptr ? RoughPrepared{} : rough_prepare(s.material, s.law, wo);
+                        const RoughPrepared& law = prepared != nullptr ? *prepared : made;
                         if (i == 0) {
                             const Real lobe = keyed_uniform(handle.word[0], bits(u.x), bits(u.y), PURPOSE_LOBE);
-                            const LawSample draw = rough_sample(s.material, s.law, wo, lobe, u);
+                            const LawSample draw = rough_sample(law, s.law, wo, lobe, u);
                             d.direction = draw.direction;
                             d.density = draw.pdf;
                             if (draw.pdf > 0.0) {
@@ -428,14 +437,14 @@ namespace bolt {
                                 // sum of its own terms (each non-negative): never a difference, so
                                 // no rounding clip and no energy added.
                                 const Real cosine = dot(draw.direction, n);
-                                d.weight = (cosine / draw.pdf) *
-                                           rough_response(s.material, s.law, wo, draw.direction).reflected;
+                                d.weight =
+                                    (cosine / draw.pdf) * rough_response(law, s.law, wo, draw.direction).reflected;
                             }
                             return d;
                         }
                         cosine_draw();
                         if (dot(d.direction, n) > 0.0) {
-                            d.weight = PI * diffuse_base(s.material, s.law, wo, d.direction);
+                            d.weight = PI * diffuse_base(law, s.law, wo, d.direction);
                         }
                         return d;
                     }
@@ -602,8 +611,15 @@ namespace bolt {
                     return false;
             }
             raw->resize(us.size());
+            // The metallic-roughness law prepared once for the arrival, whatever number of draws.
+            RoughPrepared law_prepared;
+            const RoughPrepared* prepared = nullptr;
+            if (s.kind == SurfaceKind::ROUGH) {
+                law_prepared = rough_prepare(s.material, s.law, -1.0 * s.along);
+                prepared = &law_prepared;
+            }
             for (std::size_t k = 0; k < us.size(); ++k) {
-                const LineDraw d = own_line(s, handle, which, us[k]);
+                const LineDraw d = own_line(s, handle, which, us[k], prepared);
                 Real scale = s.cover;
                 if (L.coat && dot(d.direction, s.law.m) > 0.0) {
                     scale *= coat_attenuation(s.coat, cos_o, dot(d.direction, s.law.m));
