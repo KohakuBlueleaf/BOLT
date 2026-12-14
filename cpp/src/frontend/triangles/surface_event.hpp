@@ -42,6 +42,7 @@
 
 #include "region_content.hpp"
 #include "bolt/material/clearcoat.hpp"
+#include "bolt/material/gltf.hpp"
 #include "bolt/material/shading.hpp"
 #include "bolt/scene/types.hpp"
 
@@ -135,7 +136,8 @@ namespace bolt {
         MetSurface met_surface(const Scene& scene, const RegionContent& content, const Handle& handle);
 
         // The i-th line of the event (i < n a ray line, i = n the field-law line).
-        LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i, Vec2 u);
+        LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i, Vec2 u,
+                              const RoughPrepared* law = nullptr);
         // The BUDGET of the event's line i (made once) and the law's weight of each draw of `us` before a draw the
         // shading normal drops is zeroed (frontend/common/lobe_budget.hpp): true for a density lobe, with the
         // law's own integral of that part of f cos as its flux (a Lambert surface, the metallic-roughness law's
@@ -146,7 +148,8 @@ namespace bolt {
         // (`surface_lobe_reference`), for the first arrivals of each material and lobe a thread meets; else it is
         // set to a negative value.
         bool surface_lobe(const MetSurface& surface, const Handle& handle, int i, const std::vector<Vec2>& us,
-                          Colour* budget, std::vector<Colour>* raw, Colour* reference = nullptr, int fine = 0);
+                          Colour* budget, std::vector<Colour>* raw, Colour* reference = nullptr, int fine = 0,
+                          const RoughPrepared* law = nullptr);
         // The law's integral of the event's line i (a lobe: a coat's, a base's reflected part or diffuse base, a
         // frosted dielectric's draw) by a graded midpoint quadrature of n points along the polar angle about the
         // mirror direction and n / 2 along the azimuth: the coverage and the volume of the body included.
@@ -154,7 +157,8 @@ namespace bolt {
         Colour surface_lobe_reference(const MetSurface& surface, int i, int n);
         // The field-law part of the response toward a direction or a point, and the
         // segment that leaves the cell.
-        KernelValue surface_kernel(const MetSurface& surface, const RegionContent& content, const Toward& to);
+        KernelValue surface_kernel(const MetSurface& surface, const RegionContent& content, const Toward& to,
+                                   const RoughPrepared* law = nullptr);
         // The continuous response that the event's ray slot i (0 <= i < n) stands for toward a GIVEN direction or
         // point (RayPart::line_kernel): the line's weight times its density, in value (the cosine against the
         // law's normal, the coverage, the coat's attenuation and the body's volume included, a channel each;
@@ -168,7 +172,8 @@ namespace bolt {
         // the law's response is 0 (below its side, a direction the shading rule of 13.4 drops: the density stays
         // the draw's).
         std::optional<KernelValue> surface_line_kernel(const MetSurface& surface, const RegionContent& content,
-                                                       const Handle& handle, int i, const Toward& to);
+                                                       const Handle& handle, int i, const Toward& to,
+                                                       const RoughPrepared* law = nullptr);
         // Whether the slot is supported (surface_line_kernel is not nullopt).
         bool surface_line_connectable(const MetSurface& surface, int i);
         // A bound of the density `surface_line_kernel(.., i, ..)` returns, over every direction (RayPart::
@@ -177,7 +182,8 @@ namespace bolt {
         // technique, each by its share at the event's cosine). std::nullopt for every other slot (a coat's lobe, a
         // frosted dielectric's draw, an unsupported slot) and where the viewer is not above the law's normal.
         // The derivation and the rounding are in surface_event.cpp.
-        std::optional<LineDensityBound> surface_line_density_bound(const MetSurface& surface, int i);
+        std::optional<LineDensityBound> surface_line_density_bound(const MetSurface& surface, int i,
+                                                                   const RoughPrepared* law = nullptr);
 
     }  // namespace detail
 

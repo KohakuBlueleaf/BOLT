@@ -1,6 +1,8 @@
 #include "bolt/frontend/triangles/triangle_region.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -126,6 +128,15 @@ namespace bolt {
 
     }  // namespace
 
+    namespace {
+
+        std::uint64_t next_serial() {
+            static std::atomic<std::uint64_t> counter{1};
+            return counter.fetch_add(1);
+        }
+
+    }  // namespace
+
     struct TriangleRegion::Parts {
         std::shared_ptr<const Scene> scene;
         RegionContent content;
@@ -136,6 +147,9 @@ namespace bolt {
         std::vector<std::vector<BodySection>> bodies;
         bool has_bodies = false;
         std::uint64_t id = 0;
+        // This region's serial among every region ever made in the process (never reused, whatever the addresses):
+        // the part of the event memo's key that says which region a handle belongs to.
+        std::uint64_t serial = next_serial();
         // Why the certificate of the source (Source::toward_complete) is not given, or "" (region_emitters.hpp).
         std::string toward_gap;
 
@@ -181,6 +195,63 @@ namespace bolt {
             const bool medium_emits =
                 medium && (medium->emitted.x > 0.0 || medium->emitted.y > 0.0 || medium->emitted.z > 0.0);
             toward_gap = toward_gap_of(*scene, content, *emitters, medium_emits);
+        }
+
+        // THE EVENT'S STATE, made once for an event and read by every later call on it: the surface met_surface
+        // builds from a handle (the texture reads, the base colour, the coverage, the coat, the shading normal, the
+        // frames) and, for a metallic-roughness surface, the law prepared for its viewer (rough_prepare). A
+        // one-entry memo per thread (no sharing, no lock): a hit returns the state a miss built, the same values
+        // made once, stored, looked up; the references stay valid until the thread's next call of this function.
+        // THE KEY IS COMPLETE: met_surface(scene, content, handle) reads (1) the scene, the region's content (its
+        // pieces, its origin) and the scene's textures: all immutable for the life of the region, which the SERIAL
+        // names (a counter, unique for the process: a region built at the address of a destroyed one has another
+        // serial); (2) the handle's four words and nothing else of the handle (`lines`, `collision`, `carried`,
+        // `narrow`, `shift`, `lattice` are the back end's and never read by it): in the key bit for bit; (3) the
+        // numerics: shading_raise_fraction, shading_raise_height and shading_bend_cosine (material/shading.cpp), and
+        // rough_prepare reads rough_alpha_min (alpha_of) and the law's tables, made once from numerics at the first
+        // use: the four values are in the key (a program that sets other numerics between scenes does not meet an
+        // old entry). Nothing else of the process is read.
+        struct EventState {
+            MetSurface surface;
+            RoughPrepared law;
+            bool has_law = false;
+        };
+
+        const EventState& event(const Handle& h) const {
+            struct Key {
+                std::uint64_t serial = 0;
+                std::array<std::uint64_t, 4> word{};
+                std::array<Real, 4> numbers{};
+                bool operator==(const Key& o) const {
+                    return serial == o.serial && word == o.word &&
+                           std::memcmp(numbers.data(), o.numbers.data(), sizeof numbers) == 0;
+                }
+            };
+            struct Memo {
+                bool valid = false;
+                Key key;
+                EventState state;
+            };
+            static thread_local Memo memo;
+            const Numerics& n = numerics();
+            const Key key{serial, h.word, {n.shading_raise_fraction, n.shading_raise_height, n.shading_bend_cosine,
+                                          n.rough_alpha_min}};
+            if (memo.valid && memo.key == key) {
+                return memo.state;
+            }
+            memo.valid = false;
+            memo.state.surface = met_surface(*scene, content, h);
+            memo.state.has_law = memo.state.surface.kind == SurfaceKind::ROUGH;
+            if (memo.state.has_law) {
+                memo.state.law =
+                    rough_prepare(memo.state.surface.material, memo.state.surface.law, -1.0 * memo.state.surface.along);
+            }
+            memo.key = key;
+            memo.valid = true;
+            return memo.state;
+        }
+        const RoughPrepared* law_of(const EventState& e) const {
+            return e.has_law ? &e.law : nullptr;
         }
 
         // The material of the glass body the line is inside at its start, or -1: a line that
@@ -348,7 +419,8 @@ namespace bolt {
             if (is_scatter(h)) {
                 return false;
             }
-            return surface_lobe(met_surface(*p->scene, p->content, h), h, i, us, budget, raw, reference, fine);
+            const auto& e = p->event(h);
+            return surface_lobe(e.surface, h, i, us, budget, raw, reference, fine, p->law_of(e));
         };
     }
 
@@ -358,7 +430,7 @@ namespace bolt {
             if (is_scatter(h)) {
                 return false;
             }
-            const MetSurface s = met_surface(*p->scene, p->content, h);
+            const MetSurface& s = p->event(h).surface;
             out->piece = s.piece;
             out->back = s.back;
             out->point = s.point;
@@ -378,8 +450,9 @@ namespace bolt {
             }
             // The law's own answer (surface_line_kernel: one realisation of the formulas): the slot `line` of the
             // event toward the direction; a slot it does not support is no lobe here either.
+            const auto& e = p->event(h);
             const std::optional<KernelValue> k =
-                surface_line_kernel(met_surface(*p->scene, p->content, h), p->content, h, line, Toward{false, w});
+                surface_line_kernel(e.surface, p->content, h, line, Toward{false, w}, p->law_of(e));
             if (!k) {
                 return false;
             }
@@ -395,8 +468,8 @@ namespace bolt {
             if (is_scatter(h)) {
                 return false;
             }
-            const std::optional<LineDensityBound> b =
-                surface_line_density_bound(met_surface(*p->scene, p->content, h), line);
+            const auto& e = p->event(h);
+            const std::optional<LineDensityBound> b = surface_line_density_bound(e.surface, line, p->law_of(e));
             if (!b) {
                 return false;
             }
@@ -487,7 +560,8 @@ namespace bolt {
             if (is_scatter(h)) {
                 return scatter_line(*p->medium, h, i, u);
             }
-            return surface_line(met_surface(*p->scene, p->content, h), h, i, u);
+            const auto& e = p->event(h);
+            return surface_line(e.surface, h, i, u, p->law_of(e));
         };
         // A sharp lobe of the medium is followed by lines: no connection draws it (the
         // kernel of a scattering is then 0), a surface's kernel is its own.
@@ -495,7 +569,8 @@ namespace bolt {
             if (is_scatter(h)) {
                 return p->medium->sharp ? KernelValue{} : scatter_kernel(*p->medium, p->content, h, to);
             }
-            return surface_kernel(met_surface(*p->scene, p->content, h), p->content, to);
+            const auto& e = p->event(h);
+            return surface_kernel(e.surface, p->content, to, p->law_of(e));
         };
         // The continuous response of a ray slot toward a given direction (RayPart::line_kernel): the surface's
         // lobes (surface_line_kernel says which slots); a scattering in a medium is not supported in this
@@ -504,7 +579,8 @@ namespace bolt {
             if (is_scatter(h)) {
                 return std::nullopt;
             }
-            return surface_line_kernel(met_surface(*p->scene, p->content, h), p->content, h, i, to);
+            const auto& e = p->event(h);
+            return surface_line_kernel(e.surface, p->content, h, i, to, p->law_of(e));
         };
         // A bound of that density over every direction (RayPart::line_density_bound): the metallic-roughness law's
         // line 0 only (surface_line_density_bound); nullopt elsewhere, the cell proves none.
@@ -512,7 +588,8 @@ namespace bolt {
             if (is_scatter(h)) {
                 return std::nullopt;
             }
-            return surface_line_density_bound(met_surface(*p->scene, p->content, h), i);
+            const auto& e = p->event(h);
+            return surface_line_density_bound(e.surface, i, p->law_of(e));
         };
         c.rays.transmit = [p](const LineSegment& s) {
             const Real pass = p->content.passes(s);

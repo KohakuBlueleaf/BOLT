@@ -454,7 +454,7 @@ namespace bolt {
 
         }  // namespace
 
-        LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u) {
+        LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u, const RoughPrepared* law) {
             const LineLayout& L = s.layout;
             const Vec3 wo = -1.0 * s.along;
             if (L.straight && i == L.straight_index) {
@@ -479,7 +479,7 @@ namespace bolt {
                 }
                 return d;
             }
-            LineDraw d = own_line(s, handle, i == L.n ? L.base : i, u);
+            LineDraw d = own_line(s, handle, i == L.n ? L.base : i, u, law);
             Real scale = s.cover;
             if (L.coat && dot(d.direction, s.law.m) > 0.0) {
                 scale *= coat_attenuation(s.coat, dot(wo, s.law.m), dot(d.direction, s.law.m));
@@ -526,7 +526,7 @@ namespace bolt {
         }  // namespace
 
         bool surface_lobe(const MetSurface& s, const Handle& handle, int i, const std::vector<Vec2>& us, Colour* budget,
-                          std::vector<Colour>* raw, Colour* reference, int fine) {
+                          std::vector<Colour>* raw, Colour* reference, int fine, const RoughPrepared* law) {
             fill_reference(s, i, reference, fine);
             const LineLayout& L = s.layout;
             if (L.straight && i == L.straight_index) {
@@ -613,8 +613,8 @@ namespace bolt {
             raw->resize(us.size());
             // The metallic-roughness law prepared once for the arrival, whatever number of draws.
             RoughPrepared law_prepared;
-            const RoughPrepared* prepared = nullptr;
-            if (s.kind == SurfaceKind::ROUGH) {
+            const RoughPrepared* prepared = law;
+            if (prepared == nullptr && s.kind == SurfaceKind::ROUGH) {
                 law_prepared = rough_prepare(s.material, s.law, -1.0 * s.along);
                 prepared = &law_prepared;
             }
@@ -649,7 +649,8 @@ namespace bolt {
 
         }  // namespace
 
-        KernelValue surface_kernel(const MetSurface& s, const RegionContent& content, const Toward& to) {
+        KernelValue surface_kernel(const MetSurface& s, const RegionContent& content, const Toward& to,
+                                   const RoughPrepared* law) {
             KernelValue k;
             const Vec3 p = s.point;
             const Vec3 w = to.is_point ? normalize(to.where - p) : to.where;
@@ -672,7 +673,8 @@ namespace bolt {
                     case SurfaceKind::FROSTED:
                         break;
                     case SurfaceKind::ROUGH:
-                        k.value = cosine * diffuse_base(s.material, s.law, -1.0 * s.along, w);
+                        k.value = cosine * (law != nullptr ? diffuse_base(*law, s.law, -1.0 * s.along, w)
+                                                           : diffuse_base(s.material, s.law, -1.0 * s.along, w));
                         k.density = cosine / PI;
                         break;
                 }
@@ -718,7 +720,8 @@ namespace bolt {
         // `rough_density_bound` computes it in the type; it is then multiplied by 1 + 64 eps (eps the type's machine
         // epsilon: 7.6e-6 in single and 1.4e-14 in double precision), above the rounding of the evaluation of the
         // density that it bounds. Fixed by (the event, i): the law's normal and the viewer, never a direction.
-        std::optional<LineDensityBound> surface_line_density_bound(const MetSurface& s, int i) {
+        std::optional<LineDensityBound> surface_line_density_bound(const MetSurface& s, int i,
+                                                                      const RoughPrepared* law) {
             if (i != 0 || s.kind != SurfaceKind::ROUGH || !surface_line_connectable(s, i)) {
                 return std::nullopt;
             }
@@ -726,7 +729,7 @@ namespace bolt {
             if (!(mu_o > 0.0)) {
                 return std::nullopt;
             }
-            const Real bound = rough_density_bound(s.material, mu_o);
+            const Real bound = law != nullptr ? rough_density_bound(*law) : rough_density_bound(s.material, mu_o);
             const Real slack = 1.0 + 64.0 * std::numeric_limits<Real>::epsilon();
             if (!(bound > 0.0) || !std::isfinite(bound)) {
                 return std::nullopt;
@@ -735,7 +738,7 @@ namespace bolt {
         }
 
         std::optional<KernelValue> surface_line_kernel(const MetSurface& s, const RegionContent& content, const Handle&,
-                                                       int i, const Toward& to) {
+                                                       int i, const Toward& to, const RoughPrepared* law) {
             const LineLayout& L = s.layout;
             // Whether the slot is supported depends on the event and the slot alone, never on the direction.
             if (!surface_line_connectable(s, i)) {
@@ -768,7 +771,8 @@ namespace bolt {
                 scale *= coat_attenuation(s.coat, dot(wo, n), cosine);
             }
             if (s.kind == SurfaceKind::ROUGH) {
-                const LawResponse r = rough_response(s.material, s.law, wo, w);
+                const LawResponse r =
+                    law != nullptr ? rough_response(*law, s.law, wo, w) : rough_response(s.material, s.law, wo, w);
                 k.density = r.pdf;
                 if (r.pdf > 0.0 && !dropped) {
                     k.value = (scale * cosine) * r.reflected;

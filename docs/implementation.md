@@ -1413,6 +1413,14 @@ owned pieces that lie in a face).
   not at all; a mirror that does not emit, a covered surface that does not emit and any number of
   non-emitting surfaces are no reason. It does not say that the connection is visible, nor anything of other
   cells: a cell without an emitting piece has no source and no certificate.
+- **The event's state** (`TriangleRegion::Parts::event`): every entry of the kind that takes a handle (`line`, `kernel`,
+  `line_kernel`, `line_density_bound`, the lobe's budget, the event's place, the lobe's kernel and bound) reads the surface that
+  `met_surface` builds from the handle (the texture reads, the base colour, the coverage, the coat, the shading normal, the frames)
+  and, for a metallic-roughness surface, the law prepared for its viewer (13.1, "The law prepared"): made ONCE for an event and kept
+  by a one-entry memo per thread (no sharing, no lock), keyed by the region's serial (a process-wide counter: never reused, whatever
+  the addresses), the handle's four words (all `met_surface` reads of it) and the four numerics the state reads (the shading
+  normal's three and `rough_alpha_min`). A hit returns the state a miss built from the same inputs: the same values made once, stored,
+  looked up; nothing is approximated, and no value depends on whether the memo hit.
 - **The two density bounds** (`RayPart::line_density_bound`, `Source::toward_density_lower`; what a connection's decision
   reads, both optional, both fixed by their arguments alone). (1) The bound of a ray slot's density: `line_density_bound`
   gives, for the metallic-roughness law's line 0 only (one complete lobe, `slots` 1; with a clear coat over the base too:
