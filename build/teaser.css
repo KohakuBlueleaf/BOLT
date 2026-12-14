@@ -1,0 +1,37 @@
+/* The showcase box of the old page (copied rules, scoped under .show). Added to a page only where the data-teaser placeholder is used. */
+.show { --sh: min(78vh, 780px); margin: 14px 0 20px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 8px; background: var(--card) }
+.show .off { display: none }
+.show .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px }
+.show .tab { padding: 5px 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--mute); font: inherit; font-size: 13.5px; cursor: pointer }
+.show .tab.on { color: var(--accent); border-color: var(--accent); font-weight: 600 }
+.show .bar { display: flex; align-items: center; gap: 8px; margin: 0 0 8px }
+.show .bar .what { flex: 1; min-width: 0; font-weight: 600 }
+.show .bar .count { color: var(--mute); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap }
+.show .bar button { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: inherit; font-size: 18px; line-height: 1; cursor: pointer }
+.show figure { margin: 0 }
+.show .card { overflow-x: auto }
+.show .card { text-align: center }
+.show .card img { width: auto; max-width: 100%; min-width: min(660px, 170vw); height: auto; max-height: var(--sh); object-fit: contain; margin: 0 auto; cursor: zoom-in }
+.show .slide > figure > img, .show .slide video { width: auto; max-width: 100%; height: auto; max-height: var(--sh); object-fit: contain; display: block; margin: 0 auto; border-radius: 6px }
+.show .slide > figure > img { cursor: zoom-in }
+.show .slide.big .card img, .show .slide.big > figure > img { width: 100%; max-height: none; cursor: zoom-out }
+.show .slide video { background: #000; aspect-ratio: 16 / 9; width: min(100%, calc(var(--sh) * 16 / 9)) }
+.show figcaption { margin-top: 8px; max-width: none }
+.show .cond { color: var(--mute); font-size: 12.5px; display: block; margin-top: 2px }
+.show .wip { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); margin: 0 4px }
+.show .note { color: var(--mute); font-size: 12.5px; margin: 6px 0 0 }
+.show .note button.save { margin-left: 0 }
+.show .strip { position: relative; display: flex; gap: 6px; overflow-x: auto; padding: 0 0 6px; margin-bottom: 6px; scrollbar-width: thin }
+.show .thumb { flex: 0 0 auto; width: 104px; padding: 0; border: 2px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; opacity: .55; overflow: hidden }
+.show .thumb { line-height: 0 }
+.show .ti { display: block; width: 104px; height: 58px; background-size: auto 58px; background-repeat: no-repeat }
+.show .ti.dark { display: none }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .show .ti.light { display: none } :root:not([data-theme="light"]) .show .ti.dark { display: block } }
+:root[data-theme="dark"] .show .ti.light { display: none }
+:root[data-theme="dark"] .show .ti.dark { display: block }
+.show .thumb.on { border-color: var(--accent); opacity: 1 }
+.show .thumb:hover { opacity: 1 }
+button.save { margin-left: 8px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card, transparent); color: inherit; font: inherit; font-size: 12.5px; cursor: pointer }
+button.save:disabled { opacity: .6; cursor: default }
+.show { margin: 20px 0 24px }
+.show .card { border: 0; background: transparent; padding: 0; margin: 0; border-radius: 0 }

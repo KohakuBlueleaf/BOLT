@@ -1,0 +1,32 @@
+<script>
+window.MathJax = {
+  tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+  svg: { fontCache: 'global' },
+  startup: { typeset: false, ready: function () { MathJax.startup.defaultReady();
+    // the library can arrive (from the browser's cache) before the page is parsed to its end:
+    // typesetting then would cover only the part parsed so far and leave the rest as raw text
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.boltMath);
+    else window.boltMath(); } }
+};
+window.boltMath = function () {
+  if (!window.MathJax || !MathJax.typesetPromise) return;
+  var b = document.querySelector('.lang');
+  if (!b || b.dataset.math) return;
+  b.dataset.math = '1';
+  // formulas are typeset in groups of the block's children, the group on screen first, then outward:
+  // the reader never waits for the whole page, also after a reload in the middle of it
+  var kids = Array.prototype.filter.call(b.children, function (el) { return el.textContent.indexOf('\\') >= 0; });
+  var mid = window.innerHeight / 2;
+  kids.sort(function (p, q) { return Math.abs(p.getBoundingClientRect().top - mid) - Math.abs(q.getBoundingClientRect().top - mid); });
+  var chain = Promise.resolve(), size = 12;
+  for (var i = 0; i < kids.length; i += size) (function (group) {
+    chain = chain.then(function () { return MathJax.typesetPromise(group); }).catch(function () {});
+  })(kids.slice(i, i + size));
+  chain.then(function () {   // anything a group missed: once more over the whole block
+    var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), left = false, n;
+    while ((n = w.nextNode())) if (/\\[(\[]/.test(n.nodeValue) && !n.parentElement.closest('mjx-container, script, style')) { left = true; break; }
+    if (left) return MathJax.typesetPromise([b]);
+  }).catch(function () {});
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg-full.min.js" async></script>
