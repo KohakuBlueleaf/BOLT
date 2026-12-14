@@ -75,8 +75,7 @@ segments, and the two are not at equal quality, since one sample of path tracing
 
 ## At equal quality: the segments, against path tracing
 
-The table above sets the read's segments against path tracing at one sample a pixel, which is not a picture of the same
-quality. This table sets them at equal quality. It is made at 480 x 270 for five scenes, with the read at its defaults
+The table above sets the read's segments against path tracing at one sample a pixel, a picture of lower quality. This table sets them at equal quality. It is made at 480 x 270 for five scenes, with the read at its defaults
 (the rank gather, `g = 8`) and path tracing (the cell-free path tracer, roulette from the third event) at 1, 4, 16 and
 more samples a pixel up to 256 (128 for the four spheres and the row of mirror balls), both against the same
 reference. Two errors are used, each as a share of the reference's mean: the root-mean-square error per pixel away

@@ -72,8 +72,8 @@ Conditions: the program of this release, single precision, `read_scene` at its d
 gather of 8 x 8 directions at each camera event, one camera line a pixel), every frame built from nothing; the
 dining room is a glTF scene with two cameras. The references are the cell-free path tracer's pictures. Details,
 and how to make the table again, are in [`docs/results.md`](docs/results.md). The first version is a
-clear, workable rendering with a mathematical meaning for every part, not the lowest error and not the fastest
-program: [`docs/limits.md`](docs/limits.md) says plainly where it falls short.
+clear, workable rendering with a mathematical meaning for every part:
+[`docs/limits.md`](docs/limits.md) says plainly where it falls short.
 
 ## The ideas
 
@@ -107,7 +107,7 @@ one cell's operator and no other.
 
 Whatever form it is given in, a cell must be a legal operator: linear, non-negative, creating no light (a column of
 its operator sums to at most 1; what is missing was absorbed), reciprocal, with all emission in its source. The
-operator is the map itself, neither a computation nor a table. It can be evaluated by computing (a line asks, and
+operator is the map itself. It can be evaluated by computing (a line asks, and
 the cell works out on the spot what happens inside) or by looking up (the operator integrated in advance over
 entering bin times leaving bin); both evaluate the same operator. The definition and its legality are in
 [`docs/formulation.md`](docs/formulation.md) section 4, the unified cell in [`docs/implementation.md`](docs/implementation.md)
@@ -159,7 +159,7 @@ lamps and sky. Each hands over one type, the **unified cell**: its placement, it
 field part, its answer to one line, its sources, its private items and its declarations. It is the only boundary
 between the front end and the back end. The back end never sees a triangle, a material or the kind of a cell (a script,
 `tools/backend_includes.py`, checks that its sources include nothing of the front end). A scene brings its regions
-(cutting a found scene into cells is not part of the algorithm); a region is a cell and the empty space is the last
+(cutting a found scene into cells lies outside the algorithm); a region is a cell and the empty space is the last
 one. Adding a kind of cell is adding a folder. [`docs/architecture.md`](docs/architecture.md) draws it.
 
 ### The solve: before the loop, the loop, after the loop
@@ -193,8 +193,7 @@ chooses the integration points first: at a camera event it takes a lattice of di
 directions, each pixel's lattice shifted so that no direction is shared by two pixels and no outline is left in the
 picture) and asks each one's response. This is the program's default. The **finite angular domain** divides the same
 integral by visible support first and computes each piece's share; it is an optional read of the program
-(`gather=angular push=2 g=4 leaves=1024`), experimental, and its effect on special geometry is not claimed for every
-picture. The two stand equally in the derivation, and their maturity is stated apart: the rank gather is the default,
+(`gather=angular push=2 g=4 leaves=1024`), experimental, and its effect on special geometry is under review. The two stand equally in the derivation, and their maturity is stated apart: the rank gather is the default,
 the angular domain is optional. The read is the youngest part of the implementation; its research continues apart
 from the first version. [`docs/formulation.md`](docs/formulation.md) sections 5 and 9, [`docs/implementation.md`](docs/implementation.md) section 7.
 
@@ -210,7 +209,7 @@ table every run prints (`<picture>_cost.txt`), and the sum in equivalent vector 
 
 The aim is a read whose work is regular and whose cost is known before it runs: no walking, no reflecting, no
 random traversal of an acceleration structure, no mass of random memory accesses. The random walk that ends on the
-field is the ground truth that must look almost the same as path tracing, not the basic read. At its defaults the first
+field is the ground truth that must look almost the same as path tracing. At its defaults the first
 version of the C++ is not at that aim yet, and says so. It traces about 190 to 220 line segments a pixel in the simple
 scenes, 480 in the workshop, about 1000 in the arcade and 2800 in the row of mirror balls, against 2 to 14 for path
 tracing at one sample a pixel (roulette from the third event), so it is many times the segments of one sample. One
@@ -225,7 +224,7 @@ on the error and on the scene (five scenes at 480 x 270, [`docs/results.md`](doc
   the slit, and fewer in the other three (2.3, 5 and 11 times fewer). The read's block error is the error of its field
   and bins and does not fall as it traces more, so with enough segments path tracing ends below it.
 
-The first version is judged by its pictures and its counts, not by speed; the cost of the read is a setting (`g`,
+The first version is judged by its pictures and its counts; the cost of the read is a setting (`g`,
 `reps`, `lat`, in the key table of [`cpp/README.md`](cpp/README.md)). How a frame's cost is counted is in
 [`docs/implementation.md`](docs/implementation.md), section 6.
 

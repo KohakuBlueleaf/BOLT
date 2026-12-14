@@ -2,7 +2,7 @@
 
 What is not built, what is refused by name, and what is known not to work as it should, as the program of this release
 stands (the pictures were made by the default read, which the optional angular read leaves bit-identical). The aim of the first version is a
-clear, workable rendering and its mathematical meaning, not the lowest error: this page says plainly where the pictures
+clear, workable rendering and its mathematical meaning: this page says plainly where the pictures
 and the code fall short of it. Each item is a plain statement of what is so; a number is from the run named with it, and
 a number marked "from a record" was measured on an earlier version of the program and not run again.
 
@@ -53,8 +53,8 @@ Each of these is a refusal the code makes where it is met.
   critical angle carries 1, and a line trapped in glass ends by a named work budget with its weight booked as
   unresolved (`implementation.md` 13.2, "The budget of a trapped line"). The camera's walk and the read thin sharp
   branches of low weight with compensation (a survivor carries 1/p): the rule is in `transport_binding.md`, "Direction
-  continuity and sampled branches"; it is a compensation relative to the finite, cut walk, not a claim of zero
-  truncation bias. A proof that a closed class of events cannot reach its exit, or a periodic sum over it, is not
+  continuity and sampled branches"; it is a compensation relative to the finite, cut walk.
+  A proof that a closed class of events cannot reach its exit, or a periodic sum over it, is not
   built. In the pictures, the plate of glass lying on a floor (`gs_plate` at 240 x 135, `read_scene` at its defaults)
   shows a dense grain on the plate's top where the glass touches the surface under it (seen in the run of this page).
 - **The shared reflectance tables.** The metallic-roughness law's budgets are read from tables shared by all
@@ -63,7 +63,7 @@ Each of these is a refusal the code makes where it is met.
   bound: the interpolation put the sum of the coat's lobe and the base's budgets above 1 by up to 4e-5 where the base
   albedo is 1 (a white metal under a full coat at a grazing arrival), so the base's budgets are scaled to the room the
   coat leaves (`cpp/src/material/gltf.cpp`, in the code's own comment). It is the one place a budget is the table's
-  estimate capped, not the integral.
+  estimate capped.
 - **The diffuse-point certificate.** The certificate that an event is a plain diffuse surface point
   (`DIFFUSE_SURFACE_POINT`, key `certify`) is given only where the law's normal is the side's: a smooth-shaded
   (interpolated-normal) surface gets none, and neither does a mirror, a glossy or metallic or glass surface, a coat, a
@@ -72,8 +72,8 @@ Each of these is a refusal the code makes where it is met.
   `cert_zero` and `cert_close` hold one class each. The ability `DIFFUSE_SUPPORT`, which the optional angular read uses,
   is given the same way: untextured uniform opaque diffuse surfaces only.
 - **The solved light against particles** (`solve_truth`, the total flux leaving the cells' faces, the model over light
-  particles; run for this page). Within 1.1 % in the scenes run for this page (`two_boxes` 1.0001, `slit` 1.0011, `blog_bleed` 0.9896) except `toy_two_sheets` 0.971, `toy_two_sheets_mirror` 0.963, `toy_occluders_small_lamp` 0.984 and `mat_glass_solid` 0.989 (the ratio over the faces' out-flux, the row `TOTAL, field + rays`). `arcade` was 0.973 (from a record; too long to run again here). The ratio is 1 in the total and not in how it is divided: for `slit` the flux-weighted deviation over the faces is 3.1 % while the total agrees to 0.1 %.
-- **The toy scenes against their closed forms** (`results.md`). Every row is within 3.8 % of its closed form (the largest, `toy_occluders_overlap`) and the corner's floor lies between its first bounce and its all-bounces bound in every row, except `toy_two_sheets_mirror` (the lamp's image seen through two sheets twice): the default read gives 0.2037 for the coefficient whose closed form is 0.1486 (37 % high). The few lines that meet the mirrored lamp make one run's value unsteady, and it is not a converged value.
+  particles; run for this page). Within 1.1 % in the scenes run for this page (`two_boxes` 1.0001, `slit` 1.0011, `blog_bleed` 0.9896) except `toy_two_sheets` 0.971, `toy_two_sheets_mirror` 0.963, `toy_occluders_small_lamp` 0.984 and `mat_glass_solid` 0.989 (the ratio over the faces' out-flux, the row `TOTAL, field + rays`). `arcade` was 0.973 (from a record; too long to run again here). The ratio is 1 in the total; how it is divided differs: for `slit` the flux-weighted deviation over the faces is 3.1 % while the total agrees to 0.1 %.
+- **The toy scenes against their closed forms** (`results.md`). Every row is within 3.8 % of its closed form (the largest, `toy_occluders_overlap`) and the corner's floor lies between its first bounce and its all-bounces bound in every row, except `toy_two_sheets_mirror` (the lamp's image seen through two sheets twice): the default read gives 0.2037 for the coefficient whose closed form is 0.1486 (37 % high). The few lines that meet the mirrored lamp make one run's value unsteady.
 - **Sources as rays.** `sources=rays` (the comparison setting, every source carried as rays) does not finish on
   `big_lamp` within 2400 s (from a record), and on `slit` it ends out of memory at the lamp end under a
   25 GB limit (from a record).
@@ -89,7 +89,7 @@ Each of these is a refusal the code makes where it is met.
 
 ## The read-out
 
-The read of the first version is a baseline that looks acceptable, not the read with the lowest error; its research
+The read of the first version is a baseline that looks acceptable; its research
 continues apart from the first version. The program has two reads, two branches of one derivation of equal standing; their
 maturity is stated apart.
 
@@ -98,7 +98,7 @@ maturity is stated apart.
   so the set of directions leaves no outline in the picture. Nothing is filtered across pixels.
 - **The finite angular domain: optional, experimental** (`gather=angular push=2 g=4 leaves=1024`, with `certify=1`). It
   divides the same integral by visible support. Its quadrature is finite only where the support is certified opaque diffuse
-  (`DIFFUSE_SUPPORT`); where it is not, the whole general integral is taken. It is not claimed for every picture: its effect
+  (`DIFFUSE_SUPPORT`); where it is not, the whole general integral is taken. Its effect
   on special geometry is under review and it is not the default (`implementation.md` 7.1.1). It runs on `small_lamp` at 160 x 90.
 - **What the rank gather leaves.** Grain, pixel by pixel, with no low-frequency pattern under it. `g=16` lowers the block error of `blog_mirror` at 480 x 270 from 1.7 % to 1.2 % at 894 line segments a pixel against 236, 3.8 times the read's segments; only that scene was tried at `g=16` for this page.
 - **The earlier gather** (`gather=raster reps=4`, one fixed lattice of directions for the frame) is kept for comparison.
@@ -126,7 +126,7 @@ maturity is stated apart.
   for the longest line), and the path state of the one-segment body held as scalars instead of structs (the body spends
   about 180 local-memory thread operations a ray on it in `blog_spheres`).
 - **Speed.** Every stage has one realisation, the plainest that is exact or converges to the exact value; speed is
-  whatever that costs. The first version is judged by its pictures and counts (`results.md`), not by time. `read_scene room 160 90`
+  whatever that costs. The first version is judged by its pictures and counts (`results.md`). `read_scene room 160 90`
   takes about 15 seconds on 16 cores in single precision; the pictures of the gallery take from 8 seconds to 12 minutes on 86
   threads, almost all of it the frame for the larger scenes (`workshop`: 400 s of 506).
 - **The repository's own rules, and where the code departs from them.** Every real is a `Real`, and every threshold

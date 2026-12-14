@@ -49,7 +49,7 @@ the same way (see "glTF" below), and its two pictures are two cameras on one fil
 | `arcade` | a ground, a roof, a back wall and a closed end, columns and arches (one operator each, placed many times), a low sun from the open side and a sky map |
 | `reading_room` | a shell with a window and a doorway in a partition, a dining table and chairs, the sun through the window and a sky map |
 
-A scene comes with its regions: cutting a found scene into cells is not part of the algorithm
+A scene comes with its regions: cutting a found scene into cells lies outside the algorithm
 (`implementation.md` 1.2).
 
 ## The toy scenes
