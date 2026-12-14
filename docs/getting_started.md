@@ -28,6 +28,8 @@ double-precision programs and so exist only in it:
     cmake --build cpp/out/build -j 8
     ctest --test-dir cpp/out/build
 
+The eight checks pass in about 70 seconds (the clear-coat check takes 66 of them).
+
 From nothing, `read_scene` with the libraries it needs takes about 6 minutes of one core's time (1.7 minutes on 16 cores
 shared with other work); the rest of the single-precision tree adds about 3.5 minutes of one core's time. The build with
 `-DBOLT_RESEARCH_FP64=ON` is the whole tree in both types: about 18 minutes of one core's time (1.5 minutes on 16 cores, measured at tag `main-764`).
