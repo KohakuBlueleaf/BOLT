@@ -5,7 +5,8 @@
 //     estimator equals it to rounding (1e-12). A pixel that differs is a ray that
 //     reached the sink, a back face or a wrong owner.
 //     (The control's walk ends by the roulette, so its pixels are random: its picture's mean is judged against the
-//     uncut series Le / (1 - rho) within 4 standard errors; the traced estimator's pixels stay exact.)
+//     uncut series Le / (1 - rho) within 4 standard errors, the error of the pixels' channel means (picture_mean.hpp);
+//     the traced estimator's pixels stay exact.)
 // (2) By next-event estimation (points uniform in the emitters' solid angle, bounded)
 //     the picture is Le (1 - rho^(N+1)) / (1 - rho) within its noise: the picture's
 //     mean within 4 standard errors (from 16 batch means), and channels beyond 4
@@ -29,6 +30,7 @@
 #include "bolt/pathtracer/world.hpp"
 #include "bolt/scene/scenes.hpp"
 #include "../../common/entry.hpp"
+#include "picture_mean.hpp"
 
 using namespace bolt;
 
@@ -55,19 +57,12 @@ namespace {
     // The control's walk ends by the roulette (docs/implementation.md 7): a pixel is a random number whose mean is the
     // uncut series, so the picture's mean is judged against it within 4 standard errors.
     bool judge_mean(const char* what, const Rendering& r, Real exact) {
-        Real mean = 0.0, var = 0.0;
-        for (std::size_t k = 0; k < r.mean.size(); ++k) {
-            mean += r.mean[k];
-            var += r.error[k] * r.error[k];
-        }
-        const Real n = static_cast<Real>(r.mean.size());
-        mean /= n;
-        const Real se = std::sqrt(var) / n;
-        const bool ok = std::abs(mean - exact) <= 4.0 * se;
+        const means::PictureMean m = means::picture_mean(r);
+        const bool ok = std::abs(m.mean - exact) <= 4.0 * m.error;
         std::printf(
             "%-7s walk's own form, by the roulette: mean pixel %.6f against the uncut series %.6f (%+.2f standard "
             "errors of %.2e)\n",
-            what, mean, exact, (mean - exact) / se, se);
+            what, m.mean, exact, (m.mean - exact) / m.error, m.error);
         return ok;
     }
 

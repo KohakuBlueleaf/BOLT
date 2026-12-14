@@ -489,10 +489,12 @@ namespace bolt {
     }
 
     // A picture: per pixel (rows from the top) the mean of the samples and the standard
-    // error of that mean, three channels each.
+    // error of that mean, three channels each (`error` is the error of each channel's own mean); and per pixel
+    // `pixel_error`, the standard error of the mean of the pixel's three channels, from the samples of that mean
+    // (the three channels of one path are one sample, not three: the channels' errors are not added in squares).
     struct Rendering {
         int width = 0, height = 0, samples = 0;
-        std::vector<Real> mean, error;
+        std::vector<Real> mean, error, pixel_error;
         PathStats stats;
     };
 
@@ -511,6 +513,7 @@ namespace bolt {
         const int n = cam.width * cam.height;
         out.mean.assign(static_cast<std::size_t>(3 * n), 0.0);
         out.error.assign(static_cast<std::size_t>(3 * n), 0.0);
+        out.pixel_error.assign(static_cast<std::size_t>(n), 0.0);
 #pragma omp parallel
         {
             PathStats local;
@@ -518,11 +521,19 @@ namespace bolt {
             for (int p = 0; p < n; ++p) {
                 const int i = p % cam.width, j = p / cam.width;
                 Colour sum{}, sq{};
+                Real sum_v = 0.0, sq_v = 0.0;
                 for (int s = 0; s < samples; ++s) {
                     const Colour c = estimate_path(tr, cam, i, j, first_sample + s, local, direct, cut_events, count);
                     sum = sum + c;
                     sq = sq + c * c;
+                    const Real v = (c.x + c.y + c.z) / 3.0;
+                    sum_v += v;
+                    sq_v += v * v;
                 }
+                const Real mv = sum_v / samples;
+                const Real var_v =
+                    samples > 1 ? std::max<Real>(0.0, (sq_v / samples - mv * mv)) * samples / (samples - 1) : 0.0;
+                out.pixel_error[static_cast<std::size_t>(p)] = std::sqrt(var_v / samples);
                 for (int ch = 0; ch < 3; ++ch) {
                     const Real m = sum[ch] / samples;
                     const Real var =

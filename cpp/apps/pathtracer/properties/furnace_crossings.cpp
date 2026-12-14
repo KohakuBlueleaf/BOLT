@@ -20,6 +20,7 @@
 #include "bolt/scene/toy_scenes.hpp"
 #include "../../common/entry.hpp"
 #include "../../common/property_line.hpp"
+#include "picture_mean.hpp"
 
 using namespace bolt;
 using bolt::setup::num;
@@ -43,13 +44,8 @@ namespace {
         const Rendering r = render(control, s.camera, spp, form);
         // The picture's mean over the three channels (they are one: grey) and its standard error.
         const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-        Real mean = 0.0, var = 0.0;
-        for (std::size_t k = 0; k < r.mean.size(); ++k) {
-            mean += r.mean[k];
-            var += r.error[k] * r.error[k];
-        }
-        mean /= static_cast<Real>(3 * n);
-        const Real se = std::sqrt(var) / static_cast<Real>(3 * n);
+        const means::PictureMean picture = means::picture_mean(r);
+        const Real mean = picture.mean, se = picture.error;
         // The worst 8 x 8 block: its mean against the value, in its own standard errors.
         Real worst = 0.0, worst_rel = 0.0;
         int wx = 0, wy = 0;
@@ -58,17 +54,16 @@ namespace {
                 Real m = 0.0, q = 0.0;
                 for (int y = by; y < by + 8; ++y) {
                     for (int x = bx; x < bx + 8; ++x) {
+                        const std::size_t pixel =
+                            static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
                         for (int c = 0; c < 3; ++c) {
-                            const std::size_t k = 3 * (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
-                                                       static_cast<std::size_t>(x)) +
-                                                  static_cast<std::size_t>(c);
-                            m += r.mean[k];
-                            q += r.error[k] * r.error[k];
+                            m += r.mean[3 * pixel + static_cast<std::size_t>(c)];
                         }
+                        q += r.pixel_error[pixel] * r.pixel_error[pixel];
                     }
                 }
                 m /= 192.0;
-                const Real bse = std::sqrt(q) / 192.0;
+                const Real bse = std::sqrt(q) / 64.0;
                 const Real z = bse > 0.0 ? (m - theory) / bse : 0.0;
                 if (std::abs(z) > std::abs(worst)) {
                     worst = z;
