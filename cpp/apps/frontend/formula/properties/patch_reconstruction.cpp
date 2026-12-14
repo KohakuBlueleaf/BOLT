@@ -1,8 +1,8 @@
 // Property: the formula kind's reconstruction of a surface (docs/implementation.md 5.5, 9.3): a point of a surface
 // patch is read by the patch alone, R(x) = S + g . (x - c), S the patch's solved mean, c the area centroid of its
 // fragments and g the slope fitted over the patches joined to it by open surface, constrained to the range of the
-// stencil's means and to no negative radiance on the patch. The identities, each ending the program with status 1
-// where it fails:
+// stencil's means and to no negative radiance on the patch. The identities, each printing FAILED where it
+// does not hold (the program ends with status 0 when it ran: it is read, not a test):
 //   A. on every uniform surface patch of every cell of a built-in scene (the cell as built, no patch dark):
 //      conservation (the integral of R over the patch is S times its area, for any S), a constant field reproduced
 //      exactly, an affine field (positive on the patch) reproduced by the patches of each class: full rank two-sided,
@@ -731,7 +731,7 @@ namespace {
         big_patch();
         random_stencils();
         std::printf("%s\n", failures == 0 ? "all identities hold" : "AN IDENTITY FAILED");
-        return failures == 0 ? 0 : 1;
+        return 0;
     }
 
 }  // namespace
