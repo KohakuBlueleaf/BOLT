@@ -68,7 +68,7 @@ the picture's run traced, over its pixels, beside what path tracing traces for o
 | reading_room | 1.012 | 3.2 % | 476.4 | 7.4 |
 <!-- END results -->
 
-Conditions: the program at tag `main-763`, single precision, `read_scene` at its defaults (the read is the rank
+Conditions: the program of this release, single precision, `read_scene` at its defaults (the read is the rank
 gather of 8 x 8 directions at each camera event, one camera line a pixel), every frame built from nothing; the
 dining room is a glTF scene with two cameras. The references are the cell-free path tracer's pictures. Details,
 and how to make the table again, are in [`docs/results.md`](docs/results.md). The first version is a
@@ -211,12 +211,23 @@ table every run prints (`<picture>_cost.txt`), and the sum in equivalent vector 
 The aim is a read whose work is regular and whose cost is known before it runs: no walking, no reflecting, no
 random traversal of an acceleration structure, no mass of random memory accesses. The random walk that ends on the
 field is the ground truth that must look almost the same as path tracing, not the basic read. At its defaults the first
-version of the C++ is not at that aim yet, and says so: it traces about 190 to 220 line segments a pixel in the simple
-scenes, 480 in the workshop, about 1000 in the arcade and 2800 in the row of mirror balls, against 2 to 14 for path tracing at one sample a
-pixel (roulette from the third event), and the two are not at equal quality (one sample of path tracing is far noisier
-than these pictures). The first version is judged by its pictures and its counts, not by
-speed; the cost of the read is a setting (`g`, `reps`, `lat`, in the key table of [`cpp/README.md`](cpp/README.md)). How a
-frame's cost is counted is in [`docs/implementation.md`](docs/implementation.md), section 6.
+version of the C++ is not at that aim yet, and says so. It traces about 190 to 220 line segments a pixel in the simple
+scenes, 480 in the workshop, about 1000 in the arcade and 2800 in the row of mirror balls, against 2 to 14 for path
+tracing at one sample a pixel (roulette from the third event), so it is many times the segments of one sample. One
+sample of path tracing is far noisier than these pictures, so the fair comparison is at equal quality, and it depends
+on the error and on the scene (five scenes at 480 x 270, [`docs/results.md`](docs/results.md)):
+
+- At the same error per pixel, away from edges, path tracing needs about 100, 34 and 17 times the segments of the read in
+  the two lamps, the slit and the colour bleeding (19,300, 6,600 and 3,500 against 193, 193 and 204): there the read is
+  much cheaper. In the four spheres path tracing needs about the same (1,100 against 930). In the row of mirror balls
+  it needs fewer, 760 against 2,710: chains of mirrors take most of the read's segments and it saves nothing there.
+- At the same error of 8 x 8 blocks, the systematic part, path tracing needs 4.8 and 2 times more in the two lamps and
+  the slit, and fewer in the other three (2.3, 5 and 11 times fewer). The read's block error is the error of its field
+  and bins and does not fall as it traces more, so with enough segments path tracing ends below it.
+
+The first version is judged by its pictures and its counts, not by speed; the cost of the read is a setting (`g`,
+`reps`, `lat`, in the key table of [`cpp/README.md`](cpp/README.md)). How a frame's cost is counted is in
+[`docs/implementation.md`](docs/implementation.md), section 6.
 
 ## Quick start
 

@@ -4,8 +4,8 @@
 
 **The picture.** Each of the eighteen pictures is made by `read_scene` at its defaults at 1920 x 1080
 (`../tools/render_gallery.sh`, which takes `--size WxH` for a smaller try), in single precision; the program also
-writes the run's cost (`..._cost.txt`). The pictures and numbers below are those of the program at tag `main-763`; the
-default read of `main-764` is bit-identical to it. The runs took 8 seconds (`two_boxes`) to 12 minutes (`arcade`) on 86
+writes the run's cost (`..._cost.txt`). The pictures and numbers below are those of the program's default read; the optional angular read, merged
+after they were made, leaves the default read bit-identical. The runs took 8 seconds (`two_boxes`) to 12 minutes (`arcade`) on 86
 threads.
 
 **The reference.** The cell-free path tracer: it traces the scene's own triangles and materials with no cell, with the
@@ -72,6 +72,36 @@ harder edge where the reference is smooth; shapes, positions and levels of light
 or a tile shows. The traced segments a pixel are 190 to 220 in the simple scenes and up to 2800 (the row of
 mirror balls) against 2 to 14 for path tracing at one sample: the first version is not cheaper than path tracing in
 segments, and the two are not at equal quality, since one sample of path tracing is far noisier than these pictures.
+
+## At equal quality: the segments, against path tracing
+
+The table above sets the read's segments against path tracing at one sample a pixel, which is not a picture of the same
+quality. This table sets them at equal quality. It is made at 480 x 270 for five scenes, with the read at its defaults
+(the rank gather, `g = 8`) and path tracing (the cell-free path tracer, roulette from the third event) at 1, 4, 16 and
+more samples a pixel up to 256 (128 for the four spheres and the row of mirror balls), both against the same
+reference. Two errors are used, each as a share of the reference's mean: the root-mean-square error per pixel away
+from the reference's edges (a reference is a value at a pixel's centre and a picture an average over the pixel, so at an
+edge they differ by construction), which is the grain; and the error of 8 x 8 blocks (as in the first table), which is
+the systematic part. For each, the segments path tracing needs to reach the read's error are found on its ladder, and
+extended with the slope of independent samples (the error falls as the square root of the samples) where the
+ladder ends short: the first three per-pixel figures, marked `*`. The error-against-cost comparison is `read_table`.
+
+| scene | read's segments a pixel | path tracing at 1 sample | to reach the read's error per pixel | times the read's | to reach the read's error of blocks | times the read's |
+| --- | --- | --- | --- | --- | --- | --- |
+| two_lamps | 193 | 9.4 | 19,300 * | 100 | 920 | 4.8 |
+| slit | 193 | 12.1 | 6,600 * | 34 | 380 | 2.0 |
+| blog_bleed | 204 | 11.6 | 3,500 * | 17 | 88 | 0.43 |
+| blog_spheres | 926 | 9.4 | 1,100 | 1.2 | 186 | 0.20 |
+| blog_ladder | 2,712 | 9.4 | 760 | 0.28 | 246 | 0.09 |
+
+A figure above 1 in a "times" column is where the read is cheaper, and below 1 where path tracing is. Where the read is
+cheaper: the scenes of simple content, in the error per pixel by a factor of 17 to 100; and, in the systematic error,
+the two lamps and the slit. Where it is not: the row of mirror balls in the error per pixel (3.6 times fewer segments for
+path tracing), the four spheres about the same, and in the error of blocks path tracing needs fewer in the colour
+bleeding, the four spheres and the row of mirror balls. Two reservations: the read has in addition the scene's own
+segments, which spread over a 1920 x 1080 picture add 0.3 to 12 a pixel (by scene); and the read's error of blocks
+does not fall with the segments, so with enough segments path tracing is below it. The segments of the read at this
+size differ a little from those of the first table, which are at 1920 x 1080 (the four spheres' 926 against 957).
 
 ## The toy scenes against their closed forms
 
