@@ -393,6 +393,15 @@ static int program_main(int argc, char** argv) {
     ReadCost read_cost;
     // Charge every executed repetition, but only one camera pencil.
     stats.add(repeat_work);
+    if (options.gather == GatherMode::ANGULAR) {
+        std::printf("angular events=%lld pilots=%lld domains=%lld lines=%lld products=%lld projected=%lld\n",
+                    stats.angular_events, stats.angular_pilots, stats.angular_domains, stats.angular_lines,
+                    stats.angular_products, stats.angular_projected);
+        std::printf("angular pixel geometry: plans=%lld source-wall pairs=%lld source edges=%lld candidate cones=%lld "
+                    "splits=%lld projected edges=%lld\n",
+                    stats.angular_prepares, stats.angular_pairs, stats.angular_edges, stats.angular_cuts,
+                    stats.angular_splits, stats.angular_masses);
+    }
     std::printf("  sharp branch sampling (pixels, all repetitions): %ld trials, %ld skipped; weight cuts %ld\n",
                 stats.branch_trials, stats.branch_skips, stats.cut_by_weight);
     read_cost.stats = stats;

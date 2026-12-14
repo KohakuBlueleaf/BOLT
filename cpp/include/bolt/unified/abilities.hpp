@@ -48,6 +48,13 @@ namespace bolt {
         // at surface points and interpolates it among the points of one surface). Without the flag a stage
         // never asks; an event the callback answers with nothing carries no promise.
         DIFFUSE_SURFACE_POINT,
+        // All met sides of the lent triangles are opaque, purely diffuse by the
+        // field with the side's normal and constant albedo per triangle. Their
+        // reflected radiance is direction independent; a RADIANCE row on that
+        // side reads reflection alone. Surface emission remains separate, even
+        // if the side also reflects. No medium or other scattering support.
+        // This certifies the response law, NOT spatially constant illumination.
+        DIFFUSE_SUPPORT,
     };
 
     // A triangle lent for visibility, in the cell's frame.
@@ -125,6 +132,9 @@ namespace bolt {
         // DIFFUSE_SURFACE_POINT: the certificate of the event of this handle, or nothing where the cell
         // gives none (never inferred by the asker from `density`, from `lines == 0` or from the normals).
         std::function<std::optional<DiffuseSurfacePoint>(const Handle&)> diffuse_point;
+
+        // DIFFUSE_SUPPORT only, indexed in the public triangles array.
+        std::vector<Colour> diffuse_albedo;
 
         bool has(Ability a) const { return (flags >> static_cast<unsigned>(a)) & 1u; }
         void set(Ability a) { flags |= 1u << static_cast<unsigned>(a); }

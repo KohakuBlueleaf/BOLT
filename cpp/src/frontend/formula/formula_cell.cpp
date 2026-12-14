@@ -1790,6 +1790,30 @@ namespace bolt {
         // decided by the kind's own material record and its patches (formula_certificate.cpp), never inferred; nothing
         // of the answers, the lines or the tables is changed by it. `certify=0` leaves the flag and the callback unset.
         if (counts.certify && state->place) {
+            // A statement about every side, independent of any point probes.
+            // The optional response data follow the public visibility ordering.
+            if (cell.abilities.has(Ability::LENDS_TRIANGLES) && cell.abilities.has(Ability::PASSES_UNCHANGED)) {
+                std::vector<Colour> law;
+                for (const auto& t : cell.abilities.triangles) {
+                    if (t.key >= state->pieces.size()) {
+                        break;
+                    }
+                    const auto& pc = state->pieces[t.key];
+                    if (pc.triangle < 0 || pc.material < 0) {
+                        break;
+                    }
+                    const auto& m = state->scene->materials[pc.material];
+                    const auto& tri = state->scene->triangles[pc.triangle];
+                    if (!detail::PatchSet::uniform_surface(*state->scene, m, tri) || m.base_texture >= 0) {
+                        break;
+                    }
+                    law.push_back(m.rho);
+                }
+                if (law.size() == cell.abilities.triangles.size()) {
+                    cell.abilities.diffuse_albedo = std::move(law);
+                    cell.abilities.set(Ability::DIFFUSE_SUPPORT);
+                }
+            }
             cell.abilities.set(Ability::DIFFUSE_SURFACE_POINT);
             cell.abilities.diffuse_point = [state](const Handle& handle) -> std::optional<DiffuseSurfacePoint> {
                 if (!state->patches || !state->entries || !state->locator) {

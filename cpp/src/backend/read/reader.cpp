@@ -1,4 +1,7 @@
 #include "bolt/backend/read/reader.hpp"
+#include "bolt/backend/read/angular.hpp"
+#include "angular/domains.hpp"
+#include "angular/conditional.hpp"
 #include "bolt/geometry/triangle_coordinates.hpp"
 
 #include <algorithm>
@@ -103,6 +106,7 @@ namespace bolt {
         // The share of the pixel this line's whole subtree stands for (1 over the
         // lattice's lines for a line of a lattice).
         Real share = 1.0;
+        angular::Conditional* conditional = nullptr;
         Real branch_gain = 1.0;
         // A line of a lattice (and of the draws that continue it): it may read.
         bool reader = false;
@@ -244,8 +248,8 @@ namespace bolt {
                 surface_sources_.clear();
                 break;
             }
-            if (c.source.toward_complete && c.source.toward && c.source.toward_density_lower &&
-                !c.source.sky && !c.abilities.has(Ability::EMPTY)) {
+            if (c.source.toward_complete && c.source.toward && c.source.toward_density_lower && !c.source.sky &&
+                !c.abilities.has(Ability::EMPTY)) {
                 surface_sources_.push_back(i);
             }
         }
@@ -261,8 +265,19 @@ namespace bolt {
                 "read: g, g_direct, max_events and max_steps are counts of 1 or more (the last two are the scene's: "
                 "the cut of its largest albedo, not a default of the reader)");
         }
-        if (options.gather == GatherMode::RANK && options.g > std::numeric_limits<int>::max() / options.g) {
+        if (options.gather == GatherMode::ANGULAR &&
+            (!inputs.angular || inputs.angular->carrier != &carrier || !inputs.solution ||
+             inputs.angular->solution != inputs.solution || options.push < 1 ||
+             (inputs.projection && !inputs.projection->matches(*inputs.solution)))) {
+            throw std::invalid_argument("angular read requires matching frame and positive push");
+        }
+        if ((options.gather == GatherMode::RANK || options.gather == GatherMode::ANGULAR) &&
+            options.g > std::numeric_limits<int>::max() / options.g) {
             throw std::invalid_argument("read: the rank lattice needs g squared to fit in int");
+        }
+        if (options.gather == GatherMode::ANGULAR && options.push == 2 &&
+            options.g > std::numeric_limits<int>::max() / 4 / options.g) {
+            throw std::invalid_argument("read: the paired angular budget needs 4*g*g to fit in int");
         }
         const AssembledScene& scene = *in_.scene;
         if (scene.cell_entries.size() != static_cast<std::size_t>(carrier.count())) {
@@ -369,14 +384,22 @@ namespace bolt {
             switch (u.set.kind) {
                 case SetKind::PRODUCT: {
                     const std::string& name = product_names_[c][static_cast<std::size_t>(u.set.index)];
-                    const auto found = sol.products[c].find(name);
-                    if (found == sol.products[c].end()) {
-                        // The solution does not hold the product the row names: the item reads nothing,
-                        // and that is counted, not silent.
-                        stats->row_item_missing += 1;
-                        continue;
+                    if (options_.gather == GatherMode::ANGULAR) {
+                        const auto values = in_.angular->products.at(c).at(u.set.index);
+                        if (static_cast<std::size_t>(u.index) >= values.size()) {
+                            ++stats->row_item_missing;
+                            continue;
+                        }
+                        value = values[u.index];
+                        ++stats->angular_products;
+                    } else {
+                        const auto found = sol.products[c].find(name);
+                        if (found == sol.products[c].end()) {
+                            ++stats->row_item_missing;
+                            continue;
+                        }
+                        value = found->second[static_cast<std::size_t>(u.index)];
                     }
-                    value = found->second[static_cast<std::size_t>(u.index)];
                     if (name == ARRIVAL_FIELD) {
                         out.arrival_weight = out.arrival_weight + it.weight;
                         // A medium's box at push >= 1: the weight is pushed through the collision, so the box's
@@ -613,8 +636,8 @@ namespace bolt {
             st.tail_steps += p.ray_only ? 1 : 0;
             const int cell = p.cell;
             const UnifiedCell& c = carrier_.cell(cell);
-            const bool split_hit = p.hit_share != 1 &&
-                                   std::binary_search(surface_sources_.begin(), surface_sources_.end(), cell);
+            const bool split_hit =
+                p.hit_share != 1 && std::binary_search(surface_sources_.begin(), surface_sources_.end(), cell);
             const Real hit_share = split_hit ? p.hit_share : Real(1);
             Line line;
             line.carries = Line::Carries::RADIANCE;
@@ -838,8 +861,9 @@ namespace bolt {
                     Packet side = child;
                     side.slots_only = true;
                     side.point = c.placement.to_world(d.origin);
-                    side.direction = continues_straight(line, d.direction) ? p.direction
-                                                                          : c.placement.to_world_direction(d.direction);
+                    side.direction = continues_straight(line, d.direction)
+                                         ? p.direction
+                                         : c.placement.to_world_direction(d.direction);
                     side.weight = g.factor * (p.weight * d.weight);
                     side.key = mix64(p.key ^ (KEY_LINE * (j + 1)));
                     ++st.chain_lines;
@@ -880,9 +904,8 @@ namespace bolt {
                 };
                 // Avoid cancellation for a small but nonzero line share.
                 const Real pdf = response->density;
-                child.hit_share = pdf >= 0 && pdf < proposal_floor
-                                      ? (pdf / proposal_floor) / (1 + pdf / proposal_floor)
-                                      : 1 - lamp_share(pdf);
+                child.hit_share = pdf >= 0 && pdf < proposal_floor ? (pdf / proposal_floor) / (1 + pdf / proposal_floor)
+                                                                   : 1 - lamp_share(pdf);
                 Colour light{};
                 for (const int s : surface_sources_) {
                     const auto& src = carrier_.cell(s);
@@ -972,6 +995,7 @@ namespace bolt {
                     child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    child.conditional = nullptr;
                     split_surface(child, g, d.direction, straight);
                     next_slots(child, g);
                     if (sharp_split(a.lines, a.handle.lattice, i) && !selected(child)) {
@@ -1166,6 +1190,7 @@ namespace bolt {
                     child.mapped_taken = straight && p.mapped_taken;
                     child.since = 0.0;
                     child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                    child.conditional = nullptr;
                     split_surface(child, g, d.direction, straight);
                     next_slots(child, g);
                     if (!sharp_split(a.lines, a.handle.lattice, i) || selected(child)) {
@@ -1211,7 +1236,10 @@ namespace bolt {
             if (!camera_event) {
                 // One draw of the field-law line continues the line; the reader's own
                 // light stays the first event's.
-                const Vec2 u{uniform(p, PURPOSE_LINE + 2 * n), uniform(p, PURPOSE_LINE + 2 * n + 1)};
+                const Vec2 u = p.conditional
+                                   ? p.conditional->sample(cell)
+                                   : Vec2{uniform(p, PURPOSE_LINE + 2 * n), uniform(p, PURPOSE_LINE + 2 * n + 1)};
+                p.conditional = nullptr;
                 const LineDraw d = c.rays.line(a.handle, n, u);
                 p.at = Packet::At::LEAVE;
                 p.point = c.placement.to_world(d.origin);
@@ -1246,9 +1274,9 @@ namespace bolt {
             }
             // Keep the original prefix and every explicit source connection above.
             // Until a prediction succeeds do not consume any lattice randomness.
-            if (options_.observation && r.meeting && !r.predicted && camera_event && !bare && !r.fragment &&
-                r.lookup && pushing && !p.pushes && p.steps == 1 && p.at == Packet::At::ENTER &&
-                connectable_ && c.rays.kernel && !a.segment_row_items && !a.lines && !a.value && r.stack.empty() &&
+            if (options_.observation && r.meeting && !r.predicted && camera_event && !bare && !r.fragment && r.lookup &&
+                pushing && !p.pushes && p.steps == 1 && p.at == Packet::At::ENTER && connectable_ && c.rays.kernel &&
+                !a.segment_row_items && !a.lines && !a.value && r.stack.empty() &&
                 c.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && c.abilities.diffuse_point) {
                 ++st.observation_candidates;
                 Colour v{};
@@ -1257,6 +1285,80 @@ namespace bolt {
                     r.predicted = true;
                     return L + p.share * (p.weight * v);
                 }
+            }
+            if (options_.gather == GatherMode::ANGULAR && pushing && !bare && !r.fragment) {
+                ++st.angular_events;
+                if (in_.projection && options_.push == 2 && p.pushes == 0 && !a.lines && !a.segment_row_items &&
+                    !a.value && connectable_ && c.rays.kernel && c.abilities.has(Ability::DIFFUSE_SURFACE_POINT) &&
+                    c.abilities.diffuse_point) {
+                    Colour field{};
+                    if (const auto point = c.abilities.diffuse_point(a.handle);
+                        point && in_.projection->read(c.placement.to_world(point->point),
+                                                      c.placement.to_world_direction(point->geometric_normal),
+                                                      point->reflectance, field, st)) {
+                        return L + p.share * (p.weight * field);
+                    }
+                }
+                if (r.tally) {
+                    r.tally->random = true;
+                }
+                Run inner;
+                inner.lookup = true;
+                inner.stats = &st;
+                inner.stream = r.stream;
+                inner.sample = r.sample;
+                angular::Conditional conditional;
+                const bool paired = options_.push == 2 && !p.pushes;
+                const auto evaluate = [&](Vec2 u, std::uint64_t key, bool pilot, Real area) {
+                    ++(pilot ? st.angular_pilots : st.angular_domains);
+                    const LineDraw d = c.rays.line(a.handle, n, u);
+                    Packet child = p;
+                    child.at = Packet::At::LEAVE;
+                    child.point = c.placement.to_world(d.origin);
+                    child.direction = c.placement.to_world_direction(d.direction);
+                    child.handle = a.handle;
+                    child.weight = p.weight * d.weight;
+                    if (!(largest(child.weight) > 0)) {
+                        return Colour{};
+                    }
+                    child.connected = static_cast<bool>(c.rays.kernel);
+                    child.reader = true;
+                    child.pushes = p.pushes + 1;
+                    child.mapped_taken = took_maps;
+                    child.origin_weight = p.weight;
+                    child.since = 0;
+                    child.key = key;
+                    child.share = pilot ? Real(1) : p.share * area;
+                    child.conditional = paired ? &conditional : nullptr;
+                    ++st.angular_lines;
+                    ++st.lattice_lines;
+                    inner.tally = pilot ? nullptr : r.tally;
+                    inner.stack.push_back(child);
+                    Colour answer{};
+                    while (!inner.stack.empty()) {
+                        const auto next = inner.stack.back();
+                        inner.stack.pop_back();
+                        answer = answer + run(next, inner, false);
+                    }
+                    return answer;
+                };
+                if (paired) {
+                    // Use 4g² equal-weight root draws at two pushes.
+                    // Each cell gets a conditional sequence, independent
+                    // of the first lattice and of the per-draw transport keys.
+                    const int g = 2 * options_.g;
+                    const int count = g * g, stride = rank_stride(g);
+                    const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
+                    conditional.seed = mix64(p.key ^ 0x099db15e69305dabULL);
+                    Colour sum{};
+                    for (int j = 0; j < count; ++j) {
+                        const int k = static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
+                        const Vec2 u{shifted(j, count, ou), shifted(k, count, ov)};
+                        sum = sum + evaluate(u, mix64(p.key ^ (KEY_LATTICE * (j + 1))), false, Real(1) / count);
+                    }
+                    return L + sum;
+                }
+                return L + angular::integrate(options_.g, mix64(p.key ^ KEY_LATTICE), evaluate);
             }
             // A camera event: the lattice of g x g draws of the field-law line, shifted
             // by a keyed offset, each carried on as a line that may read.
@@ -2562,7 +2664,8 @@ namespace bolt {
     }
 
     Colour Reader::sample(const CarryCamera& camera, int i, int j, int s, ReadStats* stats, LookupTally* tally) const {
-        if (options_.observation) throw std::invalid_argument("direct read needs sample_meeting");
+        if (options_.observation)
+            throw std::invalid_argument("direct read needs sample_meeting");
         Run r;
         r.stats = stats;
         r.tally = tally;

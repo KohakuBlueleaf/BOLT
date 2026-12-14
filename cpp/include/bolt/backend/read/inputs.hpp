@@ -18,6 +18,8 @@ namespace bolt {
         const PencilMap* map = nullptr;
     };
 
+    struct AngularField;
+    struct AngularProjection;
     struct ReadInputs {
         // The assembly of the cells the carrier holds, in the same order (the global
         // numbering, the entries of each cell), after prepare_operators has bound every
@@ -47,6 +49,8 @@ namespace bolt {
         // shadow or has a change across the patch; only the last is looked up for a point of it.
         // 0: every pencil is looked up for every point.
         int patch_split = 16;
+        const AngularField* angular = nullptr;
+        const AngularProjection* projection = nullptr;
     };
 
 }  // namespace bolt

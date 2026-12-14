@@ -21,6 +21,7 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
 #include "bolt/backend/frame/frame.hpp"
+#include "bolt/backend/read/angular.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 #include "bolt/backend/pencil/lookup.hpp"
 #include "bolt/backend/pencil/visibility_map.hpp"
@@ -76,7 +77,8 @@ namespace bolt::setup {
     };
 
     // Builds the frame of the keys (docs/implementation.md 7): the one frame every read of a run is made on.
-    inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk, bool retain_paths = false) {
+    inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk,
+                                 bool retain_paths = false) {
         const std::map<std::string, std::string>& keys = rk.keys;
         const auto key = [&](const char* k) { return rk.key(k); };
         const auto real = [&](const char* k) { return rk.real(k); };
@@ -215,6 +217,12 @@ namespace bolt::setup {
             fc.emitter.pilot = rays;
             say_begin("the frame: assembly, builder, the stages, the loop");
             std::vector<Stage> stages = standard_stages(lamp);
+            if (word("gather") == "angular") {
+                append_angular_stages(stages);
+                if (rk.key("push") == 2 && rk.key("leaves") > 0) {
+                    append_projection_stages(stages, static_cast<int>(rk.key("leaves")));
+                }
+            }
             frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
             if (frame->emitter_report.pieces > 0) {
                 std::printf("emitter points: %ld pieces, %ld refined by their pilot, points %ld -> %ld, pilot lattice "
@@ -273,6 +281,13 @@ namespace bolt::setup {
         inputs.edge = rk.key("edge") != 0;
         inputs.patch_split = static_cast<int>(rk.key("patch"));
         inputs.solution = solved ? &rf.frame->solution() : &rf.empty_solution;
+        if (solved && rf.frame->products.has("angular_field")) {
+            inputs.angular = &rf.frame->products.get<AngularField>("angular_field");
+            if (rf.frame->products.has("projection")) {
+                inputs.projection =
+                    rf.frame->products.get<std::shared_ptr<const AngularProjection>>("projection").get();
+            }
+        }
         if (solved) {
             // (The read no longer looks at the sources' carriers: every source with `toward` is taken at a pushed
             // event whatever form its light enters the solve by, so ReadInputs::source_in_field is not filled.)
@@ -300,8 +315,8 @@ namespace bolt::setup {
         const auto tried = stats.observation_candidates;
         const auto used = stats.observation_used;
         const auto fallback = stats.observation_fallback;
-        std::printf("DIRECT_%s calls=%ld ineligible=%ld rejected=%ld used=%ld fallback=%ld\n",
-                    group, count, count - tried, tried - used, used, fallback);
+        std::printf("DIRECT_%s calls=%ld ineligible=%ld rejected=%ld used=%ld fallback=%ld\n", group, count,
+                    count - tried, tried - used, used, fallback);
         return used <= tried && tried <= count && used + fallback == count;
     }
 
@@ -314,9 +329,10 @@ namespace bolt::setup {
         options.g = static_cast<int>(rk.key("g"));
         options.g_direct = static_cast<int>(rk.key("gd"));
         options.push = static_cast<int>(rk.key("push"));
-        options.gather = rk.word("gather") == "raster" ? GatherMode::RASTER
-                         : rk.word("gather") == "rank" ? GatherMode::RANK
-                                                       : GatherMode::LINES;
+        options.gather = rk.word("gather") == "angular"  ? GatherMode::ANGULAR
+                         : rk.word("gather") == "raster" ? GatherMode::RASTER
+                         : rk.word("gather") == "rank"   ? GatherMode::RANK
+                                                         : GatherMode::LINES;
         options.gather_k = static_cast<int>(rk.key("gk"));
         const std::string gform = rk.word("gform");
         options.gather_form = gform == "share"    ? GatherForm::SHARE
@@ -336,9 +352,11 @@ namespace bolt::setup {
         options.reconstruct = recon_value != 0;
         options.edge = recon_value == 2 ? Reconstruction::EdgeMode::HELD : Reconstruction::EdgeMode::EXTRAPOLATED;
         if (rk.word("reader") == "direct") {
-            if (!rf.solved) throw std::invalid_argument("direct needs a retained solution");
+            if (!rf.solved)
+                throw std::invalid_argument("direct needs a retained solution");
             options.observation = make_observation(*rf.frame);
-            if (!options.observation) throw std::runtime_error("direct observation unavailable");
+            if (!options.observation)
+                throw std::runtime_error("direct observation unavailable");
         }
         options.skip_ray_only = false;
         return options;

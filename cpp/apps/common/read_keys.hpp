@@ -68,7 +68,8 @@ namespace bolt::setup {
              "the read's expansion count: the pixel's weight goes through K integrating events before a solved value "
              "is read (read=lookup; 0 the row of the camera's own event)"},
             {"gather", 'w', "raster",
-             "raster | lines | rank: field part of a camera event (raster: fixed frame directions; lines: shifted g x "
+             "raster | lines | rank | angular: field part of a camera event (raster: fixed frame directions; lines: "
+             "shifted g x "
              "g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines)"},
             {"gform", 'w', gather_form_name(reader.gather_form),
              "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node "
@@ -91,6 +92,7 @@ namespace bolt::setup {
             {"gk", 'i', text_of(reader.gather_k),
              "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
+            {"leaves", 'i', "0", "angular only: projected support leaf budget, 0 for chart quadrature"},
             {"nodes", 'i', "0",
              "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a "
              "visible patch interpolated to the pixels"},
@@ -140,7 +142,7 @@ namespace bolt::setup {
              "beside each lobe's budget (0: none; 512: about a second an arrival)"},
             {"order", 'i', text_of(direct ? direct_order : rank_order),
              "correction order (reader defaults: rank=" + text_of(rank_order) + ", direct=" + text_of(direct_order) +
-             "); specify one shared order for mixed readers in read_bench"},
+                 "); specify one shared order for mixed readers in read_bench"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
             {"handon", 'w', "none",
              "none | bound | point: what the exits' hand-on weight is multiplied by, in the builder and the solve "
@@ -292,12 +294,12 @@ namespace bolt::setup {
             const bool raster_keys = k.given("gk") || k.given("gr") || k.given("gm") || k.given("gform") ||
                                      k.given("gdetect") || k.given("nodes");
             const bool rank = k.given("gather") ? k.word("gather") == "rank" : !raster_keys;
-            if (rank) {
+            if (rank || k.word("gather") == "angular") {
                 for (auto& item : k.table) {
                     if (item.name == "gather") {
-                        item.value = "rank";
+                        item.value = rank ? "rank" : "angular";
                     } else if (item.name == "g") {
-                        item.value = "8";
+                        item.value = rank ? "8" : "4";
                     } else if (item.name == "reps") {
                         item.value = "1";
                     }
@@ -318,10 +320,11 @@ namespace bolt::setup {
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
         static const char* const names[] = {
-            "out",     "tag",    "ref",         "cam",     "kind",    "skyd",   "lp",      "ld",     "lu",     "ep",
-            "sources", "handon", "deposit",     "breport", "bsweeps", "bfine",  "certify", "order",  "tent",   "n",
-            "K",       "hm",     "lamp",        "lampd",   "rounds",  "events", "steps",   "stream", "eshare", "edepth",
-            "ejoin",   "emax",   "arrangement", "share",   "batch",   "diag",   "cost",    "compare", "solve"};
+            "out",         "tag",    "ref",     "cam",    "kind",    "skyd",    "lp",      "ld",
+            "lu",          "ep",     "sources", "handon", "deposit", "breport", "bsweeps", "bfine",
+            "certify",     "order",  "tent",    "n",      "K",       "hm",      "lamp",    "lampd",
+            "rounds",      "events", "steps",   "stream", "eshare",  "edepth",  "ejoin",   "emax",
+            "arrangement", "share",  "batch",   "diag",   "cost",    "compare", "solve"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
     }
 
@@ -358,8 +361,8 @@ namespace bolt::setup {
             std::fprintf(err, "reader is rank or direct\n");
             return false;
         }
-        if (rk.word("reader") == "direct" && (read != "lookup" || gather != "rank" || rk.key("push") != 1 ||
-                                               rk.word("sources") == "rays")) {
+        if (rk.word("reader") == "direct" &&
+            (read != "lookup" || gather != "rank" || rk.key("push") != 1 || rk.word("sources") == "rays")) {
             std::fprintf(err, "reader=direct needs read=lookup gather=rank push=1 and field sources\n");
             return false;
         }
@@ -376,12 +379,20 @@ namespace bolt::setup {
             std::fprintf(err, "read=lines e=0 bypasses the solver\n");
             return false;
         }
-        if (gather != "raster" && gather != "lines" && gather != "rank") {
-            std::fprintf(err, "gather is raster, lines or rank\n");
+        if (gather != "raster" && gather != "lines" && gather != "rank" && gather != "angular") {
+            std::fprintf(err, "gather is raster, lines, rank or angular\n");
+            return false;
+        }
+        if (gather == "angular" && (read != "lookup" || rk.key("push") < 1)) {
+            std::fprintf(err, "angular needs expanded lookup\n");
             return false;
         }
         if (gather == "rank" && rk.key("push") == 0) {
             std::fprintf(err, "gather=rank requires push >= 1\n");
+            return false;
+        }
+        if (rk.key("leaves") < 0 || (rk.key("leaves") > 0 && (gather != "angular" || rk.key("push") != 2))) {
+            std::fprintf(err, "positive leaves requires angular push=2\n");
             return false;
         }
         if (rk.key("nodes") < 0 || rk.key("nodes") == 1) {
@@ -415,44 +426,19 @@ namespace bolt::setup {
             const char* name;
             long least, most;
         };
-        static const Range ranges[] = {{"gk", 1, 1000000},
-                                       {"gr", 0, 1000000},
-                                       {"push", 0, 1000},
-                                       {"nodes", 0, 1000000},
-                                       {"patch", 0, 1000000},
-                                       {"edge", 0, 1},
-                                       {"recon", 0, 2},
-                                       {"lat", 1, 1000},
-                                       {"reps", 1, 1000000},
-                                       {"arrangement", 0, 1},
-                                       {"compare", 0, 1},
-                                       {"g", 1, 1000},
-                                       {"gd", 1, 1000},
-                                       {"samples", 1, 1000000000},
-                                       {"skyd", 0, 1000000},
-                                       {"lp", 1, 1000},
-                                       {"ld", 1, 1000},
-                                       {"lu", 1, 1000},
-                                       {"ep", 0, 1000},
-                                       {"breport", 0, 1},
-                                       {"bsweeps", 0, 1000000},
-                                       {"bfine", 0, 100000},
-                                       {"certify", 0, 1},
-                                       {"order", 0, 100},
-                                       {"tent", 0, 1},
-                                       {"n", 1, 1000},
-                                       {"K", 1, 1000},
-                                       {"hm", 1, 1000},
-                                       {"lamp", 0, 1000000000000},
-                                       {"lampd", 1, 1000000},
-                                       {"rounds", 1, 1000000},
-                                       {"events", 0, 1000000},
-                                       {"steps", 0, 100000000},
-                                       {"edepth", 0, 1000},
-                                       {"ejoin", 0, 10000},
-                                       {"emax", 1, 1000},
-                                       {"diag", 0, 1},
-                                       {"cost", 0, 1}};
+        static const Range ranges[] = {{"gk", 1, 1000000},      {"gr", 0, 1000000},     {"push", 0, 1000},
+                                       {"nodes", 0, 1000000},   {"leaves", 0, 1000000}, {"patch", 0, 1000000},
+                                       {"edge", 0, 1},          {"recon", 0, 2},        {"lat", 1, 1000},
+                                       {"reps", 1, 1000000},    {"arrangement", 0, 1},  {"compare", 0, 1},
+                                       {"g", 1, 1000},          {"gd", 1, 1000},        {"samples", 1, 1000000000},
+                                       {"skyd", 0, 1000000},    {"lp", 1, 1000},        {"ld", 1, 1000},
+                                       {"lu", 1, 1000},         {"ep", 0, 1000},        {"breport", 0, 1},
+                                       {"bsweeps", 0, 1000000}, {"bfine", 0, 100000},   {"certify", 0, 1},
+                                       {"order", 0, 100},       {"tent", 0, 1},         {"n", 1, 1000},
+                                       {"K", 1, 1000},          {"hm", 1, 1000},        {"lamp", 0, 1000000000000},
+                                       {"lampd", 1, 1000000},   {"rounds", 1, 1000000}, {"events", 0, 1000000},
+                                       {"steps", 0, 100000000}, {"edepth", 0, 1000},    {"ejoin", 0, 10000},
+                                       {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {

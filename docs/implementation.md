@@ -2743,6 +2743,34 @@ its density, taken by lines); the segments of the wide part are zero by construc
 **The reference realisation** (`gather=lines`): at the camera's integrating event a `g x g` lattice of the event's own field-law
 draws, each followed by the carrier to its next event, where the row is read (look-up).
 
+**Angular gather** (experimental, `read=lookup gather=angular push=2 g=2 leaves=1024`). The same camera
+functional (PUSH, formulation 9.3.1); the expansion count and its quadrature are separate choices. Before the loop
+record the public product names. After the loop bind their fields from the retained solution, never a trial solve.
+A camera event keeps the ordinary emission, connection and discrete slots. Only the continuous term below changes.
+
+* General path. Integrate the field law on the cell's own sample square with its weights, not uniform solid angle.
+  At two pushes use `(2g)^2` equal-weight shifted rank points. The next wide draws use a digitally shifted 2-D net
+  per next cell, in order of arrival, independent of the first shift. Slots keep their own keys. At other positive
+  expansion counts probe two halves of each of `g^2` tiles, split the half of the tiles with greatest squared RGB
+  contrast into three strips each, and draw independently on every final domain with its area weight. Probes count
+  as work, not light. A table ends the line by its boundary values. The usual line, source and segment rules apply.
+* Optional finite-domain quadrature, two pushes only. `leaves=0` disables it. DIFFUSE_SUPPORT certifies an opaque
+  Lambert reflection law with the geometric normal and a constant albedo per lent triangle, including reflection
+  on emitting surfaces. It does **not** certify constant lighting. Only use complete supports with unchanged passes
+  and complete analytic surface emission, no participating medium. The formula kind certifies untextured uniform
+  surfaces with `certify=1`. A point certificate alone cannot certify the intervening area.
+  Before the loop split at contacts and refine the largest areas up to half the requested leaf count. After the
+  loop sample a public RADIANCE reflection row on each support. For each new point integrate these reflected values
+  and the separately declared emitters with their visible projected solid angles divided by pi, times the local
+  albedo. Split where two children of areas A,B and values u,v remove the most integrated squared variation,
+  `AB/(A+B) |u-v|^2`. At a certified camera point integrate the resulting piecewise constant reflection, again
+  with projected solid angle. A shared candidate list only excludes geometrically impossible pairs; individual
+  visibility and light are evaluated at the pixel. Eligibility failure takes the entire general integral, not a
+  second point-sampled complement. These are different finite approximations, not identical finite pictures.
+  Compare with `gather=rank push=2 g=4` at the same first draw count as angular `g=2` without projection; the
+  shipping rank setting has one push. Count the post-loop projection and the printed pixel geometric units as well
+  as the lines. The raw combined count alone is not a work comparison.
+
 **Shifted rank-one gather** (`read=lookup push=1 gather=rank g=8 lat=1 reps=1`). Like `lines`, but use `N=g^2` points
 in the cell's own sample square. Point `j` is `((j+1/2)/N, ((j*a mod N)+1/2)/N)` plus a common keyed shift, modulo one.
 The stride `a` is 3 for `g=2,4`, 27 for `g=8,16` and `g+1` otherwise. Each projection visits every stratum before the

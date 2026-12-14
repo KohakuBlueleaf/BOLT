@@ -16,6 +16,9 @@ namespace bolt {
         long camera_events = 0, reader_events = 0;
         // Lines of the lattices drawn at camera events.
         long lattice_lines = 0;
+        long long angular_events = 0, angular_pilots = 0, angular_domains = 0, angular_lines = 0;
+        long long angular_masses = 0, angular_splits = 0, angular_pairs = 0, angular_prepares = 0;
+        long long angular_products = 0, angular_projected = 0, angular_edges = 0, angular_cuts = 0;
         // Dispatch counts, not candidate draws, cell visits or fragment lookups.
         long long primary_walks = 0, outgoing_walks = 0, bare_walks = 0;
         long long bin_visibility = 0, medium_probes = 0, area_draws = 0;
@@ -135,6 +138,18 @@ namespace bolt {
             camera_events += o.camera_events;
             reader_events += o.reader_events;
             lattice_lines += o.lattice_lines;
+            angular_events += o.angular_events;
+            angular_pilots += o.angular_pilots;
+            angular_domains += o.angular_domains;
+            angular_lines += o.angular_lines;
+            angular_products += o.angular_products;
+            angular_projected += o.angular_projected;
+            angular_edges += o.angular_edges;
+            angular_masses += o.angular_masses;
+            angular_splits += o.angular_splits;
+            angular_pairs += o.angular_pairs;
+            angular_prepares += o.angular_prepares;
+            angular_cuts += o.angular_cuts;
             reads += o.reads;
             refused += o.refused;
             unreadable += o.unreadable;
