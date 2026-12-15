@@ -181,6 +181,7 @@ namespace bolt::sector {
         vector<Source> src;
         vector<V> vertices, light;
         Real eps = 0;
+        bool axial = false;
         int locate(V x, V n) const {
             for (int j = 0; j < int(faces.size()); j++) {
                 if (length(cross(n, faces[j].n)) <= numerics().face_across_normal && abs(faces[j].at(x)) <= eps) {
@@ -190,7 +191,17 @@ namespace bolt::sector {
             return -1;
         }
         int face(V x, V n, bool add = false) {
-            int f = locate(x, n);
+            int f = -1;
+            if (axial) {
+                for (int j = 0; j < int(faces.size()); ++j) {
+                    if (faces[j].at(x) == 0 && equal(cross(faces[j].n, n), {})) {
+                        f = j;
+                        break;
+                    }
+                }
+            } else {
+                f = locate(x, n);
+            }
             if (f >= 0 || !add) {
                 return f;
             }
@@ -200,6 +211,9 @@ namespace bolt::sector {
         static bool equal(V a, V b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
         void triangle(V a, V b, V c, bool both) {
             V n = normalize(cross(b - a, c - a));
+            if (axial && (n.x != 0) + (n.y != 0) + (n.z != 0) != 1) {
+                throw runtime_error("non-axial support");
+            }
             int f = face(a, n, true);
             if (faces[f].at(a) != 0 || faces[f].at(b) != 0 || faces[f].at(c) != 0) {
                 throw runtime_error("ambiguous plane");
@@ -330,9 +344,15 @@ namespace bolt::sector {
             stats.peak = max(stats.peak, s.bytes());
         }
         V evaluate(Query q, Scratch& s, Work& stats, Real& white) const {
+            return evaluate_plan(q, s, stats, white, s.cones, {});
+        }
+        V evaluate_plan(Query q, const Scratch& s, Work& stats, Real& white, vector<Cone>& cones,
+                        span<const Cone> mask) const {
+            cones.resize(walls.size());
+            cones.insert(cones.end(), mask.begin(), mask.end());
             for (int j = 0; j < int(walls.size()); j++) {
                 auto& w = walls[j];
-                auto& c = s.cones[j];
+                auto& c = cones[j];
                 V a = w.v[0], n = cross(w.v[1] - a, w.v[2] - a);
                 Real d = dot(q.x - a, n);
                 Real sign = d > 0 ? 1.f : -1.f;
@@ -351,9 +371,17 @@ namespace bolt::sector {
                     continue;
                 }
                 span<const V> p(s.verts.data() + a.start, a.count);
-                Real g = a.last == a.first ? mass(p, q, stats)
-                                           : integrate(p, q, s.cones.data(),
-                                                       {s.ids.data() + a.first, size_t(a.last - a.first)}, stats);
+                auto ids = span<const int>(s.ids).subspan(a.first, a.last - a.first);
+                if (!mask.empty()) {
+                    thread_local vector<int> clipped;
+                    clipped.assign(ids.begin(), ids.end());
+                    for (int j = 0; j < int(mask.size()); ++j) {
+                        clipped.push_back(int(walls.size()) + j);
+                    }
+                    ids = clipped;
+                    stats.tests += mask.size();
+                }
+                Real g = ids.empty() ? mass(p, q, stats) : integrate(p, q, cones.data(), ids, stats);
                 stats.edges += p.size();
                 stats.tests += a.last - a.first;
                 stats.visible++;

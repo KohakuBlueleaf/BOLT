@@ -19,7 +19,7 @@ contract, and the blog. The renderer that implements BOLT on GPUs is a separate 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/teaser-dark.svg">
-  <img src="docs/images/teaser-light.svg" width="1280" alt="BOLT in one figure, a concept drawing with no measured number. Top, an object is an operator of light: a lamp sends light into a first object, whose operator is written y = M x + s (light in, light out, everything inside included), that sends light into a second object and so on to the camera; the scene is N operators joined on their faces, never a table of N squared pairs of objects, and empty space is an operator too. Middle left, the front end has one folder for each kind of cell (triangles, formula, analytic, emitter, medium, table, empty space), and every kind hands over the same unified cell: a region with its own face bins, the operator's field part, the operator's answer to a line, sources and declarations; it is the only boundary between the front end and the back end. Middle right, the back end sees only unified cells: before the loop, once (assembly of the faces, channels, build, lamp end, entry relation), the loop, in which only matrices act (u = A u + b: the cells' blocks, the hand-over and the empty space's table), after the loop, once (correction, differences, the cells' own products), and the read, a linear map of the solved light to pixels, for as many cameras as there are; a cell declares where its private method runs. Bottom left, field and rays are one light in two discretisations: a smooth curve on a face is held by one average a bin, and one narrow spike the bins cannot hold is a ray. Bottom middle, the share of an operator's output that is field and the share that is rays: almost all field for a diffuse box, a mixture for rough metal, almost all rays for a mirror or glass, all rays when there are no bins, which is path tracing; the split is drawn schematically and no threshold is set from outside. Bottom right, the read at a camera event is one derivation with two algorithms of equal standing: the rank gather, the program's default, and the finite angular domain, an optional experimental read. Below, BOLT is a matrix-heavy equivalent of path tracing whose work is regular, known before it runs and aimed at hardware without a rasterisation or ray-tracing core; with every operator traced by rays it is path tracing.">
+  <img src="docs/images/teaser-light.svg" width="1280" alt="BOLT in one figure, a concept drawing with no measured number. Top, an object is an operator of light: a lamp sends light into a first object, whose operator is written y = M x + s (light in, light out, everything inside included), that sends light into a second object and so on to the camera; the scene is N operators joined on their faces, never a table of N squared pairs of objects, and empty space is an operator too. Middle left, the front end has one folder for each kind of cell (triangles, formula, analytic, emitter, medium, table, empty space), and every kind hands over the same unified cell: a region with its own face bins, the operator's field part, the operator's answer to a line, sources and declarations; it is the only boundary between the front end and the back end. Middle right, the back end sees only unified cells: before the loop, once (assembly of the faces, channels, build, lamp end, entry relation), the loop, in which only matrices act (u = A u + b: the cells' blocks, the hand-over and the empty space's table), after the loop, once (correction, differences, the cells' own products), and the read, a linear map of the solved light to pixels, for as many cameras as there are; a cell declares where its private method runs. Bottom left, field and rays are one light in two discretisations: a smooth curve on a face is held by one average a bin, and one narrow spike the bins cannot hold is a ray. Bottom middle, the share of an operator's output that is field and the share that is rays: almost all field for a diffuse box, a mixture for rough metal, almost all rays for a mirror or glass, all rays when there are no bins, which is path tracing; the split is drawn schematically and no threshold is set from outside. Bottom right, the read at a camera event is one derivation with two algorithms of equal standing: the rank gather, the original release's default, and the finite angular domain, an optional experimental read. Below, BOLT is a matrix-heavy equivalent of path tracing whose work is regular, known before it runs and aimed at hardware without a rasterisation or ray-tracing core; with every operator traced by rays it is path tracing.">
 </picture>
 
 ## The first version, in pictures and numbers
@@ -68,7 +68,7 @@ the picture's run traced, over its pixels, beside what path tracing traces for o
 | reading_room | 1.012 | 3.2 % | 476.4 | 7.4 |
 <!-- END results -->
 
-Conditions: the program of this release, single precision, `read_scene` at its defaults (the read is the rank
+Conditions for these existing renders: single precision, `read_scene gather=rank` (the read is the rank
 gather of 8 x 8 directions at each camera event, one camera line a pixel), every frame built from nothing; the
 dining room is a glTF scene with two cameras. The references are the cell-free path tracer's pictures. Details,
 and how to make the table again, are in [`docs/results.md`](docs/results.md). The first version is a
@@ -188,13 +188,18 @@ go on and a row of weights on the solved field. The read uses the same operator 
 camera's own point instead of averaged into bins. Rays are its mandatory realisation; reading the field is
 optional, and a per-cell choice.
 
-The read has one derivation and two algorithms of equal standing that branch at its end. The **rank gather**
+The default **Split Gather** (`gather=split`, one push) combines projected field integration on certified
+supports with conditional direction samples on the remaining domain. Unsupported events use the cell's
+own sampling law. This approximation can retain spatial errors even as sampling noise decreases.
+The optional **shared read** (`gather=shared`, one push) evaluates indirect light on sparse surface sites,
+including sites reached after reflection and transmission. It keeps direct visibility at the actual hit and
+falls back to the solved row where no compatible sites are found. Spatial sharing can blur small features.
+The **rank gather** (`gather=rank`)
 chooses the integration points first: at a camera event it takes a lattice of directions of rank one (a few
 directions, each pixel's lattice shifted so that no direction is shared by two pixels and no outline is left in the
-picture) and asks each one's response. This is the program's default. The **finite angular domain** divides the same
+picture) and asks each one's response. The **finite angular domain** divides the same
 integral by visible support first and computes each piece's share; it is an optional read of the program
-(`gather=angular push=2 g=4 leaves=1024`), experimental, and its effect on special geometry rests on the scenes rendered so far. The two stand equally in the derivation, and their maturity is stated apart: the rank gather is the default,
-the angular domain is optional. The read is the youngest part of the implementation; its research continues apart
+(`gather=angular push=2 g=4 leaves=1024`), experimental, and its effect on special geometry rests on the scenes rendered so far. The read is the youngest part of the implementation; its research continues apart
 from the first version. [`docs/formulation.md`](docs/formulation.md) sections 5 and 9, [`docs/implementation.md`](docs/implementation.md) section 7.
 
 ### What a frame costs, and why BOLT exists

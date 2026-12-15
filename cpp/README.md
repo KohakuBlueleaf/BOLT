@@ -306,7 +306,10 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `reader` | `rank` | rank \| direct: ordinary read or diffuse primary prediction |
 | `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
 | `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
-| `gather` | `rank` (`raster` with `read=lines`) | raster \| lines \| rank \| angular: field part of a camera event (raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
+| `gather` | `split` (one-push lookup) | split \| shared \| raster \| lines \| rank \| angular: split projected and sampled domains, share the indirect observation over surface sites, use a direction raster, or integrate at every event. Explicit `reader=rank` without `gather` selects rank; raster controls imply raster. |
+| `spacing` | `8` | shared: tile side in camera lattice samples; `1` evaluates every eligible point, including continuations, without interpolation |
+| `lobes` | `1` (shared: `4`) | split and shared: strata of a first narrow lattice; `0` keeps all its nodes. Discrete mirror and transmission branches are separate. |
+| `exchange` | `0` | shared: `1` exchanges a fraction of distant indirect light over compatible sites (experimental; bypassed at `spacing=1`). Keeps one RGB and distance per direction until reconstruction. No additional rays, but extra memory and spatial bias are possible. |
 | `gform` | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
 | `gdetect` | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
 | `gm` | `2` | the form lines: gm x gm regular lines inside a cut node |
@@ -314,7 +317,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `dm` | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
 | `gk` | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
 | `gr` | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
-| `leaves` | `0` | angular only: projected support leaf budget, 0 for chart quadrature |
+| `leaves` | split: `1024`, otherwise `0` | projected support budget for split or angular push=2; 0 disables projection. The reference setting builds the frame in read_bench; use the same split budget in comparisons. |
 | `nodes` | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
 | `patch` | `16` | the split of a visible patch's per-patch list (0: none) |
 | `edge` | `1` | 0 \| 1: the reader's edge handling of the patches |
@@ -325,7 +328,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `arrangement` | `0` | 1: SCENE is a hand-written arrangement (room_product, room_field_only, ...) |
 | `compare` | `0` | 1: also the camera's map by lines and the identity against it (read=lookup) |
 | `e` | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
-| `g` | `8` (`4` with `read=lines`) | the lines read's lattice at an event |
+| `g` | split: `2`, rank/shared: `8`, otherwise `4` | the lines read's lattice at an event |
 | `gd` | `4` | the lattice of points a source |
 | `samples` | `16` | samples a pixel (read=lines) |
 | `kind` | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |

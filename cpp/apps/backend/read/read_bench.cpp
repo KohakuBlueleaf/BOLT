@@ -355,6 +355,11 @@ static int program_main(int argc, char** argv) {
     // determine the common frame. A mixed list must state its order explicitly.
     bool retain = ref_keys.word("reader") == "direct";
     for (const auto& sk : setting_keys_list) {
+        if (sk.word("gather") == "split" && sk.key("leaves") > 0 &&
+            (ref_keys.word("gather") != "split" || ref_keys.key("leaves") != sk.key("leaves"))) {
+            std::fprintf(stderr, "split projection requires a split reference with the same leaves budget\n");
+            return 2;
+        }
         retain = retain || sk.word("reader") == "direct";
         if (!base.given("order") && sk.word("reader") != ref_keys.word("reader")) {
             std::fprintf(stderr, "mixed readers require an explicit shared order (defaults: rank=%ld, direct=%ld)\n",

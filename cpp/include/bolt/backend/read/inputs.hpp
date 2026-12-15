@@ -20,6 +20,7 @@ namespace bolt {
 
     struct AngularField;
     struct AngularProjection;
+    struct SplitProjection;
     struct ReadInputs {
         // The assembly of the cells the carrier holds, in the same order (the global
         // numbering, the entries of each cell), after prepare_operators has bound every
@@ -51,6 +52,7 @@ namespace bolt {
         int patch_split = 16;
         const AngularField* angular = nullptr;
         const AngularProjection* projection = nullptr;
+        const SplitProjection* split = nullptr;
     };
 
 }  // namespace bolt

@@ -15,6 +15,47 @@
 namespace bolt {
 
     namespace {
+        // Overflow means the list is incomplete, not that a fully covering opaque
+        // plane ceased to block the segment. Only make a one-sided shadow proof.
+        bool opaque_crossing(const PencilMap& map, const LookupResult& hit, Vec3 x, Vec3 target, Vec3 centre,
+                             Real radius) {
+            if (!hit.covered || map.cells.empty() || map.pencil.views[hit.view].kind != PencilKind::PARALLEL) {
+                return false;
+            }
+            const auto& cell = map.cells[hit.view].at(hit.i, hit.j);
+            if (!cell.overflow) {
+                return false;
+            }
+            // Nearest-index lookup can clamp at a shifted border. Check both projected
+            // endpoints belong to the cell for which coverage was certified.
+            const auto& view = map.pencil.views[hit.view];
+            const auto inside = [&](Vec3 pos) {
+                const Vec3 rel = pos - view.origin;
+                const Real a = dot(rel, view.ax) / dot(view.ax, view.ax);
+                const Real b = dot(rel, view.ay) / dot(view.ay, view.ay);
+                return std::abs(a - view.coord_a(static_cast<Real>(hit.i))) < view.half_a() &&
+                       std::abs(b - view.coord_b(static_cast<Real>(hit.j))) < view.half_b();
+            };
+            if (!(radius > 0) || !inside(x) || !inside(target))
+                return false;
+            // Bound the rounding of the coplanar merge by the enclosing scene sphere.
+            const Real bound = radius + std::max(length(centre), length(centre - view.origin));
+            const Real scale = length(x) + length(target) + std::max(length(x), length(target)) + bound;
+            for (int i = 0; i < cell.count; ++i) {
+                const auto& plane = cell.plane[i];
+                if (!plane.covered || plane.varies || plane.cover != 1) {
+                    continue;
+                }
+                const Real margin = numerics().pencil_distance_round * (scale + std::abs(plane.offset));
+                const Real a = dot(plane.normal, x) - plane.offset;
+                const Real b = dot(plane.normal, target) - plane.offset;
+                if ((a > margin && b < -margin) || (a < -margin && b > margin)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         constexpr std::size_t RUN = 16;
         using SupportBox = std::array<Vec3, 2>;
 
@@ -474,9 +515,8 @@ namespace bolt {
                     return h > 0 ? p : -1 * p;
                 };
                 const SkyCone cone{plane(cross(a, b)), plane(cross(b, c)), plane(cross(c, a)), horizon};
-                if (std::none_of(cone.begin(), cone.end(), [](Vec3 p) {
-                        return p.z + Real(0.5) * (std::abs(p.x) + std::abs(p.y)) <= 0;
-                    })) {
+                if (std::none_of(cone.begin(), cone.end(),
+                                 [](Vec3 p) { return p.z + Real(0.5) * (std::abs(p.x) + std::abs(p.y)) <= 0; })) {
                     cones.push_back(cone);
                 }
             }
@@ -629,8 +669,8 @@ namespace bolt {
             const Real half = (Real(0.5) * best_blocker * width) / cell_size;
             // Outside the recorded footprint the map has no visibility samples.
             // Return the original point answer rather than renormalize a partial box.
-            if (!(best < half && fi - half >= -0.5 && fj - half >= -0.5 &&
-                  fi + half <= w - 0.5 && fj + half <= h - 0.5)) {
+            if (!(best < half && fi - half >= -0.5 && fj - half >= -0.5 && fi + half <= w - 0.5 &&
+                  fj + half <= h - 0.5)) {
                 return -1.0;
             }
             const auto overlap = [half](Real delta) {
@@ -659,9 +699,8 @@ namespace bolt {
             std::size_t work = static_cast<std::size_t>(w) * h;
             // A classification probe uses the patch centre, not event.point.
             // Leave it fractional so that the actual event is evaluated.
-            if (classify_only || point_lit || map.at(vw, i, j).cell < 0 ||
-                !(share > 0 && share < 1) || event.kind != Answer::Kind::EVENT ||
-                !abilities.has(Ability::LENDS_TRIANGLES) ||
+            if (classify_only || point_lit || map.at(vw, i, j).cell < 0 || !(share > 0 && share < 1) ||
+                event.kind != Answer::Kind::EVENT || !abilities.has(Ability::LENDS_TRIANGLES) ||
                 !abilities.has(Ability::PASSES_UNCHANGED) || abilities.triangles.size() > work) {
                 return share;
             }
@@ -678,17 +717,15 @@ namespace bolt {
                 Real available = 0;
                 return open_strip(-0.5, 0.5, -0.5, 0.5, cones, work, available) ? std::min(share, available) : share;
             }
-            const auto edge = [half](Real offset) {
-                return std::clamp(offset, -half, half) / (2 * half);
-            };
+            const auto edge = [half](Real offset) { return std::clamp(offset, -half, half) / (2 * half); };
             Real open = 0;
             for (int y = y0; y < y1; ++y) {
                 int start = x0;
                 for (int x = x0; x <= x1; ++x) {
                     if (x == x1 || !lit_for(x, y)) {
-                        if (start < x && !open_strip(edge(start - fi - Real(0.5)), edge(x - fi - Real(0.5)),
-                                                     edge(y - fj - Real(0.5)), edge(y - fj + Real(0.5)),
-                                                     cones, work, open)) {
+                        if (start < x &&
+                            !open_strip(edge(start - fi - Real(0.5)), edge(x - fi - Real(0.5)),
+                                        edge(y - fj - Real(0.5)), edge(y - fj + Real(0.5)), cones, work, open)) {
                             return share;
                         }
                         start = x + 1;
@@ -821,32 +858,39 @@ namespace bolt {
         const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
         const auto& pencil = *maps_[static_cast<std::size_t>(s)][k];
         Colour transmittance{};
-        if (classify_only) {
-            // An uncertain centre classifies the entire patch as MIXED even
-            // if a line could resolve this one point. Do not fire that line.
-            const PencilTriangleId own{e, a.visibility.key};
-            const LookupResult hit = visible(pencil, carrier_, xw, &own);
-            ++counts->asked;
-            if (hit.sight == Sight::UNSURE) {
-                ++counts->unsure;
-                return {};
-            }
-            if (hit.sight == Sight::SEEN) {
-                ++counts->seen;
-                transmittance = {hit.factor, hit.factor, hit.factor};
-            } else {
-                ++counts->hidden;
-            }
+        const PencilTriangleId own{e, a.visibility.key};
+        const LookupResult hit = visible(pencil, carrier_, xw, &own);
+        ++counts->asked;
+        if (hit.sight == Sight::SEEN) {
+            ++counts->seen;
+            transmittance = {hit.factor, hit.factor, hit.factor};
+        } else if (hit.sight == Sight::HIDDEN) {
+            ++counts->hidden;
+        } else if (classify_only) {
+            // A centre test must not certify a whole patch.
+            ++counts->unsure;
+            return {};
         } else {
-            transmittance = visible_exact(pencil, carrier_, xw, e, key, counts, &a.visibility.key).transmittance;
+            const auto view = hit.covered ? hit.view : 0;
+            const auto& v = pencil.pencil.views[view];
+            const Vec3 target = pencil_target(v, xw);
+            if (opaque_crossing(pencil, hit, xw, target, carrier_.cell(s).placement.to_world(sp.centre), sp.radius)) {
+                ++counts->hidden;
+            } else {
+                ++counts->unsure;
+                ++counts->by_reason[static_cast<int>(hit.why)];
+                const int target_cell =
+                    v.kind == PencilKind::PERSPECTIVE ? pencil.origin_cell[view] : carrier_.inside(target);
+                transmittance = general_transmittance(carrier_, e, xw, target, target_cell, key);
+            }
         }
         const auto& field = edges_[static_cast<std::size_t>(s)];
         const auto& bins = bins_[static_cast<std::size_t>(s)];
         const bool ramped = direct_.form == DirectForm::RAMP || k >= bins.size() || bins[k].group < 0;
         if (edge_ramp_ && ramped && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
             transmittance.y == transmittance.z && (transmittance.x == 0.0 || transmittance.x == 1.0)) {
-            const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x,
-                                    e, a, classify_only);
+            const Real share =
+                ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x, e, a, classify_only);
             transmittance = {share, share, share};
         }
         return transmittance;
@@ -2064,8 +2108,7 @@ namespace bolt {
                     return {};
                 }
                 const Vec3 p = (1 - u) * v[a] + u * v[b], q = (1 - w) * v[a] + w * v[c];
-                if (!add(v[a], p, q, u * w) || !add(p, v[b], v[c], 1 - u) ||
-                    (w < 1 && !add(p, v[c], q, u * (1 - w)))) {
+                if (!add(v[a], p, q, u * w) || !add(p, v[b], v[c], 1 - u) || (w < 1 && !add(p, v[c], q, u * (1 - w)))) {
                     return {};
                 }
             } else if (!add(v[a], v[b], v[c], 1)) {
@@ -2370,8 +2413,8 @@ namespace bolt {
                     }
                     // This certificate and the default cosine pencil are both required:
                     // an arbitrary BSDF or angular emission law need not have this moment.
-                    if (clipped && excluded_.size() == 1 && !sp.law && E.abilities.has(Ability::DIFFUSE_SURFACE_POINT) &&
-                        E.abilities.diffuse_point) {
+                    if (clipped && excluded_.size() == 1 && !sp.law &&
+                        E.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && E.abilities.diffuse_point) {
                         const auto diffuse = E.abilities.diffuse_point(a.handle);
                         const Vec3 axis = S.placement.to_world_direction(sp.axis);
                         const auto& v = bin.vertex;
@@ -2401,7 +2444,8 @@ namespace bolt {
                                 ++tally.lines;
                                 const auto trans = general_transmittance(carrier_, e, xw, draw->point, target, key);
                                 const Colour flux = draw->clear * Colour{1, 1, 1} + draw->measure * trans;
-                                total = total + weight * ((2 / (PI * full)) * sp.strength * diffuse->reflectance * flux);
+                                total =
+                                    total + weight * ((2 / (PI * full)) * sp.strength * diffuse->reflectance * flux);
                                 continue;
                             }
                         }

@@ -2216,6 +2216,75 @@ lines differ, 0 fall back; faces tested a line 3.35, 3.42 and 3.48 against the l
 
 ## 7. The read
 
+### Split Gather (`gather=split`)
+
+The one-push lookup separates two representations of the **same incident term**. In the general
+case use the cell's own sample square and rank lattice. No private geometry is required. Stratify
+the first narrow lattice as in Shared, including the next discrete response in the selected path;
+keep distinct delta branches. Direct connections, emission and the receiver's segment remain local.
+This is a checkpoint of an approximate quadrature, not a new transport equation.
+
+Optional projection: use the angular plan and after-loop public reflection rows, with a distinct
+split product bound to this solution. Eligible opaque axial diffuse supports use a partition with
+centroid radiance. Bound other eligible unchanged-passage triangle sets by their world boxes
+(up to eight); an unsupported layout or row leaves the general path. For a certified diffuse
+receiver let M be the union of the boxes' angular footprints and dμ = cos θ dω/π. Compute
+ρ ∫_{outside M} L_h dμ by polygon clipping, including M among the clipping cones. Compute
+ρ ∫_M L dμ by tracing only in M. A box is **not** an opacity test. Project its facing sides onto
+the cosine disk, subtracting previous boxes in both mass and sampling. Draw n = max(1, nearest
+integer to μ(M) g²) conditional samples with weight ρ μ(M)/n. A bounded rejection batch either
+succeeds before any traversal or is discarded; the independent rank fallback uses indicator(M)
+with the original 1/g² weight. If projection fails, discard both parts and use the whole domain.
+
+Share clipping plans in world tiles (side 2/5 of the source extent per square root of leaf count).
+At eighth-tile spacing solve for the deterministic complement with unit reflectance on demand;
+assign boundary nodes to their floor tile. Multiply by the actual receiver reflectance once.
+Use point integration within three steps of another wall's bounds or a box, blending to bilinear
+weights with a cubic smoothstep by five steps. Missing weights go to point integration. Nothing
+random is interpolated. All plans and nodes expire with the projection; charge even first use.
+Increasing g or repetitions alone cannot remove source and interpolation errors. In particular
+this is not an exact shortcut for arbitrary cell laws. Use leaves=0 for the general path.
+
+### Shared observations (`gather=shared`)
+
+The optional shared camera lookup at one push reconstructs an indirect observation, not the pixel
+colour. Keep the local row as a fallback. At an eligible surface reached by a primary or a
+sharp continuation, evaluate the direct term locally and gather the indirect term from
+sparse sites. A site uses the rank quadrature of a single expansion with the same source
+ownership as the ordinary push. A terminal row already includes direct light: replace it
+by direct plus reconstructed indirect, never add that sum to the row. Do not interpolate
+emission, throughputs, discrete branches or the direct visibility. Use cell-authorized
+surface responses only. A non-eligible event keeps its own field and ray parts.
+
+Select sites on the camera lattice and by keyed thinning after sharp continuations. Within
+a repetition, reconstruct in world space with a compact, normalized distance and normal
+kernel over compatible sites of the same cell and side. No support means the original row.
+The finite reconstruction introduces spatial error; it is not an exact replacement for
+per-event quadrature. Refinement must reduce site spacing as well as refine quadrature.
+There is no change to the operator, the solve, or the products a cell publishes.
+
+For a parallel source, an unresolved overflowing visibility cell may still prove a shadow.
+A retained plane with constant opaque coverage over the whole cell blocks the segment if its
+endpoints are strictly on opposite sides beyond the map's roundoff allowance. Other planes
+may be missing, so this cannot establish visibility. Keep the ordinary ramp after the centre
+test and the exact transmission fallback for undecided segments. This changes only the read.
+
+**Conditional sharing (`exchange=1`, experimental; off by default).** Within one repetition,
+retain the contribution `c` of each root direction (all descendants included) and distance
+`d` to its first event. A missing event stays local. Let `h` be the seventh neighbour distance
+used by the reconstruction before masking. The far fraction is `a = clamp((d/h-2)/4,0,1)`
+(zero if h vanishes). Form a symmetric graph from the positive site-to-site kernel weights;
+scale each edge by 0.9 divided by the larger endpoint weighted degree. Multiple directed
+observations of an edge count separately. Let `b` be one averaging step on this graph of the
+mean RGB component per quadrature draw. Split off `F = sum a c max(0,1-1.5 b/mean(c))`
+for positive mean(c), with `M = sum a`. **Retain the remainder** of every contribution at
+its site. Apply eight simultaneous pair exchanges of F. For endpoints i and j each exchange
+adds `w min(Mi,Mj) (Fj/Mj - Fi/Mi)` to i and subtracts it from j; skip zero masses. Here
+`w` is the scaled weight times `exp(-40 ((bi-bj)/(bi+bj))²)` with zero contrast at zero sum.
+Thus the unweighted site sum is preserved before interpolation, not necessarily the pixel
+sum. This is a spatial approximation, not an unbiased estimator. No extra direction or
+visibility query is requested. Spacing one bypasses exchange.
+
 The read is (READ2) of the formulation (9.3), written as code: `y = s + R H y + F H u_F + F H u_R`.
 A camera line is constant in free flight, so it asks the first cell it meets, and the cell ANSWERS
 (5.1): its emission (`s`), the lines that go on (`R H y`: the same question to the next cell) and a ROW
@@ -2819,10 +2888,24 @@ shift. For the growing family `a=g+1`, no fixed nonzero integer frequency `(u,v)
 large `g`; each fixed nonconstant Fourier mode eventually integrates to zero. This concerns the sample square, not
 convergence of the solved field. Each draw still calls the event's own law and has share `1/N`. No neighbouring
 radiance or visibility is reused. This requires expansion (`push >= 1`); `gk`, `gform` and patch `nodes` are raster
-controls, not rank settings. The CLI defaults for expanded lookup reads are `gather=rank g=8 reps=1`.
+controls, not rank settings. The one-push CLI lookup defaults to `gather=split g=2 reps=1 leaves=1024 lobes=1`.
+Shared remains available with `gather=shared g=8 reps=1 spacing=8 lobes=4`.
+Use `gather=rank` for independent quadrature. Shared sites use the centre of each spacing-square tile
+(including clipped edge tiles). A secondary hit is sampled with probability `1/(2 spacing²)`;
+`spacing=1` instead evaluates each eligible hit at itself. The nearest 24 samples set the support,
+with radius 1.5 times the seventh distance (last if fewer), subject to same cell, side, normal
+cosine above 0.8, normal-offset test and compatible public kernel response along the geometric
+normal (per channel, the lesser at least 90% of the greater). Weights are the product of squared distance and
+normal tapers. These masks are not connectivity proofs: lighting can still bleed across thin gaps.
+After seven candidates, the current seventh distance can only decrease. Its scaled radius is
+therefore an upper bound on final support. Reject points and far subtrees strictly beyond
+that bound, retaining ties, without changing the contributing sites or summation order.
+A first lattice of narrow slots is divided into at most `lobes` strata (`0`: full lattice). Choose
+one slot uniformly within each stratum and multiply by its size. The selected path also estimates
+its next discrete response, without spawning the other slots again. This changes the variance.
 Explicit settings take precedence. With no `gather`, giving any of `gk`, `gr`, `gm`, `gform`, `gdetect` or `nodes`
 selects the legacy raster path. For old runs specify `gather=raster reps=4`; `push=0`, `read=lines` and explicit
-`gather=lines` keep their previous defaults. This changes no library defaults or solved-field equations.
+`gather=lines` keep their previous defaults. This changes no solved-field equations.
 
 Use `g=16` for a higher quality still with rare reflected lamp hits. With `reps>1` each shifted gather is repeated even
 if its first draws all have zero weight. Repetitions can resample direct lighting too; `g=8 reps=4` is therefore not

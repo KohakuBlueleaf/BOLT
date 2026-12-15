@@ -16,7 +16,15 @@ namespace bolt {
         virtual bool matches(const FieldSolution&) const = 0;
         virtual bool read(Vec3 point, Vec3 normal, Colour reflectance, Colour& result, ReadStats& stats) const = 0;
     };
-    void append_projection_stages(std::vector<Stage>& stages, int budget);
+    struct SplitDomain;
+    // Partial integral and its complementary direction domain always travel together.
+    struct SplitProjection {
+        virtual ~SplitProjection() = default;
+        const FieldSolution* owner = nullptr;
+        virtual bool read(Vec3 x, Vec3 normal, Colour rho, Colour& out, SplitDomain& domain,
+                          ReadStats& stats) const = 0;
+    };
+    void append_projection_stages(std::vector<Stage>& stages, int budget, bool split = false);
     struct AngularPlan {
         std::vector<std::vector<std::string>> names;
     };

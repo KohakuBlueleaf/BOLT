@@ -217,7 +217,10 @@ namespace bolt::setup {
             fc.emitter.pilot = rays;
             say_begin("the frame: assembly, builder, the stages, the loop");
             std::vector<Stage> stages = standard_stages(lamp);
-            if (word("gather") == "angular") {
+            if (word("gather") == "split" && rk.key("leaves") > 0) {
+                append_angular_stages(stages);
+                append_projection_stages(stages, static_cast<int>(rk.key("leaves")), true);
+            } else if (word("gather") == "angular") {
                 append_angular_stages(stages);
                 if (rk.key("push") == 2 && rk.key("leaves") > 0) {
                     append_projection_stages(stages, static_cast<int>(rk.key("leaves")));
@@ -283,6 +286,9 @@ namespace bolt::setup {
         inputs.solution = solved ? &rf.frame->solution() : &rf.empty_solution;
         if (solved && rf.frame->products.has("angular_field")) {
             inputs.angular = &rf.frame->products.get<AngularField>("angular_field");
+            if (rk.word("gather") == "split" && rk.key("leaves") > 0 && rf.frame->products.has("split_projection")) {
+                inputs.split = rf.frame->products.get<std::shared_ptr<const SplitProjection>>("split_projection").get();
+            }
             if (rf.frame->products.has("projection")) {
                 inputs.projection =
                     rf.frame->products.get<std::shared_ptr<const AngularProjection>>("projection").get();
@@ -329,10 +335,16 @@ namespace bolt::setup {
         options.g = static_cast<int>(rk.key("g"));
         options.g_direct = static_cast<int>(rk.key("gd"));
         options.push = static_cast<int>(rk.key("push"));
-        options.gather = rk.word("gather") == "angular"  ? GatherMode::ANGULAR
-                         : rk.word("gather") == "raster" ? GatherMode::RASTER
-                         : rk.word("gather") == "rank"   ? GatherMode::RANK
-                                                         : GatherMode::LINES;
+        const std::string gather = rk.word("gather");
+        options.gather = gather == "split"     ? GatherMode::SPLIT
+                         : gather == "shared"  ? GatherMode::SHARED
+                         : gather == "angular" ? GatherMode::ANGULAR
+                         : gather == "raster"  ? GatherMode::RASTER
+                         : gather == "rank"    ? GatherMode::RANK
+                                               : GatherMode::LINES;
+        options.spacing = static_cast<int>(rk.key("spacing"));
+        options.exchange = rk.key("exchange") != 0;
+        options.lobes = static_cast<int>(rk.key("lobes"));
         options.gather_k = static_cast<int>(rk.key("gk"));
         const std::string gform = rk.word("gform");
         options.gather_form = gform == "share"    ? GatherForm::SHARE

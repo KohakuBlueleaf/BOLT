@@ -1,7 +1,9 @@
 #include "bolt/backend/read/reader.hpp"
+#include "angular/split_domain.hpp"
 #include "bolt/core/query_counts.hpp"
 #include "bolt/backend/read/angular.hpp"
 #include "angular/domains.hpp"
+#include "site_batch.hpp"
 #include "angular/conditional.hpp"
 #include "bolt/geometry/triangle_coordinates.hpp"
 
@@ -152,6 +154,10 @@ namespace bolt {
 
     // The state of the sample in hand.
     struct Reader::Run {
+        SiteBatch* batch = nullptr;
+        int site_depth = -1;
+        Vec3 site_point{};
+        Real first_distance = 0;
         std::uint64_t stream = 0, sample = 0;
         ReadStats* stats = nullptr;
         ReadStats scratch;
@@ -272,7 +278,15 @@ namespace bolt {
              (inputs.projection && !inputs.projection->matches(*inputs.solution)))) {
             throw std::invalid_argument("angular read requires matching frame and positive push");
         }
-        if ((options.gather == GatherMode::RANK || options.gather == GatherMode::ANGULAR) &&
+        if (options.gather == GatherMode::SPLIT &&
+            (options.push != 1 || options.lobes < 0 || (inputs.split && inputs.split->owner != inputs.solution))) {
+            throw std::invalid_argument("split requires one push, nonnegative lobes and a matching field");
+        }
+        if (options.gather == GatherMode::SHARED && (options.spacing < 1 || options.lobes < 0)) {
+            throw std::invalid_argument("shared read needs positive spacing and nonnegative lobes");
+        }
+        if ((options.gather == GatherMode::RANK || options.gather == GatherMode::ANGULAR ||
+             options.gather == GatherMode::SHARED) &&
             options.g > std::numeric_limits<int>::max() / options.g) {
             throw std::invalid_argument("read: the rank lattice needs g squared to fit in int");
         }
@@ -848,7 +862,10 @@ namespace bolt {
             // Integrate just its next discrete term as sum_i w_i*D_i instead:
             // keep the same walk weight for cuts and divide this term by m.
             const auto next_slots = [&](Packet& child, const GoesOn& g) {
-                if (!g.of_lattice || g.factor <= 1 || n_sources == 0) {
+                // In shared mode the selected slot also estimates its next discrete term.
+                // Its weight already includes the selection factor; do not divide it again.
+                if (((shared() || options_.gather == GatherMode::SPLIT) && r.lookup) || !g.of_lattice ||
+                    g.factor <= 1 || n_sources == 0) {
                     return;
                 }
                 child.slot_share = Real(1) / g.factor;
@@ -1041,6 +1058,9 @@ namespace bolt {
             const bool camera_event = !p.reader;
             (camera_event ? st.camera_events : st.reader_events) += 1;
             const Vec3 xw = c.placement.to_world(a.point);
+            if (r.site_depth >= 0 && p.events == r.site_depth + 1) {
+                r.first_distance = length(xw - r.site_point);
+            }
             if (a.value && counted(p, cell) && !taken_by_map(p, cell)) {
                 L = L + p.share * (hit_share * *a.value);
                 if (camera_event && r.tally != nullptr && !bare) {
@@ -1060,7 +1080,7 @@ namespace bolt {
             // read. A fragment of a later pass is a pushed event: it takes the sources' emission term
             // itself and gathers over the pass before.
             const bool reads_here = r.lookup && (r.fragment ? (p.fragment_root ? r.pass == 1 : p.pushes >= r.pass)
-                                                 : pushing  ? p.pushes >= options_.push
+                                                 : pushing  ? (p.pushes >= options_.push || (r.batch && camera_event))
                                                             : camera_event);
             const bool lookup_event = reads_here && !lookup_row.items.empty();
             RowRead rr;
@@ -1168,8 +1188,23 @@ namespace bolt {
             if (!bare) {
                 // A lobe's lattice goes on whole the first time the chain meets one; after that one
                 // line of a lattice, or the lattices would multiply at every event of the chain.
-                for (const GoesOn& g : lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice, p.lattice_spent,
-                                                        uniform(p, PURPOSE_LATTICE_PICK))) {
+                for (GoesOn g : lines_that_go_on(c.rays.line ? a.lines : 0, a.handle.lattice, p.lattice_spent,
+                                                 uniform(p, PURPOSE_LATTICE_PICK))) {
+                    // Stratify only lattice slots. A selected slot carries its stratum's multiplicity,
+                    // including at its next discrete response. Exact delta branches are never thinned here.
+                    if ((shared() || options_.gather == GatherMode::SPLIT) && r.lookup && g.of_lattice &&
+                        !p.lattice_spent && options_.lobes > 0 && a.handle.lattice > options_.lobes) {
+                        const int count = a.handle.lattice;
+                        const int j = g.index - (a.lines - count);
+                        const auto groups = static_cast<std::int64_t>(options_.lobes);
+                        const auto group = ((static_cast<std::int64_t>(j) + 1) * groups - 1) / count;
+                        const int begin = static_cast<int>(group * count / groups);
+                        const int size = static_cast<int>((group + 1) * count / groups) - begin;
+                        if (j - begin != static_cast<int>(mix64(p.key ^ mix64(KEY_LATTICE + group)) % size)) {
+                            continue;
+                        }
+                        g.factor = static_cast<Real>(size);
+                    }
                     const int i = g.index;
                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
@@ -1213,7 +1248,101 @@ namespace bolt {
             // The event's field part by look-up: its row times the solution; the line-carried
             // arrival was taken above, the ray lines go on above.
             if (lookup_event) {
-                L = L + p.share * rr.field;
+                // Defer just the field response. No path weight, sharp child, emission or direct
+                // visibility is reused at a neighbour. The enclosing run owns the local fallback.
+                if (r.batch && camera_event && !bare && !a.value && !a.lines && !a.segment_row_items && connectable_ &&
+                    c.rays.kernel && c.rays.line &&
+                    dot(a.visibility.geometric_normal, a.visibility.geometric_normal) > 0) {
+                    const bool secondary = p.events > 1;
+                    const auto spacing = static_cast<std::uint64_t>(options_.spacing);
+                    const bool sample =
+                        secondary ? (spacing == 1 || mix64(p.key ^ KEY_LATTICE) % (2 * spacing * spacing) == 0)
+                                  : r.batch->primary_site;
+                    const SiteKey key{xw, c.placement.to_world_direction(a.visibility.geometric_normal), cell,
+                                      a.visibility.side,
+                                      c.rays.kernel(a.handle, Toward{false, a.visibility.geometric_normal}).value};
+                    const bool maps = options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
+                    const Colour unit{1, 1, 1};
+                    const Colour direct =
+                        connect_lattice(maps) + (maps ? lights_.direct(cell, a, xw, unit, p.key, &st) : Colour{});
+                    const Colour weight = p.share * p.weight;
+                    r.batch->pixel.requests.push_back({key, weight, weight * direct, p.share * rr.field, secondary});
+                    if (sample) {
+                        Run inner;
+                        inner.lookup = true;
+                        inner.stats = &st;
+                        inner.stream = r.stream;
+                        inner.sample = r.sample;
+                        const int g = options_.g, count = g * g, stride = rank_stride(g);
+                        const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
+                        if (auto* counts = query_counts()) {
+                            counts->rank_draws += count;
+                        }
+                        for (int j = 0; j < count; ++j) {
+                            const int k = static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
+                            const auto d =
+                                c.rays.line(a.handle, a.lines, {shifted(j, count, ou), shifted(k, count, ov)});
+                            if (!(largest(d.weight) > 0)) {
+                                continue;
+                            }
+                            Packet child = p;
+                            child.at = Packet::At::LEAVE;
+                            child.point = c.placement.to_world(d.origin);
+                            child.direction = c.placement.to_world_direction(d.direction);
+                            child.handle = a.handle;
+                            child.weight = d.weight;
+                            child.origin_weight = unit;
+                            child.connected = true;
+                            child.reader = true;
+                            child.pushes = 1;
+                            child.mapped_taken = maps;
+                            child.since = 0;
+                            child.share = Real(1) / count;
+                            child.key = mix64(p.key ^ (KEY_LATTICE * (j + 1)));
+                            child.conditional = nullptr;
+                            ++st.lattice_lines;
+                            inner.stack.push_back(child);
+                        }
+                        Colour indirect{};
+                        const bool collect = exchange();
+                        auto& draws = r.batch->pixel.draws;
+                        std::size_t end = 0;
+                        if (collect) {
+                            if (!draws) {
+                                draws = std::make_unique<std::vector<SiteDraw>>();
+                                draws->reserve(static_cast<std::size_t>(count));
+                            }
+                            end = draws->size() + static_cast<std::size_t>(count);
+                            inner.site_depth = p.events;
+                            inner.site_point = xw;
+                        }
+                        while (!inner.stack.empty()) {
+                            const auto child = inner.stack.back();
+                            inner.stack.pop_back();
+                            // Each root is followed by its entire subtree in LIFO order.
+                            if (collect && child.events == p.events) {
+                                inner.first_distance = 0;
+                                draws->emplace_back();
+                            }
+                            const Colour value = run(child, inner, false);
+                            indirect = indirect + value;
+                            if (collect) {
+                                draws->back().value = draws->back().value + value;
+                                draws->back().distance = inner.first_distance;
+                            }
+                        }
+                        if (collect) {
+                            // Zero-weight directions were not pushed; they still count in the mean.
+                            draws->resize(end);
+                        }
+                        r.batch->pixel.sites.push_back({key, indirect});
+                    }
+                    if (r.tally) {
+                        r.tally->random = true;
+                    }
+                } else {
+                    L = L + p.share * rr.field;
+                }
                 if (r.tally != nullptr) {
                     r.tally->delta = r.tally->delta + p.share * rr.delta;
                     r.tally->span = r.tally->span + p.share * rr.span;
@@ -1381,44 +1510,105 @@ namespace bolt {
             // by a keyed offset, each carried on as a line that may read.
             const int g = options_.g;
             const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
-            const bool rank = options_.gather == GatherMode::RANK && pushing && !bare && !r.fragment;
-            const int stride = rank ? rank_stride(g) : 0;
-            if (auto* counts = query_counts()) {
-                (rank ? counts->rank_draws : counts->grid_draws) += static_cast<long long>(g) * g;
-            }
-            // Both lattices use a random shift, including a raster fallback. Decide before
-            // discarding zero weights: a different repetition may reach a nonzero direction.
-            if (r.lookup && !bare && !r.fragment && r.tally != nullptr) {
-                r.tally->random = true;
-            }
+            const bool split = options_.gather == GatherMode::SPLIT;
+            const bool rank =
+                (split || options_.gather == GatherMode::RANK || shared()) && pushing && !bare && !r.fragment;
+            SplitDomain domain;
+            bool projected = false, complete = false;
             std::vector<Packet> lines;
-            lines.reserve(static_cast<std::size_t>(g) * static_cast<std::size_t>(g));
-            for (int b = 0; b < g; ++b) {
-                for (int aa = 0; aa < g; ++aa) {
-                    Vec2 u;
-                    if (rank) {
-                        const int count = g * g, j = aa + g * b;
-                        const int k = static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
-                        u = {shifted(j, count, ou), shifted(k, count, ov)};
-                    } else {
-                        u = {shifted(aa, g, ou), shifted(b, g, ov)};
+            if (split && rank && in_.split && !a.lines && !a.value && !a.segment_row_items && connectable_ &&
+                c.rays.kernel && c.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && c.abilities.diffuse_point) {
+                Colour complement{};
+                if (const auto pt = c.abilities.diffuse_point(a.handle);
+                    pt && in_.split->read(xw, c.placement.to_world_direction(pt->geometric_normal), pt->reflectance,
+                                          complement, domain, st)) {
+                    projected = true;
+                    L = L + p.share * (p.weight * complement);
+                    complete = domain.planes.empty();
+                    const Real mu = domain.measure;
+                    if (!complete && mu > 0 && mu <= 1) {
+                        const int goal = std::max(1, int(std::ceil(mu * g * g - Real(.5))));
+                        int tries = 0;
+                        // Never trace a partial batch: rejection failure uses the independently shifted rank lattice.
+                        for (; tries < 4 * g * g + 16 && int(lines.size()) < goal; ++tries) {
+                            const auto purpose = 0x23f8c0b01a4fe02dULL + 2 * tries;
+                            Vec3 w;
+                            if (!domain.propose(uniform(p, purpose), uniform(p, purpose + 1), w)) {
+                                continue;
+                            }
+                            Packet child = p;
+                            child.at = Packet::At::LEAVE;
+                            child.point = xw;
+                            child.direction = w;
+                            child.handle = a.handle;
+                            child.weight = p.weight * pt->reflectance;
+                            child.connected = true;
+                            child.reader = true;
+                            child.pushes = p.pushes + 1;
+                            child.mapped_taken = took_maps;
+                            child.origin_weight = p.weight;
+                            child.since = 0;
+                            child.share = p.share * mu / goal;
+                            child.key = mix64(p.key ^ (KEY_LATTICE * (1 + lines.size())));
+                            lines.push_back(child);
+                        }
+                        st.angular_pilots += tries;
+                        if (auto* counts = query_counts()) {
+                            counts->rank_draws += tries;
+                        }
+                        if (int(lines.size()) == goal) {
+                            complete = true;
+                            ++st.angular_domains;
+                            if (r.tally) {
+                                r.tally->random = true;
+                            }
+                        } else {
+                            lines.clear();
+                            ++st.angular_lines;
+                        }
                     }
-                    const LineDraw d = c.rays.line(a.handle, n, u);
-                    Packet child = p;
-                    child.at = Packet::At::LEAVE;
-                    child.point = c.placement.to_world(d.origin);
-                    child.direction = c.placement.to_world_direction(d.direction);
-                    child.handle = a.handle;
-                    child.weight = p.weight * d.weight;
-                    child.connected = static_cast<bool>(c.rays.kernel);
-                    child.reader = true;
-                    child.pushes = p.pushes + 1;
-                    child.mapped_taken = took_maps;
-                    child.origin_weight = p.weight;
-                    child.since = 0.0;
-                    child.share = p.share / (static_cast<Real>(g) * g);
-                    child.key = mix64(p.key ^ (KEY_LATTICE * (1 + aa + g * b)));
-                    lines.push_back(child);
+                }
+            }
+            if (!complete) {
+                const int stride = rank ? rank_stride(g) : 0;
+                if (auto* counts = query_counts()) {
+                    (rank ? counts->rank_draws : counts->grid_draws) += static_cast<long long>(g) * g;
+                }
+                // Both lattices use a random shift, including a raster fallback. Decide before
+                // discarding zero weights: a different repetition may reach a nonzero direction.
+                if (r.lookup && !bare && !r.fragment && r.tally != nullptr) {
+                    r.tally->random = true;
+                }
+                lines.reserve(static_cast<std::size_t>(g) * static_cast<std::size_t>(g));
+                for (int b = 0; b < g; ++b) {
+                    for (int aa = 0; aa < g; ++aa) {
+                        Vec2 u;
+                        if (rank) {
+                            const int count = g * g, j = aa + g * b;
+                            const int k = static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
+                            u = {shifted(j, count, ou), shifted(k, count, ov)};
+                        } else {
+                            u = {shifted(aa, g, ou), shifted(b, g, ov)};
+                        }
+                        const LineDraw d = c.rays.line(a.handle, n, u);
+                        Packet child = p;
+                        child.at = Packet::At::LEAVE;
+                        child.point = c.placement.to_world(d.origin);
+                        child.direction = c.placement.to_world_direction(d.direction);
+                        child.handle = a.handle;
+                        child.weight = p.weight * d.weight;
+                        child.connected = static_cast<bool>(c.rays.kernel);
+                        child.reader = true;
+                        child.pushes = p.pushes + 1;
+                        child.mapped_taken = took_maps;
+                        child.origin_weight = p.weight;
+                        child.since = 0.0;
+                        child.share = p.share / (static_cast<Real>(g) * g);
+                        child.key = mix64(p.key ^ (KEY_LATTICE * (1 + aa + g * b)));
+                        if (!projected || domain.contains(child.direction, 0, domain.planes.size())) {
+                            lines.push_back(child);
+                        }
+                    }
                 }
             }
             // A draw of weight 0 carries nothing (an event whose field law has no weight:
@@ -2719,10 +2909,11 @@ namespace bolt {
     }
 
     Colour Reader::sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                                  LookupTally* tally) const {
+                                  LookupTally* tally, SiteBatch* batch) const {
         Run r;
         r.stats = stats;
         r.lookup = true;
+        r.batch = batch;
         r.meeting = &meeting;
         r.tally = tally;
         r.stream = mix64(line ^ mix64(options_.stream));

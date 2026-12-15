@@ -58,7 +58,8 @@ namespace bolt {
     // a direction (gather.hpp).
     // RANK uses the same cell callbacks and packet paths as LINES, with a shifted rank-one
     // lattice in the cell's sample square. No radiance or visibility is shared across events.
-    enum class GatherMode { LINES, RASTER, RANK, ANGULAR };
+    enum class GatherMode { LINES, RASTER, RANK, ANGULAR, SHARED, SPLIT };
+    struct SiteBatch;
 
     // The form of the gather's sum over the direction nodes (implementation 7.1.1), each a value of the key
     // `gform`, tested separately: POINT a node stands for the value along its centre (the form of the first
@@ -110,7 +111,9 @@ namespace bolt {
         // `gather_max_fragments` (more: the gather is not used, the lines are); `nodes` the points
         // the gather is evaluated at, 0: every pixel's own point, m: a lattice of m x m points on a
         // visible patch, interpolated to the pixels (the value of an event is made once and shared).
-        GatherMode gather = GatherMode::RASTER;
+        GatherMode gather = GatherMode::SHARED;
+        int spacing = 8, lobes = 4;
+        bool exchange = false;
         GatherForm gather_form = GatherForm::POINT;
         GatherDetect gather_detect = GatherDetect::MAP;
         int gather_m = 2;
@@ -191,7 +194,10 @@ namespace bolt {
         // `rep`: the keys of the parts made by lines) from its first meeting; what its row
         // events predict of their own error is added to *tally. Counts go to *stats.
         Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                              LookupTally* tally) const;
+                              LookupTally* tally, SiteBatch* batch = nullptr) const;
+        bool shared() const { return options_.gather == GatherMode::SHARED && options_.push == 1; }
+        int spacing() const { return options_.spacing; }
+        bool exchange() const { return options_.exchange && spacing() > 1; }
 
         // Whether a camera line that meets the cell ends on its faces: a cell with no ray part,
         // or that gives the field only (its bins are its resolution).
