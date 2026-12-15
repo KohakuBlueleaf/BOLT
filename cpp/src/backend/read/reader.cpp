@@ -127,6 +127,7 @@ namespace bolt {
         // The chain already follows a line of a lobe's lattice: at its later events one line of a
         // lattice goes on, not all (Handle::lattice).
         bool lattice_spent = false;
+        bool shell_pending = false;
         // A sampled lattice continues one child, but all its nodes contribute
         // the next event's discrete response. No sibling continues past it.
         bool slots_only = false;
@@ -329,6 +330,12 @@ namespace bolt {
              inputs.angular->solution != inputs.solution || options.push < 1 ||
              (inputs.projection && !inputs.projection->matches(*inputs.solution)))) {
             throw std::invalid_argument("angular read requires matching frame and positive push");
+        }
+        if (options.shell < 1 || options.shell > 16 || (options.shell != 1 && options.gather != GatherMode::SPLIT)) {
+            throw std::invalid_argument("shell requires split and a weight bound from 1 to 16");
+        }
+        if (options.gather == GatherMode::SPLIT && options.g > (std::numeric_limits<int>::max() - 16) / 4 / options.g) {
+            throw std::invalid_argument("split proposal count exceeds int");
         }
         if (options.gather == GatherMode::SPLIT &&
             (options.push != 1 || options.lobes < 0 || (inputs.split && inputs.split->owner != inputs.solution))) {
@@ -608,6 +615,52 @@ namespace bolt {
         const auto uniform = [&](const Packet& q, std::uint64_t purpose) {
             return keyed_uniform(r.stream, r.sample, q.key, purpose);
         };
+        // Apply B + Z(F-B)/probability to the unvisited tail only. A declined incoming
+        // proxy leaves the actual destination available; never thin the same sample twice.
+        const auto shell_stop = [&](int cell, int face, Vec2 st_face, Vec3 direction, bool incoming) {
+            const auto& sol = *in_.solution;
+            if (face < 0 || !locators_[cell] || sol.d_pos.empty() || sol.d_dir.empty()) {
+                return false;
+            }
+            const auto& num = in_.scene->numbering;
+            const auto& entries = incoming ? num.in_global[cell] : num.out_global[cell];
+            if (entries.empty()) {
+                return false;
+            }
+            auto& count = incoming ? st.shell_in : st.shell_out;
+            ++count.locate;
+            const int local = locators_[cell]->find(face, st_face, direction);
+            if (local < 0 || std::size_t(local) >= entries.size()) {
+                return false;
+            }
+            const auto index = std::size_t(entries[local]);
+            if (index >= sol.d_dir.size() || index >= sol.d_pos.size()) {
+                return false;
+            }
+            ++count.valid;
+            const Colour b = p.weight * radiance(incoming ? sol.xu : sol.u, cell, incoming, local);
+            const Real light = largest(b);
+            const Real variation = largest(p.weight * (sol.d_pos[index] + sol.d_dir[index]));
+            if (!(light > 0 && variation >= 0 && 2 * variation < light)) {
+                return false;
+            }
+            const Real probability = std::max(Real(1) / options_.shell, 2 * variation / light);
+            const Colour base = p.share * b;
+            ++count.trials;
+            p.shell_pending = false;
+            if (r.tally) {
+                r.tally->random = true;
+            }
+            constexpr std::uint64_t SHELL_DRAW = 0x84dbaac326a905bfULL;
+            if (uniform(p, SHELL_DRAW) >= probability) {
+                ++count.skipped;
+                L = L + base;
+                return true;
+            }
+            L = L + (1 - Real(1) / probability) * base;
+            p.share /= probability;
+            return false;
+        };
         // Factor the estimator outside the physical line. The hard cut, cell
         // answers, and subsequent lookup decisions see the enumerated weight.
         const auto selected = [&](Packet& child) {
@@ -699,6 +752,14 @@ namespace bolt {
                 st.cut_by_count += 1;
                 return L;
             }
+            if (p.shell_pending && p.at == Packet::At::ENTER) {
+                p.shell_pending = false;
+                const auto& dst = carrier_.cell(p.cell);
+                if (!dst.source.present() && dst.declaration.gives != Gives::FIELD_ONLY && dst.rays.present() &&
+                    shell_stop(p.cell, p.face, p.st, dst.placement.to_local_direction(-p.direction), false)) {
+                    return L;
+                }
+            }
             // LEAVE is a new directed request. ENTER after a crossing is not.
             // Count here, after weight and depth rejection, also for in-place turns.
             if (p.at == Packet::At::LEAVE) {
@@ -787,6 +848,9 @@ namespace bolt {
                                             : discard;
             line.rows = r.lookup || row_mode;
             const Answer a = c.rays.answer(line, receiver);
+            if (a.kind != Answer::Kind::PASS) {
+                p.shell_pending = false;
+            }
             // The row an answer wrote before it is an event (a medium's in-scatter along the segment the
             // line crossed: formulation 9.5, "the read"): every answer of the look-up read has it read like
             // an event's, a segment that ends, is turned or passes alike.
@@ -841,6 +905,14 @@ namespace bolt {
                     }
                     p.since += length(pw - p.point);
                     p.weight = a.weight;
+                    if (p.shell_pending) {
+                        if (!straight || !p.connected || p.steps >= options_.max_steps ||
+                            p.events >= options_.max_events || !(largest(p.weight) > numerics().walk_cut_weight)) {
+                            p.shell_pending = false;
+                        } else if (shell_stop(cell, a.face, a.st, -a.direction, true)) {
+                            return L;
+                        }
+                    }
                     // A line reads the field only while it is connected: its unreflected
                     // light was taken by connection and nothing has turned it since.
                     if (!p.slots_only && p.reader && !p.ray_only && p.connected && connectable_ && e > 0.0) {
@@ -1676,7 +1748,11 @@ namespace bolt {
                         Vec2 u;
                         if (rank) {
                             const int count = g * g, j = aa + g * b;
-                            const int k = static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
+                            // One per quadrant and per quarter strip before the common shift.
+                            constexpr int quarter[4] = {1, 3, 2, 0};
+                            const int k = split && options_.shell > 1 && g == 2
+                                              ? quarter[j]
+                                              : static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
                             u = {shifted(j, count, ou), shifted(k, count, ov)};
                         } else {
                             u = {shifted(aa, g, ou), shifted(b, g, ov)};
@@ -1765,6 +1841,7 @@ namespace bolt {
                 r.prepare_view(cell, lines);
             }
             for (Packet& q : lines) {
+                q.shell_pending = split && rank && options_.shell > 1 && q.connected && !q.slots_only && !q.ray_only;
                 q.lref = lref;
                 r.stack.push_back(q);
             }

@@ -342,6 +342,7 @@ namespace bolt::setup {
                          : gather == "raster"  ? GatherMode::RASTER
                          : gather == "rank"    ? GatherMode::RANK
                                                : GatherMode::LINES;
+        options.shell = static_cast<int>(rk.key("shell"));
         options.spacing = static_cast<int>(rk.key("spacing"));
         options.exchange = rk.key("exchange") != 0;
         options.lobes = static_cast<int>(rk.key("lobes"));

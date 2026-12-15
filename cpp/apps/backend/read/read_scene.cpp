@@ -565,6 +565,14 @@ static int program_main(int argc, char** argv) {
         };
         work("gather_build", b);
         work("pixel", stats);
+        if (options.shell > 1) {
+            const auto shell = [](const char* side, const ReadStats::ShellWork& w) {
+                std::printf("SHELL side=%s locate=%lld valid=%lld trials=%lld skipped=%lld\n", side, w.locate, w.valid,
+                            w.trials, w.skipped);
+            };
+            shell("in", stats.shell_in);
+            shell("out", stats.shell_out);
+        }
         std::printf("READ_COUNTS pixels=%ld primary=%ld repeats=%ld lattice=%ld chain=%ld "
                     "gather_cells=%ld fragments=%ld answers=%ld marked=%ld "
                     "gather_lookups=%ld fallback=%ld projected=%lld\n",

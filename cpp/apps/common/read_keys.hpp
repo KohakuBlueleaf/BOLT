@@ -76,6 +76,7 @@ namespace bolt::setup {
              "sample square; rank: g squared shifted rank-one points carried as lines)"},
             {"spacing", 'i', text_of(reader.spacing), "shared only: site spacing on the camera lattice"},
             {"lobes", 'i', text_of(reader.lobes), "split or shared: lobe count (0: all)"},
+            {"shell", 'i', text_of(reader.shell), "split only: maximum inverse shell survival weight (1: trace all)"},
             {"exchange", 'i', "0", "shared only: conditional exchange of distant indirect contributions"},
             {"gform", 'w', gather_form_name(reader.gather_form),
              "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node "
@@ -272,7 +273,8 @@ namespace bolt::setup {
             for (const KeyInfo& k : table) {
                 const bool shared_only =
                     k.name == "spacing" || (k.name == "lobes" && word("gather") != "split") || k.name == "exchange";
-                if (result_free(k.name) || (shared_only && word("gather") != "shared")) {
+                if ((k.name == "shell" && word("gather") != "split") || result_free(k.name) ||
+                    (shared_only && word("gather") != "shared")) {
                     continue;
                 }
                 std::string v = keys.count(k.name) ? keys.at(k.name) : k.value;
@@ -332,7 +334,7 @@ namespace bolt::setup {
             std::printf(" push=%ld gather=%s g=%ld reps=%ld", k.key("push"), k.word("gather").c_str(), k.key("g"),
                         k.key("reps"));
             if (k.word("gather") == "split") {
-                std::printf(" leaves=%ld lobes=%ld", k.key("leaves"), k.key("lobes"));
+                std::printf(" leaves=%ld lobes=%ld shell=%ld", k.key("leaves"), k.key("lobes"), k.key("shell"));
             } else if (k.word("gather") == "shared") {
                 std::printf(" spacing=%ld lobes=%ld exchange=%ld", k.key("spacing"), k.key("lobes"), k.key("exchange"));
             }
@@ -410,6 +412,10 @@ namespace bolt::setup {
             std::fprintf(err, "gather is split, shared, raster, lines, rank or angular\n");
             return false;
         }
+        if (rk.given("shell") && gather != "split") {
+            std::fprintf(err, "shell requires gather=split\n");
+            return false;
+        }
         if ((gather == "split" || gather == "shared") && (read != "lookup" || rk.key("push") != 1)) {
             std::fprintf(err, "split and shared require read=lookup push=1\n");
             return false;
@@ -476,7 +482,8 @@ namespace bolt::setup {
                                        {"lampd", 1, 1000000},   {"rounds", 1, 1000000}, {"events", 0, 1000000},
                                        {"steps", 0, 100000000}, {"edepth", 0, 1000},    {"ejoin", 0, 10000},
                                        {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1},
-                                       {"spacing", 1, 1000},    {"lobes", 0, 1000000},  {"exchange", 0, 1}};
+                                       {"shell", 1, 16},        {"spacing", 1, 1000},   {"lobes", 0, 1000000},
+                                       {"exchange", 0, 1}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {

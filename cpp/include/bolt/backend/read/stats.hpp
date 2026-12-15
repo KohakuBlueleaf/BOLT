@@ -54,6 +54,15 @@ namespace bolt {
         // Paths cut by weight and by a count.
         long cut_by_weight = 0, cut_by_count = 0;
         long branch_trials = 0, branch_skips = 0;
+        struct ShellWork {
+            long long locate = 0, valid = 0, trials = 0, skipped = 0;
+            void add(const ShellWork& w) {
+                locate += w.locate;
+                valid += w.valid;
+                trials += w.trials;
+                skipped += w.skipped;
+            }
+        } shell_in, shell_out;
         // Camera lines (and gather lines) a cell ended by its work budget (a line trapped in
         // glass, Answer::unresolved), counted: they read nothing beyond their end.
         long unresolved_lines = 0;
@@ -161,6 +170,8 @@ namespace bolt {
             steps += o.steps;
             bare_steps += o.bare_steps;
             empty_stretches += o.empty_stretches;
+            shell_in.add(o.shell_in);
+            shell_out.add(o.shell_out);
             branch_trials += o.branch_trials;
             branch_skips += o.branch_skips;
             cut_by_weight += o.cut_by_weight;

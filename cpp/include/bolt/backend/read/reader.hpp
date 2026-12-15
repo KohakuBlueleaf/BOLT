@@ -114,6 +114,7 @@ namespace bolt {
         // visible patch, interpolated to the pixels (the value of an event is made once and shared).
         GatherMode gather = GatherMode::SHARED;
         int spacing = 8, lobes = 4;
+        int shell = 1;  // maximum inverse continuation probability; 1 keeps every sample
         bool exchange = false;
         GatherForm gather_form = GatherForm::POINT;
         GatherDetect gather_detect = GatherDetect::MAP;

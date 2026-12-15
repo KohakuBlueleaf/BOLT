@@ -2279,6 +2279,33 @@ random is interpolated. All plans and nodes expire with the projection; charge e
 Increasing g or repetitions alone cannot remove source and interpolation errors. In particular
 this is not an exact shortcut for arbitrary cell laws. Use leaves=0 for the general path.
 
+#### Shell control on split samples
+
+`shell` bounds the inverse survival weight (integer 1–16, default 1: no thinning).
+For `shell>1` the four-point fallback rule uses a shifted base-two net instead of the rank-one
+rule: j/4 on the first axis and (1+bit_reverse_2(j)) mod 4 divided by four on the second.
+Before the common random shift each half-by-half quadrant gets one point and each quarter
+strip gets one. Each shifted sample still has uniform marginal law on the public sample square.
+No change to conditional proposals, other sample counts or `shell=1`. Thus compare the two
+estimators in expectation, not by matching individual directions at this budget. After the
+cell has answered a gather sample with a straight PASS and its segment has been accounted for,
+use the incoming entry (`xu` per measure) before crossing the gap. If not selected for control,
+try the actual destination's outgoing entry (`u` per measure) on entry, excluding sources and
+field-only destinations. Only the first crossing of a sampled field direction qualifies. Do not
+predict internal passage, change the camera's direct term, or replace any mandatory sharp branch.
+The projected complement, if present, is separate; this applies only to the remaining samples.
+
+For a valid entry, let b be the radiance and d the sum of its position and direction differences,
+both weighted by the current packet's channel weights. Exclude tails already at the walk limit.
+Use p=max(1/shell, min(1, 2 max(d)/max(b))). This relative variation is a proxy, not a bound.
+Missing differences, invalid or dark entries and unresolved controls continue without thinning.
+At most one control is used. If p<1, B is b times the estimator share; return B
+on rejection and otherwise add (1−1/p)B and continue with the share divided by p. The physical
+weight and all subsequent sample keys stay unchanged. Thus B+Z(F−B)/p targets the same continuation
+F even when the field contains light also sampled by connection. The finite sample can be signed.
+The shell lookup and coin are additional operations, not free saved segments. This is an approximation
+of the original read in expectation, not a correction of errors already in the solved field.
+
 ### Shared observations (`gather=shared`)
 
 The optional shared camera lookup at one push reconstructs an indirect observation, not the pixel
