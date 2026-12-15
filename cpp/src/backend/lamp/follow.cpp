@@ -9,6 +9,7 @@
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/query_counts.hpp"
 
 namespace bolt {
     namespace lamp_detail {
@@ -638,15 +639,18 @@ namespace bolt {
             // starts inside the region enters it at its start through the face of the
             // slab rule, as the carrier takes it (Carrier::first_region). False: the line
             // does not enter it.
-            struct Entry {
-                Real t = 0.0;
-                int face = -1;
-            };
-            bool region_entry(const UnifiedCell& cell, Vec3 o, Vec3 d, Entry* out) {
+            bool region_entry(const UnifiedCell& cell, Vec3 o, Vec3 d, Follower::Entry* out) {
+                auto* counts = query_counts();
+                if (counts) {
+                    ++counts->entry_plane.traces;
+                }
                 constexpr Real INF = std::numeric_limits<Real>::infinity();
                 Real t_in = -INF, t_out = INF;
                 int f_in = -1;
                 for (std::size_t f = 0; f < cell.geometry.faces.size(); ++f) {
+                    if (counts) {
+                        ++counts->entry_plane.tests;
+                    }
                     const FaceGeometry& g = cell.geometry.faces[f];
                     const Vec3 point = cell.placement.to_world(g.origin);
                     const Vec3 normal = cell.placement.to_world_direction(g.normal());
@@ -754,7 +758,8 @@ namespace bolt {
             p.weight = weight;
             p.preceding = exit.out;
             if (exit.out >= 0) {
-                if (path) path->visits.push_back({exit.out, -1, weight, p.history, false});
+                if (path)
+                    path->visits.push_back({exit.out, -1, weight, p.history, false});
                 cross(exit.out, weight);
             }
             const Vec3 d =
@@ -775,7 +780,8 @@ namespace bolt {
             p.first_visit = false;
             p.stage += 1;
             p.preceding = record.out;
-            if (path) path->visits.push_back({record.out, -1, weight, p.history, false});
+            if (path)
+                path->visits.push_back({record.out, -1, weight, p.history, false});
             cross(record.out, weight);
             leave(&p, record.face, record.st);
             ++ledger_.dispatched;
@@ -902,7 +908,8 @@ namespace bolt {
             r.p.key = x.key;
             r.p.cut_at = numerics().builder_cut_weight * x.start;
             r.p.mixed = x.field_law;
-            if (x.field_law) r.p.history = PathHistory::CHANGED;
+            if (x.field_law)
+                r.p.history = PathHistory::CHANGED;
             r.face = x.face;
             r.st = x.st;
             r.out_local = x.out;
@@ -945,8 +952,16 @@ namespace bolt {
             p->beam_v = p->beam_v + length_flown * p->beam_growth_v;
         }
 
+        Follower::Entry Follower::map_entry(int hit_cell, Vec3 origin, Vec3 direction) const {
+            Entry e;
+            if (hit_cell >= 0 && carrier_.cell(hit_cell).geometry.has_region()) {
+                region_entry(carrier_.cell(hit_cell), origin, direction, &e);
+            }
+            return e;
+        }
+
         Real Follower::follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction, int hit_cell,
-                                  std::uint64_t key, const LatticeBeam* beam) {
+                                  std::uint64_t key, const Entry& e, const LatticeBeam* beam) {
             ledger_.lines += 1;
             ledger_.pencil_points += 1;
             ledger_.emitted = ledger_.emitted + weight;
@@ -968,13 +983,12 @@ namespace bolt {
                 p.beam_growth_u = beam->growth_u;
                 p.beam_growth_v = beam->growth_v;
             }
-            Entry e;
             if (hit_cell < 0) {
                 ledger_.sink = ledger_.sink + weight;
                 return std::numeric_limits<Real>::infinity();
             }
             const UnifiedCell& cell = carrier_.cell(hit_cell);
-            if (!cell.geometry.has_region() || !region_entry(cell, origin, direction, &e)) {
+            if (e.face < 0) {
                 // The map named a cell the line does not enter (or one with no region):
                 // the line is walked from its origin, as without the map.
                 ++ledger_.dispatched;
@@ -991,7 +1005,7 @@ namespace bolt {
             advance_beam(&p, origin);
             p.st = cell.geometry.faces[static_cast<std::size_t>(e.face)].coords(cell.placement.to_local(p.point));
             ++ledger_.dispatched;
-            run(p);
+            run(p, e.hint);
             return e.t;
         }
 
@@ -1020,22 +1034,12 @@ namespace bolt {
         }
 
         Landing Follower::probe_hit(Colour weight, Vec3 origin, Vec3 direction, int source, int hit_cell,
-                                    std::uint64_t key, Real* entry) {
+                                    std::uint64_t key, const Entry& e) {
             Landing out;
-            if (entry) {
-                *entry = -1.0;
-            }
-            if (hit_cell < 0 || !(largest(weight) > 0.0)) {
+            if (e.face < 0 || !(largest(weight) > 0.0)) {
                 return out;
             }
             const UnifiedCell& first = carrier_.cell(hit_cell);
-            Entry e;
-            if (!first.geometry.has_region() || !region_entry(first, origin, direction, &e)) {
-                return out;
-            }
-            if (entry) {
-                *entry = e.t;
-            }
             // The probe leaves no trace: the ledger is as it was after it.
             LampLedger saved = ledger_;
             Packet p;
@@ -1075,6 +1079,9 @@ namespace bolt {
                         line.start = Line::Start::ENTER;
                         line.face = p.face;
                         line.st = p.st;
+                        if (p.steps == 1) {
+                            line.visibility_hint = e.hint;
+                        }
                         break;
                     case Packet::At::LEAVE:
                         line.start = Line::Start::LEAVE;
@@ -1269,7 +1276,7 @@ namespace bolt {
             for (int k = 0; k < 4; ++k) {
                 const std::pair<Vec3, Vec3> l = lines.line(ca[k], cb[k]);
                 const int hit = first_cell(l.first, l.second, lines.start_cell(l.first), key);
-                land[k] = probe_hit(power, l.first, l.second, source, hit, key, nullptr);
+                land[k] = probe_hit(power, l.first, l.second, source, hit, key, map_entry(hit, l.first, l.second));
                 all = all && land[k].ok;
             }
             const std::pair<Vec3, Vec3> middle = lines.line(0.5 * (a0 + a1), 0.5 * (b0 + b1));
@@ -1301,18 +1308,14 @@ namespace bolt {
             if (lines.beam) {
                 leaf_beam = lines.beam(a0, a1, b0, b1);
             }
-            follow_hit(source, power, l.first, l.second, first_cell(l.first, l.second, lines.start_cell(l.first), key),
-                       key, &leaf_beam);
+            const int hit = first_cell(l.first, l.second, lines.start_cell(l.first), key);
+            follow_hit(source, power, l.first, l.second, hit, key, map_entry(hit, l.first, l.second), &leaf_beam);
         }
 
         bool Follower::lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines, Real a0,
                                         Real a1, Real b0, Real b1, int centre_hit, Vec3 centre_origin,
-                                        Vec3 centre_direction, Real* limit) {
-            Real entry = -1.0;
-            const Landing centre = probe_hit(power, centre_origin, centre_direction, source, centre_hit, key, &entry);
-            if (limit) {
-                *limit = entry;
-            }
+                                        Vec3 centre_direction, const Entry& entry) {
+            const Landing centre = probe_hit(power, centre_origin, centre_direction, source, centre_hit, key, entry);
             if (!centre.ok || (centre.packet.turns.empty() && !centre.packet.longer)) {
                 return false;
             }
@@ -1350,7 +1353,7 @@ namespace bolt {
             }
         }
 
-        void Follower::run(Packet first) {
+        void Follower::run(Packet first, std::optional<std::uint64_t> entry_hint) {
             Rows rows(*this);
             std::vector<Packet>& stack = stack_;
             stack.clear();
@@ -1467,7 +1470,8 @@ namespace bolt {
                             // writes it, and it has no incident light (a side of squares, whose
                             // arrival is by direction, Receiver::add_incident).
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
-                            if (path) path->visits.push_back({p.in_entry, p.preceding, p.weight, p.history, true});
+                            if (path)
+                                path->visits.push_back({p.in_entry, p.preceding, p.weight, p.history, true});
                             touch(unknowns_ + g);
                             buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;
                             if (!p.mixed) {
@@ -1480,7 +1484,8 @@ namespace bolt {
                     // A ray enters a cell that carries it: the crossing (not the entry a relation's
                     // line STARTS in: that light is the field's, not a ray's).
                     if (!tally_ && p.at == Packet::At::ENTER && in >= 0 && !p.first_visit) {
-                        if (path) path->visits.push_back({p.in_entry, p.preceding, p.weight, p.history, false});
+                        if (path)
+                            path->visits.push_back({p.in_entry, p.preceding, p.weight, p.history, false});
                         cross(p.in_entry, p.weight);
                     }
                     Line line;
@@ -1500,6 +1505,9 @@ namespace bolt {
                             line.start = Line::Start::ENTER;
                             line.face = p.face;
                             line.st = p.st;
+                            if (p.steps == 1) {
+                                line.visibility_hint = entry_hint;
+                            }
                             break;
                         case Packet::At::INSIDE:
                             line.start = Line::Start::INSIDE;
@@ -1534,7 +1542,8 @@ namespace bolt {
                             break;
                         case Answer::Kind::PASS: {
                             const bool turns = !continues_straight(line, a.direction);
-                            if (turns) p.history = PathHistory::CHANGED;
+                            if (turns)
+                                p.history = PathHistory::CHANGED;
                             const Vec3 d = turns ? c.placement.to_world_direction(a.direction) : p.direction;
                             ledger_.passes += 1;
                             ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
@@ -1704,7 +1713,8 @@ namespace bolt {
                                 if (out >= 0) {
                                     p.preceding = scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
                                                                              [static_cast<std::size_t>(out)];
-                                    if (path) path->visits.push_back({p.preceding, -1, a.weight, p.history, false});
+                                    if (path)
+                                        path->visits.push_back({p.preceding, -1, a.weight, p.history, false});
                                     cross(p.preceding, a.weight);
                                 } else {
                                     p.preceding = -1;

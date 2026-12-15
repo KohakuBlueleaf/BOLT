@@ -383,6 +383,16 @@ preparing fragments can search a cell tree even when no line was dispatched. `PT
 camera, bounce and shadow requests and actual searches. See [the units and scope](../docs/implementation.md)
 under **Work at the query site**. The weighted class table is not a trace count.
 
+Construction uses scalar queries by default. Configure with `-DBOLT_RASTER_CONSTRUCTION=ON`
+for direction tiles, parallel or paired entry queries and lamp-centre reuse. Reconfigure with
+`-DBOLT_RASTER_CONSTRUCTION=OFF` to restore the scalar path. Neither changes the reader.
+
+For raster replacements, `TABLE_DECISIONS` distinguishes projected faces and misses from exact
+reuses. `DIRECTION_RASTER.used` counts consumed depth samples, not all the samples prepared.
+`REGION_RASTER` reports camera plane bounds and local fallbacks. `ENTRY_LAYERS` and
+`LAYER_COUNTS` distinguish direct multilayer projection from paired tree walks. A `HIT_HINTS`
+winner still required verification. See the [stage comparisons (繁中)](../docs/rasterization.zh-TW.md).
+
 ### The scenes
 
 One function finds a scene by name for every program (`load_scene`,

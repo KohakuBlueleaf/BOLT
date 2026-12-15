@@ -107,26 +107,35 @@ namespace bolt {
             return {Real(1.0 - b.x - b.y), b.x, b.y};
         }
 
+        namespace {
+            // The same edge functions serve a single line and a whole parallel view.
+            struct ParallelTriangle {
+                Vec3 base, e1, e2, h;
+                Real det, inv;
+                ParallelTriangle(Vec3 d, const std::array<Vec3, 3>& p)
+                    : base(p[0]), e1(p[1] - base), e2(p[2] - base), h(cross(d, e2)), det(dot(e1, h)),
+                      inv(det == 0 ? 0 : Real(1.0 / det)) {}
+
+                bool covers(Vec3 o, Vec3 d, Real& t) const {
+                    const Vec3 s = o - base;
+                    const Real u = dot(s, h) * inv;
+                    if (u < 0 || u > 1) {
+                        return false;
+                    }
+                    const Vec3 q = cross(s, e1);
+                    const Real v = dot(d, q) * inv;
+                    if (v < 0 || u + v > 1) {
+                        return false;
+                    }
+                    t = dot(e2, q) * inv;
+                    return t > 0;
+                }
+            };
+        }  // namespace
+
         bool ray_triangle(Vec3 o, Vec3 d, const std::array<Vec3, 3>& p, Real& t) {
-            const Vec3 e1 = p[1] - p[0], e2 = p[2] - p[0];
-            const Vec3 h = cross(d, e2);
-            const Real det = dot(e1, h);
-            if (det == 0.0) {
-                return false;
-            }
-            const Real inv = 1.0 / det;
-            const Vec3 s = o - p[0];
-            const Real u = dot(s, h) * inv;
-            if (u < 0.0 || u > 1.0) {
-                return false;
-            }
-            const Vec3 q = cross(s, e1);
-            const Real v = dot(d, q) * inv;
-            if (v < 0.0 || u + v > 1.0) {
-                return false;
-            }
-            t = dot(e2, q) * inv;
-            return t > 0.0;
+            const ParallelTriangle tri(d, p);
+            return tri.det != 0 && tri.covers(o, d, t);
         }
 
         namespace {
@@ -312,6 +321,122 @@ namespace bolt {
                 }
             }
             std::sort(out->begin(), out->end());
+        }
+
+        void TriangleTree::raster_entries(Vec3 d, std::vector<EntrySample>& samples) const {
+            auto* counts = query_counts();
+            if (counts) {
+                ++counts->views;
+                counts->points += static_cast<long long>(samples.size());
+                counts->triangles += static_cast<long long>(members_.size());
+            }
+            const Real inf = std::numeric_limits<Real>::infinity();
+            const Vec3 inv{d.x == 0 ? inf : Real(1) / d.x, d.y == 0 ? inf : Real(1) / d.y,
+                           d.z == 0 ? inf : Real(1) / d.z};
+            for (auto& s : samples) {
+                s.hits.clear();
+            }
+            for (const auto& leaf : nodes_) {
+                for (int k = 0; k < leaf.count; ++k) {
+                    const int m = members_[leaf.first + k];
+                    const ParallelTriangle tri(d, (*triangles_)[m]);
+                    if (tri.det == 0) {
+                        continue;
+                    }
+                    if (counts) {
+                        counts->tested += static_cast<long long>(samples.size());
+                    }
+                    for (auto& s : samples) {
+                        Real t;
+                        const Real limit = s.leaves ? s.exit.distance : inf;
+                        if (!tri.covers(s.origin, d, t) || !(t < limit)) {
+                            continue;
+                        }
+                        // A rounded edge hit must also pass the original padded slab.
+                        // All ancestors enclose the leaf, so no tree walk is needed.
+                        if (counts) {
+                            ++counts->leaf_tests;
+                        }
+                        if (hits_box(s.origin, inv, leaf.lo, leaf.hi, limit)) {
+                            s.hits.emplace_back(t, m);
+                        }
+                    }
+                }
+            }
+            for (auto& s : samples) {
+                std::sort(s.hits.begin(), s.hits.end());
+                if (counts) {
+                    const auto layers = static_cast<long long>(s.hits.size());
+                    counts->covered += layers;
+                    counts->max_layers = std::max(counts->max_layers, layers);
+                }
+            }
+        }
+
+        void TriangleTree::paired_hits(const std::array<Vec3, 2>& origins, Vec3 d, const std::array<Real, 2>& limits,
+                                       std::array<Layers, 2>& out) const {
+            out[0].clear();
+            out[1].clear();
+            auto* q = query_counts();
+            if (empty()) {
+                if (q) {
+                    q->cell_all.empty += 2;
+                }
+                return;
+            }
+            if (q) {
+                ++q->cell_pair.traces;
+            }
+            const Real inf = std::numeric_limits<Real>::infinity();
+            const Vec3 inv{d.x == 0 ? inf : Real(1) / d.x, d.y == 0 ? inf : Real(1) / d.y,
+                           d.z == 0 ? inf : Real(1) / d.z};
+            struct Visit {
+                int node, mask;
+            };
+            Visit stack[128];
+            int top = 0;
+            stack[top++] = {0, 3};
+            while (top) {
+                auto [index, mask] = stack[--top];
+                const Node& n = nodes_[index];
+                if (q) {
+                    ++q->cell_pair.nodes;
+                    q->pair_boxes += mask == 3 ? 2 : 1;
+                }
+                for (int j = 0; j < 2; ++j) {
+                    if ((mask & (1 << j)) && !hits_box(origins[j], inv, n.lo, n.hi, limits[j])) {
+                        mask &= ~(1 << j);
+                    }
+                }
+                if (!mask) {
+                    continue;
+                }
+                if (!n.count) {
+                    stack[top++] = {n.first, mask};
+                    stack[top++] = {n.second, mask};
+                    continue;
+                }
+                for (int k = n.first; k < n.first + n.count; ++k) {
+                    const int m = members_[k];
+                    for (int j = 0; j < 2; ++j) {
+                        if (mask & (1 << j)) {
+                            if (q) {
+                                ++q->cell_pair.tests;
+                            }
+                            Real h;
+                            if (ray_triangle(origins[j], d, (*triangles_)[m], h) && h < limits[j]) {
+                                out[j].emplace_back(h, m);
+                            }
+                        }
+                    }
+                }
+            }
+            for (auto& hits : out) {
+                std::sort(hits.begin(), hits.end());
+                if (q) {
+                    q->pair_hits += static_cast<long long>(hits.size());
+                }
+            }
         }
 
     }  // namespace detail

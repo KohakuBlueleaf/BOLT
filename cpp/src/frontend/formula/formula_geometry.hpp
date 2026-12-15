@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "bolt/core/vec.hpp"
+#include "bolt/unified/geometry.hpp"
 
 namespace bolt {
 
@@ -62,6 +63,21 @@ namespace bolt {
             // Every member met by o + t d for 0 < t < tmax (strictly), as (t, member) in
             // increasing t.
             void all_hits(Vec3 o, Vec3 d, Real tmax, std::vector<std::pair<Real, int>>* out) const;
+
+            // Same ordered crossings at two positions, sharing one traversal.
+            using Layers = std::vector<std::pair<Real, int>>;
+            struct EntrySample {
+                Vec3 origin;
+                RayExit exit;
+                bool leaves;
+                Layers hits;
+            };
+            // A parallel view at the actual quadrature positions. Test the leaf box only
+            // for accepted fragments, without traversing a tree per position.
+            void raster_entries(Vec3 d, std::vector<EntrySample>& samples) const;
+            bool empty() const { return nodes_.empty(); }
+            void paired_hits(const std::array<Vec3, 2>& origins, Vec3 d, const std::array<Real, 2>& limits,
+                             std::array<Layers, 2>& out) const;
 
         private:
             struct Node {

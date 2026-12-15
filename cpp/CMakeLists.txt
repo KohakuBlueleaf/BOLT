@@ -21,6 +21,11 @@ enable_testing()
 # programs NAME.fp64, the property programs and the implementation checks (which are
 # double-precision programs and run under ctest).
 option(BOLT_RESEARCH_FP64 "Also build the double-precision programs, the property programs and the checks (research)" OFF)
+option(BOLT_RASTER_CONSTRUCTION "Project construction queries in bundles where supported" OFF)
+# Only the construction sites select a geometry implementation. The reader is independent.
+set_property(SOURCE src/backend/empty/table.cpp src/backend/frame/frame.cpp
+                    src/backend/lamp/lamp_side.cpp src/frontend/formula/formula_tau.cpp
+             APPEND PROPERTY COMPILE_DEFINITIONS BOLT_RASTER_CONSTRUCTION=$<BOOL:${BOLT_RASTER_CONSTRUCTION}>)
 set(BOLT_TYPES fp32)
 if(BOLT_RESEARCH_FP64)
     list(APPEND BOLT_TYPES fp64)

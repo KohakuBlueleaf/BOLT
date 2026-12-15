@@ -157,6 +157,15 @@ namespace bolt {
             }
             const auto& f = itf.counts;
             const auto& t = scene.table.counts;
+            if (QueryLedger::active) {
+                std::printf("CONSTRUCTION geometry=%s\n", BOLT_RASTER_CONSTRUCTION ? "raster" : "lines");
+                std::printf("TABLE_DECISIONS stage=assembly requests=%ld centroids=%lld tiles=%lld projections=%lld "
+                            "candidates=%lld reused=%lld bins=%lld plane_bounds=%lld faces=%lld misses=%lld "
+                            "winner_tests=%lld\n",
+                            t.decision_lines, t.decision_centroids, t.decision_tiles, t.decision_projections,
+                            t.decision_candidates, t.decision_reused, t.bins, t.plane_bounds, t.resolved_faces,
+                            t.resolved_empty, t.winner_tests);
+            }
             const auto count = [](long v) { return static_cast<OpCount>(v); };
             row.geometric = {{"interface face pairs tested", count(f.face_pairs)},
                              {"shared parts scanned", count(f.shared_scanned)},
@@ -166,7 +175,10 @@ namespace bolt {
                              {"hand-over directions looked up", handover_directions},
                              {"table nodes landed", count(t.directions)},
                              {"table nodes visited (landed or divided)", count(t.visits)},
-                             {"table decision lines traced", count(t.decision_lines)},
+                             {"table decision directions requested", count(t.decision_lines)},
+                             {"table region/tile tests", t.decision_projections},
+                             {"table direction bin plane bounds", t.plane_bounds},
+                             {"table winner box tests", t.winner_tests},
                              {"table decision receiving pieces looked up", count(t.decision_finds)},
                              {"nodes left at the cap, m above c", count(t.at_cap)},
                              {"receiving faces examined", count(t.faces_tested)},

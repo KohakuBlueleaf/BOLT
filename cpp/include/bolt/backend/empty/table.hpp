@@ -99,10 +99,15 @@ namespace bolt {
             // rectangle of the fractions a, b of its sides) looked up in a receiving face's
             // squares.
             long sub_directions = 0;
-            // The decision of the nodes: the nodes visited (landed or divided), the lines
-            // traced from the piece's centroid (first_face) and the receiving pieces looked
+            // The decision of the nodes: the nodes visited (landed or divided), the directions
+            // requested at the piece's centroid and the receiving pieces looked
             // up for the unit of m (find_entry).
             long visits = 0, decision_lines = 0, decision_finds = 0;
+            // Active piece centroids and direction tiles, tile/region pairs tested and kept,
+            // and exact repetitions served without a search (included in decision_lines).
+            long long decision_centroids = 0, decision_tiles = 0, decision_projections = 0, decision_candidates = 0,
+                      decision_reused = 0;
+            long long bins = 0, plane_bounds = 0, resolved_faces = 0, resolved_empty = 0, winner_tests = 0;
             // Wall seconds of the build: the set-up before the parallel loop (the pieces'
             // boxes, the reach's tables), the loop over the pieces, and the merge after it.
             Real set_up_seconds = 0.0, loop_seconds = 0.0, merge_seconds = 0.0;
@@ -170,6 +175,9 @@ namespace bolt {
         // Whether the line from x along w meets the (padded) box of region `r`: a cheap
         // test before a region's planes.
         bool ray_meets_box(int r, Vec3 x, Vec3 w) const;
+
+        // A conservative projection of the padded box onto a tile of signed direction components.
+        bool covers_tile(int r, Vec3 x, int tile) const;
 
         // A piece's bounding box in its face's (s, t).
         Vec2 piece_lo(int piece) const { return piece_lo_[piece]; }

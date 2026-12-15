@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -403,16 +404,18 @@ namespace bolt {
                 lamp_share_ = lamp_share;
             }
 
-            // Follows a line whose first segment a map gave: from `origin` along `direction`
-            // (world), its first meeting is in the cell `hit_cell` (-1: it meets nothing: the
-            // sink); the line is resumed where it enters that cell (or starts in it).
-            // Returns how far along the line its first segment was taken from the map (the
-            // distance at which it enters the cell it was resumed in, infinity for the sink),
-            // or -1 when the line was walked from its origin (or carries no weight): the faces
-            // crossed up to that distance are then counted by `cross_first`, or by the walk.
-            // `beam` (not null): the footprint the line stands for (a lattice cell's), carried with it.
+            // The map selects the cell. The world slab rule selects the entry (face < 0: resume from origin).
+            struct Entry {
+                Real t = 0;
+                int face = -1;
+                std::optional<std::uint64_t> hint;
+            };
+            Entry map_entry(int hit_cell, Vec3 origin, Vec3 direction) const;
+
+            // Follow a mapped line carrying its lattice footprint. Returns the entry distance for cross_first,
+            // infinity for the sink, -1 for a walk from the origin or a line without weight.
             Real follow_hit(int source, Colour weight, Vec3 origin, Vec3 direction, int hit_cell, std::uint64_t key,
-                            const LatticeBeam* beam = nullptr);
+                            const Entry& entry, const LatticeBeam* beam);
 
             // A5: a lattice cell's light (`power`: the cell's exact measure times the pencil's
             // radiance) whose centre line (origin, direction, the cell `centre_hit` the map gave)
@@ -424,11 +427,10 @@ namespace bolt {
             // lattice of bilinear points each a line of the landing cell's own answer with weight
             // (the corners' mean arriving weight) / k^2; by the four sub-cells (down to
             // `quad_split_depth` splits) when they do not; below that by the centre line of the
-            // part as a point. *limit is where the centre line entered its first cell, or -1
-            // (the crossings of its first segment are counted by the caller).
+            // part as a point. The centre entry is also the point walk's.
             bool lay_lattice_cell(int source, Colour power, std::uint64_t key, const LatticeLines& lines, Real a0,
                                   Real a1, Real b0, Real b1, int centre_hit, Vec3 centre_origin, Vec3 centre_direction,
-                                  Real* limit);
+                                  const Entry& entry);
 
             // A pencil's line that meets a flat mirror piece with an image pencil is not followed
             // (the image's lines carry what the piece reflects): the part the mirror absorbs,
@@ -464,14 +466,14 @@ namespace bolt {
         private:
             class Rows;
 
-            void run(Packet p);
+            void run(Packet p, std::optional<std::uint64_t> entry_hint = std::nullopt);
             // The packet's beam advanced from the point `from` to its present point (a straight
             // stretch: the section grows by the growth times the length).
             static void advance_beam(Packet* p, Vec3 from);
             // A5's parts: the landing of a line (nothing booked: the ledger is as it was), a region
             // of a lattice cell laid whole, and a quad of four landings laid (false: not a quad).
             Landing probe_hit(Colour weight, Vec3 origin, Vec3 direction, int source, int hit_cell, std::uint64_t key,
-                              Real* entry);
+                              const Entry& entry);
             void lay_region(int source, Colour power, std::uint64_t key, const LatticeLines& lines, Real a0, Real a1,
                             Real b0, Real b1, int depth);
             bool lay_quad(int source, Vec3 origin, Vec3 direction, Colour power, const Landing land[4]);

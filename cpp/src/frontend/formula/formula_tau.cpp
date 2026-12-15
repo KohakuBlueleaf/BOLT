@@ -16,6 +16,7 @@
 #include "formula_law.hpp"
 #include "formula_phase.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/unified/locate.hpp"
@@ -46,6 +47,8 @@ namespace bolt {
                 Vec2 st;
                 Real weight = 0.0;
             };
+
+            using EntrySample = TriangleTree::EntrySample;
 
             int lattice_side(Real share, int l_p) {
                 const Real count = std::max<Real>(1.0, std::round(static_cast<Real>(l_p) * l_p * share));
@@ -1228,32 +1231,91 @@ namespace bolt {
                 }
             };
 
+            // Dense parallel bundles can share one projection. Keep large triangle sets
+            // and sparse positions on the tree rather than scanning a mostly empty view.
+            const auto entry_direction = [&](int face, int square, int a, int b) {
+                const Vec2 sq{(square % K + (a + DIRECTION_SHIFT.x) / l_d) / K,
+                              (square / K + (b + DIRECTION_SHIFT.y) / l_d) / K};
+                return face_square_direction(face_frame[face], sq, false);
+            };
+            std::vector<std::size_t> offsets;
+            std::vector<std::vector<EntrySample>> views;
+            if (BOLT_RASTER_CONSTRUCTION && l_d == 1 && !members.empty() && members.size() <= 32) {
+                offsets.resize(nin);
+                views.resize(geometry.faces.size() * K * K);
+                for (int i = 0; i < nin; ++i) {
+                    const auto ref = entries.in_ref[i];
+                    const int face = entries.pieces[ref.piece].face;
+                    auto& view = views[face * K * K + ref.square];
+                    offsets[i] = view.size();
+                    for (const auto& pos : piece_lattice[ref.piece]) {
+                        view.push_back({geometry.faces[face].point(pos.st), {}, false, {}});
+                    }
+                }
+#pragma omp parallel for schedule(dynamic, 1)
+                for (int k = 0; k < static_cast<int>(views.size()); ++k) {
+                    auto& view = views[k];
+                    if (view.size() < members.size()) {
+                        view.clear();
+                        continue;
+                    }
+                    const auto d = entry_direction(k / (K * K), k % (K * K), 0, 0);
+                    for (auto& s : view) {
+                        s.leaves = ray_exit(geometry, s.origin, d, s.exit);
+                    }
+                    tree.raster_entries(d, view);
+                }
+                if (auto* counts = query_counts()) {
+                    auto bytes = offsets.capacity() * sizeof(std::size_t) + views.capacity() * sizeof(views[0]);
+                    for (const auto& view : views) {
+                        bytes += view.capacity() * sizeof(EntrySample);
+                        for (const auto& sample : view) {
+                            bytes += sample.hits.capacity() * sizeof(TriangleTree::Layers::value_type);
+                        }
+                    }
+                    counts->entry_capacity = std::max(counts->entry_capacity, static_cast<long long>(bytes));
+                }
+            }
 #pragma omp parallel for schedule(dynamic, 4)
             for (long i = 0; i < static_cast<long>(nin); ++i) {
                 Collector& c = collectors[static_cast<std::size_t>(omp_get_thread_num())];
                 const EntryRef ref = entries.in_ref[static_cast<std::size_t>(i)];
                 const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(ref.piece)];
                 const FaceGeometry& face = geometry.faces[static_cast<std::size_t>(pc.face)];
-                const Frame& frame = face_frame[static_cast<std::size_t>(pc.face)];
-                const int iu = ref.square % K, iv = ref.square / K;
-                std::vector<std::pair<Real, int>> hits;
+                const auto* view = views.empty() ? nullptr : &views[pc.face * K * K + ref.square];
+                const auto& positions = piece_lattice[static_cast<std::size_t>(ref.piece)];
+                const bool paired = BOLT_RASTER_CONSTRUCTION && l_d == 1 && positions.size() == 2 && !tree.empty();
+                std::array<TriangleTree::Layers, 2> layers;
+                std::array<RayExit, 2> exits;
+                std::array<bool, 2> leaves_at{};
                 std::vector<Crossing> crossings;
-                for (const Position2& pos : piece_lattice[static_cast<std::size_t>(ref.piece)]) {
+                for (std::size_t jpos = 0; jpos < positions.size(); ++jpos) {
+                    const Position2& pos = positions[jpos];
                     const Vec3 q = face.point(pos.st);
                     const int start_patch = patches.in_face_patch(ref.piece, pos.st);
                     const int start_piece = start_patch >= 0 ? patches.in_face_piece(ref.piece, pos.st) : -1;
                     for (int b = 0; b < l_d; ++b) {
                         for (int a = 0; a < l_d; ++a) {
-                            const Vec2 sq{(iu + (a + DIRECTION_SHIFT.x) / l_d) / K,
-                                          (iv + (b + DIRECTION_SHIFT.y) / l_d) / K};
-                            const Vec3 d = face_square_direction(frame, sq, false);
+                            const Vec3 d = entry_direction(pc.face, ref.square, a, b);
                             const Real w = pos.weight * pi_over / (static_cast<Real>(l_d) * l_d);
                             c.lines += 1;
-                            RayExit exit;
-                            const bool leaves = ray_exit(geometry, q, d, exit);
-                            const Real tmax =
-                                leaves ? std::max<Real>(exit.distance, 0.0) : std::numeric_limits<Real>::infinity();
-                            tree.all_hits(q, d, tmax, &hits);
+                            const auto limit = [&](Vec3 origin, int j) {
+                                leaves_at[j] = ray_exit(geometry, origin, d, exits[j]);
+                                return leaves_at[j] ? std::max<Real>(exits[j].distance, 0)
+                                                    : std::numeric_limits<Real>::infinity();
+                            };
+                            const auto* sample = view && !view->empty() ? &(*view)[offsets[i] + jpos] : nullptr;
+                            // Consume layers in the scalar path's contribution order, including ties.
+                            if (!sample && !paired) {
+                                tree.all_hits(q, d, limit(q, 0), &layers[0]);
+                            } else if (!sample && jpos == 0) {
+                                const Vec3 other = face.point(positions[1].st);
+                                tree.paired_hits({q, other}, d, {limit(q, 0), limit(other, 1)}, layers);
+                            }
+                            const auto j = paired ? jpos : 0;
+                            const auto& hits = sample ? sample->hits : layers[j];
+                            const RayExit& exit = sample ? sample->exit : exits[j];
+                            const bool leaves = sample ? sample->leaves : leaves_at[j];
                             crossings.clear();
                             if (start_patch >= 0) {
                                 crossings.push_back({0.0, start_piece, true});

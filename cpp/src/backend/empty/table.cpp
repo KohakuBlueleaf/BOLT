@@ -347,6 +347,30 @@ namespace bolt {
         }
     }
 
+    bool ReceiverIndex::covers_tile(int r, Vec3 x, int tile) const {
+        // In the signed frame the speed v on each axis is in [0, 1/2] or [1/2, 1].
+        // Bound the same rounded slab divisions as ray_meets_box by monotonicity.
+        // A stationary axis can pass only when a <= 0 <= b; then impose no bound.
+        Real enter = 0, leave = INFINITY;
+        for (int axis = 0; axis < 3; ++axis) {
+            const bool negative = tile & (1 << axis);
+            const bool fast = tile & (8 << axis);
+            const Real a = negative ? x[axis] - hi_[r][axis] : lo_[r][axis] - x[axis];
+            const Real b = negative ? x[axis] - lo_[r][axis] : hi_[r][axis] - x[axis];
+            if (b < 0) {
+                return false;
+            }
+            enter = std::max(enter, fast ? a : 2 * a);
+            if (fast) {
+                leave = std::min(leave, 2 * b);
+            }
+            if (enter > leave) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool ReceiverIndex::ray_meets_box(int r, Vec3 x, Vec3 w) const {
         Real t0 = 0.0, t1 = INFINITY;
         for (int axis = 0; axis < 3; ++axis) {
@@ -891,6 +915,7 @@ namespace bolt {
             // still moves by more than c are counted (at_cap) with their weight (cap_weight).
             void nodes(int ku, int kv, const std::vector<FaceRef>& faces, std::vector<Leaf>* out) {
                 out->clear();
+                square_ = kv * K_ + ku;
                 regions_.clear();
                 for (const FaceRef& f : faces) {
                     if (regions_.empty() || regions_.back() != f.cell) {
@@ -940,10 +965,152 @@ namespace bolt {
 
             Vec3 direction(Vec2 st) const { return face_square_direction(frame_, st, true); }
 
-            // The face the line from the centroid along w first enters.
+            // Project the public receivers' enclosing boxes onto just the direction tiles
+            // queried by this square. Work in world components, not straight edges in
+            // the nonlinear square chart. A tile never chooses a winner by itself.
+            struct Tile {
+                int square = -1;
+                std::vector<int> regions;
+                Vec3 last{};
+                int face = -1;
+            };
+            std::array<Tile, BOLT_RASTER_CONSTRUCTION ? 64 : 0> tiles_;
+            int square_ = -1;
+
+            // A sparse direction raster. Collisions evict a bin, never change its answer.
+            static constexpr int UNDECIDED = -2;
+            struct Bin {
+                int square = -1, key = -1, face = UNDECIDED;
+            };
+            std::array<Bin, BOLT_RASTER_CONSTRUCTION ? 128 : 1> bins_;
+
+            int project(const std::vector<int>& regions, Vec3 lo, Vec3 hi) {
+                const Real eps = numerics().strata_plane_reach;
+                Real nearest = INFINITY, winner_lo = INFINITY, rival = INFINITY;
+                int result = -1;
+                for (const int r : regions) {
+                    Real entry_lo = 0, entry_hi = 0, exit_lo = INFINITY, exit_hi = INFINITY;
+                    int face = -1;
+                    for (int f = 0; f < itf_.face_count(r); ++f) {
+                        ++n_.plane_bounds;
+                        const auto pl = itf_.regions[r].plane(f);
+                        const Vec3 m = pl.normal;
+                        const Real h = dot(pl.point - centroid_, m);
+                        const Real a = dot({m.x < 0 ? hi.x : lo.x, m.y < 0 ? hi.y : lo.y, m.z < 0 ? hi.z : lo.z}, m);
+                        const Real b = dot({m.x < 0 ? lo.x : hi.x, m.y < 0 ? lo.y : hi.y, m.z < 0 ? lo.z : hi.z}, m);
+                        if (b < -eps) {
+                            if (h >= 0) {
+                                continue;
+                            }
+                            // Only a strictly dominant entering plane can identify the face.
+                            if (h / a > entry_hi) {
+                                face = f;
+                            } else if (h / b >= entry_lo) {
+                                face = -1;
+                            }
+                            entry_lo = std::max(entry_lo, h / a);
+                            entry_hi = std::max(entry_hi, h / b);
+                        } else if (a > eps) {
+                            if (h <= 0) {
+                                exit_hi = 0;
+                                break;
+                            }
+                            exit_lo = std::min(exit_lo, h / b);
+                            exit_hi = std::min(exit_hi, h / a);
+                        } else if (h < 0) {
+                            return UNDECIDED;
+                        } else if (b > eps) {
+                            // May be parallel or leaving. Only a lower exit bound is certain.
+                            exit_lo = std::min(exit_lo, h / b);
+                        }
+                    }
+                    if (entry_hi == 0 || entry_lo >= exit_hi) {
+                        continue;
+                    }
+                    if (face >= 0 && entry_hi < exit_lo && entry_hi < nearest) {
+                        rival = std::min(rival, winner_lo);
+                        winner_lo = entry_lo;
+                        nearest = entry_hi;
+                        result = r * 64 + face;
+                    } else {
+                        rival = std::min(rival, entry_lo);
+                    }
+                }
+                return rival < INFINITY && !(nearest < rival) ? UNDECIDED : result;
+            }
+
+            int raster_face(const Tile& tile, int id, Vec3 w) {
+                if (tile.regions.empty()) {
+                    return -1;
+                }
+                constexpr int SIDE = 8;
+                const auto cell = [](Real v) { return static_cast<int>(std::floor(v * SIDE)); };
+                const int x = cell(w.x), y = cell(w.y), z = cell(w.z);
+                const int address = ((x + SIDE) * (2 * SIDE + 1) + y + SIDE) * (2 * SIDE + 1) + z + SIDE;
+                // Negative half-axis boundaries can share an address across two coarse tiles.
+                const int key = address * 64 + id;
+                Bin& bin = bins_[address % bins_.size()];
+                if (bin.square != square_ || bin.key != key) {
+                    const Vec3 lo{Real(x) / SIDE, Real(y) / SIDE, Real(z) / SIDE};
+                    constexpr Real step = Real(1) / SIDE;
+                    ++n_.bins;
+                    bin = {square_, key, project(tile.regions, lo, lo + Vec3{step, step, step})};
+                }
+                return bin.face;
+            }
+
             int first(Vec3 w) {
-                n_.decision_lines += 1;
-                return first_face(itf_, index_, regions_, centroid_, w);
+                if (n_.decision_lines++ == 0) {
+                    ++n_.decision_centroids;
+                }
+                if constexpr (!BOLT_RASTER_CONSTRUCTION) {
+                    return first_face(itf_, index_, regions_, centroid_, w);
+                }
+                int id = 0;
+                for (int axis = 0; axis < 3; ++axis) {
+                    const Real v = std::abs(w[axis]);
+                    if (!(v <= 1)) {
+                        return first_face(itf_, index_, regions_, centroid_, w);
+                    }
+                    if (w[axis] < 0) {
+                        id |= 1 << axis;
+                    }
+                    if (v >= Real(0.5)) {
+                        id |= 8 << axis;
+                    }
+                }
+                Tile& tile = tiles_[id];
+                if (tile.square != square_) {
+                    tile.square = square_;
+                    tile.regions.clear();
+                    ++n_.decision_tiles;
+                    for (const int r : regions_) {
+                        ++n_.decision_projections;
+                        if (index_.covers_tile(r, centroid_, id)) {
+                            tile.regions.push_back(r);
+                            ++n_.decision_candidates;
+                        }
+                    }
+                } else if (w.x == tile.last.x && w.y == tile.last.y && w.z == tile.last.z) {
+                    ++n_.decision_reused;
+                    return tile.face;
+                }
+                tile.last = w;
+                tile.face = raster_face(tile, id, w);
+                if (tile.face >= 0) {
+                    ++n_.winner_tests;
+                    if (!index_.ray_meets_box(tile.face / 64, centroid_, w)) {
+                        tile.face = UNDECIDED;
+                    }
+                }
+                if (tile.face == UNDECIDED) {
+                    tile.face = first_face(itf_, index_, tile.regions, centroid_, w);
+                } else if (tile.face < 0) {
+                    ++n_.resolved_empty;
+                } else {
+                    ++n_.resolved_faces;
+                }
+                return tile.face;
             }
 
             // How far the landing of the centroid moves between the directions e1 and e2, in
@@ -1382,6 +1549,16 @@ namespace bolt {
             t.counts.visits += n.visits;
             t.counts.decision_lines += n.decision_lines;
             t.counts.decision_finds += n.decision_finds;
+            t.counts.decision_centroids += n.decision_centroids;
+            t.counts.decision_tiles += n.decision_tiles;
+            t.counts.decision_projections += n.decision_projections;
+            t.counts.decision_candidates += n.decision_candidates;
+            t.counts.decision_reused += n.decision_reused;
+            t.counts.bins += n.bins;
+            t.counts.plane_bounds += n.plane_bounds;
+            t.counts.resolved_faces += n.resolved_faces;
+            t.counts.resolved_empty += n.resolved_empty;
+            t.counts.winner_tests += n.winner_tests;
         }
         for (const std::vector<std::array<Real, 4>>& m : moments_by_piece) {
             t.M.insert(t.M.end(), m.begin(), m.end());

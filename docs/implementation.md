@@ -1520,6 +1520,32 @@ read one solve. The cost table is by stage, in counts with the time beside, and 
 
 **The cost table's classes.** Cost is the count of computation; every stage is a row (assembly, builder, channels, lamp end, the entry relation `kept relation`, loop, differences, the read when given) and nothing a stage computes stands only in its note. LINES are walked through cells and their SEGMENTS are the cells' answers to them; of the segments the EVENTS (an answer at the cell's content, which gives lines) and the lines DRAWN at events are their own columns. GEOMETRIC operations that are not lines are one class counted by named unit: the interface's face pairs, subtractions and grid cells, the hand-over's directions looked up (an `m x m` lattice a square of both sides of a shared part), the table's directions landed, receiving faces examined, receivers clipped, fragment splits, receiving pieces intersected and sub-directions looked up, the channels' piece-face pairs, cone tests and blocker tests, the faces the lines' steps tested, a pencil's raster. Every count is an integer (`OpCount`, 64 bits). MULTIPLY-ADDS (a channel) are by matrix: in the loop, a round's of the cells' blocks, `G`, the transport (hand-over and table) and the unknowns times the applications, the coarse correction times the corrections, and once the right-hand side, the in-field after the loop, `G` on the private unknowns (the landed flux, a callback's, its own line of the loop's matrices), the ledger's application of the blocks, the coarse rows `R T` and the factorisation of `A_c` (`n_c^3 / 3`); after the loop the differences' reads of the KEPT values, the transport and the first differences. STORED values are by what holds them, each counted by the stage that makes it (the loop holds only the coarse level and the solution). The last row is the frame's totals by class (the geometric sum with its units listed). A cell that expresses its part says what making it cost in the part's `made` (the lines it carried, their segments, its other operations and the values it stored, each by a name that says its unit); the builder row adds them to the framework's builder's (the sum of the cells' lines and segments, their operations as geometric units, their stored values by name). The formula kind says: its regular lines and the segments of their gaps, `formula: lines' crossings of the content`, `formula: law lines drawn` (the calls of the triangle kind's `line` for the law at the crossings), `formula: B values formed`, and as stored values `formula: arrival tables S_x, S_z` (the tables the products after the solve need; its blocks are in the cells' blocks).
 
+**Construction geometry.** `BOLT_RASTER_CONSTRUCTION` is a CMake option, off by default.
+Off uses scalar first-face searches, one entry walk per position and independent lamp entry queries.
+On enables the direction tiles, parallel or paired entry layers and lamp-centre reuse below. The
+quadrature, solver, camera raster, light map selection and gather are independent of this option.
+Unsupported bundles still use scalar walks. Both builds use the same cell and solution contracts.
+
+**Direction tiles for table decisions.** Keep the adaptive directions and their order. For each sending
+piece and direction square, partition actual directions by sign and magnitude of their components. On first
+use of a tile, conservatively project candidate region boxes into it. A finer direction raster stores
+a face only if the entire direction bin enters it before every competing region. Bound each plane's
+directional dot product at the component extrema. For an entering plane the farthest possible entry
+must precede the earliest exit, and its nearest possible depth must exceed the other entering planes'
+upper bounds. Use strictly separated depths across regions too. Keep the exact padded box test on the
+winning region. An empty bin needs no search. Ambiguous bins (including near-parallel planes) retain
+the original ordered search. Reuse a previous point answer only for an identical direction in the same
+tile. `TABLE_DECISIONS` counts requests, sending pieces, coarse projections, retained candidates, exact
+reuses, fine bin builds and their plane bounds, direct answers, and their individual box checks. Only
+remaining searches visit `first_face`. The bin width affects certification rates, not quadrature.
+
+**Reuse and region coverage.** `GEOMETRY_REUSE` counts lamp centre entries retained from a previous
+probe rather than computed again. `REGION_RASTER` counts tile setups,
+plane bounds, covered positions, reconstructed entries and fallbacks. `entry_plane` counts full local
+slab queries as traces and individual plane evaluations as tests, including isolated known-plane
+reconstructions. Do not add the reconstructions to these tests a second time. These local computations
+are separate from searching the carrier's region tree.
+
 **Camera entry.** A crossing selects the cell and entering face. Both map realisations reconstruct the
 entry from the original camera line and the selected face plane, in the cell's coordinates. Do not use
 an interpolated distance or a distance accumulated along the preceding cells to seed a continuation.
@@ -1537,6 +1563,31 @@ Use the unexpanded depth at the leaf. Traverse in the original order and keep th
 rule. If no leaf confirms a hit within the bound, search the original segment without the hint. Holes
 resume without it. Only the final answer writes a row. `HIT_HINTS` lists primitive probes (already in
 `cell_nearest.tests`), valid bounds, winning proposals and restarts. No probe replaces a traversal.
+
+**Parallel entry raster.** For a fixed entry face and direction, project the interior triangles
+onto the face's actual position samples. Factor the two barycentric tests and the depth test
+into setup per triangle and evaluation at the sample. Keep the same order of arithmetic as the
+line predicate, the strict exit bound and every positive crossing sorted by depth and member.
+For each proposed fragment, also test its triangle's padded leaf box against the original interval.
+Ancestor boxes enclose that box; the leaf test preserves the scalar predicate even for a rounded
+edge hit rejected by the slab test. Count these checks separately as `ENTRY_LAYERS.leaf_tests`.
+Report allocated capacities for the entry buffers (offsets, view headers, samples and hit vectors)
+as a maximum per projected cell, not as a process-wide memory peak.
+A raster can process samples in blocks, without snapping a position to a different lattice.
+The receiving code still consumes rows in the original entry order. Use this direct scan when
+there are enough samples to share setup and the triangle count is small; keep the tree for
+sparse bundles or expensive overdraw. Count actual projected views, triangle setups, coverage
+predicates, stored layers and peak layers per position separately from `cell_all` and `cell_pair`.
+
+**Paired entry layers.** With one direction per direction square, two positions of the same
+entry have parallel segments. For a two-position entry, visit the triangle tree once, propagating a
+mask of the positions covered by each node's box. Retain the individual exit bounds, intersection
+predicates and sorted layers. Consume both lists in the original order. Other entries and departures
+use the scalar path. `cell_pair` counts nonempty shared traversals, nodes popped and actual triangle
+tests; `LAYER_COUNTS` gives the positions, individual box tests and returned intersections in those
+traversals. Count each shared traversal once, not once per position. For comparison with `cell_all`,
+use scalar nodes plus individual box tests for the number of box predicates. This is sharing a tree
+walk, not replacing it with a triangle raster.
 
 **Common-origin field-law directions.** A set of outgoing lattice samples is not yet a set of
 region requests: every child must first ask the departing cell and resolve its shared face. A
@@ -1570,12 +1621,19 @@ pixel-samples only after summation. A cell search and a whole-scene search have 
 The records on standard output are integer counts for the whole run. Sum repeated records of the same
 stage and kind; zero-only query and draw groups are omitted. Workers keep separate counters. The command
 collects and resets them between parallel regions. For example, `relation_pilot` and `kept_relation` split
-the searches of the entry relation; its FRAME DISPATCH line already includes the pilots.
+the searches of the entry relation; its FRAME DISPATCH line already includes the pilots. Take the
+maximum, not the sum, of `max_layers` and `max_cell_bytes` across reports.
 
 - `QUERY_COUNTS`: `cell_nearest` and `cell_all` count triangle-tree searches. `cell_analytic` counts
   direct plane and sphere tests. For `region`, nodes are boxes visited in the carrier and tests are planes
-  examined on entry. For `first_face`, a trace is a table construction query even if no region qualifies;
+  examined on entry. For `first_face`, a trace is a remaining scalar search, including misses;
   nodes are candidate regions and tests are planes examined. These are not triangle-tree traversals.
+- `TABLE_DECISIONS`: requests equal direct faces plus direct misses plus exact reuses plus `first_face`
+  traces. `winner_tests` and `plane_bounds` are outside these scalar traces.
+- `DIRECTION_RASTER`: each view covers one common origin. `points` is the submitted direction count,
+  `planes` the per-face setups, `boxes` the leaf masks evaluated per sample, `tests` the directional
+  plane evaluations and `used` the number of results actually consumed. Unused projections still cost
+  work. Only `used` can be compared with saved `region` traces.
 - `RASTER_COUNTS`: `points` is lattice size; `tested` counts triangle/point pairs, `covered` those
   covered before visibility selection. `face_*` is the separate region pass. A layered gather counts
   fragments before the storage limit, even if the layer is discarded. `READ_COUNTS` reports the retained

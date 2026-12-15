@@ -16,6 +16,7 @@
 
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/backend/pencil/lookup.hpp"
 #include "follow.hpp"
@@ -1058,15 +1059,26 @@ namespace bolt {
                     const lamp_detail::LatticeBeam cell_beam = lattice_lines.beam(cell_a0, cell_a1, cell_b0, cell_b1);
                     // A5 (7.2): a lattice cell whose centre line turns before it lands is
                     // laid over the quad of its four corners' landing points.
-                    Real limit = -1.0;
-                    bool laid = false;
-                    if (numerics().quad_split_depth >= 0.0) {
-                        laid =
-                            follower.lay_lattice_cell(l.cell, power, line_key, lattice_lines, cell_a0, cell_a1, cell_b0,
-                                                      cell_b1, hit_cell, v.start(i, j), v.direction(i, j), &limit);
+                    const Vec3 origin = v.start(i, j), direction = v.direction(i, j);
+                    auto entry = follower.map_entry(hit_cell, origin, direction);
+                    if (BOLT_RASTER_CONSTRUCTION && counts.pencil_first == PencilFirst::RASTER &&
+                        hit.kind == PencilHit::Kind::SURFACE && hit.key_known && entry.face >= 0) {
+                        entry.hint = hit.key;
                     }
+                    const bool probe = numerics().quad_split_depth >= 0.0;
+                    const bool laid =
+                        probe && follower.lay_lattice_cell(l.cell, power, line_key, lattice_lines, cell_a0, cell_a1,
+                                                           cell_b0, cell_b1, hit_cell, origin, direction, entry);
+                    Real limit = entry.t;
                     if (!laid) {
-                        limit = follower.follow_hit(l.cell, power, v.start(i, j), v.direction(i, j), hit_cell, line_key,
+                        if (probe && hit_cell >= 0 && !BOLT_RASTER_CONSTRUCTION) {
+                            entry = follower.map_entry(hit_cell, origin, direction);
+                        } else if (probe && hit_cell >= 0) {
+                            if (auto* work = query_counts()) {
+                                ++work->lamp_entry_reuse;
+                            }
+                        }
+                        limit = follower.follow_hit(l.cell, power, origin, direction, hit_cell, line_key, entry,
                                                     &cell_beam);
                     }
                     if (limit >= 0.0 && view < l.map->crossing_first.size()) {
@@ -1075,7 +1087,7 @@ namespace bolt {
                         const std::vector<PencilCrossing>& list = l.map->crossing_list[view];
                         const std::size_t point = static_cast<std::size_t>(local);
                         follower.cross_first(list.data() + first[point], list.data() + first[point + 1], hit_cell,
-                                             limit, v.direction(i, j), power);
+                                             limit, direction, power);
                     }
                     continue;
                 }
