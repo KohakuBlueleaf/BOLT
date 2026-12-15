@@ -47,36 +47,60 @@ namespace bolt::setup {
         return buffer;
     }
 
-    // `lookup_read`: the default of push depends on the read (1 with read=lookup, 0 with read=lines).
     inline constexpr long rank_order = 2, direct_order = 0;
-    inline std::vector<KeyInfo> key_table(bool lookup_read, bool direct = false) {
+
+    // Resolve defaults on the complete setting, not on the shared frame. An explicit legacy recipe
+    // without a reader still selects the original lookup, including its projected split default.
+    inline std::vector<KeyInfo> key_table(const std::map<std::string, std::string>& given) {
         const FieldBuildCounts build{};
         const KindChoice kind{};
         const FrameCounts frame{};
         const EmitterPointCounts emitter{};
-        // The read's own defaults are those of ReadOptions (reader.hpp), stated once.
         const ReadOptions reader{};
+        const bool lookup = !given.contains("read") || given.at("read") == "lookup";
+        const bool raster = given.contains("gk") || given.contains("gr") || given.contains("gm") ||
+                            given.contains("gform") || given.contains("gdetect") || given.contains("nodes");
+        const bool legacy = !lookup || raster || given.contains("push") || given.contains("gather") ||
+                            given.contains("leaves") || given.contains("lobes") || given.contains("shell") ||
+                            given.contains("g") || given.contains("gd");
+        const std::string default_reader = legacy ? "rank" : "hybrid";
+        const std::string selection = given.contains("reader") ? given.at("reader") : default_reader;
+        const bool field = selection == "field";
+        const bool ray_rule = selection == "ray" || selection == "hybrid";
+        const long default_push = lookup && !field ? reader.push : 0;
+        const long push = given.contains("push") ? std::atol(given.at("push").c_str()) : default_push;
+        std::string default_gather = "raster";
+        if (ray_rule) {
+            default_gather = "split";
+        } else if (lookup && push > 0 && !raster) {
+            default_gather = push == 1 && !given.contains("reader") ? "split" : "rank";
+        }
+        const std::string gather = given.contains("gather") ? given.at("gather") : default_gather;
+        const bool split = lookup && push > 0 && gather == "split";
+        const bool rank = lookup && push > 0 && (gather == "rank" || gather == "shared");
+        const bool angular = lookup && push > 0 && gather == "angular";
         return {
             {"out", 'w', BOLT_OUT_DIR, "where the files go"},
             {"tag", 'w', "", "added to the file names"},
             {"read", 'w', "lookup", "lookup | lines: the read"},
             {"solve", 'w', "standard", "standard | compressed: field iteration"},
-            {"reader", 'w', "rank",
-             "rank | direct: ordinary read or diffuse primary prediction; explicit reader=rank keeps the legacy "
-             "gather"},
+            {"reader", 'w', default_reader,
+             "hybrid | ray | field: observations of one solution (read=lookup); rank | direct: legacy readers"},
+            {"spatial", 'i', text_of(reader.spatial), "reader=field only: 1 spatial reconstruction, 0 raw event row"},
             {"arrival", 'w', reader.arrival == ArrivalMode::MAP ? "map" : "connect",
              "map | connect: how a pushed event takes the sources (read=lookup)"},
-            {"push", 'i', lookup_read ? text_of(reader.push) : "0",
+            {"push", 'i', text_of(default_push),
              "the read's expansion count: the pixel's weight goes through K integrating events before a solved value "
              "is read (read=lookup; 0 the row of the camera's own event)"},
-            {"gather", 'w', "raster",
+            {"gather", 'w', default_gather,
              "split | shared | raster | lines | rank | angular: field part of a camera event (shared: indirect "
              "observations "
              "at sparse sites, push=1; raster: fixed frame directions; lines: shifted g x g grid in the cell's "
              "sample square; rank: g squared shifted rank-one points carried as lines)"},
             {"spacing", 'i', text_of(reader.spacing), "shared only: site spacing on the camera lattice"},
-            {"lobes", 'i', text_of(reader.lobes), "split or shared: lobe count (0: all)"},
-            {"shell", 'i', text_of(reader.shell), "split only: maximum inverse shell survival weight (1: trace all)"},
+            {"lobes", 'i', split ? "1" : text_of(reader.lobes), "split or shared: lobe count (0: all)"},
+            {"shell", 'i', ray_rule ? "2" : text_of(reader.shell),
+             "split only: maximum inverse shell survival weight (1: trace all)"},
             {"exchange", 'i', "0", "shared only: conditional exchange of distant indirect contributions"},
             {"gform", 'w', gather_form_name(reader.gather_form),
              "point | share | levels | lines: the form of the gather's sum over the direction nodes (point: a node "
@@ -99,7 +123,8 @@ namespace bolt::setup {
             {"gk", 'i', text_of(reader.gather_k),
              "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
-            {"leaves", 'i', "0", "split or angular: projected support budget, 0 disables projection"},
+            {"leaves", 'i', split && !ray_rule ? "1024" : "0",
+             "split or angular: projected support budget, 0 disables projection"},
             {"nodes", 'i', "0",
              "the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a "
              "visible patch interpolated to the pixels"},
@@ -109,14 +134,19 @@ namespace bolt::setup {
              "the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value "
              "an entry, 2 with the edge held (for comparison)"},
             {"lat", 'i', "1", "lines a pixel side: N x N regular lines a pixel (read=lookup)"},
-            {"reps", 'i', "4", "repetitions of the parts made by lines with a random number (read=lookup)"},
+            {"reps", 'i', field || split || rank || angular ? "1" : "4",
+             "repetitions of the parts made by lines with a random number (read=lookup)"},
             {"cammap", 'w', "raster", "raster | lines: the realisation of the camera's map (read=lookup)"},
             {"arrangement", 'i', "0", "1: SCENE is a hand-written arrangement (room_product, room_field_only, ...)"},
             {"compare", 'i', "0", "1: also the camera's map by lines and the identity against it (read=lookup)"},
             {"e", 'r', text_of_real(reader.e),
              "the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells)"},
-            {"g", 'i', text_of(reader.g), "the lattice side at an event or a shared site"},
-            {"gd", 'i', text_of(reader.g_direct), "the lattice of points a source"},
+            {"g", 'i',
+             split  ? "2"
+             : rank ? "8"
+                    : text_of(reader.g),
+             "the lattice side at an event or a shared site"},
+            {"gd", 'i', ray_rule ? "1" : text_of(reader.g_direct), "the lattice of points a source"},
             {"samples", 'i', "16", "samples a pixel (read=lines)"},
             {"kind", 'w', "formula",
              "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
@@ -147,9 +177,9 @@ namespace bolt::setup {
             {"bfine", 'i', "0",
              "with breport: the points along the polar angle of the fine quadrature of the law's integral printed "
              "beside each lobe's budget (0: none; 512: about a second an arrival)"},
-            {"order", 'i', text_of(direct ? direct_order : rank_order),
-             "correction order (reader defaults: rank=" + text_of(rank_order) + ", direct=" + text_of(direct_order) +
-                 "); specify one shared order for mixed readers in read_bench"},
+            {"order", 'i', text_of(selection == "direct" ? direct_order : rank_order),
+             "correction order (direct=" + text_of(direct_order) + ", otherwise " + text_of(rank_order) +
+                 "); give a shared order in read_bench when defaults differ"},
             {"tent", 'i', "1", "1: the direction tent of the formula kind"},
             {"handon", 'w', "none",
              "none | bound | point: what the exits' hand-on weight is multiplied by, in the builder and the solve "
@@ -186,7 +216,7 @@ namespace bolt::setup {
     // The names of the keys (what a program that takes the table's keys gives take_arguments).
     inline std::vector<std::string> key_names() {
         std::vector<std::string> names;
-        for (const KeyInfo& k : key_table(true)) {
+        for (const KeyInfo& k : key_table({})) {
             names.push_back(k.name);
         }
         return names;
@@ -273,7 +303,9 @@ namespace bolt::setup {
             for (const KeyInfo& k : table) {
                 const bool shared_only =
                     k.name == "spacing" || (k.name == "lobes" && word("gather") != "split") || k.name == "exchange";
-                if ((k.name == "shell" && word("gather") != "split") || result_free(k.name) ||
+                if ((k.name == "spatial" && word("reader") != "field") ||
+                    (k.name == "gather" && word("reader") == "field") ||
+                    (k.name == "shell" && word("gather") != "split") || result_free(k.name) ||
                     (shared_only && word("gather") != "shared")) {
                     continue;
                 }
@@ -292,47 +324,17 @@ namespace bolt::setup {
     };
 
     inline ReadKeys make_read_keys(const std::map<std::string, std::string>& given) {
-        const auto read = given.find("read");
-        ReadKeys k;
-        k.keys = given;
-        const bool lookup = read == given.end() || read->second == "lookup";
-        const auto reader = given.find("reader");
-        k.table = key_table(lookup, reader != given.end() && reader->second == "direct");
-        // Resolve defaults on the complete setting, not on the shared frame.
-        // Legacy raster-specific controls still select that gather implicitly.
-        if (lookup && k.key("push") > 0) {
-            const bool raster_keys = k.given("gk") || k.given("gr") || k.given("gm") || k.given("gform") ||
-                                     k.given("gdetect") || k.given("nodes");
-            std::string gather = k.word("gather");
-            if (!k.given("gather") && !raster_keys) {
-                // Both explicit readers keep their old gather; split is the one-push default only.
-                gather = k.key("push") == 1 && !k.given("reader") ? "split" : "rank";
-            }
-            if (gather == "split" || gather == "shared" || gather == "rank" || gather == "angular") {
-                for (auto& item : k.table) {
-                    if (item.name == "gather") {
-                        item.value = gather;
-                    } else if (item.name == "g") {
-                        item.value = gather == "split" ? "2" : gather == "angular" ? "4" : "8";
-                    } else if (gather == "split" && item.name == "leaves") {
-                        item.value = "1024";
-                    } else if (gather == "split" && item.name == "lobes") {
-                        item.value = "1";
-                    } else if (item.name == "reps") {
-                        item.value = "1";
-                    }
-                }
-            }
-        }
-        return k;
+        return {given, key_table(given)};
     }
 
     inline void report_read_selection(const ReadKeys& k) {
         std::printf("SETTINGS solve=%s reader=%s order=%ld order_source=%s", k.word("solve").c_str(),
                     k.word("reader").c_str(), k.key("order"), k.given("order") ? "explicit" : "reader_default");
-        if (k.word("read") == "lookup") {
-            std::printf(" push=%ld gather=%s g=%ld reps=%ld", k.key("push"), k.word("gather").c_str(), k.key("g"),
-                        k.key("reps"));
+        if (k.word("reader") == "field") {
+            std::printf(" push=%ld spatial=%ld reps=%ld", k.key("push"), k.key("spatial"), k.key("reps"));
+        } else if (k.word("read") == "lookup") {
+            std::printf(" push=%ld gather=%s g=%ld reps=%ld gd=%ld", k.key("push"), k.word("gather").c_str(),
+                        k.key("g"), k.key("reps"), k.key("gd"));
             if (k.word("gather") == "split") {
                 std::printf(" leaves=%ld lobes=%ld shell=%ld", k.key("leaves"), k.key("lobes"), k.key("shell"));
             } else if (k.word("gather") == "shared") {
@@ -385,16 +387,30 @@ namespace bolt::setup {
         }
         const std::string read = rk.word("read"), arrival = rk.word("arrival"), cammap = rk.word("cammap"),
                           share = rk.word("share"), gather = rk.word("gather");
-        if (rk.word("reader") != "rank" && rk.word("reader") != "direct") {
-            std::fprintf(err, "reader is rank or direct\n");
+        const std::string reader = rk.word("reader");
+        const bool ray_rule = reader == "ray" || reader == "hybrid";
+        if (!ray_rule && reader != "field" && reader != "rank" && reader != "direct") {
+            std::fprintf(err, "reader is hybrid, ray, field, rank or direct\n");
             return false;
         }
-        if (rk.word("reader") == "direct" &&
+        if (ray_rule && (read != "lookup" || gather != "split" || rk.key("push") != 1 || rk.key("leaves") != 0)) {
+            std::fprintf(err, "reader=%s needs read=lookup gather=split push=1 leaves=0\n", reader.c_str());
+            return false;
+        }
+        if (reader == "field" && (read != "lookup" || rk.key("push") != 0 || rk.given("gather"))) {
+            std::fprintf(err, "reader=field needs read=lookup push=0 and no gather\n");
+            return false;
+        }
+        if (rk.given("spatial") && reader != "field") {
+            std::fprintf(err, "spatial requires reader=field\n");
+            return false;
+        }
+        if (reader == "direct" &&
             (read != "lookup" || gather != "rank" || rk.key("push") != 1 || rk.word("sources") == "rays")) {
             std::fprintf(err, "reader=direct needs read=lookup gather=rank push=1 and field sources\n");
             return false;
         }
-        if (rk.word("reader") == "direct" && rk.key("order") > direct_order) {
+        if (reader == "direct" && rk.key("order") > direct_order) {
             std::fprintf(err, "reader=direct supports at most order=%ld; corrected source separation is unavailable\n",
                          direct_order);
             return false;
@@ -483,7 +499,7 @@ namespace bolt::setup {
                                        {"steps", 0, 100000000}, {"edepth", 0, 1000},    {"ejoin", 0, 10000},
                                        {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1},
                                        {"shell", 1, 16},        {"spacing", 1, 1000},   {"lobes", 0, 1000000},
-                                       {"exchange", 0, 1}};
+                                       {"exchange", 0, 1},      {"spatial", 0, 1}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {

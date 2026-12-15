@@ -383,6 +383,15 @@ namespace bolt {
         // closed room of diffuse slabs with a constant in-field) against rho L0, and a
         // block with no noise (a channel, relative to the quantity compared).
         Real check_read_exact;
+        // READ2: smallest usable absolute incidence cosine in the camera area Jacobian.
+        Real spatial_min_cosine;
+        // Accum covariance in squared grid units: Jacobi off-diagonal resolution,
+        // then absolute and largest-eigenvalue-relative floors of the resolved space.
+        Real spatial_jacobi_round;
+        Real spatial_variance_floor;
+        Real spatial_relative_floor;
+        // Relative safety margin when a node slope must be reduced for nonnegativity.
+        Real spatial_slope_round;
         // Rounding: pencil: two distances of one line met by two realisations of the
         // visibility map, and the point that lies on the surface the map met, are equal
         // (relative to the distance).

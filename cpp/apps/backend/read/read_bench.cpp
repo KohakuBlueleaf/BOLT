@@ -153,6 +153,7 @@ namespace {
         cost.stats = pic.stats;
         // Include every executed repetition, but only one camera raster and gather build.
         cost.stats.add(pic.repeated_stats);
+        print_spatial_work(stdout, cost.stats);
         if (options.observation) {
             std::printf("DIRECT candidates=%ld used=%ld fallback=%ld\n", cost.stats.observation_candidates,
                         cost.stats.observation_used, cost.stats.observation_fallback);
@@ -352,7 +353,7 @@ static int program_main(int argc, char** argv) {
         setting_keys_list.push_back(sk);
     }
     // The reference and all actual settings, not an unused base reader,
-    // determine the common frame. A mixed list must state its order explicitly.
+    // determine the common frame. Different readers can share the same default order.
     bool retain = ref_keys.word("reader") == "direct";
     for (const auto& sk : setting_keys_list) {
         if (sk.word("gather") == "split" && sk.key("leaves") > 0 &&
@@ -361,15 +362,16 @@ static int program_main(int argc, char** argv) {
             return 2;
         }
         retain = retain || sk.word("reader") == "direct";
-        if (!base.given("order") && sk.word("reader") != ref_keys.word("reader")) {
-            std::fprintf(stderr, "mixed readers require an explicit shared order (defaults: rank=%ld, direct=%ld)\n",
-                         rank_order, direct_order);
+        if (sk.key("order") != ref_keys.key("order")) {
+            std::fprintf(stderr, "different reader defaults require a shared order (direct=%ld, otherwise %ld)\n",
+                         direct_order, rank_order);
             return 2;
         }
     }
     report_read_selection(ref_keys);
-    for (const auto& sk : setting_keys_list)
+    for (const auto& sk : setting_keys_list) {
         report_read_selection(sk);
+    }
     const std::string out_dir = base.word("out");
     std::filesystem::create_directories(out_dir);
     const std::string tag = base.given("tag") ? "_" + base.word("tag") : "";

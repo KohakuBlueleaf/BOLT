@@ -61,6 +61,9 @@ namespace bolt {
     // lattice in the cell's sample square. No radiance or visibility is shared across events.
     enum class GatherMode { LINES, RASTER, RANK, ANGULAR, SHARED, SPLIT };
     struct SiteBatch;
+    struct SpatialSample;
+    // How a solved field is observed, independent of the direction quadrature.
+    enum class ReadStrategy { RAY, FIELD, HYBRID };
 
     // The form of the gather's sum over the direction nodes (implementation 7.1.1), each a value of the key
     // `gform`, tested separately: POINT a node stands for the value along its centre (the form of the first
@@ -90,6 +93,8 @@ namespace bolt {
     // The retained frame must remain alive and immutable until the last read.
     std::shared_ptr<const DirectObservation> make_observation(const FrameResult& frame);
     struct ReadOptions {
+        ReadStrategy strategy = ReadStrategy::RAY;
+        bool spatial = true;  // additional field reconstruction, not the row's own reconstruction
         // The boundary between field and rays (section 7): 0 never reads (path tracing
         // through the cells), infinity reads at the first face (the bare field). The
         // default 0.02 is the fraction of the reader's own light at which a bin's outline
@@ -197,7 +202,12 @@ namespace bolt {
         // `rep`: the keys of the parts made by lines) from its first meeting; what its row
         // events predict of their own error is added to *tally. Counts go to *stats.
         Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                              LookupTally* tally, SiteBatch* batch = nullptr) const;
+                              LookupTally* tally, SiteBatch* batch = nullptr, SpatialSample* sample = nullptr) const;
+        bool spatial() const {
+            return options_.strategy == ReadStrategy::HYBRID ||
+                   (options_.strategy == ReadStrategy::FIELD && options_.spatial);
+        }
+        bool hybrid() const { return options_.strategy == ReadStrategy::HYBRID; }
         bool shared() const { return options_.gather == GatherMode::SHARED && options_.push == 1; }
         int spacing() const { return options_.spacing; }
         bool exchange() const { return options_.exchange && spacing() > 1; }
@@ -228,6 +238,8 @@ namespace bolt {
     private:
         struct Packet;
         struct Run;
+        Colour trace_meeting(const FirstMeeting&, std::uint64_t line, int rep, ReadStats*, LookupTally*, SiteBatch*,
+                             SpatialSample*, std::uint64_t stream) const;
         class RowSum;
         class LookupRow;
         // What a row read gave: the arrival read from the solved field, and its predicted size.

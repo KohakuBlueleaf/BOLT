@@ -188,7 +188,15 @@ go on and a row of weights on the solved field. The read uses the same operator 
 camera's own point instead of averaged into bins. Rays are its mandatory realisation; reading the field is
 optional, and a per-cell choice.
 
-The default **Split Gather** (`gather=split`, one push) combines projected field integration on certified
+The default **Hybrid** reader (`reader=hybrid`) observes the solved field on certified diffuse
+receivers, using a separate pilot to choose between a complete field estimate and a direct term
+with a reconstructed continuation. Strong discrete-path contributions can stay at the original
+query. Unsupported events use **Ray** (`reader=ray`), the split gather with shell control.
+**Field** (`reader=field`) instead reads the solved event rows with spatial reconstruction
+where supported; `reader=field spatial=0` gives the underlying row read. The three strategies
+use the same solve. Spatial reconstruction can soften narrow features and retain field errors.
+
+An explicit **Split Gather** (`gather=split`, one push) combines projected field integration on certified
 supports with conditional direction samples on the remaining domain. Unsupported events use the cell's
 own sampling law. This approximation can retain spatial errors even as sampling noise decreases.
 The optional **shared read** (`gather=shared`, one push) evaluates indirect light on sparse surface sites,

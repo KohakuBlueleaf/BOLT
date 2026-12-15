@@ -4,6 +4,7 @@
 #include "bolt/backend/read/angular.hpp"
 #include "angular/domains.hpp"
 #include "site_batch.hpp"
+#include "spatial/transport.hpp"
 #include "angular/conditional.hpp"
 #include "bolt/geometry/triangle_coordinates.hpp"
 
@@ -157,6 +158,8 @@ namespace bolt {
     // The state of the sample in hand.
     struct Reader::Run {
         SiteBatch* batch = nullptr;
+        SpatialSample* receiver = nullptr;
+        bool probe = false;
         int site_depth = -1;
         Vec3 site_point{};
         Real first_distance = 0;
@@ -297,6 +300,10 @@ namespace bolt {
     Reader::Reader(const Carrier& carrier, const ReadInputs& inputs, const ReadOptions& options)
         : carrier_(carrier), in_(inputs), options_(options), connector_(carrier),
           lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split, options.direct) {
+        if ((hybrid() && (options.push != 1 || options.gather != GatherMode::SPLIT || inputs.split)) ||
+            (options.strategy == ReadStrategy::FIELD && options.push != 0)) {
+            throw std::invalid_argument("hybrid needs an unprojected one-push split; field needs push=0");
+        }
         lights_.index_cost(build_stats_);
         // A surface certificate does not cover volume emission or field stops.
         for (int i = 0; i < carrier.count(); ++i) {
@@ -848,6 +855,9 @@ namespace bolt {
                                             : discard;
             line.rows = r.lookup || row_mode;
             const Answer a = c.rays.answer(line, receiver);
+            if (r.probe && p.reader && !bare && a.kind == Answer::Kind::EVENT && a.lines > 0) {
+                r.receiver->branched = true;
+            }
             if (a.kind != Answer::Kind::PASS) {
                 p.shell_pending = false;
             }
@@ -1236,6 +1246,32 @@ namespace bolt {
                     r.tally->random = true;
                 }
             }
+            // Only the untouched primary observation is replaceable, not a camera chain
+            // that already picked up some light before reaching the surface.
+            if (r.receiver && camera_event && !bare && p.events == 1 && p.share == 1 && p.weight.x == 1 &&
+                p.weight.y == 1 && p.weight.z == 1 && !a.lines && !a.value && !a.segment_row_items && L.x == 0 &&
+                L.y == 0 && L.z == 0 && !lookup_row.items.empty() &&
+                (lookup_event || (hybrid() && connectable_ && c.rays.kernel && c.rays.line)) &&
+                c.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && c.abilities.diffuse_point) {
+                if (auto pt = c.abilities.diffuse_point(a.handle); pt && pt->surface >= 0) {
+                    auto& sample = *r.receiver;
+                    sample.cell = cell;
+                    sample.surface = pt->surface;
+                    sample.side = pt->side;
+                    sample.position = xw;
+                    sample.normal = c.placement.to_world_direction(pt->geometric_normal);
+                    sample.reflectance = pt->reflectance;
+                    r.probe = hybrid();
+                    if (r.probe) {
+                        sample.field = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, true).field;
+                        ++st.lookup_events;
+                        st.row_entries += static_cast<long>(lookup_row.items.size());
+                        bump(st.lookup_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
+                    } else {
+                        sample.field = rr.field;
+                    }
+                }
+            }
             // The segment's in-scatter at an event the weight is pushed through: the first items of its row
             // (Answer::segment_row_items) are the medium's along the segment, read from the field; the
             // rest of the row is the event's own and is not read (the weight goes through the event).
@@ -1294,6 +1330,9 @@ namespace bolt {
                 }
                 if (maps) {
                     Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st);
+                }
+                if (r.probe) {
+                    r.receiver->direct = Dp;
                 }
                 L = L + p.share * (p.weight * Dp);
                 if (r.tally != nullptr && !bare) {
@@ -1671,7 +1710,7 @@ namespace bolt {
             }
             // A camera event: the lattice of g x g draws of the field-law line, shifted
             // by a keyed offset, each carried on as a line that may read.
-            const int g = options_.g;
+            const int g = r.probe ? 1 : options_.g;
             const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
             const bool split = options_.gather == GatherMode::SPLIT;
             const bool rank =
@@ -1841,7 +1880,8 @@ namespace bolt {
                 r.prepare_view(cell, lines);
             }
             for (Packet& q : lines) {
-                q.shell_pending = split && rank && options_.shell > 1 && q.connected && !q.slots_only && !q.ray_only;
+                q.shell_pending =
+                    !r.probe && split && rank && options_.shell > 1 && q.connected && !q.slots_only && !q.ray_only;
                 q.lref = lref;
                 r.stack.push_back(q);
             }
@@ -3081,14 +3121,31 @@ namespace bolt {
     }
 
     Colour Reader::sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                                  LookupTally* tally, SiteBatch* batch) const {
+                                  LookupTally* tally, SiteBatch* batch, SpatialSample* sample) const {
+        if (sample) {
+            *sample = {};
+        }
+        const Colour result = trace_meeting(meeting, line, rep, stats, tally, batch, sample, options_.stream);
+        if (sample && hybrid() && sample->cell >= 0 && (mix64(line ^ 0x8d50479fe139211dULL) & 31) == 0) {
+            SpatialSample pilot;
+            ++stats->spatial_pilots;
+            trace_meeting(meeting, line, rep, stats, nullptr, nullptr, &pilot, options_.stream + 0x6ef2b402fb3eda11ULL);
+            sample->decide(pilot);
+        }
+        return result;
+    }
+
+    Colour Reader::trace_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
+                                 LookupTally* tally, SiteBatch* batch, SpatialSample* sample,
+                                 std::uint64_t stream) const {
         Run r;
+        r.receiver = sample;
         r.stats = stats;
         r.lookup = true;
         r.batch = batch;
         r.meeting = &meeting;
         r.tally = tally;
-        r.stream = mix64(line ^ mix64(options_.stream));
+        r.stream = mix64(line ^ mix64(stream));
         r.sample = static_cast<std::uint64_t>(rep);
         const auto draws_before = stats->area_draws;
         Packet p;
@@ -3124,7 +3181,11 @@ namespace bolt {
         while (!r.stack.empty()) {
             Packet next = r.stack.back();
             r.stack.pop_back();
-            L = L + run(next, r, false);
+            const Colour part = run(next, r, false);
+            if (r.probe && next.reader) {
+                sample->continuation = sample->continuation + part;
+            }
+            L = L + part;
         }
         if (options_.observation) {
             ++(r.predicted ? stats->observation_used : stats->observation_fallback);

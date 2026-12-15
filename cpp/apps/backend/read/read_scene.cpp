@@ -400,6 +400,7 @@ static int program_main(int argc, char** argv) {
     ReadCost read_cost;
     // Charge every executed repetition, but only one camera pencil.
     stats.add(repeat_work);
+    print_spatial_work(stdout, stats);
     if (options.gather == GatherMode::ANGULAR) {
         std::printf("angular events=%lld pilots=%lld domains=%lld lines=%lld products=%lld projected=%lld\n",
                     stats.angular_events, stats.angular_pilots, stats.angular_domains, stats.angular_lines,

@@ -331,6 +331,11 @@ namespace bolt::setup {
         const std::string arrival = rk.word("arrival");
         const int recon_value = static_cast<int>(rk.key("recon"));
         ReadOptions options;
+        const std::string reader = rk.word("reader");
+        options.strategy = reader == "field"    ? ReadStrategy::FIELD
+                           : reader == "hybrid" ? ReadStrategy::HYBRID
+                                                : ReadStrategy::RAY;
+        options.spatial = rk.key("spatial") != 0;
         options.e = static_cast<Real>(rk.real("e"));
         options.g = static_cast<int>(rk.key("g"));
         options.g_direct = static_cast<int>(rk.key("gd"));
@@ -364,12 +369,14 @@ namespace bolt::setup {
         options.arrival = arrival == "map" ? ArrivalMode::MAP : ArrivalMode::CONNECT;
         options.reconstruct = recon_value != 0;
         options.edge = recon_value == 2 ? Reconstruction::EdgeMode::HELD : Reconstruction::EdgeMode::EXTRAPOLATED;
-        if (rk.word("reader") == "direct") {
-            if (!rf.solved)
+        if (reader == "direct") {
+            if (!rf.solved) {
                 throw std::invalid_argument("direct needs a retained solution");
+            }
             options.observation = make_observation(*rf.frame);
-            if (!options.observation)
+            if (!options.observation) {
                 throw std::runtime_error("direct observation unavailable");
+            }
         }
         options.skip_ray_only = false;
         return options;

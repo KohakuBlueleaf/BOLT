@@ -1520,6 +1520,50 @@ read one solve. The cost table is by stage, in counts with the time beside, and 
 
 **The cost table's classes.** Cost is the count of computation; every stage is a row (assembly, builder, channels, lamp end, the entry relation `kept relation`, loop, differences, the read when given) and nothing a stage computes stands only in its note. LINES are walked through cells and their SEGMENTS are the cells' answers to them; of the segments the EVENTS (an answer at the cell's content, which gives lines) and the lines DRAWN at events are their own columns. GEOMETRIC operations that are not lines are one class counted by named unit: the interface's face pairs, subtractions and grid cells, the hand-over's directions looked up (an `m x m` lattice a square of both sides of a shared part), the table's directions landed, receiving faces examined, receivers clipped, fragment splits, receiving pieces intersected and sub-directions looked up, the channels' piece-face pairs, cone tests and blocker tests, the faces the lines' steps tested, a pencil's raster. Every count is an integer (`OpCount`, 64 bits). MULTIPLY-ADDS (a channel) are by matrix: in the loop, a round's of the cells' blocks, `G`, the transport (hand-over and table) and the unknowns times the applications, the coarse correction times the corrections, and once the right-hand side, the in-field after the loop, `G` on the private unknowns (the landed flux, a callback's, its own line of the loop's matrices), the ledger's application of the blocks, the coarse rows `R T` and the factorisation of `A_c` (`n_c^3 / 3`); after the loop the differences' reads of the KEPT values, the transport and the first differences. STORED values are by what holds them, each counted by the stage that makes it (the loop holds only the coarse level and the solution). The last row is the frame's totals by class (the geometric sum with its units listed). A cell that expresses its part says what making it cost in the part's `made` (the lines it carried, their segments, its other operations and the values it stored, each by a name that says its unit); the builder row adds them to the framework's builder's (the sum of the cells' lines and segments, their operations as geometric units, their stored values by name). The formula kind says: its regular lines and the segments of their gaps, `formula: lines' crossings of the content`, `formula: law lines drawn` (the calls of the triangle kind's `line` for the law at the crossings), `formula: B values formed`, and as stored values `formula: arrival tables S_x, S_z` (the tables the products after the solve need; its blocks are in the cells' blocks).
 
+**Three observations of one solution (READ2).** The lookup reader selects an observation, not a
+new transport or a different solution. `ray` uses the one-push split rule (two by two directions,
+one direct sample, one lobe, shell inverse bound two, no projected leaves). `field` reads the
+unexpanded event row including its emission and keeps the discrete continuations; the raw row
+is also available without the following spatial approximation. `hybrid` (default) is the ray
+rule except for the certified receivers below. Explicit legacy readers and gather recipes keep
+their old meanings. The gather is a rule *within* a reader, not a fourth representation.
+
+A candidate is a first unbranched camera event at unit share and weight, with a nonempty row,
+no separate value, segment row or response lines, and a public diffuse point naming a surface.
+Hybrid additionally needs a connectable kernel and outgoing line law. No private surface or
+primitive is inferred. Group by cell, surface and side and require compatible albedo. Sample
+at the original camera lattice and complete each repetition separately before estimating noise.
+
+Let F be the solved row. Field returns S(F) on eligible support and the ordinary unexpanded
+read elsewhere. For hybrid retain F, connect the direct contribution D as in ray, and take
+one full continuation V (no shell roulette), tagging a subtree encountering an event with
+discrete outgoing lines. A keyed 1/32 subset repeats the first meeting on a separate stream,
+charging this pilot too. A pilot favours the field if it sees the same receiver, no such branch
+and max(D_pilot) <= max(F)/8. With nonempty pilot support and at most 1/8 of its measured
+area dissenting, use S(F) alone. Otherwise return D + S(a V) + (1-a)V where a = 1 except
+on tagged samples with max(V) > max(F), where a = max(F)/max(V). This split retains the
+excess at its observation; do not subtract pointwise D from F or add D to a complete field.
+These are approximation choices, not unbiasedness or error bounds. Without the certificate
+use ray. If a group fails the albedo, area or projection checks, field keeps its raw row and
+hybrid retraces the ray rule with the original key. Charge both the discarded probes and the
+fallback. The SPATIAL counts are per frame over the full subpixel lattice and repetitions;
+`unfitted` includes the rejected subset. The combined cost adds six scalar fit operations per
+vector equivalent (estimated arithmetic, not memory, sorting or special-function latency).
+
+S is a partition of local affine fits in world coordinates. Base spacing is the largest
+public face grid step (coordinate span times axis length divided by bins); anchor at the
+cell placement origin. Use this spacing for F and 3/5 of it for the broad continuation.
+For pinhole direction w, unit forward f, receiver normal n, range r, the relative differential
+area is r² (w·f)³ / |w·n|. Multiply it by the tensor product of quadratic B-splines: along
+one axis, at offset d from the nearest node the three weights are (1/2-d)²/2, 3/4-d²,
+(1/2+d)²/2. At each occupied node centre the weighted coordinates and colours and solve
+covariance times gradient = cross moment on the resolved eigenspace (symmetric Jacobi rotations,
+up to twelve sweeps). Limit each channel's slope uniformly at that node to keep all predictions
+on its support nonnegative, preserving the intercept at the centroid. Blend by the same splines.
+For nonnegative data this preserves the measured mean, not total scene flux. The visible sample
+set, continuity assumption, fixed spacing and field error can all bias the result. Report
+support and work separately from line segments; do not treat reconstructed samples as new rays.
+
 **Construction geometry.** `BOLT_RASTER_CONSTRUCTION` is a CMake option, off by default.
 Off uses scalar first-face searches, one entry walk per position and independent lamp entry queries.
 On enables the direction tiles, parallel or paired entry layers and lamp-centre reuse below. The
@@ -1657,7 +1701,7 @@ uninstrumented run for timing.
 
 Finite-light visibility charges one geometric unit per support triangle tested, shadow clipping input edge and bound tested. Count one sample per area draw, a second for each split, plus each rejected proposal. An accepted proposal is already the returned sample; an exhausted sampler uses a fresh uniform draw. Charge the gather build for SPACE and `read: area visibility` for PIXEL, including repetitions. A separate visibility line for bin subdivision or a masked residual is one segment (`bin_visibility`), distinct from the map fallback (`map_unsure`). The AREA detail lines break down this work; do not add them again. Class totals of earlier versions of the program omitted this work. Compare cold renders by the full class TOTAL, not the unweighted `combined` in the cost file.
 
-`read_scene` takes the keys of its own table: an unknown key, an integer key that is not an integer, and a key with no effect in the chosen read are refused; the `counts:` line and the SUMMARY line print every key that changes the result with the value taken, and the usage lists every key with its default as parsed. The read's forms are read keys, so the bench can vary them on one frame: `gform=point|share|levels|lines`, `gdetect=map|value`, `gm` (the gather's) and `dform=point|ramp|share|march|lines`, `dm` (the area lamps' direct term); the defaults of the read's keys are those of `ReadOptions`. The frame key `sources=split|rays` (default split) is the comparison setting of the lamp end: with `rays` every source is carried as rays (the sky's lattice as pencils, the emitter points refined by their pilot, which is the only setting in which `ejoin` and `emax` act). With `read=lines` and `e=0` (path tracing by the cells) the frame runs no builder and no solve: the cells are assembled and bound (a cell that gives the field part only has the framework's table ray part) and read.
+`read_scene` takes the keys of its own table: an unknown key, an integer key that is not an integer, and a key with no effect in the chosen read are refused; the `counts:` line and the SUMMARY line print every key that changes the result with the value taken, and the usage lists every key with its default as parsed. The read's forms are read keys, so the bench can vary them on one frame: `gform=point|share|levels|lines`, `gdetect=map|value`, `gm` (the gather's) and `dform=point|ramp|share|march|lines`, `dm` (the area lamps' direct term); the CLI resolves its reader-specific defaults in `read_keys.hpp` before making `ReadOptions`. The frame key `sources=split|rays` (default split) is the comparison setting of the lamp end: with `rays` every source is carried as rays (the sky's lattice as pencils, the emitter points refined by their pilot, which is the only setting in which `ejoin` and `emax` act). With `read=lines` and `e=0` (path tracing by the cells) the frame runs no builder and no solve: the cells are assembled and bound (a cell that gives the field part only has the framework's table ray part) and read.
 
 
 
@@ -3007,7 +3051,8 @@ shift. For the growing family `a=g+1`, no fixed nonzero integer frequency `(u,v)
 large `g`; each fixed nonconstant Fourier mode eventually integrates to zero. This concerns the sample square, not
 convergence of the solved field. Each draw still calls the event's own law and has share `1/N`. No neighbouring
 radiance or visibility is reused. This requires expansion (`push >= 1`); `gk`, `gform` and patch `nodes` are raster
-controls, not rank settings. The one-push CLI lookup defaults to `gather=split g=2 reps=1 leaves=1024 lobes=1`.
+controls, not rank settings. The default CLI lookup uses `reader=hybrid` with `gather=split g=2 gd=1 reps=1 leaves=0 lobes=1 shell=2`;
+explicit legacy `gather=split` without a reader retains `leaves=1024 gd=4 shell=1`.
 Shared remains available with `gather=shared g=8 reps=1 spacing=8 lobes=4`.
 Use `gather=rank` for independent quadrature. Shared sites use the centre of each spacing-square tile
 (including clipped edge tiles). A secondary hit is sampled with probability `1/(2 spacing²)`;

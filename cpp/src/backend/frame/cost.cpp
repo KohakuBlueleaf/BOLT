@@ -210,13 +210,14 @@ namespace bolt {
             std::string name;
             OpCount raster = 0, vector = 0, events = 0, draws = 0, madds = 0;
             OpCount segments_space = 0, segments_pixel = 0, lookups_space = 0, lookups_pixel = 0;
-            OpCount stored = 0;
+            OpCount stored = 0, fit_scalar_ops = 0;
             bool per_pixel = false, cacheable = true;
             bool mixed = false;  // the TOTAL row: it adds rows of every kind
 
             OpCount combined() const {
                 return W_RASTER * raster + W_VECTOR * vector + W_EVENT * events + W_DRAW * draws + W_MADD * madds +
-                       W_SEGMENT * (segments_space + segments_pixel) + W_LOOKUP * (lookups_space + lookups_pixel);
+                       W_SEGMENT * (segments_space + segments_pixel) + W_LOOKUP * (lookups_space + lookups_pixel) +
+                       (fit_scalar_ops + 5) / 6;
             }
         };
 
@@ -259,6 +260,18 @@ namespace bolt {
         }
 
     }  // namespace
+
+    void print_spatial_work(std::FILE* out, const ReadStats& s) {
+        if (s.spatial_queries > 0) {
+            std::fprintf(out,
+                         "SPATIAL samples=%" PRId64 " field=%" PRId64 " mixed=%" PRId64 " unfitted=%" PRId64
+                         " rejected=%" PRId64 " pilots=%" PRId64 " links=%" PRId64 " nodes=%" PRId64
+                         " rotations=%" PRId64 " fit_scalar_ops=%" PRId64 "\n",
+                         s.spatial_queries, s.spatial_field, s.spatial_mixed,
+                         s.spatial_queries - s.spatial_field - s.spatial_mixed, s.spatial_rejected, s.spatial_pilots,
+                         s.spatial_links, s.spatial_nodes, s.spatial_rotations, s.spatial_operations);
+        }
+    }
 
     void print_cost_classes(std::FILE* out, const FrameResult& frame, const ReadCost* read) {
         std::vector<ClassRow> rows;
@@ -320,6 +333,14 @@ namespace bolt {
             build.segments_space = segments_of(b);
             build.cacheable = false;
             rows.push_back(build);
+            if (s.spatial_queries) {
+                ClassRow fit;
+                fit.name = "read: spatial fit";
+                fit.per_pixel = true;
+                fit.cacheable = false;
+                fit.fit_scalar_ops = s.spatial_operations;
+                rows.push_back(fit);
+            }
             const auto& o = read->observation;
             if (o.nodes) {
                 const auto& q = s.observation_query;
@@ -407,6 +428,7 @@ namespace bolt {
             total.lookups_space += r.lookups_space;
             total.lookups_pixel += r.lookups_pixel;
             total.stored += r.stored;
+            total.fit_scalar_ops += r.fit_scalar_ops;
         }
         total.mixed = true;
         print_class_row(out, total);
@@ -421,6 +443,11 @@ namespace bolt {
                      sums[0][1]);
         std::fprintf(out, "SUMS in vector operations: %-10s %16" PRId64 " %16" PRId64 "\n", "PER PIXEL", sums[1][0],
                      sums[1][1]);
+        if (total.fit_scalar_ops) {
+            std::fprintf(out,
+                         "spatial fit: %" PRId64 " estimated scalar operations (six per combined vector operation)\n",
+                         total.fit_scalar_ops);
+        }
         // A comparison requires a separate path walk, not an estimate from this reader's events.
         std::fprintf(out, "MEASURED SEGMENTS: SPACE %" PRId64 " PIXEL %" PRId64 " TOTAL %" PRId64 "\n",
                      total.segments_space, total.segments_pixel, total.segments_space + total.segments_pixel);

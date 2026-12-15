@@ -312,6 +312,12 @@ namespace bolt {
             {"kept_overfill", &Numerics::kept_overfill, 1e-12, Single::root},
             {"check_lamp_ledger", &Numerics::check_lamp_ledger, 1e-9, Single::root},
             {"check_read_exact", &Numerics::check_read_exact, 1e-9, Single::root},
+            {"spatial_min_cosine", &Numerics::spatial_min_cosine, 1e-7, Single::same},
+            // The moment solve and the slope limiter use wide accumulators in both builds.
+            {"spatial_jacobi_round", &Numerics::spatial_jacobi_round, 1e-15, Single::same},
+            {"spatial_variance_floor", &Numerics::spatial_variance_floor, 1e-13, Single::same},
+            {"spatial_relative_floor", &Numerics::spatial_relative_floor, 1e-10, Single::same},
+            {"spatial_slope_round", &Numerics::spatial_slope_round, 1e-12, Single::same},
             {"pencil_distance_round", &Numerics::pencil_distance_round, 1e-9, Single::root},
             {"kept_witness_expected", &Numerics::kept_witness_expected, 20.0, Single::same},
             {"pencil_lattice_side_min", &Numerics::pencil_lattice_side_min, 8.0, Single::same},

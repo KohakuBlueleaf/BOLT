@@ -80,6 +80,9 @@ namespace bolt {
         // Counts per primary sample, separate from event/row fallback.
         long observation_candidates = 0, observation_used = 0, observation_fallback = 0;
         ObservationQuery observation_query;
+        // Camera samples, including subpixels. A pilot is work, not another observation.
+        OpCount spatial_queries = 0, spatial_pilots = 0, spatial_field = 0, spatial_mixed = 0, spatial_rejected = 0;
+        OpCount spatial_links = 0, spatial_nodes = 0, spatial_rotations = 0, spatial_operations = 0;
         long arrival_map = 0;
         // What the read could not read and did not say before: rows of answers that are not an event
         // (a medium's in-scatter along a segment) taken, row items whose product the solution does not
@@ -181,6 +184,15 @@ namespace bolt {
             lookup_events += o.lookup_events;
             fallback_events += o.fallback_events;
             observation_query.add(o.observation_query);
+            spatial_queries += o.spatial_queries;
+            spatial_pilots += o.spatial_pilots;
+            spatial_field += o.spatial_field;
+            spatial_mixed += o.spatial_mixed;
+            spatial_rejected += o.spatial_rejected;
+            spatial_links += o.spatial_links;
+            spatial_nodes += o.spatial_nodes;
+            spatial_rotations += o.spatial_rotations;
+            spatial_operations += o.spatial_operations;
             observation_candidates += o.observation_candidates;
             observation_used += o.observation_used;
             observation_fallback += o.observation_fallback;

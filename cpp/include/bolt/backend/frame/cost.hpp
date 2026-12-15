@@ -55,6 +55,9 @@ namespace bolt {
     // class and, when given, the read and the totals with it.
     void print_cost_table(std::FILE* out, const FrameResult& frame, const ReadCost* read = nullptr);
 
+    // Whole-picture coverage and projection arithmetic, including all repetitions.
+    void print_spatial_work(std::FILE* out, const ReadStats& stats);
+
     // Prints the cost of a frame by CLASS, each class in a column of its own (docs/implementation.md
     // 6, the cost table): raster cells, vector operations (the geometric units), events, drawn
     // samples, matrix multiply-adds, line segments (SPACE: made once for the scene; PIXEL: a pixel's),

@@ -264,6 +264,31 @@ path of a glTF file (`.gltf` or `.glb`, with a `.regions` file of the same name 
 carries every key that changed the result. Small scenes to start with: `room`, `small_lamp` and
 `open_sky`.
 
+**Three observations of one solution** (`read=lookup`, [implementation, READ2](../docs/implementation.md)).
+`reader=ray` expands the camera event once. `reader=field` reads its unexpanded row, including
+emission, and keeps discrete continuations. It applies a spatial fit on eligible surfaces;
+`reader=field spatial=0` gives the raw read without this fit, leaving `recon` unchanged.
+`reader=hybrid` (default) uses the ray rule except on certified receivers, where it can use the
+fitted field alone or combine direct light with a partly fitted continuation. The fit can introduce bias.
+
+Ray and Hybrid use `push=1 gather=split leaves=0` and default to `g=2 gd=1 lobes=1 shell=2`.
+For example, `reader=hybrid g=4 shell=1` changes the fallback ray rule, not the fit.
+Field takes `push=0` and no gather. All three default to `order=2 reps=1`.
+Compare them on one solve, with Ray as the reference setting (not a ground truth):
+
+    cpp/out/build/read_bench room 160 90 ref=reader=ray 'list=reader=field,spatial=0;reader=field;reader=hybrid'
+
+The bench writes `room_bench_ref.npy` and numbered pictures in list order (`room_bench_1.npy`
+is the raw Field read here), their signed differences and `room_bench_table.txt`. Give frame keys
+outside the settings. To include `reader=direct` with other readers, give `order=0` there.
+
+**Compatibility.** Without `reader`, specifying `push`, `gather`, `g`, `gd`, `lobes`, `shell`,
+`leaves` or a raster control (`gk`, `gr`, `gm`, `gform`, `gdetect`, `nodes`) keeps the old lookup
+defaults. In particular `push=0` does not add a spatial fit, `gather=split` defaults to
+`leaves=1024 shell=1 gd=4`, and raster controls imply raster unless a gather is given.
+Explicit `reader=rank` defaults to the rank gather in an expanded lookup without raster controls.
+`reader=direct` and `read=lines` retain their previous defaults.
+
 **The files.** They are written to the folder of the key `out` (default `cpp/out/`), named from
 the scene's file stem, the read, the arrival and the keys `tag` and `batch`. For
 `read_scene room 160 90` (the defaults `read=lookup`, `arrival=map`) the stem of every name is
@@ -303,11 +328,12 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `tag` | (empty) | added to the file names |
 | `read` | `lookup` | lookup \| lines: the read |
 | `solve` | `standard` | standard \| compressed: field iteration |
-| `reader` | `rank` | rank \| direct: ordinary read or diffuse primary prediction |
+| `reader` | `hybrid` (`rank` with `read=lines`) | hybrid \| ray \| field: observations of one solution (read=lookup); rank \| direct: legacy readers |
+| `spatial` | `1` | reader=field only: 1 spatial reconstruction, 0 raw event row |
 | `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
 | `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
-| `gather` | `split` (one-push lookup) | split \| shared \| raster \| lines \| rank \| angular: split projected and sampled domains, share the indirect observation over surface sites, use a direction raster, or integrate at every event. Explicit `reader=rank` without `gather` selects rank; raster controls imply raster. |
-| `shell` | `1` | split: maximum inverse continuation weight (1–16). `1` traces every sample; `2` uses the solved shell as a control and traces at least half in expectation. Corrections can be signed. Try `gather=split leaves=0 shell=2 g=2 gd=1 cost=1` without projected supports. |
+| `gather` | `split` (Ray and Hybrid) | split \| shared \| raster \| lines \| rank \| angular: split projected and sampled domains, share the indirect observation over surface sites, use a direction raster, or integrate at every event. Explicit `reader=rank` without `gather` selects rank; raster controls imply raster. |
+| `shell` | `2` (legacy split: `1`) | split: maximum inverse continuation weight (1–16). `1` traces every sample; `2` uses the solved shell as a control and traces at least half in expectation. Corrections can be signed. Try `gather=split leaves=0 shell=2 g=2 gd=1 cost=1` without projected supports. |
 | `spacing` | `8` | shared: tile side in camera lattice samples; `1` evaluates every eligible point, including continuations, without interpolation |
 | `lobes` | `1` (shared: `4`) | split and shared: strata of a first narrow lattice; `0` keeps all its nodes. Discrete mirror and transmission branches are separate. |
 | `exchange` | `0` | shared: `1` exchanges a fraction of distant indirect light over compatible sites (experimental; bypassed at `spacing=1`). Keeps one RGB and distance per direction until reconstruction. No additional rays, but extra memory and spatial bias are possible. |
@@ -318,19 +344,19 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `dm` | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
 | `gk` | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
 | `gr` | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
-| `leaves` | split: `1024`, otherwise `0` | projected support budget for split or angular push=2; 0 disables projection. The reference setting builds the frame in read_bench; use the same split budget in comparisons. |
+| `leaves` | `0` (legacy split: `1024`) | projected support budget for split or angular push=2; 0 disables projection. The reference setting builds the frame in read_bench; use the same split budget in comparisons. |
 | `nodes` | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
 | `patch` | `16` | the split of a visible patch's per-patch list (0: none) |
 | `edge` | `1` | 0 \| 1: the reader's edge handling of the patches |
 | `recon` | `1` | the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison) |
 | `lat` | `1` | lines a pixel side: N x N regular lines a pixel (read=lookup) |
-| `reps` | `1` (`4` with `read=lines`) | repetitions of the parts made by lines with a random number (read=lookup) |
+| `reps` | `1` (`4` for legacy raster, lines or unexpanded lookup) | repetitions of the parts made by lines with a random number (read=lookup) |
 | `cammap` | `raster` | raster \| lines: the realisation of the camera's map (read=lookup) |
 | `arrangement` | `0` | 1: SCENE is a hand-written arrangement (room_product, room_field_only, ...) |
 | `compare` | `0` | 1: also the camera's map by lines and the identity against it (read=lookup) |
 | `e` | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
-| `g` | split: `2`, rank/shared: `8`, otherwise `4` | the lines read's lattice at an event |
-| `gd` | `4` | the lattice of points a source |
+| `g` | split: `2`, rank/shared: `8`, otherwise `4` | the lattice side at an event or a shared site |
+| `gd` | `1` (otherwise `4` outside Ray and Hybrid) | the lattice of points a source |
 | `samples` | `16` | samples a pixel (read=lines) |
 | `kind` | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |
 | `share` | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |
@@ -346,7 +372,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `bsweeps` | `1024` | the most sweeps of the formula kind's balance of its tables |
 | `certify` | `1` | 1: a formula cell certifies its plain diffuse surface points (Ability::DIFFUSE_SURFACE_POINT); 0: no certificate, the cell as it was |
 | `bfine` | `0` | with breport: the points along the polar angle of the fine quadrature of the law's integral printed beside each lobe's budget (0: none; 512: about a second an arrival) |
-| `order` | `2` | correction order (reader defaults: rank=2, direct=0); specify one shared order for mixed readers in read_bench |
+| `order` | `2` | correction order (direct=0, otherwise 2); give a shared order in read_bench when defaults differ |
 | `tent` | `1` | 1: the direction tent of the formula kind |
 | `handon` | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
 | `deposit` | `footprint` | footprint \| hit \| weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison) |
