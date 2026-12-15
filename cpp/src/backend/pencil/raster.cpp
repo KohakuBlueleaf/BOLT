@@ -706,7 +706,7 @@ namespace bolt {
     PencilWork::~PencilWork() = default;
 
     PencilMap map_by_raster(const Carrier& carrier, const Pencil& pencil, PencilCounts* counts, bool lamp_end,
-                            const PencilClip* clip, PencilWork* work) {
+                            const PencilClip* clip, PencilWork* work, CameraRegions* camera) {
         PencilMap map;
         map.pencil = pencil;
         map.mode = PencilMode::RASTER;
@@ -802,6 +802,11 @@ namespace bolt {
             // lattice lines that cross their regions, merged by distance.
             const int n = v.width * v.height;
             total.lattice_points += n;
+            if (camera) {
+                map.unlent_cells = unlent;
+                raster_regions(carrier, v, *camera, map.hits[w], total);
+                continue;
+            }
             if (unlent.empty()) {
                 continue;
             }
@@ -847,6 +852,12 @@ namespace bolt {
             counts->add(total);
         }
         return map;
+    }
+
+    PencilMap raster_camera(const Carrier& carrier, const CarryCamera& camera, PencilCounts* counts,
+                            std::vector<RegionEntry>* entries) {
+        CameraRegions regions{camera, *entries};
+        return map_by_raster(carrier, camera_pencil(camera), counts, true, nullptr, nullptr, &regions);
     }
 
 }  // namespace bolt

@@ -1520,6 +1520,40 @@ read one solve. The cost table is by stage, in counts with the time beside, and 
 
 **The cost table's classes.** Cost is the count of computation; every stage is a row (assembly, builder, channels, lamp end, the entry relation `kept relation`, loop, differences, the read when given) and nothing a stage computes stands only in its note. LINES are walked through cells and their SEGMENTS are the cells' answers to them; of the segments the EVENTS (an answer at the cell's content, which gives lines) and the lines DRAWN at events are their own columns. GEOMETRIC operations that are not lines are one class counted by named unit: the interface's face pairs, subtractions and grid cells, the hand-over's directions looked up (an `m x m` lattice a square of both sides of a shared part), the table's directions landed, receiving faces examined, receivers clipped, fragment splits, receiving pieces intersected and sub-directions looked up, the channels' piece-face pairs, cone tests and blocker tests, the faces the lines' steps tested, a pencil's raster. Every count is an integer (`OpCount`, 64 bits). MULTIPLY-ADDS (a channel) are by matrix: in the loop, a round's of the cells' blocks, `G`, the transport (hand-over and table) and the unknowns times the applications, the coarse correction times the corrections, and once the right-hand side, the in-field after the loop, `G` on the private unknowns (the landed flux, a callback's, its own line of the loop's matrices), the ledger's application of the blocks, the coarse rows `R T` and the factorisation of `A_c` (`n_c^3 / 3`); after the loop the differences' reads of the KEPT values, the transport and the first differences. STORED values are by what holds them, each counted by the stage that makes it (the loop holds only the coarse level and the solution). The last row is the frame's totals by class (the geometric sum with its units listed). A cell that expresses its part says what making it cost in the part's `made` (the lines it carried, their segments, its other operations and the values it stored, each by a name that says its unit); the builder row adds them to the framework's builder's (the sum of the cells' lines and segments, their operations as geometric units, their stored values by name). The formula kind says: its regular lines and the segments of their gaps, `formula: lines' crossings of the content`, `formula: law lines drawn` (the calls of the triangle kind's `line` for the law at the crossings), `formula: B values formed`, and as stored values `formula: arrival tables S_x, S_z` (the tables the products after the solve need; its blocks are in the cells' blocks).
 
+**Camera entry.** A crossing selects the cell and entering face. Both map realisations reconstruct the
+entry from the original camera line and the selected face plane, in the cell's coordinates. Do not use
+an interpolated distance or a distance accumulated along the preceding cells to seed a continuation.
+If the face does not give a finite, forward entry inside its closed polygon, or it lies beyond the
+mapped surface by more than `edge_depth_tolerance` of the larger depth, resume from the origin. A known-plane evaluation is
+one plane test, not a region search.
+
+**Visibility hints.** Only the first entry of a camera meeting, lamp centre or layered gather fragment may carry
+its cell's opaque visibility key as a hint. A cell may ignore it. A triangle region that recognises the
+key retests the proposed interior piece on the unmodified local line, after checking the entry face.
+A hit strictly inside the segment gives an upper bound, not an answer. Keep a guard band of
+`piece_tree_pad` of the larger of the proposed depth and the origin magnitude on speculative box
+culls: the padding of a tiny distant leaf may round away even when a depth tie remains possible.
+Use the unexpanded depth at the leaf. Traverse in the original order and keep the usual tie
+rule. If no leaf confirms a hit within the bound, search the original segment without the hint. Holes
+resume without it. Only the final answer writes a row. `HIT_HINTS` lists primitive probes (already in
+`cell_nearest.tests`), valid bounds, winning proposals and restarts. No probe replaces a traversal.
+
+**Common-origin field-law directions.** A set of outgoing lattice samples is not yet a set of
+region requests: every child must first ask the departing cell and resolve its shared face. A
+projection over the lattice is admissible only for a request that subsequently enters empty space
+with the same origin, direction and excluded cell. Retain the actual step key for equal distances.
+The angular pilot and final reductions and conditional samples must keep their original order.
+Other origins, turns, or subsequent crossings use the general carrier.
+
+For a compact set of regions, scan leaves in the original right-first order. A leaf's padded box
+is contained in all of its ancestors, so its own interval test against the current nearest depth
+suffices. Project each region onto the surviving directions of the event, one plane at a time:
+the signed distance numerator is shared by the entire bundle. Keep a last entering plane and a
+first exit depth per sample, and resolve a region's coverage before updating the depth buffer.
+This is a sparse directional raster, not a change to the lattice or a replacement for a cell answer.
+Charge all samples, including unused predictions, and only credit the lookups actually consumed.
+For adaptive draws where the next samples are not known yet, keep the original search.
+
 **Work at the query site.** With `cost=1`, `read_scene` records searches by stage. A dispatch starts a line;
 a segment is a transport step. Neither counts searches. One search of a nonempty cell tree (nearest or all
 crossings) counts one trace, including misses. Empty-tree calls are separate. Count nodes popped and primitive

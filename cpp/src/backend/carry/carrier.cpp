@@ -230,6 +230,106 @@ namespace bolt {
         return true;
     }
 
+    void Carrier::raster_directions(Vec3 origin, int skip, std::vector<DirectionSample>& samples) const {
+        struct Coverage {
+            Real near = -INF, far = INF;
+            int face = -1;
+            bool active = false;
+        };
+        auto* counts = query_counts();
+        if (counts) {
+            ++counts->direction_views;
+            counts->direction_points += static_cast<long long>(samples.size());
+        }
+        std::vector<Coverage> coverage(samples.size());
+        for (auto& sample : samples) {
+            sample.hit = {};
+            sample.hit.distance = INF;
+        }
+        // Reversed construction order visits leaves right first, like first_region.
+        // The leaf mask is taken once before processing either member of a pair.
+        for (auto leaf = nodes_.rbegin(); leaf != nodes_.rend(); ++leaf) {
+            if (!leaf->count) {
+                continue;
+            }
+            bool any = false;
+            for (std::size_t j = 0; j < samples.size(); ++j) {
+                const auto& s = samples[j];
+                coverage[j].active = ray_meets_box(origin, s.direction, leaf->lo, leaf->hi, s.hit.distance);
+                any |= coverage[j].active;
+            }
+            if (counts) {
+                counts->direction_boxes += static_cast<long long>(samples.size());
+            }
+            if (!any) {
+                continue;
+            }
+            for (int i = 0; i < leaf->count; ++i) {
+                const int c = order_[leaf->first + i];
+                if (c == skip) {
+                    continue;
+                }
+                for (auto& span : coverage) {
+                    span = {-INF, INF, -1, span.active};
+                }
+                const auto& faces = world_[c].faces;
+                for (std::size_t f = 0; f < faces.size(); ++f) {
+                    const auto& face = faces[f];
+                    const Real ahead = dot(face.point - origin, face.normal);
+                    if (counts) {
+                        ++counts->direction_planes;
+                    }
+                    for (std::size_t j = 0; j < samples.size(); ++j) {
+                        auto& span = coverage[j];
+                        if (!span.active || !(span.far > std::max<Real>(0, span.near))) {
+                            continue;
+                        }
+                        if (counts) {
+                            ++counts->direction_tests;
+                        }
+                        const Real dn = dot(samples[j].direction, face.normal);
+                        if (dn == 0) {
+                            if (ahead < 0) {
+                                span.far = -INF;
+                            }
+                        } else if (dn < 0) {
+                            const Real t = ahead / dn;
+                            if (t > span.near) {
+                                span.near = t;
+                                span.face = static_cast<int>(f);
+                            }
+                        } else {
+                            span.far = std::min(span.far, ahead / dn);
+                        }
+                    }
+                }
+                for (std::size_t j = 0; j < samples.size(); ++j) {
+                    const auto& span = coverage[j];
+                    const Real t = std::max<Real>(span.near, 0);
+                    if (span.face < 0 || !(span.far > t)) {
+                        continue;
+                    }
+                    auto& s = samples[j];
+                    if (t < s.hit.distance ||
+                        (t == s.hit.distance && keyed_rank(s.key, c) < keyed_rank(s.key, s.hit.cell))) {
+                        s.hit.cell = c;
+                        s.hit.face = span.face;
+                        // Keep the first distance bit pattern on a keyed tie (including signed zero).
+                        s.hit.distance = std::min(s.hit.distance, t);
+                    }
+                }
+            }
+        }
+        for (auto& s : samples) {
+            auto& h = s.hit;
+            if (h.cell >= 0) {
+                const auto& target = cell(h.cell);
+                h.point = origin + h.distance * s.direction;
+                h.st = target.geometry.faces[h.face].coords(target.placement.to_local(h.point));
+            }
+        }
+    }
+
     bool Carrier::first_region(Vec3 o, Vec3 d, int skip, std::uint64_t key, CarrierHit* hit, long* faces_tested) const {
         auto* q = query_counts();
         if (q) {

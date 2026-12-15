@@ -63,14 +63,14 @@ namespace bolt {
             return std::abs(dot(pc.frame.m, x - pc.p[0])) <= tolerance_;
         }
 
-        Meeting RegionContent::march(Vec3 o, Vec3 d, int skip_plane) const {
+        Meeting RegionContent::march(Vec3 o, Vec3 d, int skip_plane, int candidate) const {
             RayExit ex;
             if (!ray_exit(geometry_, o, d, ex)) {
                 return absorbed(0.0);
             }
             const Real to_exit = std::max<Real>(0.0, ex.distance);
             Real best = to_exit, past = 0.0;
-            int hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past);
+            int hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past, candidate);
             // A partly covered surface of coverage 0 at the point is not there: look past it.
             int holes = 0;
             while (hit >= 0 && !there(hit, o + best * d)) {
@@ -133,7 +133,7 @@ namespace bolt {
             return m;
         }
 
-        Meeting RegionContent::enter(int face, Vec2 st, Vec3 d) const {
+        Meeting RegionContent::enter(int face, Vec2 st, Vec3 d, std::optional<std::uint64_t> hint) const {
             const FaceGeometry& fg = geometry_.faces[static_cast<std::size_t>(face)];
             const Vec3 q = fg.point(st);
             int holes = 0;
@@ -156,7 +156,12 @@ namespace bolt {
                     return m;
                 }
             }
-            Meeting m = march(q, d, -1);
+            // Only this cell interprets the key it lent. Face pieces were already considered above.
+            int candidate = -1;
+            if (hint && *hint < pieces_.size() && pieces_[*hint].face < 0) {
+                candidate = static_cast<int>(*hint);
+            }
+            Meeting m = march(q, d, -1, candidate);
             m.holes += holes;
             return m;
         }

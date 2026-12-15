@@ -73,7 +73,7 @@ namespace bolt {
 
             // The line entering by `face` at the face coordinates `st` along d (into the
             // region).
-            Meeting enter(int face, Vec2 st, Vec3 d) const;
+            Meeting enter(int face, Vec2 st, Vec3 d, std::optional<std::uint64_t> hint = std::nullopt) const;
             // The line leaving the surface point `from` of `piece` along d.
             Meeting leave(int piece, Vec3 from, Vec3 d) const;
             // The line starting at the point o inside the region along d.
@@ -95,7 +95,7 @@ namespace bolt {
             Real length_inside(const LineSegment& segment) const;
 
         private:
-            Meeting march(Vec3 o, Vec3 d, int skip_plane) const;
+            Meeting march(Vec3 o, Vec3 d, int skip_plane, int candidate = -1) const;
             // The point x lies on the plane of the piece (within the tolerance).
             bool on_plane(const Piece& pc, Vec3 x) const;
 

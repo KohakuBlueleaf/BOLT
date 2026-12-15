@@ -150,6 +150,7 @@ namespace bolt {
         // The cell's key of the triangle the fragment stands for (Visibility::key): the event the run
         // returns first must be that one.
         std::uint64_t fragment_key = 0;
+        int direction_sample = -1;
     };
 
     // The state of the sample in hand.
@@ -162,10 +163,61 @@ namespace bolt {
         ReadStats* stats = nullptr;
         ReadStats scratch;
         std::vector<Packet> stack;
+        // One lazy depth buffer per run. A nested lattice can evict an older view.
+        // Exact geometry and transport key checks make a stale index a cache miss.
+        std::vector<Carrier::DirectionSample> directions;
+        Vec3 origin{};
+        int excluded = -1;
+        bool projected = false;
+
+        static bool same_vector(Vec3 a, Vec3 b) {
+            for (int i = 0; i < 3; ++i) {
+                if (a[i] != b[i] || std::signbit(a[i]) != std::signbit(b[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void prepare_view(int cell, std::vector<Packet>& lines) {
+            if (lines.size() < 4) {
+                return;
+            }
+            directions.clear();
+            projected = false;
+            origin = lines.front().point;
+            excluded = cell;
+            for (auto& line : lines) {
+                if (same_vector(line.point, origin)) {
+                    line.direction_sample = static_cast<int>(directions.size());
+                    directions.push_back({line.direction, mix64(line.key ^ KEY_STEP), {}});
+                }
+            }
+        }
+
+        const CarrierHit* lookup_direction(const Carrier& carrier, const Packet& p, int index) {
+            if (index < 0 || static_cast<std::size_t>(index) >= directions.size() || p.cell != excluded ||
+                !same_vector(p.point, origin)) {
+                return nullptr;
+            }
+            const auto& s = directions[index];
+            if (s.key != p.key || !same_vector(p.direction, s.direction)) {
+                return nullptr;
+            }
+            if (!projected) {
+                carrier.raster_directions(origin, excluded, directions);
+                projected = true;
+            }
+            if (auto* counts = query_counts()) {
+                ++counts->direction_used;
+            }
+            return &s.hit;
+        }
         // The read by look-up: a camera event whose answer has a row is read by it; the
         // tally of what the look-ups predict of their own error.
         bool lookup = false;
         const FirstMeeting* meeting = nullptr;
+        std::optional<std::uint64_t> entry_hint;
         bool predicted = false;
         LookupTally* tally = nullptr;
         // The run makes a fragment's light (pass `pass` of the passes over the fragments): the
@@ -539,6 +591,7 @@ namespace bolt {
 
     Colour Reader::run(Packet p, Run& r, bool bare) const {
         Colour L{};
+        int view_index = std::exchange(p.direction_sample, -1);
         Discard discard;
         // The read by look-up expanded `push` times (7.1): the pixel's weight goes through `push`
         // integrating events exactly, by lines, before the solved values are read by their rows;
@@ -598,7 +651,13 @@ namespace bolt {
             if (p.at == Packet::At::EMPTY) {
                 st.empty_stretches += 1;
                 CarrierHit h;
-                if (p.leaves || !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h)) {
+                const auto* projected = p.leaves ? nullptr : r.lookup_direction(carrier_, p, view_index);
+                view_index = -1;
+                if (projected) {
+                    h = *projected;
+                }
+                if (p.leaves ||
+                    (projected ? h.cell < 0 : !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h))) {
                     // A line that has left every region is the empty space's: its ray
                     // part is asked (start INSIDE); with no empty space the line ends.
                     if (p.slots_only) {
@@ -664,6 +723,8 @@ namespace bolt {
                     line.start = Line::Start::ENTER;
                     line.face = p.face;
                     line.st = p.st;
+                    line.visibility_hint = r.entry_hint;
+                    r.entry_hint.reset();
                     break;
                 case Packet::At::INSIDE:
                     line.start = Line::Start::INSIDE;
@@ -744,6 +805,9 @@ namespace bolt {
             if (p.slots_only && a.kind != Answer::Kind::EVENT && a.kind != Answer::Kind::PASS) {
                 return L;
             }
+            if (a.kind != Answer::Kind::PASS) {
+                view_index = -1;
+            }
             switch (a.kind) {
                 case Answer::Kind::ENDED:
                     read_segment_row();
@@ -819,6 +883,9 @@ namespace bolt {
                     p.point = pw;
                     p.direction = d;
                     const Across x = carrier_.across(cell, a.face, p.point, p.key);
+                    if (!straight || x.cell >= 0) {
+                        view_index = -1;
+                    }
                     if (x.cell >= 0) {
                         p.at = Packet::At::ENTER;
                         p.cell = x.cell;
@@ -1300,8 +1367,12 @@ namespace bolt {
                             child.share = Real(1) / count;
                             child.key = mix64(p.key ^ (KEY_LATTICE * (j + 1)));
                             child.conditional = nullptr;
+                            child.direction_sample = -1;
                             ++st.lattice_lines;
                             inner.stack.push_back(child);
+                        }
+                        if (carrier_.compact_view()) {
+                            inner.prepare_view(cell, inner.stack);
                         }
                         Colour indirect{};
                         const bool collect = exchange();
@@ -1452,7 +1523,7 @@ namespace bolt {
                 angular::Conditional conditional;
                 const bool paired = options_.push == 2 && !p.pushes;
                 auto* counts = query_counts();
-                const auto evaluate = [&](Vec2 u, std::uint64_t key, bool pilot, Real area) {
+                const auto draw = [&](Vec2 u, std::uint64_t key, bool pilot, Real area) {
                     if (counts) {
                         ++counts->angular_draws;
                     }
@@ -1464,9 +1535,6 @@ namespace bolt {
                     child.direction = c.placement.to_world_direction(d.direction);
                     child.handle = a.handle;
                     child.weight = p.weight * d.weight;
-                    if (!(largest(child.weight) > 0)) {
-                        return Colour{};
-                    }
                     child.connected = static_cast<bool>(c.rays.kernel);
                     child.reader = true;
                     child.pushes = p.pushes + 1;
@@ -1476,6 +1544,12 @@ namespace bolt {
                     child.key = key;
                     child.share = pilot ? Real(1) : p.share * area;
                     child.conditional = paired ? &conditional : nullptr;
+                    return child;
+                };
+                const auto carry = [&](const Packet& child, bool pilot) {
+                    if (!(largest(child.weight) > 0)) {
+                        return Colour{};
+                    }
                     ++st.angular_lines;
                     ++st.lattice_lines;
                     inner.tally = pilot ? nullptr : r.tally;
@@ -1496,14 +1570,31 @@ namespace bolt {
                     const int count = g * g, stride = rank_stride(g);
                     const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
                     conditional.seed = mix64(p.key ^ 0x099db15e69305dabULL);
+                    std::vector<Packet> roots;
+                    // Buffer at most one block. Noncompact carriers stream one root at a time.
+                    const int block = carrier_.compact_view() ? std::min(count, 64) : 1;
+                    roots.reserve(block);
                     Colour sum{};
                     for (int j = 0; j < count; ++j) {
                         const int k = static_cast<int>((static_cast<std::uint64_t>(j) * stride) % count);
                         const Vec2 u{shifted(j, count, ou), shifted(k, count, ov)};
-                        sum = sum + evaluate(u, mix64(p.key ^ (KEY_LATTICE * (j + 1))), false, Real(1) / count);
+                        auto root = draw(u, mix64(p.key ^ (KEY_LATTICE * (j + 1))), false, Real(1) / count);
+                        if (largest(root.weight) > 0) {
+                            roots.push_back(root);
+                        }
+                        if (static_cast<int>(roots.size()) == block || j + 1 == count) {
+                            inner.prepare_view(cell, roots);
+                            for (const auto& child : roots) {
+                                sum = sum + carry(child, false);
+                            }
+                            roots.clear();
+                        }
                     }
                     return L + sum;
                 }
+                const auto evaluate = [&](Vec2 u, std::uint64_t key, bool pilot, Real area) {
+                    return carry(draw(u, key, pilot, area), pilot);
+                };
                 return L + angular::integrate(options_.g, mix64(p.key ^ KEY_LATTICE), evaluate);
             }
             // A camera event: the lattice of g x g draws of the field-law line, shifted
@@ -1669,6 +1760,9 @@ namespace bolt {
                 r.stats->segment_rows += bare_counts.segment_rows;
                 r.stats->arrival_map += bare_counts.arrival_map;
                 r.scratch = ReadStats{};
+            }
+            if (rank && carrier_.compact_view()) {
+                r.prepare_view(cell, lines);
             }
             for (Packet& q : lines) {
                 q.lref = lref;
@@ -2455,6 +2549,7 @@ namespace bolt {
             p.face = entry.face;
             p.st = entry.st;
             p.point = cell.placement.to_world(entry.point);
+            r.entry_hint = fragment.key;
         } else {
             // The medium segment is evaluated from the actual receiver, once.
             *missed = true;
@@ -2928,6 +3023,7 @@ namespace bolt {
             p.at = Packet::At::EMPTY;
             p.leaves = true;
         } else if (meeting.entered) {
+            r.entry_hint = meeting.visibility_hint;
             p.at = Packet::At::ENTER;
             p.cell = meeting.cell;
             p.face = meeting.face;

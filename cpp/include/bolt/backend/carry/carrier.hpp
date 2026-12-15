@@ -70,6 +70,16 @@ namespace bolt {
         bool first_region(Vec3 o, Vec3 d, int skip, std::uint64_t key, CarrierHit* hit,
                           long* faces_tested = nullptr) const;
 
+        // Depth buffer at the actual samples of a directional lattice. An uncovered
+        // sample has hit.cell == -1. The key is the one at the empty crossing.
+        struct DirectionSample {
+            Vec3 direction;
+            std::uint64_t key;
+            CarrierHit hit;
+        };
+        bool compact_view() const { return !order_.empty() && order_.size() <= 32; }
+        void raster_directions(Vec3 origin, int skip, std::vector<DirectionSample>& samples) const;
+
         // (b) What lies across the face `face` of cell `c` at the world point p of that
         // face: the cell whose coplanar opposite face holds p (closed), else the empty
         // space. Of several that hold p, one chosen by the keyed number of `key`.

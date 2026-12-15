@@ -21,8 +21,8 @@ namespace bolt {
         // The same skipping two planes (-1: none): a segment that starts on one surface
         // and ends on another meets neither; the member met has t_lo < t strictly (the
         // search past a surface that a line goes through).
-        int nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t,
-                    Real t_lo = 0.0) const;
+        int nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t, Real t_lo = 0.0,
+                    int candidate = -1) const;
 
     private:
         struct Node {

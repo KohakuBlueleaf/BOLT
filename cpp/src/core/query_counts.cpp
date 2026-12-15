@@ -1,5 +1,6 @@
 #include "bolt/core/query_counts.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -59,9 +60,11 @@ namespace bolt {
         };
         emit("cell_nearest", &QueryCounts::cell_nearest);
         emit("cell_all", &QueryCounts::cell_all);
+        emit("cell_pair", &QueryCounts::cell_pair);
         emit("cell_analytic", &QueryCounts::cell_analytic);
         emit("first_face", &QueryCounts::first_face);
         emit("region", &QueryCounts::region);
+        emit("entry_plane", &QueryCounts::entry_plane);
         QueryCounts sum;
         for (auto& slot : counts_) {
             sum.rank_draws += slot.rank_draws;
@@ -80,7 +83,56 @@ namespace bolt {
             sum.face_covered += slot.face_covered;
             sum.merged_lines += slot.merged_lines;
             sum.merged_answers += slot.merged_answers;
+            sum.cell_pair.traces += slot.cell_pair.traces;
+            sum.pair_boxes += slot.pair_boxes;
+            sum.pair_hits += slot.pair_hits;
+            sum.max_layers = std::max(sum.max_layers, slot.max_layers);
+            sum.leaf_tests += slot.leaf_tests;
+            sum.entry_capacity = std::max(sum.entry_capacity, slot.entry_capacity);
+            sum.probes += slot.probes;
+            sum.bounds += slot.bounds;
+            sum.winners += slot.winners;
+            sum.restarts += slot.restarts;
+            sum.lamp_entry_reuse += slot.lamp_entry_reuse;
+            sum.region_tiles += slot.region_tiles;
+            sum.region_bounds += slot.region_bounds;
+            sum.region_covered += slot.region_covered;
+            sum.region_reconstructed += slot.region_reconstructed;
+            sum.region_fallback += slot.region_fallback;
+            sum.direction_views += slot.direction_views;
+            sum.direction_points += slot.direction_points;
+            sum.direction_planes += slot.direction_planes;
+            sum.direction_boxes += slot.direction_boxes;
+            sum.direction_tests += slot.direction_tests;
+            sum.direction_used += slot.direction_used;
             slot = {};
+        }
+        if (sum.direction_views) {
+            std::printf(
+                "DIRECTION_RASTER stage=%s views=%lld points=%lld planes=%lld boxes=%lld tests=%lld used=%lld\n",
+                name.c_str(), sum.direction_views, sum.direction_points, sum.direction_planes, sum.direction_boxes,
+                sum.direction_tests, sum.direction_used);
+        }
+        if (sum.lamp_entry_reuse) {
+            std::printf("GEOMETRY_REUSE stage=%s lamp_entry=%lld\n", name.c_str(), sum.lamp_entry_reuse);
+        }
+        if (sum.region_tiles || sum.region_bounds || sum.region_covered || sum.region_reconstructed ||
+            sum.region_fallback) {
+            std::printf("REGION_RASTER stage=%s tiles=%lld bounds=%lld covered=%lld reconstructed=%lld fallback=%lld\n",
+                        name.c_str(), sum.region_tiles, sum.region_bounds, sum.region_covered, sum.region_reconstructed,
+                        sum.region_fallback);
+        }
+        if (sum.views && name == "builder") {
+            std::printf("ENTRY_LAYERS stage=builder max_layers=%lld leaf_tests=%lld max_cell_bytes=%lld\n",
+                        sum.max_layers, sum.leaf_tests, sum.entry_capacity);
+        }
+        if (sum.cell_pair.traces) {
+            std::printf("LAYER_COUNTS stage=%s positions=%lld boxes=%lld hits=%lld\n", name.c_str(),
+                        2 * sum.cell_pair.traces, sum.pair_boxes, sum.pair_hits);
+        }
+        if (sum.probes) {
+            std::printf("HIT_HINTS stage=%s probes=%lld bounds=%lld winners=%lld restarts=%lld\n", name.c_str(),
+                        sum.probes, sum.bounds, sum.winners, sum.restarts);
         }
         if (sum.views) {
             std::printf(

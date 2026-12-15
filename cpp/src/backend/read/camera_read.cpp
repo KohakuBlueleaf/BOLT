@@ -2,12 +2,14 @@
 #include "site_batch.hpp"
 #include <cstdio>
 #include "bolt/core/query_counts.hpp"
+#include "bolt/core/numerics.hpp"
+#include "bolt/geometry/polygon.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-#include "bolt/backend/pencil/pencil.hpp"
+#include "bolt/backend/pencil/regions.hpp"
 
 namespace bolt {
 
@@ -15,56 +17,31 @@ namespace bolt {
 
         constexpr Real INF = std::numeric_limits<Real>::infinity();
 
-        // Where the world line from o along the unit d meets the region of the cell: the
-        // distance at which it enters and the face, by the region's planes; false if it does
-        // not meet it ahead (the line starts inside when t_in <= 0).
-        bool region_entry(const UnifiedCell& c, Vec3 o, Vec3 d, Real* t_in_out, int* face_out, Real* t_out_out) {
-            const Vec3 ol = c.placement.to_local(o), dl = c.placement.to_local_direction(d);
-            Real t_in = -INF, t_out = INF;
-            int f_in = -1;
-            for (std::size_t f = 0; f < c.geometry.faces.size(); ++f) {
-                const FaceGeometry& fg = c.geometry.faces[f];
-                const Vec3 m = fg.normal();
-                const Real dn = dot(dl, m), num = dot(fg.origin - ol, m);
-                if (dn < 0.0) {
-                    const Real t = num / dn;
-                    if (t > t_in) {
-                        t_in = t;
-                        f_in = static_cast<int>(f);
-                    }
-                } else if (dn > 0.0) {
-                    t_out = std::min(t_out, num / dn);
-                } else if (num < 0.0) {
-                    return false;
-                }
-            }
-            if (!(t_in < t_out) || t_out <= 0.0) {
-                return false;
-            }
-            *t_in_out = t_in;
-            *face_out = f_in;
-            *t_out_out = t_out;
-            return true;
-        }
-
         // The first meeting of the line of lattice point `p` of the camera's map.
         FirstMeeting meeting_of(const Reader& reader, const Carrier& carrier, const PencilMap& map,
-                                const std::vector<int>& field_only, int p, Vec3 o, Vec3 d) {
+                                const std::vector<int>& field_only, const std::vector<RegionEntry>& entries, int p,
+                                Vec3 o, Vec3 d) {
             FirstMeeting m;
             m.origin = o;
             m.direction = d;
             m.inside = map.origin_cell[0];
             const PencilHit& hit = map.hits[0][static_cast<std::size_t>(p)];
-            Real best = hit.kind == PencilHit::Kind::NONE ? INF : hit.distance;
+            RegionEntry entry;
             int cell = hit.kind == PencilHit::Kind::NONE ? -1 : hit.cell;
-            // A cell that gives the field only has a ray part of its own (its table's) that the
-            // map asked: the line ends on its faces whatever that part answers.
-            for (const int c : field_only) {
-                Real t_in, t_out;
-                int face;
-                if (region_entry(carrier.cell(c), o, d, &t_in, &face, &t_out) && t_in > 0.0 && t_in < best) {
-                    best = t_in;
-                    cell = c;
+            if (map.mode == PencilMode::LINES) {
+                // A table's ray answer need not stop at the face where the reader stops.
+                Real best = cell < 0 ? INF : hit.distance;
+                for (const int c : field_only) {
+                    const RegionEntry x = region_entry(carrier, c, o, d);
+                    if (x.distance > 0 && x.distance < best) {
+                        best = x.distance;
+                        cell = c;
+                    }
+                }
+            } else if (!entries.empty()) {
+                entry = entries[p];
+                if (entry.cell >= 0) {
+                    cell = entry.cell;
                 }
             }
             m.cell = cell;
@@ -75,14 +52,15 @@ namespace bolt {
             // A cell the line ends on (its faces are its visibility) and a cell met at its
             // face (it answers the line itself) are met where the line enters its region.
             if (reader.ends_on_faces(cell) || meets_at_face(cc)) {
-                Real t_in, t_out;
-                int face;
-                if (cell != m.inside && region_entry(cc, o, d, &t_in, &face, &t_out) && t_in > 0.0) {
+                if (cell != m.inside && map.mode == PencilMode::LINES) {
+                    entry = region_entry(carrier, cell, o, d);
+                }
+                if (cell != m.inside && entry.face >= 0) {
                     m.entered = true;
-                    m.face = face;
-                    m.distance = t_in;
-                    m.point = o + t_in * d;
-                    m.st = cc.geometry.faces[static_cast<std::size_t>(face)].coords(cc.placement.to_local(m.point));
+                    m.face = entry.face;
+                    m.distance = entry.distance;
+                    m.point = o + m.distance * d;
+                    m.st = cc.geometry.faces[static_cast<std::size_t>(m.face)].coords(cc.placement.to_local(m.point));
                 }
                 return m;
             }
@@ -95,11 +73,37 @@ namespace bolt {
                 const PencilCrossing& x = list[static_cast<std::size_t>(k)];
                 if (x.cell == cell && x.entering && std::fabs(x.distance - hit.distance) < gap) {
                     gap = std::fabs(x.distance - hit.distance);
-                    m.entered = true;
                     m.face = x.face;
-                    m.st = x.st;
-                    m.distance = x.distance;
-                    m.point = o + x.distance * d;
+                }
+            }
+            // A crossing names the plane. Reconstruct the same entry for both maps:
+            // small differences in interpolated coordinates can change a later branch.
+            if (gap < INF) {
+                const auto& face = cc.geometry.faces[static_cast<std::size_t>(m.face)];
+                const Vec3 normal = face.normal();
+                const Real dn = dot(cc.placement.to_local_direction(d), normal);
+                if (auto* counts = query_counts()) {
+                    ++counts->entry_plane.tests;
+                }
+                if (dn < 0) {
+                    const Real t = dot(face.origin - cc.placement.to_local(o), normal) / dn;
+                    if (t > 0 && std::isfinite(t)) {
+                        const Vec3 point = o + t * d;
+                        const Vec2 st = face.coords(cc.placement.to_local(point));
+                        // The map and the reader round directions separately. A plane alone
+                        // does not certify that the reader still enters through its polygon.
+                        if (!(inside_margin(face.polygon, st) >= 0) ||
+                            t - hit.distance > numerics().edge_depth_tolerance * std::max(t, hit.distance)) {
+                            return m;
+                        }
+                        m.entered = true;
+                        m.distance = t;
+                        m.point = point;
+                        m.st = st;
+                        if (hit.cell == cell && hit.key_known && hit.kind == PencilHit::Kind::SURFACE) {
+                            m.visibility_hint = hit.key;
+                        }
+                    }
                 }
             }
             return m;
@@ -108,7 +112,8 @@ namespace bolt {
         // Keep at most one repetition's requests. Complete every indirect term before
         // updating the pixel's statistics; averaging sites across repetitions biases the SE.
         void shared_pass(const Reader& reader, const Carrier& carrier, const CarryCamera& fine,
-                         const std::vector<int>& field_only, LookupPicture& out) {
+                         const std::vector<int>& field_only, const std::vector<RegionEntry>& entries,
+                         LookupPicture& out) {
             const int n = out.width * out.height, lat = out.lattice;
             const Real inv = Real(1) / (lat * lat);
             const int spacing = reader.spacing();
@@ -134,8 +139,8 @@ namespace bolt {
                             for (int a = 0; a < lat; ++a) {
                                 const int i = (p % out.width) * lat + a, j = (p / out.width) * lat + b,
                                           q = j * fine.width + i;
-                                const auto hit = meeting_of(reader, carrier, out.map, field_only, q, fine.position,
-                                                            fine.direction(i, j));
+                                const auto hit = meeting_of(reader, carrier, out.map, field_only, entries, q,
+                                                            fine.position, fine.direction(i, j));
                                 if (!a && !b) {
                                     out.cell[p] = hit.cell;
                                 }
@@ -250,15 +255,20 @@ namespace bolt {
         CarryCamera fine = camera;
         fine.width = camera.width * lattice;
         fine.height = camera.height * lattice;
-        out.map = make_map(carrier, camera_pencil(fine), mode, &out.map_counts, true);
-        report_queries("camera");
-        out.stats.primary_walks += out.map_counts.traced_points + out.map_counts.merged_lines;
+        std::vector<RegionEntry> entries;
         std::vector<int> field_only;
-        for (int c = 0; c < carrier.count(); ++c) {
-            if (carrier.cell(c).rays.present() && reader.ends_on_faces(c)) {
-                field_only.push_back(c);
+        if (mode == PencilMode::RASTER) {
+            out.map = raster_camera(carrier, fine, &out.map_counts, &entries);
+        } else {
+            out.map = make_map(carrier, camera_pencil(fine), mode, &out.map_counts, true);
+            for (int c = 0; c < carrier.count(); ++c) {
+                if (carrier.cell(c).rays.present() && reader.ends_on_faces(c)) {
+                    field_only.push_back(c);
+                }
             }
         }
+        report_queries("camera");
+        out.stats.primary_walks += out.map_counts.traced_points + out.map_counts.merged_lines;
         const int n = camera.width * camera.height;
         const std::size_t cells = static_cast<std::size_t>(3 * n);
         out.mean.assign(cells, 0.0);
@@ -271,7 +281,7 @@ namespace bolt {
         out.carried.assign(cells, 0.0);
         out.row_sum.assign(cells, 0.0);
         if (reader.shared()) {
-            shared_pass(reader, carrier, fine, field_only, out);
+            shared_pass(reader, carrier, fine, field_only, entries, out);
             return out;
         }
         const int sub = lattice * lattice;
@@ -293,7 +303,8 @@ namespace bolt {
                         const int I = i * lattice + a, J = j * lattice + b;
                         const int q = J * fine.width + I;
                         const Vec3 d = fine.direction(I, J);
-                        const FirstMeeting m = meeting_of(reader, carrier, out.map, field_only, q, fine.position, d);
+                        const FirstMeeting m =
+                            meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position, d);
                         LookupTally t0;
                         const Colour v0 = reader.sample_meeting(m, static_cast<std::uint64_t>(q), 0, &local, &t0);
                         lines += 1;

@@ -93,6 +93,8 @@ namespace bolt {
         // over the area its beam covers (the formula kind's deposit).
         Vec3 beam_u{}, beam_v{};
         Vec3 beam_growth_u{}, beam_growth_v{};
+        // Optional visibility key proposed for this entry only. Never proof of a first hit.
+        std::optional<std::uint64_t> visibility_hint = std::nullopt;
     };
 
     // Where a cell writes the row of an event: its weights on its own unknowns, any

@@ -234,8 +234,9 @@ namespace bolt {
             };
             static thread_local Memo memo;
             const Numerics& n = numerics();
-            const Key key{serial, h.word, {n.shading_raise_fraction, n.shading_raise_height, n.shading_bend_cosine,
-                                          n.rough_alpha_min}};
+            const Key key{serial,
+                          h.word,
+                          {n.shading_raise_fraction, n.shading_raise_height, n.shading_bend_cosine, n.rough_alpha_min}};
             if (memo.valid && memo.key == key) {
                 return memo.state;
             }
@@ -250,9 +251,7 @@ namespace bolt {
             memo.valid = true;
             return memo.state;
         }
-        const RoughPrepared* law_of(const EventState& e) const {
-            return e.has_law ? &e.law : nullptr;
-        }
+        const RoughPrepared* law_of(const EventState& e) const { return e.has_law ? &e.law : nullptr; }
 
         // The material of the glass body the line is inside at its start, or -1: a line that
         // enters inside the section of a body is inside it; a line that leaves a transmitting
@@ -293,7 +292,7 @@ namespace bolt {
             switch (line.start) {
                 case Line::Start::ENTER:
                     start = content.geometry().faces[static_cast<std::size_t>(line.face)].point(line.st);
-                    m = content.enter(line.face, line.st, line.direction);
+                    m = content.enter(line.face, line.st, line.direction, line.visibility_hint);
                     break;
                 case Line::Start::LEAVE:
                     m = is_scatter(line.handle) ? content.start(line.origin, line.direction)

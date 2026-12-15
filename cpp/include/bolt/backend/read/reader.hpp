@@ -13,6 +13,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -165,6 +166,7 @@ namespace bolt {
         Real distance = 0.0;
         // The camera's cell (the line starts inside it), or -1.
         int inside = -1;
+        std::optional<std::uint64_t> visibility_hint = std::nullopt;
     };
 
     // Bound to the same carrier, assembly and retained solution as the reader.

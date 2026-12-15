@@ -103,8 +103,8 @@ namespace bolt {
         return nearest(pieces, o, d, skip_plane, -1, t);
     }
 
-    int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t,
-                           Real t_lo) const {
+    int PieceTree::nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t, Real t_lo,
+                           int candidate) const {
         auto* q = query_counts();
         if (nodes_.empty()) {
             if (q) {
@@ -116,6 +116,30 @@ namespace bolt {
             ++q->cell_nearest.traces;
         }
         const Vec3 inv{Real(1.0 / d.x), Real(1.0 / d.y), Real(1.0 / d.z)};
+        const Real limit = *t;
+        Real proposed = limit, bound = limit;
+        if (candidate >= 0 && static_cast<std::size_t>(candidate) < pieces.size() && nodes_.size() > 1) {
+            const Piece& pc = pieces[static_cast<std::size_t>(candidate)];
+            if (pc.plane != skip_a && pc.plane != skip_b) {
+                if (q) {
+                    ++q->probes;
+                    ++q->cell_nearest.tests;
+                }
+                Real depth;
+                if (ray_triangle(o, d, pc.p, depth) && depth > t_lo && depth < limit) {
+                    proposed = depth;
+                    // A distant, tiny leaf can lose its entire spatial padding on rounding.
+                    // Keep near ties in the traversal; compare the actual depths unmodified.
+                    const Real scale = std::max({depth, std::abs(o.x), std::abs(o.y), std::abs(o.z)});
+                    bound = depth + numerics().piece_tree_pad * scale;
+                    if (q) {
+                        ++q->bounds;
+                    }
+                }
+            }
+        } else {
+            candidate = -1;
+        }
         int hit = -1;
         int stack[128];
         int top = 0;
@@ -125,7 +149,7 @@ namespace bolt {
             if (q) {
                 ++q->cell_nearest.nodes;
             }
-            if (box_entry(o, inv, n.lo, n.hi) > *t) {
+            if (box_entry(o, inv, n.lo, n.hi) > std::min(*t, bound)) {
                 continue;
             }
             if (n.count == 0) {
@@ -139,15 +163,31 @@ namespace bolt {
                 if (pc.plane == skip_a || pc.plane == skip_b) {
                     continue;
                 }
-                if (q) {
-                    ++q->cell_nearest.tests;
+                Real ti = proposed;
+                if (i != candidate) {
+                    if (q) {
+                        ++q->cell_nearest.tests;
+                    }
+                    if (!ray_triangle(o, d, pc.p, ti)) {
+                        continue;
+                    }
                 }
-                Real ti;
-                if (ray_triangle(o, d, pc.p, ti) && ti > t_lo && (ti < *t || (ti == *t && i < hit))) {
+                if (ti > t_lo && (ti < *t || (ti == *t && i < hit))) {
                     *t = ti;
                     hit = i;
                 }
             }
+        }
+        // The hint only shortens box tests. Never return a proposal not reached by the tree.
+        if (*t > proposed) {
+            if (q) {
+                ++q->restarts;
+            }
+            *t = limit;
+            return nearest(pieces, o, d, skip_a, skip_b, t, t_lo);
+        }
+        if (q && hit >= 0 && hit == candidate) {
+            ++q->winners;
         }
         return hit;
     }

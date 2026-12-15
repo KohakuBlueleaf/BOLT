@@ -7,7 +7,9 @@
 #include <stdexcept>
 
 #include "realisations.hpp"
+#include "bolt/backend/pencil/regions.hpp"
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/core/numerics.hpp"
 
 namespace bolt {
@@ -190,8 +192,7 @@ namespace bolt {
         return {};
     }
 
-    PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d, bool inside, PencilCounts* counts,
-                           bool faces_meet, std::uint64_t key) {
+    RegionEntry region_entry(const Carrier& carrier, int cell, Vec3 o, Vec3 d) {
         const UnifiedCell& c = carrier.cell(cell);
         const Vec3 ol = c.placement.to_local(o), dl = c.placement.to_local_direction(d);
         // The part of the line inside the region, by its planes: it enters at t_in (the
@@ -199,7 +200,14 @@ namespace bolt {
         constexpr Real inf = std::numeric_limits<Real>::infinity();
         Real t_in = -inf, t_out = inf;
         int f_in = -1;
+        auto* queries = query_counts();
+        if (queries) {
+            ++queries->entry_plane.traces;
+        }
         for (std::size_t f = 0; f < c.geometry.faces.size(); ++f) {
+            if (queries) {
+                ++queries->entry_plane.tests;
+            }
             const FaceGeometry& fg = c.geometry.faces[f];
             const Vec3 m = fg.normal();
             const Real dn = dot(dl, m), num = dot(fg.origin - ol, m);
@@ -218,6 +226,18 @@ namespace bolt {
         if (!(t_in < t_out) || t_out <= 0.0) {
             return {};
         }
+        return t_in > 0 ? RegionEntry{cell, f_in, t_in} : RegionEntry{cell, -1, 0};
+    }
+
+    PencilHit meet_in_cell(const Carrier& carrier, int cell, Vec3 o, Vec3 d, bool inside, PencilCounts* counts,
+                           bool faces_meet, std::uint64_t key) {
+        const RegionEntry x = region_entry(carrier, cell, o, d);
+        if (x.cell < 0) {
+            return {};
+        }
+        const UnifiedCell& c = carrier.cell(cell);
+        const Real t_in = x.distance;
+        const int f_in = x.face;
         if (counts != nullptr) {
             counts->merged_answers += 1;
         }
@@ -225,13 +245,13 @@ namespace bolt {
         if (!c.rays.present()) {
             hit.kind = PencilHit::Kind::ABSORBED;
             hit.cell = cell;
-            hit.distance = std::max<Real>(0.0, t_in);
+            hit.distance = t_in;
             return hit;
         }
         if (faces_meet && meets_at_face(c)) {
             hit.kind = PencilHit::Kind::TURNED;
             hit.cell = cell;
-            hit.distance = std::max<Real>(0.0, t_in);
+            hit.distance = t_in;
             return hit;
         }
         Discard row;
@@ -239,7 +259,7 @@ namespace bolt {
         Vec3 entry = o;
         if (inside || t_in <= 0.0) {
             line.start = Line::Start::INSIDE;
-            line.origin = ol;
+            line.origin = c.placement.to_local(o);
         } else {
             line.start = Line::Start::ENTER;
             line.face = f_in;
