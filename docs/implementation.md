@@ -1520,49 +1520,71 @@ read one solve. The cost table is by stage, in counts with the time beside, and 
 
 **The cost table's classes.** Cost is the count of computation; every stage is a row (assembly, builder, channels, lamp end, the entry relation `kept relation`, loop, differences, the read when given) and nothing a stage computes stands only in its note. LINES are walked through cells and their SEGMENTS are the cells' answers to them; of the segments the EVENTS (an answer at the cell's content, which gives lines) and the lines DRAWN at events are their own columns. GEOMETRIC operations that are not lines are one class counted by named unit: the interface's face pairs, subtractions and grid cells, the hand-over's directions looked up (an `m x m` lattice a square of both sides of a shared part), the table's directions landed, receiving faces examined, receivers clipped, fragment splits, receiving pieces intersected and sub-directions looked up, the channels' piece-face pairs, cone tests and blocker tests, the faces the lines' steps tested, a pencil's raster. Every count is an integer (`OpCount`, 64 bits). MULTIPLY-ADDS (a channel) are by matrix: in the loop, a round's of the cells' blocks, `G`, the transport (hand-over and table) and the unknowns times the applications, the coarse correction times the corrections, and once the right-hand side, the in-field after the loop, `G` on the private unknowns (the landed flux, a callback's, its own line of the loop's matrices), the ledger's application of the blocks, the coarse rows `R T` and the factorisation of `A_c` (`n_c^3 / 3`); after the loop the differences' reads of the KEPT values, the transport and the first differences. STORED values are by what holds them, each counted by the stage that makes it (the loop holds only the coarse level and the solution). The last row is the frame's totals by class (the geometric sum with its units listed). A cell that expresses its part says what making it cost in the part's `made` (the lines it carried, their segments, its other operations and the values it stored, each by a name that says its unit); the builder row adds them to the framework's builder's (the sum of the cells' lines and segments, their operations as geometric units, their stored values by name). The formula kind says: its regular lines and the segments of their gaps, `formula: lines' crossings of the content`, `formula: law lines drawn` (the calls of the triangle kind's `line` for the law at the crossings), `formula: B values formed`, and as stored values `formula: arrival tables S_x, S_z` (the tables the products after the solve need; its blocks are in the cells' blocks).
 
-**Three observations of one solution (READ2).** The lookup reader selects an observation, not a
-new transport or a different solution. `ray` uses the one-push split rule (two by two directions,
-one direct sample, one lobe, shell inverse bound two, no projected leaves). `field` reads the
-unexpanded event row including its emission and keeps the discrete continuations; the raw row
-is also available without the following spatial approximation. `hybrid` (default) is the ray
-rule except for the certified receivers below. Explicit legacy readers and gather recipes keep
-their old meanings. The gather is a rule *within* a reader, not a fourth representation.
+**Four observations of one solution (READ2).** The lookup reader selects an observation, not a
+new transport or a different solution: `reader=flight` (default), `hybrid`, `ray`, `field`. The gather
+is a rule *within* a reader, not a fifth representation. Explicit legacy readers and gather recipes
+keep their old meanings. Below, `x` is the point of a camera event and `n` a spatial node.
 
-A candidate is a first unbranched camera event at unit share and weight, with a nonempty row,
-no separate value, segment row or response lines, and a public diffuse point naming a surface.
-Hybrid additionally needs a connectable kernel and outgoing line law. No private surface or
-primitive is inferred. Group by cell, surface and side and require compatible albedo. Sample
-at the original camera lattice and complete each repetition separately before estimating noise.
+**Ray.** The one-push split rule: at the event connect to the lamps and send `g x g` continuations
+(one connection a source, one lobe, shell inverse bound two, no projected leaves); a continuation
+reads the solved row at the next broad event.
 
-Let F be the solved row. Field returns S(F) on eligible support and the ordinary unexpanded
-read elsewhere. For hybrid retain F, connect the direct contribution D as in ray, and take
-one full continuation V (no shell roulette), tagging a subtree encountering an event with
-discrete outgoing lines. A keyed 1/32 subset repeats the first meeting on a separate stream,
-charging this pilot too. A pilot favours the field if it sees the same receiver, no such branch
-and max(D_pilot) <= max(F)/8. With nonempty pilot support and at most 1/8 of its measured
-area dissenting, use S(F) alone. Otherwise return D + S(a V) + (1-a)V where a = 1 except
-on tagged samples with max(V) > max(F), where a = max(F)/max(V). This split retains the
-excess at its observation; do not subtract pointwise D from F or add D to a complete field.
-These are approximation choices, not unbiasedness or error bounds. Without the certificate
-use ray. If a group fails the albedo, area or projection checks, field keeps its raw row and
-hybrid retraces the ray rule with the original key. Charge both the discarded probes and the
-fallback. The SPATIAL counts are per frame over the full subpixel lattice and repetitions;
-`unfitted` includes the rejected subset. The combined cost adds six scalar fit operations per
-vector equivalent (estimated arithmetic, not memory, sorting or special-function latency).
+**Field.** The unexpanded event row including its emission; the discrete continuations are kept.
+On eligible surfaces the row is replaced by the reconstruction `S(F)` below; `spatial=0` gives the raw row.
 
-S is a partition of local affine fits in world coordinates. Base spacing is the largest
-public face grid step (coordinate span times axis length divided by bins); anchor at the
-cell placement origin. Use this spacing for F and 3/5 of it for the broad continuation.
-For pinhole direction w, unit forward f, receiver normal n, range r, the relative differential
-area is r² (w·f)³ / |w·n|. Multiply it by the tensor product of quadratic B-splines: along
-one axis, at offset d from the nearest node the three weights are (1/2-d)²/2, 3/4-d²,
-(1/2+d)²/2. At each occupied node centre the weighted coordinates and colours and solve
-covariance times gradient = cross moment on the resolved eigenspace (symmetric Jacobi rotations,
-up to twelve sweeps). Limit each channel's slope uniformly at that node to keep all predictions
-on its support nonnegative, preserving the intercept at the centroid. Blend by the same splines.
-For nonnegative data this preserves the measured mean, not total scene flux. The visible sample
-set, continuity assumption, fixed spacing and field error can all bias the result. Report
-support and work separately from line segments; do not treat reconstructed samples as new rays.
+**The reconstruction S.** It lives on a cell's own surface pieces, so it does not depend on the camera.
+A piece gives a cubature: points with an area and the solved irradiance. The base pitch of the nodes is
+`sqrt(sum a^2 / sum a)` over the areas of the pieces; nodes are refined where the light is concentrated
+and beside joins. Along one axis, at offset d from the nearest node, the three quadratic B-spline weights
+are `(1/2-d)^2/2, 3/4-d^2, (1/2+d)^2/2`. A node carries a value and a slope, the slope limited for each
+channel so that the reconstruction stays nonnegative, and the total flux of the pieces is preserved. The
+albedo is applied once, at the camera's own event. Finite pieces and the pitch are its approximations.
+
+**Hybrid.** On a certified receiver (a connectable kernel, an outgoing line law, a public diffuse point)
+take the field `F`, the direct connection `D`, and one full continuation `V`, of which `Vbar` is the part
+within the field's scale. With one weight a group of receivers,
+
+    L = (1 - alpha) F + alpha [ D + S(Vbar) + (V - Vbar) ],
+    alpha = min(1, sum m |D|^2 / sum m |F - D|^2),
+
+`m` the differential area of a sample. The weights mix two estimates of the same light; they are not
+physical fractions. Elsewhere Hybrid is the ray rule.
+
+**Flight (First-Flight Read).** Split the light that arrives at `x` by its history since emission, and
+add three disjoint shares at the same event:
+
+    L(x) = D(x) + C(x) + T(x).
+
+- `D`, the first flight: light that has not scattered or turned. It is connected at `x`. An unchanged pass
+  through a cell is not a scattering event. External incidence (a sky) belongs to it.
+- `T`, the turned light: light whose only events are narrow (mirror, glass, a narrow lobe). `g x g`
+  continuations from `x` collect emission after a turn and nothing else: emission met without a turn is in
+  `D`, and a broad event ends the line because its light is in `C`.
+- `C`, the complement: the stored total of a piece, less its first-flight deposit, less its turned deposit.
+  Both deposits are propagated once a frame with the solved operators and tagged relation, onto the same
+  pieces as the total, so the discretisation of a shadow's edge leaves with them. The difference is
+  reconstructed by `S` and the material is applied once.
+
+A receiver whose response depends on direction keeps its complement on direction nodes (three on a plane,
+four on a curved surface), before or after the material, made once a solution and shared by the pixels.
+Where the cell declares that nothing inside is narrow and the turned deposit is exactly zero, `T` is zero
+and no continuation is sent; `g` and `reps` then change only what is sampled in `D`. A receiver without
+the partition uses the ray rule at that event; both can stand in one picture.
+
+**Calibration of the complement by the lines.** At an eligible receiver, seen by the camera directly, one
+continuation of the existing lattice (the first stratum, with weight `g^2`) also reads the broad row at its
+next event: `V_i`, a second estimate of `F_i = C(x_i)`. Nodes are keyed by cell and chart with trilinear
+weights `b_n` at the pitch of the cell's face grid. With `a_i = m_i b_n(x_i)` and `d_i = V_i - F_i`,
+
+    P = | sum a_i d_i |^2,   Q = sum |a_i d_i|^2,
+    t = 1 - Q/P if P > Q and there is more than one sample, otherwise 0,
+    c_n = t sum a_i d_i / sum a_i F_i     (a channel),
+    C'(x) = C(x) (1 + sum_n b_n(x) c_n).
+
+Independent scatter makes the expectations of P and Q equal; a common offset grows P with the square of the
+number of samples. `D` and `T` are not touched. Each repetition is calibrated by itself before averaging. The
+node-scale mean moves towards the answer of one more expansion, and the shape within a node stays the
+field's. The work is one row read a receiver and the node sums; no line is added.
 
 **Construction geometry.** `BOLT_RASTER_CONSTRUCTION` is a CMake option, off by default.
 Off uses scalar first-face searches, one entry walk per position and independent lamp entry queries.
@@ -3051,7 +3073,8 @@ shift. For the growing family `a=g+1`, no fixed nonzero integer frequency `(u,v)
 large `g`; each fixed nonconstant Fourier mode eventually integrates to zero. This concerns the sample square, not
 convergence of the solved field. Each draw still calls the event's own law and has share `1/N`. No neighbouring
 radiance or visibility is reused. This requires expansion (`push >= 1`); `gk`, `gform` and patch `nodes` are raster
-controls, not rank settings. The default CLI lookup uses `reader=hybrid` with `gather=split g=2 gd=1 reps=1 leaves=0 lobes=1 shell=2`;
+controls, not rank settings. The default CLI lookup uses `reader=flight` with `gather=split g=2 gd=1 reps=1 leaves=0 lobes=1 shell=1`
+(`shell=2` for Ray and Hybrid);
 explicit legacy `gather=split` without a reader retains `leaves=1024 gd=4 shell=1`.
 Shared remains available with `gather=shared g=8 reps=1 spacing=8 lobes=4`.
 Use `gather=rank` for independent quadrature. Shared sites use the centre of each spacing-square tile

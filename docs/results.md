@@ -4,9 +4,8 @@
 
 **The picture.** Each of the eighteen pictures is made by `read_scene` at its defaults at 1920 x 1080
 (`../tools/render_gallery.sh`, which takes `--size WxH` for a smaller try), in single precision; the program also
-writes the run's cost (`..._cost.txt`). The pictures and numbers below are those of the program's default read; the optional angular read, merged
-after they were made, leaves the default read bit-identical. The runs took 8 seconds (`two_boxes`) to 12 minutes (`arcade`) on 86
-threads.
+writes the run's cost (`..._cost.txt`). The pictures and numbers below are those of the default read, Flight, at its lowest cost
+(`reader=flight g=2 reps=1`).
 
 **The reference.** The cell-free path tracer: it traces the scene's own triangles and materials with no cell, with the
 roulette from the third event. `render_control SCENE WIDTH HEIGHT SAMPLES [cam=...] --batch=BASE --first-sample=N` makes
@@ -31,7 +30,7 @@ The reference is brought to the picture's size by a box filter (the pictures her
 cell that shows `-` has no number because the picture or its reference is not there; a picture with a value that is
 not finite is marked so.
 
-**The tools.** `../tools/results_table.py RUN_FOLDER REF_FOLDER --segments SEGMENTS_FOLDER --into ../README.md --into results.md`
+**The tools.** `../tools/results_table.py RUN_FOLDER REF_FOLDER --segments SEGMENTS_FOLDER --into results.md`
 fills the tables between the marker comments of each file (without `--into` it prints the table; `--tag T` reads a run made with `read_scene`'s key `tag=T`, `--names a,b` takes only those pictures; a picture or a reference that is not there shows `-`); `../tools/gallery.py` makes the JPEG pictures and the grid of the readme.
 `../tools/reference_segments.sh BUILD_FOLDER OUT_FOLDER [DINING_GLTF] [NAME ...]` runs `control_segments` for the eighteen at 480 x 270 (the dining room's two pictures only with the glTF file). All take every path as an
 argument. The traced segments a pixel of a picture are the frame's and the read's segments over the picture's
@@ -44,63 +43,68 @@ sample do not. For the toy scenes, `../tools/render_toys.sh` runs `read_scene` o
 <!-- BEGIN results -->
 | picture | mean against the reference | block error | traced segments a pixel | the reference path tracer's segments a pixel a sample |
 | --- | --- | --- | --- | --- |
-| blog_mirror | 0.990 | 1.7 % | 222.1 | 10.0 |
-| blog_spheres | 0.968 | 3.4 % | 957.2 | 9.4 |
-| blog_bleed | 0.984 | 1.9 % | 204.8 | 11.6 |
-| two_boxes | 0.997 | 0.6 % | 193.5 | 11.1 |
-| two_lamps | 0.995 | 0.5 % | 193.3 | 9.4 |
-| steps | 0.999 | 0.3 % | 193.5 | 13.5 |
-| enclosure | 1.000 | 0.3 % | 197.2 | 10.5 |
-| big_lamp | 1.000 | 0.4 % | 197.5 | 7.8 |
-| small_lamp | 1.000 | 1.5 % | 197.1 | 12.3 |
-| blog_ladder | 0.979 | 2.6 % | 2767.5 | 9.4 |
-| dining_overview | 0.993 | 1.1 % | 109.6 | 2.3 |
-| dining_close | 0.987 | 2.2 % | 187.0 | 3.1 |
-| slit | 1.047 | 5.2 % | 193.4 | 12.1 |
-| three_rooms | 0.985 | 2.6 % | 193.4 | 12.8 |
-| blog_nextroom | 0.986 | 1.7 % | 199.3 | 11.8 |
-| workshop | 0.995 | 2.6 % | 485.7 | 9.1 |
-| arcade | 0.987 | 3.9 % | 1025.5 | 3.6 |
-| reading_room | 1.012 | 3.2 % | 476.4 | 7.4 |
+| blog_mirror | 0.990 | 4.5 % | 15.8 | 10.0 |
+| blog_spheres | 0.969 | 6.5 % | 23.7 | 9.4 |
+| blog_bleed | 0.986 | 2.0 % | 14.0 | 11.6 |
+| two_boxes | 0.995 | 0.9 % | 1.1 | 11.1 |
+| two_lamps | 0.995 | 0.7 % | 1.0 | 9.4 |
+| steps | 0.999 | 1.2 % | 1.1 | 13.5 |
+| enclosure | 0.998 | 0.8 % | 1.1 | 10.5 |
+| big_lamp | 1.002 | 1.0 % | 1.4 | 7.8 |
+| small_lamp | 1.002 | 1.7 % | 1.2 | 12.3 |
+| blog_ladder | 0.978 | 6.5 % | 17.4 | 9.4 |
+| dining_overview | 1.002 | 1.9 % | 1.7 | 2.3 |
+| dining_close | 0.992 | 4.9 % | 2.2 | 3.1 |
+| slit | 1.045 | 6.2 % | 1.0 | 12.1 |
+| three_rooms | 0.976 | 4.1 % | 1.0 | 12.8 |
+| blog_nextroom | 0.992 | 2.4 % | 13.5 | 11.8 |
+| workshop | 0.988 | 4.7 % | 26.9 | 9.1 |
+| arcade | 0.985 | 5.0 % | 24.8 | 3.6 |
+| reading_room | 1.003 | 4.6 % | 20.1 | 7.4 |
 <!-- END results -->
 
-What the table says. The mean of every picture is within 1.6 % of its reference's except the slit (4.7 % too bright), the
-four spheres (3.2 % too dark) and the row of mirror balls (2.1 % too dark); the error of 8 x 8 blocks is 0.3 % to 1.5 % in the scenes of diffuse content and
-1.1 % to 5.2 % in the others, the largest being the slit's. At native pixels the difference is grain: the penumbra of an
-area lamp's shadow (the four spheres' on the floor, for one) and the bright points in a mirror ball are speckle with a
-harder edge where the reference is smooth; shapes, positions and levels of light agree, and no outline of a bin, a patch
-or a tile shows. The traced segments a pixel are 190 to 220 in the simple scenes and up to 2800 (the row of
-mirror balls) against 2 to 14 for path tracing at one sample: the first version is not cheaper than path tracing in
-segments, and the two are not at equal quality, since one sample of path tracing is far noisier than these pictures.
+What the table says. The mean of most pictures is within 1.5 % of the reference's. Outside that are the slit, which is too
+bright, and the four spheres, the row of mirror balls and the three rooms, which are too dark. The error of 8 x 8 blocks is
+smallest in the scenes of diffuse content with a lamp in view. It is largest where glass or mirrors focus light, where the
+lowest cost leaves grain that a block does not average out, and in the slit. `limits.md` says what is known of each.
+
+At native pixels the rest is grain in the penumbra of a lamp's shadow and bright points where glass and mirrors focus a lamp.
+Shapes, positions and levels of light agree with the reference, and no outline of a bin or a patch shows.
+
+The segments fall into two groups. A diffuse scene needs little more than the camera's own line a pixel, because the
+bounced light is already in the field. Mirrors, glass, gloss and textures add the continuations of the turned light, and
+a scene with many parts adds the lines that build its cells.
 
 ## At equal quality: the segments, against path tracing
 
-The table above sets the read's segments against path tracing at one sample a pixel, a picture of lower quality. This table sets them at equal quality. It is made at 480 x 270 for five scenes, with the read at its defaults
-(the rank gather, `g = 8`) and path tracing (the cell-free path tracer, roulette from the third event) at 1, 4, 16 and
-more samples a pixel up to 256 (128 for the four spheres and the row of mirror balls), both against the same
-reference. Two errors are used, each as a share of the reference's mean: the root-mean-square error per pixel away
-from the reference's edges (a reference is a value at a pixel's centre and a picture an average over the pixel, so at an
-edge they differ by construction), which is the grain; and the error of 8 x 8 blocks (as in the first table), which is
-the systematic part. For each, the segments path tracing needs to reach the read's error are found on its ladder, and
-extended with the slope of independent samples (the error falls as the square root of the samples) where the
-ladder ends short: the first three per-pixel figures, marked `*`. The error-against-cost comparison is `read_table`.
+The table above sets the segments against path tracing at one sample a pixel, a picture of lower quality. This one asks how
+many segments path tracing needs to reach the same error. It is made at 480 x 270, with the read at its defaults and path
+tracing from 1 to 256 samples a pixel, both against the same reference. The segments of BOLT are those of the whole frame,
+the solve included. Two errors are used, each as a share of the reference's mean: the mean absolute error of a pixel away
+from the reference's edges, which is mostly grain, and the error of 8 x 8 blocks, which is mostly the systematic part.
+Where path tracing at 256 samples has not reached the error, the count is extended with the slope of independent samples (the
+error falls as the square root of the samples) and marked `*`.
 
-| scene | read's segments a pixel | path tracing at 1 sample | to reach the read's error per pixel | times the read's | to reach the read's error of blocks | times the read's |
-| --- | --- | --- | --- | --- | --- | --- |
-| two_lamps | 193 | 9.4 | 19,300 * | 100 | 920 | 4.8 |
-| slit | 193 | 12.1 | 6,600 * | 34 | 380 | 2.0 |
-| blog_bleed | 204 | 11.6 | 3,500 * | 17 | 88 | 0.43 |
-| blog_spheres | 926 | 9.4 | 1,100 | 1.2 | 186 | 0.20 |
-| blog_ladder | 2,712 | 9.4 | 760 | 0.28 | 246 | 0.09 |
+| scene | BOLT, whole frame | error a pixel | path tracing to reach it | ratio | error of blocks | path tracing to reach it | ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| two_lamps | 1.6 | 0.8 % | 26,000 * | 17,000 | 0.7 % | 490 | 310 |
+| blog_mirror | 17 | 5.3 % | 4,700 * | 270 | 4.4 % | 115 | 6.6 |
+| reading_room | 79 | 10.7 % | 3,200 * | 41 | 5.0 % | 270 | 3.5 |
+| workshop | 83 | 8.5 % | 2,400 * | 29 | 4.4 % | 124 | 1.5 |
+| blog_spheres | 30 | 11.2 % | 590 | 20 | 6.7 % | 44 | 1.5 |
+| arcade | 41 | 10.1 % | 160 | 3.8 | 4.8 % | 12 | 0.28 |
 
-A figure above 1 in a "times" column is where the read is cheaper, and below 1 where path tracing is. Where the read is
-cheaper: the scenes of simple content, in the error per pixel by a factor of 17 to 100; and, in the systematic error,
-the two lamps and the slit. Where it is not: the row of mirror balls in the error per pixel (3.6 times fewer segments for
-path tracing), the four spheres about the same, and in the error of blocks path tracing needs fewer in the colour
-bleeding, the four spheres and the row of mirror balls. Two reservations: the read has in addition the scene's own
-segments, which spread over a 1920 x 1080 picture add 0.3 to 12 a pixel (by scene); and the read's error of blocks
-does not fall with the segments, so with enough segments path tracing is below it. The segments of the read at this
-size differ a little from those of the first table, which are at 1920 x 1080 (the four spheres' 926 against 957).
+The columns of segments are a pixel. A ratio above 1 is where BOLT needs fewer. It does in every scene for the error of a
+pixel, and in all but the arcade for the error of blocks. The arcade's remaining error is in its field, so more samples of
+the read do not bring it down, while path tracing's keeps falling with its samples. That holds for every scene in the end:
+the error of blocks settles at the precision of the bins, and with enough segments path tracing is below it.
+
+![Per-pixel error against segments a pixel, on six scenes](../blog/figs/res-read-curve-light.svg)
+
+![Error of 8 x 8 blocks against segments a pixel, on six scenes](../blog/figs/res-read-curve-block-light.svg)
+
+A segment is a traced line, which makes the count the same on every machine. The matrix products of the solve and the
+reconstruction on the surfaces are arithmetic without lines; `..._cost.txt` counts them in classes of their own.
 
 ## The toy scenes against their closed forms
 
@@ -112,10 +116,15 @@ quantity the picture cannot give is marked `n/a` with the reason. Where the clos
 floor at the corner of `toy_corner_layers`: the first bounce below, all bounces above) the row says whether the picture
 lies inside.
 
+Two scenes need more than the defaults, and the table after the first one gives them again with it. The floor of
+`toy_corner_layers` is 40 m long, and at `n = 8` one bin is wider than the distance over which its light falls off, so the
+field holds one average there. In `toy_two_sheets_mirror` all the light at the point comes by way of a small mirror, and the
+few continuations of `g = 2` seldom find it.
+
 <!-- BEGIN toy -->
 | scene | quantity | closed form | picture | difference |
 | --- | --- | --- | --- | --- |
-| toy_uniform | radiance of every patch and pixel | 2 | 2 | +0.000429 % |
+| toy_uniform | radiance of every patch and pixel | 2 | 2 | +0.000679 % |
 | toy_ramp | radiance at x = 0.25 | 0.23634 | 0.23477 | -0.666 % |
 | toy_ramp | radiance at x = 0.50 | 0.47269 | 0.47267 | -0.00468 % |
 | toy_ramp | radiance at x = 0.75 | 0.70903 | 0.70828 | -0.107 % |
@@ -125,36 +134,36 @@ lies inside.
 | toy_narrow_beam | centroid z | 0 | 0.00068285 | +6.83e-04 (absolute) |
 | toy_narrow_beam | mean squared distance to the axis | 0.0050052 | 0.0050087 | +0.0706 % |
 | toy_identity_10 | flux on the wall after ten cells | 0.078523 | 0.077659 | -1.1 % |
-| toy_identity_10 | centroid x | 0 | 2.6936e-10 | +2.69e-10 (absolute) |
+| toy_identity_10 | centroid x | 0 | 8.1979e-11 | +8.20e-11 (absolute) |
 | toy_identity_10 | centroid y | 1 | 1 | -2.98e-05 % |
 | toy_identity_10 | mean squared distance to the axis | 0.012813 | 0.012672 | -1.1 % |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, red, s = 0.05 | 0.26403 to 0.30701 | 0.27774 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, green, s = 0.05 | 0.033004 to 0.033592 | 0.033177 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, blue, s = 0.05 | 0.033004 to 0.033592 | 0.033177 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, red, s = 0.50 | 0.23416 to 0.27228 | 0.246 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, green, s = 0.50 | 0.02927 to 0.029791 | 0.029386 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, blue, s = 0.50 | 0.02927 to 0.029791 | 0.029386 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, red, s = 2.00 | 0.14758 to 0.17161 | 0.15516 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, green, s = 2.00 | 0.018448 to 0.018777 | 0.018534 | inside |
-| toy_corner_layers | floor radiance, between the first bounce and all bounces, blue, s = 2.00 | 0.018448 to 0.018777 | 0.018534 | inside |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, red, s = 0.05 | 0.26403 to 0.30701 | 0.16681 | below |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, green, s = 0.05 | 0.033004 to 0.033592 | 0.019927 | below |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, blue, s = 0.05 | 0.033004 to 0.033592 | 0.019927 | below |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, red, s = 0.50 | 0.23416 to 0.27228 | 0.16681 | below |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, green, s = 0.50 | 0.02927 to 0.029791 | 0.019927 | below |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, blue, s = 0.50 | 0.02927 to 0.029791 | 0.019927 | below |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, red, s = 2.00 | 0.14758 to 0.17161 | 0.16681 | inside |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, green, s = 2.00 | 0.018448 to 0.018777 | 0.019927 | above |
+| toy_corner_layers | floor radiance, between the first bounce and all bounces, blue, s = 2.00 | 0.018448 to 0.018777 | 0.019928 | above |
 | toy_two_sheets | direct coefficient | 0.375 | 0.37557 | +0.153 % |
 | toy_two_sheets | direct irradiance at P, unobstructed | 0.2449 | n/a | the unobstructed lamp is not in this picture |
 | toy_two_sheets | direct irradiance at P | 0.091839 | 0.091979 | +0.153 % |
-| toy_two_sheets_mirror | coefficient of the light at P over the mirror's, no sheets | 0.1486 | 0.20365 | +37 % |
-| toy_two_sheets_mirror | irradiance at P, all trips | 0.0026656 | 0.003653 | +37 % |
+| toy_two_sheets_mirror | coefficient of the light at P over the mirror's, no sheets | 0.1486 | 0.005567 | -96.2 % |
+| toy_two_sheets_mirror | irradiance at P, all trips | 0.0026656 | 9.986e-05 | -96.2 % |
 | toy_two_sheets_mirror | irradiance at P, the mirror path alone (lamp -> mirror -> P) | 0.0025188 | n/a | the picture holds all trips, not the first term alone |
 | toy_occluders_none | irradiance fraction at x = -0.300 | 1 | 1.0014 | +0.142 % |
 | toy_occluders_none | irradiance fraction at x = 0.0000 | 1 | 1.0014 | +0.142 % |
 | toy_occluders_none | irradiance fraction at x = 0.4000 | 1 | 1.0012 | +0.122 % |
-| toy_occluders_slits | irradiance fraction at x = -0.300 | 0.42137 | 0.43312 | +2.79 % |
-| toy_occluders_slits | irradiance fraction at x = 0.0000 | 0.58658 | 0.59732 | +1.83 % |
-| toy_occluders_slits | irradiance fraction at x = 0.4000 | 0.41014 | 0.41666 | +1.59 % |
-| toy_occluders_overlap | irradiance fraction at x = 0.0000 | 0.20667 | 0.21445 | +3.77 % |
-| toy_occluders_overlap | irradiance fraction at x = 0.1000 | 0.25859 | 0.26735 | +3.39 % |
-| toy_occluders_overlap | irradiance fraction at x = 0.2000 | 0.31286 | 0.32229 | +3.02 % |
-| toy_occluders_small_lamp | irradiance fraction at x = -0.005 | 0.74989 | 0.75218 | +0.305 % |
-| toy_occluders_small_lamp | irradiance fraction at x = 0.0000 | 0.49978 | 0.50648 | +1.34 % |
-| toy_occluders_small_lamp | irradiance fraction at x = 0.0050 | 0.24966 | 0.25285 | +1.28 % |
+| toy_occluders_slits | irradiance fraction at x = -0.300 | 0.42137 | 0.43244 | +2.63 % |
+| toy_occluders_slits | irradiance fraction at x = 0.0000 | 0.58658 | 0.59643 | +1.68 % |
+| toy_occluders_slits | irradiance fraction at x = 0.4000 | 0.41014 | 0.41598 | +1.42 % |
+| toy_occluders_overlap | irradiance fraction at x = 0.0000 | 0.20667 | 0.21269 | +2.91 % |
+| toy_occluders_overlap | irradiance fraction at x = 0.1000 | 0.25859 | 0.26554 | +2.69 % |
+| toy_occluders_overlap | irradiance fraction at x = 0.2000 | 0.31286 | 0.32078 | +2.53 % |
+| toy_occluders_small_lamp | irradiance fraction at x = -0.005 | 0.74989 | 0.75226 | +0.316 % |
+| toy_occluders_small_lamp | irradiance fraction at x = 0.0000 | 0.49978 | 0.50656 | +1.36 % |
+| toy_occluders_small_lamp | irradiance fraction at x = 0.0050 | 0.24966 | 0.25291 | +1.3 % |
 | toy_fog_slab | straight transmission (fog alone) | 0.16203 | 0.16033 | -1.05 % |
 | toy_fog_slab | with the glass's base colour on two surfaces | 0.1588 | 0.16033 | +0.96 % |
 | toy_fog_sheet | straight transmission (fog alone) | 0.12246 | 0.12177 | -0.558 % |
@@ -164,3 +173,15 @@ lies inside.
 | toy_black_channel | wall radiance, blue | 0.6 | 0.6 | -0.000159 % |
 | toy_black_channel | emitting patch radiance, each channel | 0.5 | 0.5 | +0 % |
 <!-- END toy -->
+
+With more bins, or with more samples:
+
+| scene | keys | quantity | closed form | picture | difference |
+| --- | --- | --- | --- | --- | --- |
+| toy_corner_layers | `n=16` | floor radiance, red, s = 0.05 | 0.26403 to 0.30701 | 0.27002 | inside |
+| toy_corner_layers | `n=16` | floor radiance, red, s = 0.50 | 0.23416 to 0.27228 | 0.24607 | inside |
+| toy_corner_layers | `n=16` | floor radiance, red, s = 2.00 | 0.14758 to 0.17161 | 0.16606 | inside |
+| toy_corner_layers | `n=16` | floor radiance, green and blue, s = 0.05 | 0.033004 to 0.033592 | 0.031529 | 4.5 % below |
+| toy_corner_layers | `n=16` | floor radiance, green and blue, s = 0.50 | 0.02927 to 0.029791 | 0.028779 | 1.7 % below |
+| toy_corner_layers | `n=16` | floor radiance, green and blue, s = 2.00 | 0.018448 to 0.018777 | 0.019589 | 4.3 % above |
+| toy_two_sheets_mirror | `g=8 reps=16` | coefficient of the light at P over the mirror's, no sheets | 0.1486 | 0.14279 | -3.9 % |

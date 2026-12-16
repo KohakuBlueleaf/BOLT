@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="566" viewBox="0 0 960 566">
+<rect width="960" height="566" fill="#0d1117"/>
+<rect x="12" y="12" width="936" height="246" rx="6" fill="#151b23" stroke="#3d444d" stroke-width="1.4"/>
+<text x="26" y="36" font-size="15" fill="#bc8cff" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">one question: a line comes in, what do you do with it?</text>
+<text x="934" y="36" font-size="12" fill="#9198a1" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">unified/ray_part.hpp</text>
+<rect x="34" y="92" width="124" height="88" rx="2" fill="#0d1117" stroke="#bc8cff" stroke-width="1.8"/>
+<line x1="34.0" y1="89.5" x2="34.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="44.3" y1="89.5" x2="44.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="54.7" y1="89.5" x2="54.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="65.0" y1="89.5" x2="65.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="75.3" y1="89.5" x2="75.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="85.7" y1="89.5" x2="85.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="96.0" y1="89.5" x2="96.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="106.3" y1="89.5" x2="106.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="116.7" y1="89.5" x2="116.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="127.0" y1="89.5" x2="127.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="137.3" y1="89.5" x2="137.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="147.7" y1="89.5" x2="147.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="158.0" y1="89.5" x2="158.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<rect x="58.8" y="157.12" width="74.4" height="11.44" rx="1" fill="#0f2c54" stroke="#6e7681" stroke-width="1.4"/>
+<polygon points="96.0,157.1 88.7,151.2 96.4,147.8" fill="#58a6ff"/>
+<line x1="51.4" y1="58.0" x2="92.6" y2="149.5" stroke="#58a6ff" stroke-width="2.2"/>
+<polygon points="140.6,58.0 141.0,67.4 133.4,63.9" fill="#58a6ff"/>
+<line x1="96.0" y1="157.1" x2="137.2" y2="65.6" stroke="#58a6ff" stroke-width="2.2"/>
+<circle cx="96" cy="157.12" r="4" fill="#f0883e"/>
+<text x="34" y="206" font-size="14.5" fill="#e6edf3" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">mirror</text>
+<text x="34" y="225" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">one line goes on,</text>
+<text x="34" y="242.75" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">nothing for the bins</text>
+<rect x="210" y="92" width="124" height="88" rx="2" fill="#0d1117" stroke="#bc8cff" stroke-width="1.8"/>
+<rect x="211" y="80.8253" width="8.33333" height="10.1747" rx="0" fill="#3fb950"/>
+<rect x="221.333" y="78.5558" width="8.33333" height="12.4442" rx="0" fill="#3fb950"/>
+<rect x="231.667" y="76.5211" width="8.33333" height="14.4789" rx="0" fill="#3fb950"/>
+<rect x="242" y="74.8598" width="8.33333" height="16.1402" rx="0" fill="#3fb950"/>
+<rect x="252.333" y="73.6851" width="8.33333" height="17.3149" rx="0" fill="#3fb950"/>
+<rect x="262.667" y="73.077" width="8.33333" height="17.923" rx="0" fill="#3fb950"/>
+<rect x="273" y="73.077" width="8.33333" height="17.923" rx="0" fill="#3fb950"/>
+<rect x="283.333" y="73.6851" width="8.33333" height="17.3149" rx="0" fill="#3fb950"/>
+<rect x="293.667" y="74.8598" width="8.33333" height="16.1402" rx="0" fill="#3fb950"/>
+<rect x="304" y="76.5211" width="8.33333" height="14.4789" rx="0" fill="#3fb950"/>
+<rect x="314.333" y="78.5558" width="8.33333" height="12.4442" rx="0" fill="#3fb950"/>
+<rect x="324.667" y="80.8253" width="8.33333" height="10.1747" rx="0" fill="#3fb950"/>
+<line x1="210.0" y1="89.5" x2="210.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="220.3" y1="89.5" x2="220.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="230.7" y1="89.5" x2="230.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="241.0" y1="89.5" x2="241.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="251.3" y1="89.5" x2="251.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="261.7" y1="89.5" x2="261.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="272.0" y1="89.5" x2="272.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="282.3" y1="89.5" x2="282.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="292.7" y1="89.5" x2="292.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="303.0" y1="89.5" x2="303.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="313.3" y1="89.5" x2="313.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="323.7" y1="89.5" x2="323.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="334.0" y1="89.5" x2="334.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="272.0" y1="157.1" x2="224.9" y2="95.0" stroke="#3fb950" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="272.0" y1="157.1" x2="248.4" y2="95.0" stroke="#3fb950" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="272.0" y1="157.1" x2="272.0" y2="95.0" stroke="#3fb950" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="272.0" y1="157.1" x2="295.6" y2="95.0" stroke="#3fb950" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="272.0" y1="157.1" x2="319.1" y2="95.0" stroke="#3fb950" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="234.8" y="157.12" width="74.4" height="11.44" rx="1" fill="#3d444d" stroke="#6e7681" stroke-width="1.4"/>
+<polygon points="272.0,157.1 264.7,151.2 272.4,147.8" fill="#58a6ff"/>
+<line x1="227.4" y1="58.0" x2="268.6" y2="149.5" stroke="#58a6ff" stroke-width="2.2"/>
+<circle cx="272" cy="157.12" r="4" fill="#f0883e"/>
+<text x="210" y="206" font-size="14.5" fill="#e6edf3" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">diffuse block</text>
+<text x="210" y="225" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">no line; weights on</text>
+<text x="210" y="242.75" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">its own bins</text>
+<rect x="386" y="92" width="124" height="88" rx="2" fill="#0d1117" stroke="#bc8cff" stroke-width="1.8"/>
+<rect x="449" y="88.6592" width="8.33333" height="2.34075" rx="0" fill="#3fb950"/>
+<rect x="459.333" y="80.0262" width="8.33333" height="10.9738" rx="0" fill="#3fb950"/>
+<rect x="469.667" y="68.3826" width="8.33333" height="22.6174" rx="0" fill="#3fb950"/>
+<rect x="480" y="70.5067" width="8.33333" height="20.4933" rx="0" fill="#3fb950"/>
+<rect x="490.333" y="82.8367" width="8.33333" height="8.16332" rx="0" fill="#3fb950"/>
+<rect x="500.667" y="89.5704" width="8.33333" height="1.42957" rx="0" fill="#3fb950"/>
+<line x1="386.0" y1="89.5" x2="386.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="396.3" y1="89.5" x2="396.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="406.7" y1="89.5" x2="406.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="417.0" y1="89.5" x2="417.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="427.3" y1="89.5" x2="427.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="437.7" y1="89.5" x2="437.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="448.0" y1="89.5" x2="448.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="458.3" y1="89.5" x2="458.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="468.7" y1="89.5" x2="468.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="479.0" y1="89.5" x2="479.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="489.3" y1="89.5" x2="489.3" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="499.7" y1="89.5" x2="499.7" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<line x1="510.0" y1="89.5" x2="510.0" y2="94.5" stroke="#bc8cff" stroke-width="1"/>
+<rect x="410.8" y="157.12" width="74.4" height="11.44" rx="1" fill="#3a2c05" stroke="#6e7681" stroke-width="1.4"/>
+<polygon points="448.0,157.1 440.7,151.2 448.4,147.8" fill="#58a6ff"/>
+<line x1="403.4" y1="58.0" x2="444.6" y2="149.5" stroke="#58a6ff" stroke-width="2.2"/>
+<polygon points="492.6,58.0 493.0,65.9 486.5,63.0" fill="#58a6ff"/>
+<line x1="448.0" y1="157.1" x2="489.7" y2="64.4" stroke="#58a6ff" stroke-width="1.5"/>
+<circle cx="448" cy="157.12" r="4" fill="#f0883e"/>
+<text x="386" y="206" font-size="14.5" fill="#e6edf3" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">rough metal</text>
+<text x="386" y="225" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">both: a lobe on the</text>
+<text x="386" y="242.75" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">bins and a line</text>
+<line x1="556.0" y1="46.0" x2="556.0" y2="244.0" stroke="#3d444d" stroke-width="1.2"/>
+<text x="576" y="62" font-size="14.5" fill="#f0883e" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">The answer is one event</text>
+<circle cx="584" cy="87" r="5" fill="#3fb950"/>
+<text x="598" y="92" font-size="13.5" fill="#3fb950" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">a row</text>
+<text x="670" y="92" font-size="13" fill="#e6edf3" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">weights on the cell’s own face bins</text>
+<circle cx="584" cy="113" r="5" fill="#58a6ff"/>
+<text x="598" y="118" font-size="13.5" fill="#58a6ff" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">lines</text>
+<text x="670" y="118" font-size="13" fill="#e6edf3" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">what goes on, each with its weight</text>
+<circle cx="584" cy="139" r="5" fill="#d29922"/>
+<text x="598" y="144" font-size="13.5" fill="#d29922" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">emission</text>
+<text x="670" y="144" font-size="13" fill="#e6edf3" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">if the cell shines by itself</text>
+<text x="576" y="186" font-size="13" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">The rest of the program never learns what is inside:</text>
+<text x="576" y="204" font-size="13" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">no triangle, no normal, no material.</text>
+<text x="576" y="222" font-size="13" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">A better way to compute one object stays</text>
+<text x="576" y="240" font-size="13" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">inside that object’s cell.</text>
+<rect x="12" y="272" width="440" height="282" rx="6" fill="#151b23" stroke="#3d444d" stroke-width="1.4"/>
+<text x="26" y="296" font-size="15" fill="#58a6ff" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">the heart of a mirror</text>
+<text x="438" y="296" font-size="12" fill="#9198a1" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">frontend/handmade/mirror_slab.cpp</text>
+<text x="26" y="324" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">h.cell.rays.answer = [box, k](const Line&amp; line,</text>
+<text x="26" y="343" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">                              Receiver&amp;) {</text>
+<text x="26" y="362" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">    ...</text>
+<text x="26" y="381" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">    Trace out = t;</text>
+<rect x="12" y="386.5" width="440" height="19" rx="0" fill="#0f2c54"/>
+<rect x="12" y="386.5" width="4" height="19" rx="0" fill="#58a6ff"/>
+<text x="26" y="400" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">    out.direction = line.direction -</text>
+<rect x="12" y="405.5" width="440" height="19" rx="0" fill="#0f2c54"/>
+<rect x="12" y="405.5" width="4" height="19" rx="0" fill="#58a6ff"/>
+<text x="26" y="419" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">        (2.0 * dot(line.direction, b.normal)) * b.normal;</text>
+<rect x="12" y="424.5" width="440" height="19" rx="0" fill="#0f2c54"/>
+<rect x="12" y="424.5" width="4" height="19" rx="0" fill="#58a6ff"/>
+<text x="26" y="438" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">    return passed(out, line.weight * k);</text>
+<text x="26" y="457" font-size="12" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">};</text>
+<text x="26" y="494" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">It declares RAYS_ONLY and writes no matrix: where a matrix</text>
+<text x="26" y="511.75" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">is needed, the framework builds it from these answers.</text>
+<text x="26" y="536" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">A table is the opposite: FIELD_ONLY, a matrix and no line.</text>
+<rect x="468" y="272" width="480" height="282" rx="6" fill="#151b23" stroke="#3d444d" stroke-width="1.4"/>
+<text x="482" y="296" font-size="15" fill="#bc8cff" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">every kind ends as the same type</text>
+<text x="934" y="296" font-size="12" fill="#9198a1" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">unified/unified_cell.hpp</text>
+<rect x="486" y="318" width="116" height="24" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.4"/>
+<text x="496" y="334.5" font-size="12.5" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">triangles</text>
+<line x1="604.0" y1="330.0" x2="638.0" y2="423.0" stroke="#6e7681" stroke-width="1.1"/>
+<rect x="486" y="349" width="116" height="24" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.4"/>
+<text x="496" y="365.5" font-size="12.5" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">formula</text>
+<line x1="604.0" y1="361.0" x2="638.0" y2="423.0" stroke="#6e7681" stroke-width="1.1"/>
+<rect x="486" y="380" width="116" height="24" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.4"/>
+<text x="496" y="396.5" font-size="12.5" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">analytic</text>
+<line x1="604.0" y1="392.0" x2="638.0" y2="423.0" stroke="#6e7681" stroke-width="1.1"/>
+<rect x="486" y="411" width="116" height="24" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.4"/>
+<text x="496" y="427.5" font-size="12.5" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">emitter</text>
+<line x1="604.0" y1="423.0" x2="638.0" y2="423.0" stroke="#6e7681" stroke-width="1.1"/>
+<rect x="486" y="442" width="116" height="24" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.4"/>
+<text x="496" y="458.5" font-size="12.5" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">medium</text>
+<line x1="604.0" y1="454.0" x2="638.0" y2="423.0" stroke="#6e7681" stroke-width="1.1"/>
+<rect x="486" y="473" width="116" height="24" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.4"/>
+<text x="496" y="489.5" font-size="12.5" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">table</text>
+<line x1="604.0" y1="485.0" x2="638.0" y2="423.0" stroke="#6e7681" stroke-width="1.1"/>
+<rect x="486" y="504" width="116" height="24" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.4"/>
+<text x="496" y="520.5" font-size="12.5" fill="#e6edf3" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" xml:space="preserve">empty space</text>
+<line x1="604.0" y1="516.0" x2="638.0" y2="423.0" stroke="#6e7681" stroke-width="1.1"/>
+<rect x="640" y="364" width="132" height="118" rx="6" fill="#2b1b4d" stroke="#bc8cff" stroke-width="2"/>
+<text x="706" y="388" font-size="13.5" fill="#bc8cff" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700" xml:space="preserve">UnifiedCell</text>
+<text x="706" y="410" font-size="12.5" fill="#e6edf3" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">region and bins</text>
+<text x="706" y="429" font-size="12.5" fill="#e6edf3" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">field part</text>
+<text x="706" y="448" font-size="12.5" fill="#e6edf3" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">ray part</text>
+<text x="706" y="467" font-size="12.5" fill="#e6edf3" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">source</text>
+<polygon points="806.0,423.0 798.0,427.0 798.0,419.0" fill="#6e7681"/>
+<line x1="774.0" y1="423.0" x2="798.0" y2="423.0" stroke="#6e7681" stroke-width="2"/>
+<rect x="808" y="388" width="126" height="70" rx="6" fill="#12341d" stroke="#3fb950" stroke-width="1.4"/>
+<text x="871" y="412" font-size="13" fill="#3fb950" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" font-weight="700" xml:space="preserve">solve and read</text>
+<text x="871" y="432" font-size="12" fill="#9198a1" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">see only this type</text>
+<text x="640" y="510" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">A new kind is a new folder in the</text>
+<text x="640" y="527.75" font-size="12.5" fill="#9198a1" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Noto Sans, Helvetica, Arial, sans-serif" xml:space="preserve">front end; the back end stays as it is.</text>
+</svg>
