@@ -1,7 +1,7 @@
-<h1>BOLT: Light &rarr; Object &rarr; Light</h1>
-<p class="subtitle">Blockwise Operator Light Transport</p>
+<h1>BOLT: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport</h1>
+<p class="subtitle">Light &rarr; Object &rarr; Light</p>
 <div class="abstract">
-<p><b>BOLT (Blockwise Operator Light Transport) is a rendering algorithm built on the composition of object-level optical operators. It rethinks how light transport is represented, stored and solved.</b></p>
+<p><b>BOLT is a rendering algorithm built on the composition of object-level optical operators. It rethinks how light transport is represented, stored and solved.</b></p>
 <p>Rendering has moved from specialized solutions for individual optical phenomena toward the unified formulation of path tracing, and then, under performance demands, has gradually brought specialized algorithms back in. This makes us ask again: does a unified physical and mathematical formulation require a unified way of computing?</p>
 <p>BOLT starts from the abstraction "light &rarr; object &rarr; light" and decomposes the complexity of global light transport into local optical operators. Each operator can choose independently the representation and the computation that suit it best. It can realize its optical behavior through precomputation, reuse, on-demand tracing, or even a neural network, while global light transport stays unified. In the extreme form in which everything is evaluated by stochastic paths, BOLT returns to path tracing.</p>
 <p>What we want to explore is <b>a light-transport framework that combines generality with specialization: the complexity of algorithms is decomposed locally, the freedom of computation becomes a source of performance, and every better local algorithm naturally becomes part of the overall rendering capability.</b></p>

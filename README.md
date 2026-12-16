@@ -1,4 +1,4 @@
-# BOLT: Blockwise Operator Light Transport
+# BOLT: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport
 
 [![Article](https://img.shields.io/badge/article-English%20%7C%20%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-0969DA)](https://kohakublueleaf.github.io/BOLT/)
 [![Docs](https://img.shields.io/badge/docs-index-1A7F37)](docs/README.md)
@@ -276,7 +276,7 @@ Settings follow the size as `key=value`, for example `read_scene blog_spheres 96
 
 ```bibtex
 @misc{bolt,
-  title  = {{BOLT}: Blockwise Operator Light Transport},
+  title  = {{BOLT}: Composable Blockwise Optical Operators for Unified Ray--Field Light Transport},
   author = {Kohaku-Blueleaf},
   year   = {2026},
   url    = {https://github.com/KohakuBlueleaf/BOLT}

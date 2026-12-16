@@ -1,7 +1,7 @@
-<h1>BOLT:光 &rarr; 物體 &rarr; 光</h1>
-<p class="subtitle">Blockwise Operator Light Transport</p>
+<h1>BOLT: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport</h1>
+<p class="subtitle">光 &rarr; 物體 &rarr; 光</p>
 <div class="abstract">
-<p><b>BOLT(Blockwise Operator Light Transport)是一套以物件光學算子的組合為核心,重新思考光傳輸如何被表示、儲存與求解的渲染演算法。</b></p>
+<p><b>BOLT 是一套以物件光學算子的組合為核心,重新思考光傳輸如何被表示、儲存與求解的渲染演算法。</b></p>
 <p>渲染算法從各種光學現象的專門解法走向 path tracing 的統一表達,卻又因性能需求逐漸引入各種專門化算法。這讓我們重新思考:統一的物理與數學表達,是否需要統一的運算方式?</p>
 <p>BOLT 從「光 &rarr; 物體 &rarr; 光」的抽象出發,將全域光傳輸的複雜性解構至局部光學算子。每個算子可以獨立選擇最適合自身的表示與計算方式,透過預先計算、重用、即時追蹤,甚至神經網路來實現其光學行為,同時維持全域光傳輸的統一性。在全部採用隨機路徑求值的極端形式下,BOLT 即回歸 path tracing。</p>
 <p>我們想探索的是<b>一種能夠兼具通用性與專門化的光傳輸框架,讓算法的複雜性被局部解構,讓計算的自由度成為性能的來源,並讓每一個更好的局部算法自然成為整體渲染能力的一部分。</b></p>

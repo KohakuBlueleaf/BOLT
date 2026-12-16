@@ -207,7 +207,7 @@ def teaser(theme, run):
     """One scene from the cut to the picture: cells, a cell as an operator, the solve, the read as rays + field."""
     s = Svg(theme, 1080, 772)
     s.text(14, 38, 'BOLT', 30, bold=True)
-    s.text(104, 38, 'Blockwise Operator Light Transport', 19)
+    s.text(104, 38, 'Composable Blockwise Optical Operators for Unified Ray–Field Light Transport', 18)
     s.text(1066, 38, 'light → object → light', 19, 'op', 'end', bold=True)
     s.line(14, 56, 1066, 56, 'line', 1.4)
     lines, field, whole = run.parts('enclosure', '_fl')
