@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="760" height="228" viewBox="0 0 760 228" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>matplotlib</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 228 
+L 760 228 
+L 760 0 
+L 0 0 
+L 0 228 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 22 88 
+L 126 88 
+Q 134 88 134 96 
+L 134 124 
+Q 134 132 126 132 
+L 22 132 
+Q 14 132 14 124 
+L 14 96 
+Q 14 88 22 88 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #0d1117; stroke: #e6e8eb; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 176 80 
+L 328 80 
+Q 336 80 336 88 
+L 336 132 
+Q 336 140 328 140 
+L 176 140 
+Q 168 140 168 132 
+L 168 88 
+Q 168 80 176 80 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #161b22; stroke: #2a3038; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 406 18 
+L 592 18 
+Q 600 18 600 26 
+L 600 86 
+Q 600 94 592 94 
+L 406 94 
+Q 398 94 398 86 
+L 398 26 
+Q 398 18 406 18 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #0d1117; stroke: #199e70; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 406 132 
+L 592 132 
+Q 600 132 600 140 
+L 600 200 
+Q 600 208 592 208 
+L 406 208 
+Q 398 208 398 200 
+L 398 140 
+Q 398 132 406 132 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #0d1117; stroke: #3987e5; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 674 88 
+L 722 88 
+Q 730 88 730 96 
+L 730 124 
+Q 730 132 722 132 
+L 674 132 
+Q 666 132 666 124 
+L 666 96 
+Q 666 88 674 88 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #161b22; stroke: #e6e8eb; stroke-width: 1.2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 134 110 
+Q 150.5 110 164.987539 110 
+" clip-path="url(#p79b0c6f235)" style="fill: none; stroke: #9aa4af; stroke-width: 1.8; stroke-linecap: round"/>
+    <path d="M 160.587539 107.8 
+L 164.987539 110 
+L 160.587539 112.2 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #9aa4af; stroke: #9aa4af; stroke-width: 1.8; stroke-linecap: round"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 336 98 
+Q 366.5 80 395.170567 63.079665 
+" clip-path="url(#p79b0c6f235)" style="fill: none; stroke: #199e70; stroke-width: 1.9; stroke-linecap: round"/>
+    <path d="M 390.263097 63.421324 
+L 395.170567 63.079665 
+L 392.499413 67.210637 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #199e70; stroke: #199e70; stroke-width: 1.9; stroke-linecap: round"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 336 122 
+Q 366.5 143 395.250354 162.795326 
+" clip-path="url(#p79b0c6f235)" style="fill: none; stroke: #3987e5; stroke-width: 1.9; stroke-linecap: round"/>
+    <path d="M 392.873928 158.488053 
+L 395.250354 162.795326 
+L 390.37868 162.112103 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #3987e5; stroke: #3987e5; stroke-width: 1.9; stroke-linecap: round"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 470 95 
+Q 470 113 470 128.875735 
+" clip-path="url(#p79b0c6f235)" style="fill: none; stroke-dasharray: 7.6,3.8; stroke-dashoffset: 0; stroke: #3987e5; stroke-width: 1.9; stroke-linecap: round"/>
+    <path d="M 472.2 124.475735 
+L 470 128.875735 
+L 467.8 124.475735 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #3987e5; stroke-dasharray: 7.6,3.8; stroke-dashoffset: 0; stroke: #3987e5; stroke-width: 1.9; stroke-linecap: round"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 600 58 
+Q 632.5 78 663.190852 96.886678 
+" clip-path="url(#p79b0c6f235)" style="fill: none; stroke: #199e70; stroke-width: 1.9; stroke-linecap: round"/>
+    <path d="M 660.59657 92.707001 
+L 663.190852 96.886678 
+L 658.290541 96.454298 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #199e70; stroke: #199e70; stroke-width: 1.9; stroke-linecap: round"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 600 168 
+Q 632.5 146 663.240876 125.190791 
+" clip-path="url(#p79b0c6f235)" style="fill: none; stroke: #3987e5; stroke-width: 1.9; stroke-linecap: round"/>
+    <path d="M 658.363949 125.835443 
+L 663.240876 125.190791 
+L 660.830441 129.479124 
+z
+" clip-path="url(#p79b0c6f235)" style="fill: #3987e5; stroke: #3987e5; stroke-width: 1.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 11.2px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="74" y="113.156125" transform="rotate(-0 74 113.156125)">this point needs D</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; fill: #e6e8eb" transform="translate(192.667891 103.894946)">do lamp and occluders</text>
+    <text style="font-size: 11px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; fill: #e6e8eb" transform="translate(198.766875 121.994351)">publish usable data?</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 12px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #199e70" x="410" y="38.300312" transform="rotate(-0 410 38.300312)">shortcut</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; fill: #e6e8eb" transform="translate(410 60.005947)">look up the shared lamp map,</text>
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; fill: #e6e8eb" transform="translate(410 77.71299)">or integrate the visible area</text>
+   </g>
+   <g id="text_5">
+    <text style="font-weight: 700; font-size: 12px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #3987e5" x="410" y="151.070312" transform="rotate(-0 410 151.070312)">general way</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; fill: #e6e8eb" transform="translate(410 174.07176)">join the lamp, asking each</text>
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; fill: #e6e8eb" transform="translate(410 191.810865)">cell on the way for its share</text>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="356" y="69.862156" transform="rotate(-0 356 69.862156)">yes</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="356" y="156.921906" transform="rotate(-0 356 156.921906)">no</text>
+   </g>
+   <g id="text_9">
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="482" y="116.994313" transform="rotate(-0 482 116.994313)">undecided</text>
+   </g>
+   <g id="text_10">
+    <text style="font-weight: 700; font-size: 15px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: middle; fill: #e6e8eb" x="698" y="115.45625" transform="rotate(-0 698 115.45625)">D</text>
+   </g>
+   <g id="text_11">
+    <text style="font-size: 10.8px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: end; fill: #9aa4af" x="744" y="184.934562" transform="rotate(-0 744 184.934562)">used by Ray or Hybrid</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p79b0c6f235">
+   <rect x="0" y="0" width="760" height="228"/>
+  </clipPath>
+ </defs>
+</svg>

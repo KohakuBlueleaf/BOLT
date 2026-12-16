@@ -20,7 +20,4 @@ self-contained page each, a whole HTML document), and `figs/` and `res/`, the fi
 | `check.py`, `checks/` | the static checks and two mathematics checks in a browser (every formula typeset; the race with a slowly arriving page); these need `pip install -r blog/builder/requirements-check.txt` and `python3 -m playwright install chromium`; MathJax is fetched once from its CDN into `blog/builder/out/cache/` (or `BOLT_MATHJAX` names a copy) |
 | `shots.py` | screenshots of a built edition (`shots.py LANG [PIECES]`): PIECES screens spread over the page, light and dark, at four widths, in `blog/builder/out/shots/<lang>/`, and a report of anything that scrolls sideways |
 
-`script.js`, the stylesheets, `math.html`, `words.py` and `widgets/` are copied by `tools/sync_blog.py` from where the page is written;
-the other programs of this folder are this repository's own.
-
 The CMake build of the C++ is not here: it is `../cpp/CMakeLists.txt`, and its output goes to `../cpp/out/`.

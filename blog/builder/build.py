@@ -221,6 +221,20 @@ def prep(markup, frag, lang, files):
                 fig["id"] = "fig-" + re.sub(r"-zh$", "", Path(spec[0][1]).stem).replace("_", "-") if spec else "fig"
         else:
             err(frag, "a <figure> with neither data-fig nor data-img")
+    # Resolve every frame at build time. The comparison loads only the selected pair.
+    for widget in soup.find_all("div", attrs={"data-widget": "read-pairs"}):
+        frames = {}
+        for scene in ("enclosure", "blog_spheres", "workshop", "arcade", "reading_room"):
+            frames[scene] = {}
+            for method in ("ray", "field", "hybrid", "flight", "flight16", "pt1", "pt4", "reference"):
+                file = f"read-pairs/{scene}-{method}.png"
+                path = find_img(file)
+                if path is None:
+                    err(frag, f"missing comparison frame: {file}")
+                    continue
+                files[f"res/{file}"] = str(path)
+                frames[scene][method] = f"{ASSET}res/{file}"
+        widget["data-frames"] = json.dumps(frames)
     for tag in soup.find_all("img", attrs={"data-img": True}):
         err(frag, f"<img data-img={tag['data-img']}> outside a <figure>")
     return soup

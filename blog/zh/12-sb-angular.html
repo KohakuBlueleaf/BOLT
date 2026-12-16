@@ -1,23 +1,33 @@
-<h3 id="r-alg-angular">算法二:有限角域,先按可見支撐分解積分,再算每一塊的份額</h3>
-<p id="r-def-angular-decomp"><b>分解。</b>對同一個 \(J_k\),以首個可見的支撐 \(i\) 把取樣方格分成 \(D_i\);漏出場景的方向也要有去處。在一個色彩通道裡,令 \(m'_i=\int_{D_i}w_h\,du\)。若 \(m'_i&gt;0\),定義條件平均 \(\bar B_i=\bigl(\int_{D_i}w_hB_{k-1}\,du\bigr)/m'_i\),則</p>
-\[ J_k=\sum_i m'_i\,\bar B_i \]
-<p>質量為零的塊貢獻零,不作除法。這一步只是分割積分,沒有近似。rank gather 用落在各塊裡的點連同權重估計各塊的貢獻;若能直接求出 \(m'_i\),就可以把預算集中在 \(B\) 在塊內怎麼變化。</p>
-<p id="r-def-angular-vector-area"><b>每一塊的份額。</b>在不透明 Lambert 的前提下(接收點被它的 cell 證明為不透明的漫射點,幾何與法則的法線相同),\(m'_i=\rho_h m_i\)。把每個可見的凸多邊形裁到正半球,沿接收點 \(x\) 投影到單位球上。由向量面積的公式 \(\int_\Omega\omega\,d\omega=\tfrac12\oint\omega\times d\omega\),每條大圓的短弧,單位法向量是 \((a\times b)/|a\times b|\),弧長是 \(\operatorname{atan2}(|a\times b|,a\cdot b)\),其中 \(a,b\) 是由 \(x\) 指向相鄰兩個頂點的向量。所以一個定向一致、沒有洞的可見片的份額是</p>
-\[ m=\frac1{2\pi}\Bigl|\sum_{\text{邊}}\frac{n\cdot(a\times b)}{|a\times b|}\,\operatorname{atan2}\bigl(|a\times b|,\,a\cdot b\bigr)\Bigr| \]
-<p>(\(n\) 是接收點的法線;整個半球的 \(m\) 是 1)。方向重合的零長邊貢獻零;退化的、或無法可靠地裁切的情形不能套這個式子。遮擋物要扣<b>聯集</b>,不能把重疊的部分扣兩次。這個公式精確地算出這些片的幾何份額,片內的照明仍是變化的(<a class="figref" href="#r-fig-ashare"></a>)。</p>
+<h4 id="r-alg-angular">Angular：分開可見範圍與範圍內的光</h4>
+<p id="r-def-angular-decomp"><b>門縫有多大，縫後有多亮？</b>按一條線最先看見的支撐，把取樣方格分成互不重疊的 \(D_i\)，離開場景的方向也單列。對一個色彩通道，令 \(m'_i\) 為這塊的權重。對正權重的塊，定義加權平均 \(\bar B_i\)：</p>
+\[
+ m'_i=\int_{D_i}w_h(u)\,du,\qquad
+ \bar B_i=\frac{\int_{D_i}w_h(u)B_{k-1}(\ell_h(u))\,du}{m'_i},\qquad
+ J_k=\sum_{i:m'_i&gt;0}m'_i\bar B_i.
+\]
+<p>這是原積分的恆等分解。若能從幾何求出 \(m'_i\)，剩下的近似就在於用什麼值代表 \(\bar B_i\)。</p>
+<p id="r-def-angular-vector-area"><b>從多邊形求份額。</b>若 cell 證明接收點 \(x\) 是不透明的 Lambert 漫射點，且幾何法線與響應法線同為 \(n\)，則 \(m'_i=\rho_x m_i\)。其中 \(m_i\) 是可見方向的投影立體角除以 \(\pi\)，整個半球的份額為一。把可見片裁到正半球，從 \(x\) 投到單位球。由向量面積公式 \(\int_\Omega\omega\,d\Omega=\tfrac12\oint\omega\times d\omega\)，沿邊界的大圓短弧相加，得到每個定向一致、無洞的多邊形的份額：</p>
+\[
+ m=\frac1{2\pi}\left|\sum_{(a,b)}\frac{n\cdot(a\times b)}{|a\times b|}\operatorname{atan2}(|a\times b|,a\cdot b)\right|.
+\]
+<p>\(a,b\) 從 \(x\) 指向相鄰頂點。兩方向重合時弧長為零；若兩方向相反，就無法靠端點決定短弧。遮擋物的投影要先取聯集，才能把重疊的影子只扣一次。這些步驟決定門縫的份額，縫後的牆仍可能一半亮、一半暗（<a class="figref" href="#r-fig-ashare"></a>）。</p>
 
 <figure id="r-fig-ashare" data-fig="read-angular-share">
-<figcaption>一個漫射點的半球與它的可見支撐。每個支撐裁到正半球、投影到以 \(x\) 為中心的單位球,份額 \(m_i\) 是它的投影立體角;\(J=\rho\sum_im_iB_i\)。玩具數值。概念圖。</figcaption>
+<figcaption>從漫射點看見的各片支撐。圖中每塊的 \(m_i\) 是正半球上的餘弦加權份額；若片內輻亮度為常數 \(B_i\)，這塊貢獻 \(\rho_x m_i B_i\)。</figcaption>
 </figure>
 
-<p id="r-def-angular-hops"><b>一跳與兩跳。</b>明確分開 \(k=1\) 與 \(k=2\)。對具備完整漫射支撐證書的範圍,令 \(b_i\) 是支撐 \(i\) 的終端反射列的讀值,\(d(y)\) 是光源在 \(y\) 的顯式直接反射,\(m_i(y)\) 是從 \(y\) 看見第 \(i\) 片的份額(式外已另計的 \(P,t\) 略去):</p>
-\[ \hat J^{A}_1(x)=\rho_x\sum_i m_i(x)\,b_i;\qquad Z(y)=d(y)+\rho_y\sum_i m_i(y)\,b_i,\quad \hat J^{A}_2(x)=\rho_x\sum_j m_j(x)\,Z_j \]
-<p>第一式是為了和推導對照,不是目前一跳命令列的實作。兩跳把 \(Z(y)\) 近似成每個子域上的常數 \(Z_j\),保留了不同位置的亮暗(<a class="figref" href="#r-fig-hops"></a>)。固定的幾何可以在迴圈之前做;\(Z\) 必須用迴圈之後保留的解;\(m_j(x)\) 由實際的相機命中決定。</p>
+<p id="r-def-angular-hops"><b>再往縫後走一步。</b>用 \(b_i\) 代表終端片的反射列讀值。若只投影一次，得到下式左邊的一跳模型。兩跳時，先在中間點 \(y\) 算出直接反射 \(d(y)\)，再加上它從終端片收到並反射的光；把這個總和 \(Z(y)\) 在各子域取成代表值 \(Z_j\)，最後從相機命中點 \(x\) 投影：</p>
+\[
+ \widehat J^A_1(x)=\rho_x\sum_i m_i(x)b_i,\qquad
+ Z(y)=d(y)+\rho_y\sum_i m_i(y)b_i,\qquad
+ \widehat J^A_2(x)=\rho_x\sum_j m_j(x)Z_j.
+\]
+<p>式中只寫連續反射，發光另計。一跳式用來說明推導；Angular 的有限支撐投影用在兩跳。固定幾何可以先切，計算 \(Z_j\) 要等求解完成，而 \(m_j(x)\) 要等相機給出實際的 \(x\)（<a class="figref" href="#r-fig-hops"></a>）。</p>
 
 <figure id="r-fig-hops" data-fig="read-two-hop">
-<figcaption>兩跳的投影。從 \(x\) 看子域 \(j\)(份額 \(m_j(x)\)),子域的值 \(Z_j\) 本身是從 \(y\) 看見終端列 \(b_i\) 的份額和加上直接反射。\(Z\) 取成每個子域上的常數。概念圖。</figcaption>
+<figcaption>沿兩跳的相反次序算。先由終端反射列與直接光求中間片的反射，再用各片從 \(x\) 看去的份額加權。不同子域能保留同一面牆的明暗差。</figcaption>
 </figure>
 
-<p id="r-def-angular-subdivide"><b>細分的損失。</b>若子域 \(A,B\) 的代表值是 \(u,v\),用一個常數 \(c\) 代表兩者的面積加權平方損失是 \(A\lVert u-c\rVert^2+B\lVert v-c\rVert^2\)。最小化得 \(c=(Au+Bv)/(A+B)\),代回得 \(AB\lVert u-v\rVert^2/(A+B)\)。這是決定先細分哪裡的依據,不是像素誤差的上界<span class="mat" data-m="derivation"></span>。</p>
-<p id="r-def-angular-certificate"><b>需要的證書,沒有它時。</b>沒有整個區域的證書時,不能把少數幾個點的法線或材質推廣到整片。候選的實作以「整份連續積分」為選擇的單位,不疊加一套實際命中的補集。兩跳的一般路徑仍然估計同一個 \(J_2\):第一層用 \((2g)^2\) 個等權的格點,依下一個命中的 cell 分組,為各組的寬法則另取一條有獨立數位位移的序列。這一路與 rank gather 共用大量的運算,不是解析的投影;沒有證書的複雜場景能出圖,並不證明其中的多邊形積分已經加速。</p>
-<p id="r-def-angular-when"><b>何時有利。</b>若方向上的突變來自少數可以描述的遮擋邊,而每一塊裡的光變化較緩,積分可見範圍能保留窄帶。若光在片內快速變化,誤差主要在區域的代表值;遮擋邊很多時,排除、裁切與投影邊的數目可能比逐線取樣更貴。增加來源的細分預算針對前一種誤差,不等同於增加每個像素的重複次數。</p>
+<p id="r-def-angular-subdivide"><b>哪一片值得再切？</b>面積 \(A,B\) 的兩個子域分別取值 \(u,v\)。若合用一個常數 \(c\)，面積加權平方損失是 \(A\lVert u-c\rVert^2+B\lVert v-c\rVert^2\)。代入最佳常數 \((Au+Bv)/(A+B)\)，損失為 \(AB\lVert u-v\rVert^2/(A+B)\)。優先切開這個量大的片，能保留面積大且明暗差強的變化。像素卻按可見投影加權，一片面積小的近牆也可能占滿視野。<span class="mat" data-m="derivation"></span></p>
+<p id="r-def-angular-certificate"><b>什麼時候能用投影？</b>一個點是漫射點，只足以描述那次相遇。要積分整片，還要有完整的公開支撐：借出的面片各有固定反照率與不透明漫射法則，未命中的線原樣通過，表面發光有完整解析宣告，途中沒有參與介質。開啟投影且條件成立時，投影接手整個連續項。條件不足或設 <code>leaves=0</code> 時，兩跳的一般路徑在第一層取 \((2g)^2\) 個等權位移格點。下一次寬瓣取樣按實際命中的 cell 分組，各組依到達順序取用另一組數位位移點，位移獨立於第一層。分組只選取樣序列，每條線保留自己的權重。</p>
+<p id="r-def-angular-when">其他正展開次數下，Angular 在取樣方格的各小格分兩半試探，優先把色差大的小格切成三條，再在最後的區域內另取樣本，按面積加權。試探也要走線，只有正式樣本進入積分。可見邊界少、片內變化緩時，幾何投影有機會省下尋找窄帶的工作；邊界密集時，光是裁切多邊形就可能比走線貴。<span class="mat" data-m="renderer"></span></p>
