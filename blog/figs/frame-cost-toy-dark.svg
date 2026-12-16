@@ -48,7 +48,7 @@
 <rect x="495.0" y="190.0" width="3.2" height="14.0" rx="0" fill="#f0883e" fill-opacity="0.38" stroke="none" stroke-width="1"/>
 <rect x="498.2" y="190.0" width="246.8" height="14.0" rx="0" fill="#f0883e" fill-opacity="1.00" stroke="none" stroke-width="1"/>
 <text x="751.0" y="202.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="10.5" fill="#9198a1" text-anchor="start" xml:space="preserve">81 M</text>
-<text x="20.0" y="238.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">BOLT, one frame of 1,000 × 1,000 pixels</text>
+<text x="20.0" y="238.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">Pluma, one frame of 1,000 × 1,000 pixels</text>
 <rect x="20.0" y="248.0" width="0.6" height="22.0" rx="0" fill="#39c5cf" fill-opacity="0.38" stroke="none" stroke-width="1"/>
 <rect x="20.6" y="248.0" width="39.2" height="22.0" rx="0" fill="#39c5cf" fill-opacity="1.00" stroke="none" stroke-width="1"/>
 <text x="67.8" y="264.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">116 M</text>
@@ -59,5 +59,5 @@
 <text x="20.0" y="380.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">path tracing, 16 samples a pixel (a picture of comparable quality)</text>
 <rect x="20.0" y="390.0" width="548.8" height="22.0" rx="0" fill="#f0883e" fill-opacity="1.00" stroke="none" stroke-width="1"/>
 <text x="576.8" y="406.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="start" xml:space="preserve">1.6 G</text>
-<text x="20.0" y="430.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#9198a1" text-anchor="start" xml:space="preserve">at a quarter of the pixels BOLT's pixel half falls to a quarter, its scene half does not</text>
+<text x="20.0" y="430.0" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="11" fill="#9198a1" text-anchor="start" xml:space="preserve">at a quarter of the pixels Pluma's pixel half falls to a quarter, its scene half does not</text>
 </svg>

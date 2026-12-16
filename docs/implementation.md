@@ -1,6 +1,6 @@
 # The C++ implementation: what each stage computes
 
-This is the specification of `cpp/`: the implementation of BOLT on the CPU, written from the
+This is the specification of `cpp/`: the implementation of Pluma on the CPU, written from the
 mathematics. Equation names in parentheses are those of [`formulation.md`](formulation.md).
 Where this file and the formulation disagree, the formulation is right and this file is
 corrected.

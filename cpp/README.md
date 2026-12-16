@@ -1,10 +1,13 @@
 # cpp
 
-The implementation of BOLT in C++ on the CPU, written from the mathematics:
+The implementation of Pluma in C++ on the CPU, written from the mathematics:
 [`docs/formulation.md`](../docs/formulation.md) is what is computed and
 [`docs/implementation.md`](../docs/implementation.md) is how each stage computes it and by
 which identity it is checked. It is made to be right and to be read; every stage has one
 realisation.
+
+In the code the project goes by its short internal name, `bolt`: the namespace, the include folder and the build options
+(`BOLT_...`).
 
 ## The chain
 

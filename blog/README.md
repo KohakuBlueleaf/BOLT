@@ -1,6 +1,6 @@
 # blog
 
-The article about BOLT, in two editions that carry the same argument and the same evidence: `zh/` (Traditional Chinese) and `en/`
+The article about Pluma, in two editions that carry the same argument and the same evidence: `zh/` (Traditional Chinese) and `en/`
 (English). `builder/` builds both into one static site (`python3 blog/builder/build.py`; `builder/README.md`), and
 `.github/workflows/pages.yml` publishes that site to GitHub Pages when it is started by hand.
 

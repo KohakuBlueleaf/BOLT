@@ -1,26 +1,26 @@
-# BOLT: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport
+# Pluma: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport and Measurement
 
-[![Article](https://img.shields.io/badge/article-English%20%7C%20%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-0969DA)](https://kohakublueleaf.github.io/BOLT/)
+[![Article](https://img.shields.io/badge/article-English%20%7C%20%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-0969DA)](https://kohakublueleaf.github.io/Pluma/)
 [![Docs](https://img.shields.io/badge/docs-index-1A7F37)](docs/README.md)
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/license-CC%20BY--NC%204.0-8250DF)](LICENSE)
 
 **Light is rays plus a field. An object is an operator on light. A picture is what those operators do together.**
 
-Path tracing finds the light in a room by following random paths, one at a time, and every pixel starts over. BOLT
+Path tracing finds the light in a room by following random paths, one at a time, and every pixel starts over. Pluma
 cuts the room into blocks, one for each object, and asks each block a single question: light comes in, what goes out?
 The answers are joined into one linear system that is solved once. Every pixel then reads the bounced light from that
 solution, and sends rays only for what has to be sharp.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/teaser-dark.svg">
-  <img src="docs/images/teaser-light.svg" width="1280" alt="BOLT in four steps on one scene. 1, the scene is cut into cells, a box around every object. 2, a cell is an operator: field and rays go in, the matrix M acts, field and rays come out. 3, the solve repeats u = A u + b, from the light of the lamp in round 1 to every bounce. 4, the read adds the light that rays bring and the light the field holds, and their sum is the picture.">
+  <img src="docs/images/teaser-light.svg" width="1280" alt="Pluma in four steps on one scene. 1, the scene is cut into cells, a box around every object. 2, a cell is an operator: field and rays go in, the matrix M acts, field and rays come out. 3, the solve repeats u = A u + b, from the light of the lamp in round 1 to every bounce. 4, the read adds the light that rays bring and the light the field holds, and their sum is the picture.">
 </picture>
 
 At a similar cost, next to path tracing and the reference:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.jpg">
-  <img src="docs/images/compare-light.jpg" width="1280" alt="Three scenes, a ball in a box, four spheres and a dining room. Each is shown by path tracing at 4 samples a pixel, by BOLT at its lowest cost, and as the reference.">
+  <img src="docs/images/compare-light.jpg" width="1280" alt="Three scenes, a ball in a box, four spheres and a dining room. Each is shown by path tracing at 4 samples a pixel, by Pluma at its lowest cost, and as the reference.">
 </picture>
 
 [Highlights](#highlights) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Results](#results) ·
@@ -31,7 +31,7 @@ At a similar cost, next to path tracing and the reference:
 - **Every bounce at once.** The solve goes to the sum of all bounces with matrix products. It has no random numbers,
   and the result serves every pixel.
 - **Smooth light as a field, sharp light as rays.** Both halves come from one equation, so the picture is their plain
-  sum. With no field at all, BOLT is path tracing.
+  sum. With no field at all, Pluma is path tracing.
 - **An object is a black box.** Triangles, a formula, fog, a lamp or a measured table all give the same kind of answer.
   The solver never sees a triangle, a normal or a material.
 - **Objects are independent.** Each has its own matrix. Change one object and only its matrix is rebuilt
@@ -44,7 +44,7 @@ At a similar cost, next to path tracing and the reference:
 You need Linux, a C++20 compiler with OpenMP, and CMake 3.22 or newer.
 
 ```bash
-git clone https://github.com/KohakuBlueleaf/BOLT.git && cd BOLT
+git clone https://github.com/KohakuBlueleaf/Pluma.git && cd Pluma
 cmake -S cpp -B cpp/out/build -DCMAKE_BUILD_TYPE=Release
 cmake --build cpp/out/build --target read_scene -j 8
 cpp/out/build/read_scene enclosure 640 360
@@ -93,7 +93,7 @@ all gives one linear system for the whole scene, and its solution already contai
 ### Light is rays plus a field
 
 A diffuse wall blurs whatever reaches it, so a few bins describe its light well. A mirror keeps every direction apart,
-and no reasonable number of bins can hold that. BOLT therefore splits light in two. The **field** is the part stored in
+and no reasonable number of bins can hold that. Pluma therefore splits light in two. The **field** is the part stored in
 the bins and goes through matrices. The **rays** are the part that stays sharp and go from cell to cell as lines.
 
 <picture>
@@ -101,7 +101,7 @@ the bins and goes through matrices. The **rays** are the part that stays sharp a
   <img src="docs/images/light-light.svg" width="960" alt="Top, a picture of four spheres as the sum of the light its lines bring and the light the field holds. Bottom, the same light on one face with no bins, coarse bins, finer bins and infinitely fine bins: the share of the field grows and fewer rays are left.">
 </picture>
 
-The bins set where the split falls. With none, all light is rays and BOLT is path tracing. With infinitely fine bins,
+The bins set where the split falls. With none, all light is rays and Pluma is path tracing. With infinitely fine bins,
 all light is field and the scene is one large matrix. Useful settings lie in between.
 
 ### A cell answers one question
@@ -208,9 +208,9 @@ raises the samples of one method.
   <img src="blog/figs/res-read-curve-light.svg" width="960" alt="Per-pixel error against traced segments a pixel on six scenes, for Flight, Ray and path tracing from 1 to 256 samples a pixel. Flight starts below path tracing in all six. In the arcade path tracing passes it at high sample counts.">
 </picture>
 
-Path tracing keeps falling with more samples. BOLT starts low and levels off at the error of its bins, which the arcade
+Path tracing keeps falling with more samples. Pluma starts low and levels off at the error of its bins, which the arcade
 shows first. [`docs/results.md`](docs/results.md) has the numbers, and the
-[article](https://kohakublueleaf.github.io/BOLT/) has the pictures in large.
+[article](https://kohakublueleaf.github.io/Pluma/) has the pictures in large.
 
 ## Settings
 
@@ -238,7 +238,7 @@ Settings follow the size as `key=value`, for example `read_scene blog_spheres 96
 - **The bins have a size.** Light that changes within a bin is averaged. The scene `slit`, a narrow opening between two
   rooms, is the clearest case: its picture is about 5 % too bright.
 - **Light focused by glass and mirrors starts as bright dots** at the lowest cost. Raise `g` and `reps`.
-- **You choose the cells.** A scene comes with its regions; BOLT does not cut up a found scene by itself.
+- **You choose the cells.** A scene comes with its regions; Pluma does not cut up a found scene by itself.
 
 [`docs/limits.md`](docs/limits.md) has the full list.
 
@@ -261,7 +261,7 @@ Settings follow the size as `key=value`, for example `read_scene blog_spheres 96
 
 | Document | Read it for |
 | --- | --- |
-| [The article](https://kohakublueleaf.github.io/BOLT/) | the whole idea from the beginning, with figures |
+| [The article](https://kohakublueleaf.github.io/Pluma/) | the whole idea from the beginning, with figures |
 | [`getting_started.md`](docs/getting_started.md) | building, running and looking at the files |
 | [`scenes.md`](docs/scenes.md) | what you can render, and your own glTF |
 | [`cells.md`](docs/cells.md) | writing a new kind of cell |
@@ -275,10 +275,10 @@ Settings follow the size as `key=value`, for example `read_scene blog_spheres 96
 [CC BY-NC 4.0](LICENSE): share and adapt with attribution, for non-commercial purposes.
 
 ```bibtex
-@misc{bolt,
-  title  = {{BOLT}: Composable Blockwise Optical Operators for Unified Ray--Field Light Transport},
+@misc{pluma,
+  title  = {{Pluma}: Composable Blockwise Optical Operators for Unified Ray--Field Light Transport and Measurement},
   author = {Kohaku-Blueleaf},
   year   = {2026},
-  url    = {https://github.com/KohakuBlueleaf/BOLT}
+  url    = {https://github.com/KohakuBlueleaf/Pluma}
 }
 ```

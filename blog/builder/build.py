@@ -653,7 +653,7 @@ def build(lang, files=None):
 INDEX = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BOLT: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport</title>
+<title>Pluma: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport and Measurement</title>
 <style>
 :root { color-scheme: light dark; font: 17px/1.7 system-ui, sans-serif }
 body { max-width: 34em; margin: 12vh auto; padding: 0 20px; text-align: center }
@@ -666,8 +666,8 @@ if (l !== 'zh' && l !== 'en') l = (navigator.language || '').toLowerCase().index
 location.replace(l + '/' + location.hash);
 </script>
 </head><body>
-<h1>BOLT</h1>
-<p>Composable Blockwise Optical Operators for Unified Ray–Field Light Transport</p>
+<h1>Pluma</h1>
+<p>Composable Blockwise Optical Operators for Unified Ray–Field Light Transport and Measurement</p>
 <p><a href="en/">English</a><a href="zh/">&#32321;&#39636;&#20013;&#25991;</a></p>
 </body></html>
 """

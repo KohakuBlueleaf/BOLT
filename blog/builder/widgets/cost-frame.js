@@ -28,7 +28,7 @@ BOLT_W.define('cost-frame', function (root, W) {
     var N = Math.pow(10, lg.get()), b = bolt(N), tot = b.reduce(function (a, x) { return a + x.s + x.p; }, 0), ptv = pt(N), mx = Math.max(tot, ptv) * 1.02;
     var X0 = 120, XW = 540;
     svgA.textContent = '';
-    svgA.appendChild(W.text(0, 40, 'BOLT', 'wt-b')); svgA.appendChild(W.text(0, 138, 'path tracing', 'wt-b'));
+    svgA.appendChild(W.text(0, 40, 'Pluma', 'wt-b')); svgA.appendChild(W.text(0, 138, 'path tracing', 'wt-b'));
     var x = X0;
     b.forEach(function (r) {
       var ws = r.s / mx * XW, wp = r.p / mx * XW;
@@ -57,15 +57,15 @@ BOLT_W.define('cost-frame', function (root, W) {
     var pb = '', pp = '';
     for (var q = x0; q <= x1 + 1e-9; q += 0.1) { var n = Math.pow(10, q), t2 = bolt(n).reduce(function (a, z) { return a + z.s + z.p; }, 0); pb += (q === x0 ? 'M' : 'L') + gx(n).toFixed(1) + ',' + gy(t2).toFixed(1); pp += (q === x0 ? 'M' : 'L') + gx(n).toFixed(1) + ',' + gy(pt(n)).toFixed(1); }
     svgB.appendChild(W.s('path', { d: pb, class: 'wln wb' })); svgB.appendChild(W.s('path', { d: pp, class: 'wln wa' }));
-    svgB.appendChild(W.s('line', { x1: L + 12, x2: L + 36, y1: Tp + 16, y2: Tp + 16, class: 'wln wb' })); svgB.appendChild(W.text(L + 42, Tp + 20, 'BOLT', 'wt-b'));
+    svgB.appendChild(W.s('line', { x1: L + 12, x2: L + 36, y1: Tp + 16, y2: Tp + 16, class: 'wln wb' })); svgB.appendChild(W.text(L + 42, Tp + 20, 'Pluma', 'wt-b'));
     svgB.appendChild(W.s('line', { x1: L + 12, x2: L + 36, y1: Tp + 36, y2: Tp + 36, class: 'wln wa' })); svgB.appendChild(W.text(L + 42, Tp + 40, 'path tracing', 'wt-b'));
     svgB.appendChild(W.s('line', { x1: gx(N), x2: gx(N), y1: Tp, y2: Bt, class: 'wmark' }));
     svgB.appendChild(W.text((L + R) / 2, Bt + 36, T('pixels', '像素數'), 'wt-m', 'middle'));
     /* the crossing */
     var S = b.reduce(function (a, z) { return a + z.s; }, 0), pxc = C.reduce(function (a, c) { return a + c.pr * c.px; }, 0), q1 = Math.pow(2, spp.get()) * (2 * bn.get() + 1) * C[4].pr;
     var msg;
-    if (q1 > pxc) { var nc = S / (q1 - pxc); msg = T('Above about ' + W.num(nc, 1) + ' pixels the frame of BOLT is cheaper than path tracing with these settings: the scene half is paid once, path tracing pays for every pixel.', '像素數超過約 ' + W.num(nc, 1) + ' 之後,在這組設定下 BOLT 的一幀比 path tracing 便宜:場景那一半只付一次,path tracing 每個像素都要付。'); if (nc >= 1e3 && nc <= 1e7) { svgB.appendChild(W.s('circle', { cx: gx(nc), cy: gy(S + pxc * nc), r: 5, class: 'wdot' })); } }
-    else msg = T('With these settings path tracing is cheaper at every size: its cost per pixel is below the pixel half of BOLT.', '在這組設定下,path tracing 在任何大小都比較便宜:它每像素的成本低於 BOLT 的像素那一半。');
+    if (q1 > pxc) { var nc = S / (q1 - pxc); msg = T('Above about ' + W.num(nc, 1) + ' pixels the frame of Pluma is cheaper than path tracing with these settings: the scene half is paid once, path tracing pays for every pixel.', '像素數超過約 ' + W.num(nc, 1) + ' 之後,在這組設定下 Pluma 的一幀比 path tracing 便宜:場景那一半只付一次,path tracing 每個像素都要付。'); if (nc >= 1e3 && nc <= 1e7) { svgB.appendChild(W.s('circle', { cx: gx(nc), cy: gy(S + pxc * nc), r: 5, class: 'wdot' })); } }
+    else msg = T('With these settings path tracing is cheaper at every size: its cost per pixel is below the pixel half of Pluma.', '在這組設定下,path tracing 在任何大小都比較便宜:它每像素的成本低於 Pluma 的像素那一半。');
     F.read.textContent = msg + ' ' + T('(Toy counts; the measured ones are in the results part.)', '(玩具數字;量到的在結果部分。)');
     var rows = b.map(function (r) { return W.h('tr', null, W.h('td', null, W.h('span', { class: 'wsw wf ' + r.c.k }), r.c.n), W.h('td', null, W.num(r.c.sc, 1)), W.h('td', null, r.c.px), W.h('td', null, r.c.pr), W.h('td', null, W.num(r.s + r.p, 1))); });
     tab.textContent = '';

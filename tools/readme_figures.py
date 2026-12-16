@@ -206,9 +206,9 @@ def step(s, x, y, n, title, sub, colour):
 def teaser(theme, run):
     """One scene from the cut to the picture: cells, a cell as an operator, the solve, the read as rays + field."""
     s = Svg(theme, 1080, 772)
-    s.text(14, 38, 'BOLT', 30, bold=True)
-    s.text(104, 38, 'Composable Blockwise Optical Operators for Unified Ray–Field Light Transport', 18)
-    s.text(1066, 38, 'light → object → light', 19, 'op', 'end', bold=True)
+    s.text(14, 38, 'Pluma', 30, bold=True)
+    s.text(116, 38, 'Composable Blockwise Optical Operators for Unified Ray–Field Light Transport and Measurement', 16)
+    s.text(1066, 38, 'light → object → light', 16, 'op', 'end', bold=True)
     s.line(14, 56, 1066, 56, 'line', 1.4)
     lines, field, whole = run.parts('enclosure', '_fl')
 
@@ -721,7 +721,7 @@ def pipeline(theme, run):
 
 
 def compare(theme, path):
-    """Path tracing at 4 samples a pixel, BOLT at its lowest cost, the reference: one exposure a row."""
+    """Path tracing at 4 samples a pixel, Pluma at its lowest cost, the reference: one exposure a row."""
     W, gut, head = 1800, 8, 46
     pw = (W - 4 * gut) // 3
     ph = pw * 9 // 16
@@ -730,7 +730,7 @@ def compare(theme, path):
     d = ImageDraw.Draw(im)
     font = next(p for p in ('/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf') if os.path.exists(p))
     f = ImageFont.truetype(font, 25)
-    for c, (k, t) in enumerate((('pt4', 'path tracing, 4 samples a pixel'), ('flight', 'BOLT, lowest cost'), ('reference', 'reference'))):
+    for c, (k, t) in enumerate((('pt4', 'path tracing, 4 samples a pixel'), ('flight', 'Pluma, lowest cost'), ('reference', 'reference'))):
         d.text((gut + c * (pw + gut), 6), t, font=f, fill=THEMES[theme]['op' if c == 1 else 'ink'])
         for r, sc in enumerate(rows):
             im.paste(pair(sc, k).resize((pw, ph), Image.LANCZOS), (gut + c * (pw + gut), head + r * (ph + gut)))

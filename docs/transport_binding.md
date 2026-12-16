@@ -10,7 +10,7 @@ Particle comparisons classify the source's own emission crossing by its carrier:
 
 A parallel source integrates a disc in its transverse plane. Rotate the two sampling axes together by the angle whose tangent is the reciprocal golden ratio before applying the lattice shift. The projection of successive columns along either original axis then advances by an irrational fraction of a row instead of repeating an identical intercept. The disc, area Jacobian, propagation direction and number of strata are unchanged. This reduces coherent misses of long axis-aligned thin strips, not a guarantee for arbitrary orientations. Both raster and line evaluations use the same frame.
 
-Report the actual SPACE and PIXEL counts independently. A ray may cross multiple cells; an event count is not a PT ray count. Never infer an independent path trace from the number of BOLT lookups.
+Report the actual SPACE and PIXEL counts independently. A ray may cross multiple cells; an event count is not a PT ray count. Never infer an independent path trace from the number of Pluma lookups.
 
 ## Conditional continuation of an expressed exit
 

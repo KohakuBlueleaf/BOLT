@@ -1,6 +1,6 @@
 # reference
 
-The reference implementation of BOLT in Python (numpy and torch) on toy scenes: cells that answer
+The reference implementation of Pluma in Python (numpy and torch) on toy scenes: cells that answer
 rays from their own content, the field on the cells' faces and its solve, the camera's read-out,
 and a global path tracer on the same scenes as the control. It is written to be read and checked,
 not to be fast; the renderer is Tomoshibi.

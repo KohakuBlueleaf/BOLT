@@ -1,6 +1,6 @@
 # docs
 
-The formulation of BOLT as reference text, the specification of its C++ implementation, and the
+The formulation of Pluma as reference text, the specification of its C++ implementation, and the
 guides to the code. The ideas in one page, with figures, are in the [`../README.md`](../README.md).
 
 ## Reading order

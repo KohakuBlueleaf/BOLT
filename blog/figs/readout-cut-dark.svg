@@ -436,7 +436,7 @@ z
     <text style="font-weight: 700; font-size: 13px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="16" y="31.587188" transform="rotate(-0 16 31.587188)">path tracing</text>
    </g>
    <g id="text_2">
-    <text style="font-weight: 700; font-size: 13px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="388" y="32.722656" transform="rotate(-0 388 32.722656)">BOLT: one cell</text>
+    <text style="font-weight: 700; font-size: 13px; font-family: Inter, 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', Helvetica, Arial, sans-serif; text-anchor: start; fill: #e6e8eb" x="388" y="32.722656" transform="rotate(-0 388 32.722656)">Pluma: one cell</text>
    </g>
    <g id="patch_19">
     <path d="M 80 284 

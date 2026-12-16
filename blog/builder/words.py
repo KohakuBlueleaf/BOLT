@@ -48,10 +48,10 @@ FIELD_LABELS = {
 
 # the page's name (the <title>) and the fallback h1, per (artifact, lang)
 NAMES = {
-    ("blog", "zh"): "BOLT 技術文章",
-    ("blog", "en"): "BOLT Tech Blog",
-    ("paper", "en"): "BOLT Paper",
-    ("note", "zh"): "BOLT 研究紀錄",
+    ("blog", "zh"): "Pluma 技術文章",
+    ("blog", "en"): "Pluma Tech Blog",
+    ("paper", "en"): "Pluma Paper",
+    ("note", "zh"): "Pluma 研究紀錄",
 }
 LOOKS = {"blog": "blog", "paper": "paper", "note": "note"}
 EDITIONS = list(NAMES)

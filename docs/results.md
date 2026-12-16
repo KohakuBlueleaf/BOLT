@@ -79,13 +79,13 @@ a scene with many parts adds the lines that build its cells.
 
 The table above sets the segments against path tracing at one sample a pixel, a picture of lower quality. This one asks how
 many segments path tracing needs to reach the same error. It is made at 480 x 270, with the read at its defaults and path
-tracing from 1 to 256 samples a pixel, both against the same reference. The segments of BOLT are those of the whole frame,
+tracing from 1 to 256 samples a pixel, both against the same reference. The segments of Pluma are those of the whole frame,
 the solve included. Two errors are used, each as a share of the reference's mean: the mean absolute error of a pixel away
 from the reference's edges, which is mostly grain, and the error of 8 x 8 blocks, which is mostly the systematic part.
 Where path tracing at 256 samples has not reached the error, the count is extended with the slope of independent samples (the
 error falls as the square root of the samples) and marked `*`.
 
-| scene | BOLT, whole frame | error a pixel | path tracing to reach it | ratio | error of blocks | path tracing to reach it | ratio |
+| scene | Pluma, whole frame | error a pixel | path tracing to reach it | ratio | error of blocks | path tracing to reach it | ratio |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | two_lamps | 1.6 | 0.8 % | 26,000 * | 17,000 | 0.7 % | 490 | 310 |
 | blog_mirror | 17 | 5.3 % | 4,700 * | 270 | 4.4 % | 115 | 6.6 |
@@ -94,7 +94,7 @@ error falls as the square root of the samples) and marked `*`.
 | blog_spheres | 30 | 11.2 % | 590 | 20 | 6.7 % | 44 | 1.5 |
 | arcade | 41 | 10.1 % | 160 | 3.8 | 4.8 % | 12 | 0.28 |
 
-The columns of segments are a pixel. A ratio above 1 is where BOLT needs fewer. It does in every scene for the error of a
+The columns of segments are a pixel. A ratio above 1 is where Pluma needs fewer. It does in every scene for the error of a
 pixel, and in all but the arcade for the error of blocks. The arcade's remaining error is in its field, so more samples of
 the read do not bring it down, while path tracing's keeps falling with its samples. That holds for every scene in the end:
 the error of blocks settles at the precision of the bins, and with enough segments path tracing is below it.

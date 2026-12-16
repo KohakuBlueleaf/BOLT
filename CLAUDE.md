@@ -1,4 +1,4 @@
-# BOLT
+# Pluma
 
 The algorithm's repository: the blog, the formulation, the Python reference on toy
 scenes with its study, and `cpp/`, the C++ implementation on the CPU.

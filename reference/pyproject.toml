@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bolt"
 version = "0.1.0"
-description = "Reference implementation of BOLT (Composable Blockwise Optical Operators for Unified Ray–Field Light Transport) on toy scenes"
+description = "Reference implementation of Pluma (Composable Blockwise Optical Operators for Unified Ray–Field Light Transport and Measurement) on toy scenes"
 readme = "README.md"
 license = { text = "CC-BY-NC-4.0" }
 requires-python = ">=3.10"
