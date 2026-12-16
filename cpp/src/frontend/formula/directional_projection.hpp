@@ -125,7 +125,9 @@ namespace bolt::detail {
             Directions directions;
             std::map<Index, std::vector<Bin>> nodes;
             int normal_axis = -1;
-            Vec3 coordinates(Vec3 x) const {
+            Vec3 offset{};
+            Vec3 coordinates(Vec3 x) const { return lattice_coordinates(x) - offset; }
+            Vec3 lattice_coordinates(Vec3 x) const {
                 if (!directions.n && normal_axis < 0)
                     return {dot(x, directions.frame.t1) / pitch, dot(x, directions.frame.t2) / pitch, 0};
                 Vec3 q = metric.lattice(x, pitch);
@@ -148,6 +150,11 @@ namespace bolt::detail {
                         if (std::abs(directions.frame.m[j]) > std::abs(directions.frame.m[normal_axis]))
                             normal_axis = j;
                 }
+                // Rebase both construction and queries by whole lattice cells, preserving basis phase.
+                if (!(pitch > 0) || !std::isfinite(pitch))
+                    throw std::range_error("invalid chart pitch");
+                const auto origin = lattice_coordinates(chart.points.front().position);
+                offset = {std::floor(origin.x), std::floor(origin.y), std::floor(origin.z)};
                 const auto count = directions.axes.size();
                 // Integrate each patch's basis once, independent of K and the camera.
                 std::map<std::pair<int, Index>, CompensatedSum> areas;

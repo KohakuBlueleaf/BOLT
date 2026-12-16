@@ -217,11 +217,10 @@ namespace bolt {
         // Two faces lie in one plane (their distance, relative to the larger
         // face's side).
         Real shared_plane_gap;
-        // Two faces' polygons share a part (its area in face a's (s, t),
-        // relative to the unit square).
+        // Upper bound on discarded shared area as a fraction of the larger
+        // face frame. Smaller contacts survive if wider than vertex rounding.
         Real shared_part_area;
-        // A face keeps an exposed part (its area in the face's (s, t),
-        // relative to the unit square).
+        // Corresponding cap for exposed area in the face's unit square.
         Real exposed_part_area;
         // A cut stretch runs through a leaf over a positive length (relative
         // to the leaf's longer side).

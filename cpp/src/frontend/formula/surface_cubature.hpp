@@ -75,16 +75,28 @@ namespace bolt {
                 high = std::max(high, set.patch(j).centroid[axis]);
             }
             std::vector<std::pair<Real, Real>> gaps;
-            if (walls)
+            if (walls) {
+                // An isolated unlit sample is not a wall. Only insert a knot if
+                // the two-sided strip runs at least one lattice interval along
+                // the other tangent. Join adjacent pieces before measuring it:
+                // subdivision of a thin wall must not turn it into pinholes.
+                const int tangent = 3 - normal - axis;
+                struct Strip {
+                    Real a, b, lo, hi;
+                };
+                std::map<int, Strip> strips;
                 for (int j = 0; j < set.count(); ++j) {
                     const auto& p = set.patch(j);
                     if (p.surface != root.surface || p.face != root.face || !set.dark_patches()[j])
                         continue;
                     Real a = high, b = low;
+                    Real lo = p.centroid[tangent], hi = lo;
                     for (auto f : p.fragments)
                         for (auto v : set.fragments()[f].poly) {
                             a = std::min(a, v[axis]);
                             b = std::max(b, v[axis]);
+                            lo = std::min(lo, v[tangent]);
+                            hi = std::max(hi, v[tangent]);
                         }
                     if (!(low < a && b < high && b > a && b - a < 3 * pitch))
                         continue;
@@ -96,8 +108,47 @@ namespace bolt {
                             right |= set.patch(k).centroid[axis] > b;
                         }
                     if (left && right)
-                        gaps.emplace_back(a, b);
+                        strips.emplace(j, Strip{a, b, lo, hi});
                 }
+                // Test connected runs in each cross-section. A strip can belong
+                // to several overlapping runs; consuming it greedily would make
+                // the result depend on the order of patch IDs.
+                std::vector<Real> cuts;
+                for (const auto& entry : strips) {
+                    cuts.push_back(entry.second.a);
+                    cuts.push_back(entry.second.b);
+                }
+                std::sort(cuts.begin(), cuts.end());
+                cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+                for (size_t t = 1; t < cuts.size(); ++t) {
+                    std::map<int, Strip> active;
+                    for (const auto& [j, s] : strips)
+                        if (s.a <= cuts[t - 1] && cuts[t] <= s.b)
+                            active.emplace(j, s);
+                    while (!active.empty()) {
+                        const auto [start, first] = *active.begin();
+                        active.erase(start);
+                        std::vector<int> work{start};
+                        Real lo = first.lo, hi = first.hi, a = first.a, b = first.b;
+                        for (size_t i = 0; i < work.size(); ++i) {
+                            for (int k : set.edges(work[i])) {
+                                const auto it = active.find(k);
+                                if (it == active.end())
+                                    continue;
+                                const auto& s = it->second;
+                                a = std::max(a, s.a);
+                                b = std::min(b, s.b);
+                                lo = std::min(lo, s.lo);
+                                hi = std::max(hi, s.hi);
+                                work.push_back(k);
+                                active.erase(it);
+                            }
+                        }
+                        if (hi - lo >= pitch && hi - lo > b - a)
+                            gaps.emplace_back(a, b);
+                    }
+                }
+            }
             std::sort(gaps.begin(), gaps.end());
             gaps.erase(std::unique(gaps.begin(), gaps.end()), gaps.end());
             // Pointwise maximum: repeated or overlapping projections of the
