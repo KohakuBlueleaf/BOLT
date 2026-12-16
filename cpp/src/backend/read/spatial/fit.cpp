@@ -8,43 +8,69 @@
 #include <vector>
 
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/sum.hpp"
 
 namespace bolt {
     namespace spatial_detail {
-        using Triple = std::array<Accum, 3>;
+        using Triple = std::array<Real, 3>;
         using Matrix = std::array<Triple, 3>;
         constexpr int NODE_CAP = 300000;
         constexpr int INDEX_LIMIT = 10000000;
         constexpr int SWEEPS = 12;
 
+        // The sums of one node's two passes, each with its error. Pass one gives the mass, the centre and the mean;
+        // pass two the second moments of the offsets from them (centred, never E[xx] - E[x]E[x]).
+        struct NodeSums {
+            CompensatedSum mass, centre[3], mean[3], covariance[3][3], moment[3][3];
+        };
+
         struct Node {
-            Accum mass = 0;
+            Real mass = 0;
             Triple centre{}, mean{}, limit{1, 1, 1};
             Matrix covariance{}, moment{}, gradient{};
 
-            void add(Accum m, const Triple& x, Colour value) {
-                mass += m;
+            void add_first(NodeSums& sums, Real m, const Triple& x, Colour value) {
+                sums.mass.add(m);
                 for (int i = 0; i < 3; ++i) {
-                    centre[i] += m * x[i];
-                    mean[i] += m * value[i];
+                    sums.centre[i].add(m * x[i]);
+                    sums.mean[i].add(m * value[i]);
+                }
+            }
+
+            // The mass, centre and mean of pass one; false when the mass is not finite.
+            bool finish_first(const NodeSums& sums) {
+                mass = sums.mass.value();
+                if (!(mass > 0) || !std::isfinite(mass)) {
+                    return false;
+                }
+                for (int i = 0; i < 3; ++i) {
+                    centre[i] = sums.centre[i].value() / mass;
+                    mean[i] = sums.mean[i].value() / mass;
+                }
+                return true;
+            }
+
+            void add_second(NodeSums& sums, Real m, const Triple& x, Colour value) {
+                Triple dx, dv;
+                for (int i = 0; i < 3; ++i) {
+                    dx[i] = x[i] - centre[i];
+                    dv[i] = value[i] - mean[i];
+                }
+                for (int i = 0; i < 3; ++i) {
                     for (int j = 0; j < 3; ++j) {
-                        covariance[i][j] += m * x[i] * x[j];
-                        moment[i][j] += m * x[i] * value[j];
+                        sums.covariance[i][j].add(m * dx[i] * dx[j]);
+                        sums.moment[i][j].add(m * dx[i] * dv[j]);
                     }
                 }
             }
 
-            void solve(const Numerics& cfg, FitWork& work) {
+            void solve(const NodeSums& sums, const Numerics& cfg, FitWork& work) {
                 ++work.nodes;
                 work.operations += 61;  // Six means, 18 centred moments and the relative cutoff.
                 for (int i = 0; i < 3; ++i) {
-                    centre[i] /= mass;
-                    mean[i] /= mass;
-                }
-                for (int i = 0; i < 3; ++i) {
                     for (int j = 0; j < 3; ++j) {
-                        covariance[i][j] = covariance[i][j] / mass - centre[i] * centre[j];
-                        moment[i][j] = moment[i][j] / mass - centre[i] * mean[j];
+                        covariance[i][j] = sums.covariance[i][j].value() / mass;
+                        moment[i][j] = sums.moment[i][j].value() / mass;
                     }
                 }
                 Matrix axes{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
@@ -58,11 +84,11 @@ namespace bolt {
                             changed = true;
                             ++work.rotations;
                             work.operations += 58;  // Scalar arithmetic, excluding transcendental functions.
-                            const Accum angle =
-                                Accum(0.5) * std::atan2(2 * covariance[a][b], covariance[a][a] - covariance[b][b]);
-                            const Accum c = std::cos(angle), s = std::sin(angle);
-                            const auto rotate = [c, s](Accum& u, Accum& v) {
-                                const Accum first = c * u + s * v;
+                            const Real angle =
+                                Real(0.5) * std::atan2(2 * covariance[a][b], covariance[a][a] - covariance[b][b]);
+                            const Real c = std::cos(angle), s = std::sin(angle);
+                            const auto rotate = [c, s](Real& u, Real& v) {
+                                const Real first = c * u + s * v;
                                 v = c * v - s * u;
                                 u = first;
                             };
@@ -80,15 +106,15 @@ namespace bolt {
                     }
                 }
                 // A surface need not span three dimensions. Invert only the supported directions.
-                const Accum largest = std::max({covariance[0][0], covariance[1][1], covariance[2][2]});
-                const Accum floor = std::max<Accum>(cfg.spatial_variance_floor, cfg.spatial_relative_floor * largest);
+                const Real largest = std::max({covariance[0][0], covariance[1][1], covariance[2][2]});
+                const Real floor = std::max<Real>(cfg.spatial_variance_floor, cfg.spatial_relative_floor * largest);
                 for (int k = 0; k < 3; ++k) {
                     if (covariance[k][k] <= floor) {
                         continue;
                     }
                     for (int j = 0; j < 3; ++j) {
                         work.operations += 15;
-                        Accum projection = 0;
+                        Real projection = 0;
                         for (int i = 0; i < 3; ++i) {
                             projection += axes[i][k] * moment[i][j];
                         }
@@ -99,8 +125,8 @@ namespace bolt {
                 }
             }
 
-            Accum delta(const Triple& x, int channel) const {
-                Accum d = 0;
+            Real delta(const Triple& x, int channel) const {
+                Real d = 0;
                 for (int i = 0; i < 3; ++i) {
                     d += (x[i] - centre[i]) * gradient[i][channel];
                 }
@@ -123,12 +149,12 @@ namespace bolt {
                         return false;
                     }
                     for (int j = 0; j < 3; ++j) {
-                        const Accum p = sample.position[j];
+                        const Real p = sample.position[j];
                         if (!std::isfinite(p) || std::abs(p) > INDEX_LIMIT || !std::isfinite(sample.value[j]) ||
                             sample.value[j] < 0) {
                             return false;
                         }
-                        const int b = static_cast<int>(std::floor(p + Accum(0.5)));
+                        const int b = static_cast<int>(std::floor(p + Real(0.5)));
                         ++work.operations;
                         low[j] = std::min(low[j], b);
                         high[j] = std::max(high[j], b);
@@ -161,9 +187,9 @@ namespace bolt {
                 Triple x;
                 Matrix w;
                 for (int j = 0; j < 3; ++j) {
-                    const Accum p = point[j];
-                    const int b = static_cast<int>(std::floor(p + Accum(0.5)));
-                    const Accum d = p - b;
+                    const Real p = point[j];
+                    const int b = static_cast<int>(std::floor(p + Real(0.5)));
+                    const Real d = p - b;
                     base[j] = b - low[j];
                     x[j] = d + 1;
                     w[j] = {0.5 * (0.5 - d) * (0.5 - d), 0.75 - d * d, 0.5 * (0.5 + d) * (0.5 + d)};
@@ -171,7 +197,7 @@ namespace bolt {
                 for (int i = 0; i < 3; ++i) {
                     for (int j = 0; j < 3; ++j) {
                         for (int k = 0; k < 3; ++k) {
-                            const Accum weight = w[0][i] * w[1][j] * w[2][k];
+                            const Real weight = w[0][i] * w[1][j] * w[2][k];
                             if (weight == 0) {
                                 continue;
                             }
@@ -192,26 +218,45 @@ namespace bolt {
         template <class Position>
         bool fit_nodes(Grid& grid, std::span<const FitSample> samples, FitWork& work, Position position) {
             const auto& cfg = numerics();
+            std::vector<NodeSums> sums(grid.nodes.size());
+            const auto sums_of = [&](const Node& node) -> NodeSums& { return sums[&node - grid.nodes.data()]; };
             for (const auto& sample : samples) {
-                grid.visit(sample.position, work, [&](Node& node, const Triple& offset, Accum weight) {
+                grid.visit(sample.position, work, [&](Node& node, const Triple& offset, Real weight) {
                     ++work.links;
                     work.operations += 71;
-                    node.add(sample.mass * weight, position(&sample - samples.data(), offset), sample.value);
+                    node.add_first(sums_of(node), sample.mass * weight, position(&sample - samples.data(), offset),
+                                   sample.value);
                 });
             }
             for (auto& node : grid.nodes) {
-                if (!std::isfinite(node.mass))
+                const NodeSums& s = sums_of(node);
+                const Real total = s.mass.value();
+                if (!std::isfinite(total)) {
                     return false;
-                if (node.mass > 0)
-                    node.solve(cfg, work);
+                }
+                if (total > 0 && !node.finish_first(s)) {
+                    return false;
+                }
             }
-            const Accum safety = 1 - static_cast<Accum>(cfg.spatial_slope_round);
             for (const auto& sample : samples) {
-                grid.visit(sample.position, work, [&](Node& node, const Triple& offset, Accum) {
+                grid.visit(sample.position, work, [&](Node& node, const Triple& offset, Real weight) {
+                    work.operations += 71;
+                    node.add_second(sums_of(node), sample.mass * weight, position(&sample - samples.data(), offset),
+                                    sample.value);
+                });
+            }
+            for (auto& node : grid.nodes) {
+                if (node.mass > 0) {
+                    node.solve(sums_of(node), cfg, work);
+                }
+            }
+            const Real safety = 1 - static_cast<Real>(cfg.spatial_slope_round);
+            for (const auto& sample : samples) {
+                grid.visit(sample.position, work, [&](Node& node, const Triple& offset, Real) {
                     work.operations += 30;
                     const auto x = position(&sample - samples.data(), offset);
                     for (int j = 0; j < 3; ++j) {
-                        const Accum d = node.delta(x, j);
+                        const Real d = node.delta(x, j);
                         if (d < -node.mean[j]) {
                             node.limit[j] = std::min(node.limit[j], safety * node.mean[j] / -d);
                             work.operations += 2;
@@ -243,13 +288,13 @@ namespace bolt {
         }
         for (std::size_t i = 0; i < samples.size(); ++i) {
             Triple value{};
-            grid.visit(samples[i].position, work, [&](const Node& node, const Triple& x, Accum weight) {
+            grid.visit(samples[i].position, work, [&](const Node& node, const Triple& x, Real weight) {
                 work.operations += 42;  // As above, plus 12 to limit and blend.
                 for (int j = 0; j < 3; ++j) {
                     value[j] += weight * (node.mean[j] + node.limit[j] * node.delta(x, j));
                 }
             });
-            for (Accum v : value) {
+            for (Real v : value) {
                 if (!(v >= 0 && v <= std::numeric_limits<Real>::max())) {
                     return false;
                 }

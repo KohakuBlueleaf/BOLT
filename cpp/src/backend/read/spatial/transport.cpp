@@ -1,6 +1,7 @@
 #include "transport.hpp"
 #include "fit.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/core/sum.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -41,10 +42,10 @@ namespace bolt {
         }
 
         // The common factor (image plane step squared) cancels on a single pinhole lattice.
-        Accum area(const SpatialSample& s, Vec3 eye, Vec3 forward) {
-            Accum squared = 0, f = 0, n = 0;
+        Real area(const SpatialSample& s, Vec3 eye, Vec3 forward) {
+            Real squared = 0, f = 0, n = 0;
             for (int i = 0; i < 3; ++i) {
-                const Accum x = Accum(s.position[i]) - eye[i];
+                const Real x = Real(s.position[i]) - eye[i];
                 squared += x * x;
                 f += x * forward[i];
                 n += x * s.normal[i];
@@ -77,14 +78,14 @@ namespace bolt {
             }
             const Vec3 forward = normalize(camera.forward);
             std::vector<FitSample> fit(group.size());
-            Accum pilots = 0, dissent = 0;
+            CompensatedSum pilots, dissent;
             for (std::size_t i = 0; i < group.size(); ++i) {
                 const auto& s = *group[i];
                 if (!compatible(s.reflectance, group.front()->reflectance) || !nonnegative(s.field) ||
                     (hybrid && (!nonnegative(s.continuation) || !nonnegative(s.direct)))) {
                     return false;
                 }
-                const Accum m = area(s, camera.position, forward);
+                const Real m = area(s, camera.position, forward);
                 if (!(m > 0) || !std::isfinite(m)) {
                     return false;
                 }
@@ -96,7 +97,7 @@ namespace bolt {
                     dissent += m;
                 }
             }
-            const bool field = !hybrid || (pilots > 0 && 8 * dissent <= pilots);
+            const bool field = !hybrid || (pilots.value() > 0 && 8 * dissent.value() <= pilots.value());
             const Real h = field ? step : step * Real(3) / 5;
             for (std::size_t i = 0; i < group.size(); ++i) {
                 const auto& s = *group[i];
@@ -127,17 +128,39 @@ namespace bolt {
         }
     }  // namespace
 
+    void BroadNode::add(Real a, const Colour& continuation, const Colour& field) {
+        mass_ += a;
+        mass2_ += a * a;
+        for (int i = 0; i < 3; ++i) {
+            field_[i] += a * field[i];
+            const Real d = a * (continuation[i] - field[i]);
+            difference_[i] += d;
+            square_[i] += d * d;
+        }
+    }
+
+    Real BroadNode::response(int i) const {
+        // A single independent sample cannot estimate a shared bias. Use the residual second moment to shrink noisy
+        // observations to zero.
+        Real power = 0, noise = 0;
+        for (int c = 0; c < 3; ++c) {
+            const Real d = difference_[c].value();
+            power += d * d;
+            noise += square_[c].value();
+        }
+        const Real mass = mass_.value();
+        const Real trust = power > noise && mass * mass > mass2_.value() ? (power - noise) / power : 0;
+        const Real field = field_[i].value();
+        return field > 0 ? trust * difference_[i].value() / field : 0;
+    }
+
     // Estimate the low-frequency defect on connected receiver charts. For each
     // nodal test function, replace only the broad integral, distributing the
     // correction in proportion to the existing nonnegative angular response.
     void compose_broad(const Carrier& carrier, const CarryCamera& camera, std::span<SpatialSample> samples,
                        ReadStats& stats) {
         using Key = std::array<int, 5>;
-        struct Moment {
-            double field[3]{}, observed[3]{}, square[3]{};
-            double mass = 0, mass2 = 0;
-        };
-        std::map<Key, Moment> nodes;
+        std::map<Key, BroadNode> nodes;
         const auto front = normalize(camera.forward);
         std::vector<Real> pitch(carrier.count());
         for (int i = 0; i < carrier.count(); ++i)
@@ -145,16 +168,16 @@ namespace bolt {
         const auto visit = [&](const SpatialSample& s, auto f) {
             const Vec3 x = (Real(1) / pitch[s.cell]) * s.local;
             int j[3];
-            double fraction[3];
+            Real fraction[3];
             for (int d = 0; d < 3; ++d) {
                 if (!(std::abs(x[d]) < std::numeric_limits<int>::max() / 2))
                     return;
                 j[d] = int(std::floor(x[d]));
-                fraction[d] = double(x[d]) - j[d];
+                fraction[d] = x[d] - j[d];
             }
             for (int k = 0; k < 8; ++k) {
                 Key key{s.cell, s.chart, j[0], j[1], j[2]};
-                double w = 1;
+                Real w = 1;
                 for (int d = 0; d < 3; ++d) {
                     if (k & (1 << d)) {
                         ++key[2 + d];
@@ -169,49 +192,27 @@ namespace bolt {
         for (auto& s : samples) {
             if (s.cell < 0)
                 continue;
-            const double m = area(s, camera.position, front);
+            const Real m = area(s, camera.position, front);
             if (!(m > 0 && pitch[s.cell] > 0) || !nonnegative(s.continuation)) {
                 s.cell = -1;
                 continue;
             }
-            visit(s, [&](Moment& n, double w) {
-                const double a = m * w;
-                n.mass += a;
-                n.mass2 += a * a;
-                for (int i = 0; i < 3; ++i) {
-                    n.field[i] += a * s.field[i];
-                    n.observed[i] += a * s.continuation[i];
-                    const double d = a * (s.continuation[i] - s.field[i]);
-                    n.square[i] += d * d;
-                }
+            visit(s, [&](BroadNode& n, Real w) {
+                n.add(m * w, s.continuation, s.field);
                 ++stats.spatial_links;
                 stats.spatial_operations += 28;
             });
         }
         stats.spatial_nodes += nodes.size();
-        for (auto& [key, n] : nodes) {
-            // A single independent sample cannot estimate a shared bias. Use
-            // the residual second moment to shrink noisy observations to zero.
-            double power = 0, noise = 0;
-            for (int i = 0; i < 3; ++i) {
-                const double d = n.observed[i] - n.field[i];
-                power += d * d;
-                noise += n.square[i];
-            }
-            const double trust = power > noise && n.mass * n.mass > n.mass2 ? (power - noise) / power : 0;
-            for (int i = 0; i < 3; ++i)
-                n.observed[i] = n.field[i] > 0 ? trust * (n.observed[i] - n.field[i]) / n.field[i] : 0;
-        }
         for (auto& s : samples)
             if (s.cell >= 0) {
-                double correction[3]{};
-                visit(s, [&](const Moment& n, double w) {
+                Real correction[3]{};
+                visit(s, [&](const BroadNode& n, Real w) {
                     for (int i = 0; i < 3; ++i)
-                        correction[i] += w * n.observed[i];
+                        correction[i] += w * n.response(i);
                     stats.spatial_operations += 9;
                 });
-                const Colour delta{Real(correction[0] * s.field.x), Real(correction[1] * s.field.y),
-                                   Real(correction[2] * s.field.z)};
+                const Colour delta{correction[0] * s.field.x, correction[1] * s.field.y, correction[2] * s.field.z};
                 const Colour result = s.result + delta;
                 if (nonnegative(result))
                     s.result = result;
@@ -233,21 +234,24 @@ namespace bolt {
             const Real pitch = head.chart < 0 ? 0 : reader.surface_pitch(head.cell, head.chart);
             const Real h = (pitch > 0 ? pitch : spacing(carrier.cell(head.cell))) / std::sqrt(Real(3));
             std::vector<FitSample> fit;
-            Accum power = 0, discrepancy = 0;
+            CompensatedSum power, discrepancy;
             for (auto* s : g) {
                 const auto m = area(*s, camera.position, front);
                 if (!(m > 0 && h > 0) || !nonnegative(s->direct) || !nonnegative(s->field) ||
                     !nonnegative(s->continuation) || !compatible(head.reflectance, s->reflectance))
                     break;
                 for (int i = 0; i < 3; ++i) {
-                    const Accum d = s->direct[i], r = s->field[i] - d;
+                    const Real d = s->direct[i], r = s->field[i] - d;
                     power += m * d * d;
                     discrepancy += m * r * r;
                 }
                 fit.push_back({(1 / h) * s->local, m, broad(*s)});
             }
             // An unavailable chart cannot anchor a mix. Keep the pointwise direct term.
-            const Real alpha = pitch <= 0 ? 1 : power <= 0 ? 0 : discrepancy <= power ? 1 : Real(power / discrepancy);
+            const Real alpha = pitch <= 0                             ? 1
+                               : power.value() <= 0                   ? 0
+                               : discrepancy.value() <= power.value() ? 1
+                                                                      : power.value() / discrepancy.value();
             FitWork work;
             const bool ok = fit.size() == g.size() && (alpha == 0 || fit_spatial(fit, work));
             stats.spatial_nodes += work.nodes;

@@ -7,11 +7,9 @@
 
 namespace bolt {
 
-    using Accum = StoredWide;
-
     struct FitSample {
         Vec3 position;
-        Accum mass;
+        Real mass;
         Colour value;
     };
 

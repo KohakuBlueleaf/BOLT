@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bolt/backend/read/reader.hpp"
+#include "bolt/core/sum.hpp"
 #include <span>
 #include <tuple>
 
@@ -19,6 +20,19 @@ namespace bolt {
 
         auto key() const { return std::tuple{cell, surface, side}; }
         void decide(const SpatialSample& other);
+    };
+
+    // The sums of one node of the broad correction, each with its error. The difference V - F is formed for each sample
+    // before it is summed, never as the difference of two sums; one sample alone gives no correction.
+    class BroadNode {
+    public:
+        // A sample of weight a with the continuation V and the field F it was met with.
+        void add(Real a, const Colour& continuation, const Colour& field);
+        // The relative correction of channel i: the trusted share of the summed difference, over the summed field.
+        Real response(int i) const;
+
+    private:
+        CompensatedSum field_[3], difference_[3], square_[3], mass_, mass2_;
     };
 
     // Finish one repetition on the fine camera lattice. Mark rejected probes for a ray retry.

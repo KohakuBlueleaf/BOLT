@@ -37,7 +37,7 @@ namespace bolt {
         Real laid_sum = 0.0, laid_abs = 0.0;
         int accepted = 0;
         Real rejected_min = 0;
-        double omitted_abs[3]{}, first_signed[3]{}, first_abs[3]{};
+        CompensatedSum omitted_abs[3], first_signed[3], first_abs[3];
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
@@ -204,8 +204,8 @@ namespace bolt {
             if (rejected_min < 0) {
                 break;
             }
-            const auto rgb = [](const std::array<double, 3>& v) {
-                return Colour{static_cast<Real>(v[0]), static_cast<Real>(v[1]), static_cast<Real>(v[2])};
+            const auto rgb = [](const std::array<CompensatedSum, 3>& v) {
+                return Colour{v[0].value(), v[1].value(), v[2].value()};
             };
             candidate.ledger.vacuum_deposit = vacuum;
             candidate.ledger.sink_moment = rgb(boundary.sink);
@@ -221,18 +221,21 @@ namespace bolt {
         cost->when = When::AFTER_LOOP;
         cost->entries = scene.numbering.entry_count;
         cost->rounds = rounds;
-        cost->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        cost->seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         cost->stored = {{"correction sources (private unknowns and out-entries)", values}};
         char note[200];
         std::snprintf(note, sizeof note,
                       "%d/%d corrections accepted, %ld rounds including trials; rejected min %.5g; "
                       "omitted exit moments L1 RGB %.4g %.4g %.4g",
-                      accepted, order, static_cast<long>(rounds), static_cast<double>(rejected_min), omitted_abs[0],
-                      omitted_abs[1], omitted_abs[2]);
+                      accepted, order, static_cast<long>(rounds), static_cast<double>(rejected_min),
+                      static_cast<double>(omitted_abs[0].value()), static_cast<double>(omitted_abs[1].value()),
+                      static_cast<double>(omitted_abs[2].value()));
         cost->note = note;
         std::snprintf(note, sizeof note,
                       "; omitted first-ray moments (attempts) RGB %.5g %.5g %.5g, IN L1 %.5g %.5g %.5g",
-                      first_signed[0], first_signed[1], first_signed[2], first_abs[0], first_abs[1], first_abs[2]);
+                      static_cast<double>(first_signed[0].value()), static_cast<double>(first_signed[1].value()),
+                      static_cast<double>(first_signed[2].value()), static_cast<double>(first_abs[0].value()),
+                      static_cast<double>(first_abs[1].value()), static_cast<double>(first_abs[2].value()));
         cost->note += note;
         {
             char sums[320];

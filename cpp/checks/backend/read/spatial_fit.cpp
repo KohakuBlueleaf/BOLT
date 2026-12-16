@@ -16,16 +16,16 @@ namespace {
             std::printf("%s: projection failed\n", name);
             return false;
         }
-        Accum error = 0, scale = 0;
+        Real error = 0, scale = 0;
         for (std::size_t i = 0; i < samples.size(); ++i) {
             for (int j = 0; j < 3; ++j) {
-                const Accum result = samples[i].value[j];
+                const Real result = samples[i].value[j];
                 if (!std::isfinite(result) || result < 0) {
                     std::printf("%s: invalid prediction at %zu channel %d\n", name, i, j);
                     return false;
                 }
                 error = std::max(error, std::abs(result - exact[i][j]));
-                scale = std::max<Accum>(scale, exact[i][j]);
+                scale = std::max<Real>(scale, exact[i][j]);
             }
         }
         std::printf("%s: max error %.12g, scale %.12g; links %lld nodes %lld rotations %lld operations %lld\n", name,
@@ -45,7 +45,7 @@ int main() {
         for (int j = -2; j <= 2; ++j) {
             const Real x = Real(i) / 4, y = Real(j) / 4;
             affine[k] = {2 + x - y, 3 + 2 * y, 1 - x};
-            plane[k] = {{x, y, (x + y) / 2}, Accum(1 + (i + 2) * (j + 2)), affine[k]};
+            plane[k] = {{x, y, (x + y) / 2}, Real(1 + (i + 2) * (j + 2)), affine[k]};
             ++k;
         }
     }

@@ -21,15 +21,16 @@ namespace bolt {
         // The four blocks of the definition at a solution: the flux through each and its share of
         // the four's sum.
         std::string blocks_text(const char* title, const FieldSolution& s) {
-            const double v[4] = {static_cast<double>(s.block_ff), static_cast<double>(s.block_fr),
-                                 static_cast<double>(s.block_rf), static_cast<double>(s.block_rr)};
-            const double sum = v[0] + v[1] + v[2] + v[3];
-            const auto share = [&](double x) { return sum != 0.0 ? 100.0 * x / sum : 0.0; };
+            const Real v[4] = {s.block_ff, s.block_fr, s.block_rf, s.block_rr};
+            const Real sum = v[0] + v[1] + v[2] + v[3];
+            const auto share = [&](Real x) { return static_cast<double>(sum != 0 ? 100 * x / sum : Real(0)); };
             char text[420];
             std::snprintf(text, sizeof text,
                           "%s: field in -> field out %.5g (%.2f%%), field in -> rays out %.5g (%.2f%%), "
                           "rays in -> field %.5g (%.2f%%), rays in -> rays out %.5g (%.2f%%) of the four's sum %.5g",
-                          title, v[0], share(v[0]), v[1], share(v[1]), v[2], share(v[2]), v[3], share(v[3]), sum);
+                          title, static_cast<double>(v[0]), share(v[0]), static_cast<double>(v[1]), share(v[1]),
+                          static_cast<double>(v[2]), share(v[2]), static_cast<double>(v[3]), share(v[3]),
+                          static_cast<double>(sum));
             return text;
         }
 
@@ -38,7 +39,7 @@ namespace bolt {
         // out, so that the balance a reader sees closes: put in = correction + absorbed + cut + lost in
         // cells + unresolved + taken + sink + lost in transport + to lines + lost by lines + residual.
         std::string ledger_text(const FieldLedger& l) {
-            const auto mean = [](const Colour& c) { return static_cast<double>((c.x + c.y + c.z) / 3.0); };
+            const auto mean = [](const Colour& c) { return static_cast<double>((c.x + c.y + c.z) / 3); };
             char text[640];
             std::snprintf(text, sizeof text,
                           "ledger (channel mean): put in %.6g = correction %.4g + absorbed %.4g + cut %.4g + "
@@ -46,7 +47,7 @@ namespace bolt {
                           "lines %.4g + "
                           "lost by lines %.4g + residual %.3e; vacuum deposit %.8g sink moment %.8g lost moment %.8g "
                           "vacuum gap %.4g residual with boundary %.8g",
-                          mean(l.S) + mean(l.laid_in), mean(l.correction), mean(l.absorbed), mean(l.cut),
+                          mean(l.S + l.laid_in), mean(l.correction), mean(l.absorbed), mean(l.cut),
                           mean(l.lost_in_cell), mean(l.unresolved), mean(l.taken), mean(l.sink),
                           mean(l.lost_in_transport), mean(l.to_lines), mean(l.lost_by_lines), mean(l.residual),
                           mean(l.vacuum_deposit), mean(l.sink_moment), mean(l.lost_moment),

@@ -121,8 +121,8 @@ namespace bolt {
         void print_row(std::FILE* out, const StageCost& c, const char* when) {
             std::fprintf(out, COUNTS, c.name.c_str(), when, c.lines, c.segments, c.events, c.draws, c.geometric_total(),
                          c.multiply_adds, c.stored_values);
-            std::fprintf(out, " %10" PRId64 " %7" PRId64 " %8.2f  %s\n", c.entries, c.rounds, c.seconds,
-                         c.note.c_str());
+            std::fprintf(out, " %10" PRId64 " %7" PRId64 " %8.2f  %s\n", c.entries, c.rounds,
+                         static_cast<double>(c.seconds), c.note.c_str());
             if (!c.geometric.empty()) {
                 std::fprintf(out, SUB, "", "");
                 std::fprintf(out, "geometric:");
@@ -155,14 +155,15 @@ namespace bolt {
                 std::fprintf(out,
                              "faces tested a step %.3f over %ld steps (shared %ld, listed %ld, "
                              "sink %ld, no bundle %ld, fallbacks %ld)\n",
-                             n.faces_a_step(), n.steps, n.shared, n.listed, n.stored_sink, n.no_bundle, n.fallbacks);
+                             static_cast<double>(n.faces_a_step()), n.steps, n.shared, n.listed, n.stored_sink,
+                             n.no_bundle, n.fallbacks);
             }
         }
 
         void print_totals(std::FILE* out, const char* name, const Totals& t) {
             std::fprintf(out, COUNTS, name, "", t.lines, t.segments, t.events, t.draws, t.geometric, t.multiply_adds,
                          t.stored);
-            std::fprintf(out, " %10s %7s %8.2f\n", "", "", t.seconds);
+            std::fprintf(out, " %10s %7s %8.2f\n", "", "", static_cast<double>(t.seconds));
         }
 
     }  // namespace
@@ -193,7 +194,7 @@ namespace bolt {
             totals.add(r);
             print_totals(out, "with the read", totals);
         }
-        std::fprintf(out, "total of the frame %.2f s\n", frame.seconds);
+        std::fprintf(out, "total of the frame %.2f s\n", static_cast<double>(frame.seconds));
     }
 
     namespace {

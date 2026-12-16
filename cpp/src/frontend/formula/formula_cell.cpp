@@ -26,6 +26,7 @@
 #include "formula_geometry.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/core/sum.hpp"
 #include "bolt/material/medium.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/unified/locate.hpp"
@@ -83,10 +84,12 @@ namespace bolt {
                                  "(branches and narrow lattices) %.6e + wide rows on leaving states %.6e + "
                                  "wide rows dropped %.6e + absorbed/dropped draws %.6e; radiance events' wide rows "
                                  "with no patch on the far side, dropped %.6e\n",
-                                 name.c_str(), ev_total.load(), ev_lines.load(), ev_rows_states.load(),
-                                 ev_rows_dropped.load(),
-                                 ev_total.load() - ev_lines.load() - ev_rows_states.load() - ev_rows_dropped.load(),
-                                 ev_radiance_dropped.load());
+                                 name.c_str(), static_cast<double>(ev_total.value()),
+                                 static_cast<double>(ev_lines.value()), static_cast<double>(ev_rows_states.value()),
+                                 static_cast<double>(ev_rows_dropped.value()),
+                                 static_cast<double>(ev_total.value() - ev_lines.value() - ev_rows_states.value() -
+                                                     ev_rows_dropped.value()),
+                                 static_cast<double>(ev_radiance_dropped.value()));
                 }
             }
             // The account of the real events (breport): how many events, how many at a point no patch holds.
@@ -96,8 +99,7 @@ namespace bolt {
             // arriving weight an event): its whole (branches + budgets), its lines (the branches and the narrow lobes'
             // lattices), the wide density's rows on leaving states and dropped; and the radiance events' wide rows
             // dropped for the far side having no patch.
-            mutable std::atomic<double> ev_total{0.0}, ev_lines{0.0}, ev_rows_states{0.0}, ev_rows_dropped{0.0},
-                ev_radiance_dropped{0.0};
+            mutable LockedSum ev_total, ev_lines, ev_rows_states, ev_rows_dropped, ev_radiance_dropped;
             mutable std::mutex no_patch_lock;
             mutable std::string no_patch_text;
             mutable int no_patch_shown = 0;
@@ -446,15 +448,15 @@ namespace bolt {
                         double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                         tau.balance_components_raw, tau.balance_components_unequal,
                         tau.balance_note.empty() ? "" : ": ", tau.balance_note.c_str(),
-                        tau.quad_measure > 0.0 ? double(tau.quad_loss / tau.quad_measure) : 0.0,
+                        double(tau.quad_measure > 0 ? tau.quad_loss / tau.quad_measure : Real(0)),
                         double(tau.quad_loss_worst),
-                        tau.material_weight > 0.0 ? double(tau.material_excess / tau.material_weight) : 0.0,
-                        tau.material_weight > 0.0 ? double(tau.material_shortfall / tau.material_weight) : 0.0,
-                        tau.material_weight > 0.0 ? double(tau.material_loss / tau.material_weight) : 0.0,
+                        double(tau.material_weight > 0 ? tau.material_excess / tau.material_weight : Real(0)),
+                        double(tau.material_weight > 0 ? tau.material_shortfall / tau.material_weight : Real(0)),
+                        double(tau.material_weight > 0 ? tau.material_loss / tau.material_weight : Real(0)),
                         double(tau.material_weight), double(tau.b_x_worst), double(tau.b_z_worst),
                         double(tau.response_top),
-                        tau.in_mixed.empty() ? 0.0
-                                             : double(*std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
+                        double(tau.in_mixed.empty() ? Real(0)
+                                                    : *std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
                         double(tau.rays_mean), double(tau.rays_worst), double(tau.sent_worst),
                         double(tau.first_rays_no_patch), double(tau.first_rays_no_square), double(tau.z_to_states),
                         double(tau.z_lost), double(tau.x_to_states), double(tau.x_lost),
@@ -473,16 +475,16 @@ namespace bolt {
                                      double(acc.stored / acc.weight), double(acc.dropped / acc.weight),
                                      double(acc.loss / acc.weight));
                         if (acc.reference_weight > 0.0) {
-                            std::fprintf(stderr,
-                                         "    fine reference (a quadrature of %d points of the law's integral of this "
-                                         "lobe, on %s of the arrivals' weight): "
-                                         "budget %.5f, the law's integral %.5f, ratio %.5f\n",
-                                         counts.fine_reference,
-                                         std::to_string(double(acc.reference_weight / acc.weight)).substr(0, 6).c_str(),
-                                         double(acc.reference_budget / acc.reference_weight),
-                                         double(acc.reference_value / acc.reference_weight),
-                                         acc.reference_value > 0.0 ? double(acc.reference_budget / acc.reference_value)
-                                                                   : 0.0);
+                            std::fprintf(
+                                stderr,
+                                "    fine reference (a quadrature of %d points of the law's integral of this "
+                                "lobe, on %s of the arrivals' weight): "
+                                "budget %.5f, the law's integral %.5f, ratio %.5f\n",
+                                counts.fine_reference,
+                                std::to_string(double(acc.reference_weight / acc.weight)).substr(0, 6).c_str(),
+                                double(acc.reference_budget / acc.reference_weight),
+                                double(acc.reference_value / acc.reference_weight),
+                                double(acc.reference_value > 0 ? acc.reference_budget / acc.reference_value : Real(0)));
                         }
                     }
                 }
@@ -510,8 +512,7 @@ namespace bolt {
                 set->neighbour_table(&neighbours);
                 fixable = set;
                 locator = std::make_shared<const EntryLocator>(lines.geometry, *entries);
-                // (the clock's own unit: a time is in seconds of double)
-                const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                const Real seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
                 std::lock_guard<std::mutex> lock(ledger_mutex);
                 FormulaLedger& l = the_ledger;
                 l.cells += 1;
@@ -997,8 +998,8 @@ namespace bolt {
             (*v.products)["scattered_arrival"] = std::move(indirect);
             (*v.products)["scattered_slopes"] = std::move(grad);
             (*v.products)["arrival_field"] = std::move(field);
-            const double arrival_seconds =
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - arrival_start).count();
+            const Real arrival_seconds =
+                std::chrono::duration<Real>(std::chrono::steady_clock::now() - arrival_start).count();
             std::lock_guard<std::mutex> lock(ledger_mutex);
             the_ledger.arrival_seconds += arrival_seconds;
             the_ledger.arrival_worst_seconds = std::max(the_ledger.arrival_worst_seconds, arrival_seconds);

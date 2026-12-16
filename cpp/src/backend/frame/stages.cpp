@@ -192,7 +192,9 @@ namespace bolt {
                 laid = laid + m * ledger.laid_in[e];
             }
             const Real total = emitted.x + emitted.y + emitted.z;
-            const auto share = [total](Colour c) { return total > 0.0 ? 100.0 * (c.x + c.y + c.z) / total : Real(0); };
+            const auto share = [total](Colour c) {
+                return static_cast<double>(total > 0 ? 100 * (c.x + c.y + c.z) / total : Real(0));
+            };
             char buffer[480];
             std::snprintf(buffer, sizeof buffer,
                           "of the segments passes %ld; of a uniform field's flux: retained by home operator "

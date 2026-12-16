@@ -8,12 +8,20 @@ namespace bolt {
             Grid grid;
             Real pitch;
             SurfaceMetric metric;
-            Triple physical(Vec3 p) const { return {Accum(p.x) / pitch, Accum(p.y) / pitch, Accum(p.z) / pitch}; }
+            // The chart's low end: the polynomial of a node is in the offset from it, in units of the pitch.
+            Vec3 origin{};
+            Triple physical(Vec3 p) const {
+                return {(p.x - origin.x) / pitch, (p.y - origin.y) / pitch, (p.z - origin.z) / pitch};
+            }
             bool build(const SurfaceChart& chart, FitWork& work) {
                 pitch = chart.pitch;
                 metric = chart.metric;
                 if (!(pitch > 0) || chart.points.empty())
                     return false;
+                origin = chart.points.front().position;
+                for (const auto& p : chart.points)
+                    origin = {std::min(origin.x, p.position.x), std::min(origin.y, p.position.y),
+                              std::min(origin.z, p.position.z)};
                 std::vector<FitSample> source;
                 for (const auto& p : chart.points)
                     source.push_back({chart.map(p.position), p.area, p.irradiance});
@@ -24,19 +32,19 @@ namespace bolt {
             }
             bool value(Vec3 q, Colour& E, FitWork& work) const {
                 Triple sum{};
-                Accum mass = 0;
+                Real mass = 0;
                 const auto u = metric.lattice(q, pitch);
                 const auto x = physical(q);
                 for (int j = 0; j < 3; j++)
                     if (!(std::abs(u[j]) <= INDEX_LIMIT))
                         return false;
-                grid.visit(u, work, [&](const Node& n, const Triple&, Accum w) {
+                grid.visit(u, work, [&](const Node& n, const Triple&, Real w) {
                     if (!(n.mass > 0))
                         return;
                     mass += w;
                     work.operations += 43;
                     for (int c = 0; c < 3; c++)
-                        sum[c] += w * std::max(Accum(0), n.mean[c] + n.limit[c] * n.delta(x, c));
+                        sum[c] += w * std::max(Real(0), n.mean[c] + n.limit[c] * n.delta(x, c));
                 });
                 if (!(mass > 0))
                     return false;

@@ -81,7 +81,8 @@ Each of these is a refusal the code makes where it is met.
   25 GB limit (from a record).
 - **Single precision.** Single precision is the type of use: a program runs in it with no option and no numerics file, and the
   thresholds that guard rounding are formulas of the type's epsilon (`cpp/src/core/numerics.cpp`; `cpp/configs/numerics_fp32.txt`
-  is them as a file). They are not tuned for a scene: a scene whose cutting or ownership check is refused at single precision
+  is them as a file). Every sum of the algorithm is single too; a long one, or one whose terms differ widely in size, keeps its
+  rounding error beside it (`cpp/include/bolt/core/sum.hpp`), and a difference is taken term by term before it is summed. The thresholds are not tuned for a scene: a scene whose cutting or ownership check is refused at single precision
   is reported as refused, and nothing moves to double precision by itself (double precision is the research type, built only
   with `-DBOLT_RESEARCH_FP64=ON` and run with `--dtype=fp64`). The plane-grouping tolerances (two surfaces in one plane), the tolerance of a surface lying in a region's face and the tolerances of a polygon's vertices (merged, on a line) are the rounding bounds of the quantities they test;
   the other thresholds that guard rounding are a stated convention (the square root of epsilon for the tolerances of

@@ -77,7 +77,7 @@ namespace bolt {
 
     int declared_lines_a_entry(const Carrier& carrier, const AssembledScene& scene,
                                const std::vector<std::shared_ptr<const BuiltFieldPart>>& built) {
-        double lines = 0.0, columns = 0.0;
+        OpCount lines = 0, columns = 0;
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             if (!cell.geometry.has_region()) {
@@ -85,15 +85,17 @@ namespace bolt {
             }
             const std::size_t k = static_cast<std::size_t>(c);
             if (k < built.size() && built[k]) {
-                lines += static_cast<double>(built[k]->total_rays);
-                columns += static_cast<double>(built[k]->rays.size());
+                lines += static_cast<OpCount>(built[k]->total_rays);
+                columns += static_cast<OpCount>(built[k]->rays.size());
             } else if (cell.declaration.costs.lines_a_entry > 0 && k < scene.cell_entries.size()) {
-                const double in = static_cast<double>(scene.cell_entries[k].in_count());
-                lines += static_cast<double>(cell.declaration.costs.lines_a_entry) * in;
+                const OpCount in = static_cast<OpCount>(scene.cell_entries[k].in_count());
+                lines += static_cast<OpCount>(cell.declaration.costs.lines_a_entry) * in;
                 columns += in;
             }
         }
-        return columns > 0.0 ? std::max(1, static_cast<int>(std::lround(lines / columns))) : 1;
+        return columns > 0
+                   ? std::max(1, static_cast<int>(std::lround(static_cast<Real>(lines) / static_cast<Real>(columns))))
+                   : 1;
     }
 
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode) {
@@ -542,15 +544,15 @@ namespace bolt {
         // old and the new map of the largest pencil held together. Nothing is lowered.
         void announce_maps(const char* what, const std::vector<PencilDescription>& descriptions, bool doubling, int cap,
                            int carrier_cells) {
-            const double per_point = static_cast<double>(sizeof(PencilHit) + sizeof(PencilCell));
+            const Real per_point = static_cast<Real>(sizeof(PencilHit) + sizeof(PencilCell));
             const auto points_of = [](PencilDescription d) {
                 d.border = true;
-                return static_cast<double>(make_pencil(d).lattice_points());
+                return static_cast<OpCount>(make_pencil(d).lattice_points());
             };
-            double total = 0.0, largest = 0.0, doubled = 0.0;
+            OpCount total = 0, largest = 0, doubled = 0;
             int side_min = 0, side_max = 0;
             for (const PencilDescription& d : descriptions) {
-                const double points = points_of(d);
+                const OpCount points = points_of(d);
                 total += points;
                 if (points >= largest) {
                     largest = points;
@@ -563,11 +565,13 @@ namespace bolt {
             }
             std::printf("lamp end: %s: %zu maps by raster over %d cells, sides %d to %d, %.1f M lattice points, "
                         "%.2f GB held (%.0f bytes a point), the largest %.2f GB",
-                        what, descriptions.size(), carrier_cells, side_min, side_max, total / 1e6,
-                        total * per_point / 1e9, static_cast<double>(per_point), largest * per_point / 1e9);
+                        what, descriptions.size(), carrier_cells, side_min, side_max,
+                        static_cast<double>(static_cast<Real>(total) / 1e6),
+                        static_cast<double>(static_cast<Real>(total) * per_point / 1e9), static_cast<double>(per_point),
+                        static_cast<double>(static_cast<Real>(largest) * per_point / 1e9));
             if (doubling) {
                 std::printf("; at a doubling the old and the new map of the largest pencil together %.2f GB",
-                            (largest + doubled) * per_point / 1e9);
+                            static_cast<double>(static_cast<Real>(largest + doubled) * per_point / 1e9));
             }
             std::printf("\n");
             std::fflush(stdout);

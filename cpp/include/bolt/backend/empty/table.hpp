@@ -9,6 +9,7 @@
 
 #include "bolt/backend/empty/reach.hpp"
 #include "bolt/backend/interface/interface.hpp"
+#include "bolt/core/sum.hpp"
 
 namespace bolt {
 
@@ -196,7 +197,7 @@ namespace bolt {
     // Signed fluxes from the same frozen slopes as the deposited correction.
     // Keep these distinct from zeroth-order probabilities and from new sources.
     struct BoundaryCorrection {
-        std::array<double, 3> sink{}, lost{};
+        std::array<CompensatedSum, 3> sink{}, lost{};
     };
 
     // Radiance derivatives by OUT entry, then channel, then position and direction.

@@ -2480,13 +2480,13 @@ namespace bolt {
                     if (resolved) {
                         const auto twice = [](Vec3 p, Vec3 q, Vec3 r) {
                             const auto n = cross(q - p, r - p);
-                            return std::hypot(double(n.x), double(n.y), double(n.z));
+                            return std::hypot(n.x, n.y, n.z);
                         };
-                        double area = 0;
+                        Real area = 0;
                         std::uint64_t index = 0;
                         for (const auto& poly : pieces) {
                             for (std::size_t j = 2; j < poly.size(); ++j) {
-                                const double part = twice(poly[0], poly[j - 1], poly[j]);
+                                const Real part = twice(poly[0], poly[j - 1], poly[j]);
                                 if (!(part > 0)) {
                                     continue;
                                 }
@@ -2500,7 +2500,7 @@ namespace bolt {
                             return {};
                         }
                         const auto& v = bin.vertex;
-                        share = static_cast<Real>(area / twice(v[0], v[1], v[2]));
+                        share = area / twice(v[0], v[1], v[2]);
                         domain = &selected;
                     }
                     if (stats) {

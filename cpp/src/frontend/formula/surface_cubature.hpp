@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <map>
 #include "formula_patches.hpp"
+#include "bolt/core/sum.hpp"
 namespace bolt {
     void detail::PatchSet::form_charts() {
         for (auto& p : patches_)
@@ -101,20 +102,24 @@ namespace bolt {
             gaps.erase(std::unique(gaps.begin(), gaps.end()), gaps.end());
             // Pointwise maximum: repeated or overlapping projections of the
             // same wall must not multiply the amount of refinement.
-            std::map<Real, std::vector<std::pair<double, int>>> events;
+            std::map<Real, std::vector<std::pair<Real, int>>> events;
             for (auto [a, b] : gaps) {
-                const double rate = 3.0 / (double(b) - a);
+                const Real rate = 3 / (b - a);
                 events[a].emplace_back(rate, 1);
                 events[b].emplace_back(rate, -1);
             }
             auto& knots = chart.metric.coordinates[axis];
             events.try_emplace(low);
             events.try_emplace(high);
-            std::map<double, int> active{{1. / pitch, 1}};
-            double last = low, y = double(low) / pitch;
+            std::map<Real, int> active{{1 / pitch, 1}};
+            // The coordinate of a knot is its start low / pitch plus the lengths of the stretches below it at their
+            // rates.
+            const Real start = low / pitch;
+            Real last = low;
+            Real run = 0;
             for (const auto& [x, changes] : events) {
-                y += (double(x) - last) * active.rbegin()->first;
-                knots.emplace_back(x, Real(y));
+                run += (x - last) * active.rbegin()->first;
+                knots.emplace_back(x, start + run);
                 last = x;
                 for (auto [rate, change] : changes)
                     if ((active[rate] += change) == 0)
@@ -135,15 +140,16 @@ namespace bolt {
                 groups[p.chart].push_back(i);
         }
         for (auto& [id, ids] : groups) {
-            double a = 0, a2 = 0;
+            CompensatedSum area_sum, area_square;
             for (int i : ids) {
-                double m = set.patch(i).area;
-                a += m;
-                a2 += m * m;
+                const Real m = set.patch(i).area;
+                area_sum += m;
+                area_square += m * m;
             }
+            const Real a = area_sum.value();
             if (!(a > 0))
                 continue;
-            SurfaceChart chart{id, Real(std::sqrt(a2 / a)), {}, {}};
+            SurfaceChart chart{id, std::sqrt(area_square.value() / a), {}, {}};
             const auto& first = set.patch(ids.front());
             const bool planar =
                 first.face >= 0 && !set.dark_patches().empty() && !set.dark_patches()[ids.front()] && ids.size() > 1;
@@ -153,17 +159,18 @@ namespace bolt {
                 // Preserve the original number of basis functions over the effective
                 // area of the squared signal. For uniform light this gives the
                 // original spacing. Cap refinement at the matched box variance.
-                double power = 0, square = 0;
+                CompensatedSum power_sum, square_sum;
                 for (int i : ids) {
                     const auto& p = set.patch(i);
                     const auto E = p.uniform ? field.at(set.arriving_first(i)) : mean.at(i);
-                    const double w = double(E.x) * E.x + double(E.y) * E.y + double(E.z) * E.z;
-                    power += p.area * w;
-                    square += p.area * w * w;
+                    const Real w = E.x * E.x + E.y * E.y + E.z * E.z;
+                    power_sum += p.area * w;
+                    square_sum += p.area * w * w;
                 }
-                const double fraction = square > 0 ? std::min(1., power / std::sqrt(a * square)) : 1.;
-                const Real matched = Real(std::sqrt(a / (6 * ids.size())));
-                const Real pitch = std::max(matched, Real(chart.pitch * fraction));
+                const Real power = power_sum.value(), square = square_sum.value();
+                const Real fraction = square > 0 ? std::min(Real(1), power / std::sqrt(a * square)) : 1;
+                const Real matched = std::sqrt(a / (6 * ids.size()));
+                const Real pitch = std::max(matched, chart.pitch * fraction);
                 receiver_metric(set, ids, chart, pitch, true);
             }
             for (int i : ids) {

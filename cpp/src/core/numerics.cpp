@@ -57,9 +57,9 @@ namespace bolt {
         // gamma_m = m u / (1 - m u), u = eps / 2 the unit roundoff of the type: a quantity made of m
         // operations, each rounded to nearest, has a relative error of at most gamma_m (Higham,
         // Accuracy and Stability of Numerical Algorithms, 2nd ed., 3.1).
-        double gamma(double m, double eps) {
-            const double mu = m * eps / 2.0;
-            return mu / (1.0 - mu);
+        Real gamma(Real m, Real eps) {
+            const Real mu = m * eps / 2;
+            return mu / (1 - mu);
         }
 
         // The conditioning allowed to a triangle's normal: the normal is c / |c|, c = e1 x e2 of two
@@ -67,13 +67,13 @@ namespace bolt {
         // it is amplified by 1 / sin(t), t the angle between the edges. 8 is 1 / sin(7.2 degrees): a
         // triangle whose smallest angle is above 7.2 degrees has its plane to within the bound; a
         // thinner one may have a distance above it and then is a plane of its own (never merged).
-        constexpr double NORMAL_CONDITIONING = 8.0;
+        constexpr Real NORMAL_CONDITIONING = 8;
 
         // The error of a triangle's unit normal, in norm, for conditioning k: the cross product (each
         // component two products and one subtraction, gamma_3, three components: sqrt(3) gamma_3), the
         // squared length (three products, two sums), its root and the division (gamma_7 in all):
         // k (sqrt(3) gamma_3 + gamma_7) <= k gamma_13.
-        double normal_error(double eps) {
+        Real normal_error(Real eps) {
             return NORMAL_CONDITIONING * gamma(13, eps);
         }
 
@@ -83,8 +83,8 @@ namespace bolt {
         // product + gamma_1 for p - o) <= |p - o| NORMAL_CONDITIONING gamma_17, and |p - o| is at most
         // the diagonal of the cube of side 2 size, 2 sqrt(3) size. (The vertices are also rounded to
         // the type when they were given: sqrt(3) u size each, 1 % of this bound.)
-        double plane_distance_bound(double eps) {
-            return NORMAL_CONDITIONING * gamma(17, eps) * 2.0 * std::sqrt(3.0);
+        Real plane_distance_bound(Real eps) {
+            return NORMAL_CONDITIONING * gamma(17, eps) * 2 * std::sqrt(Real(3));
         }
 
         // owner_face_plane: a vertex p against the plane of face f of a region, the signed distance
@@ -103,9 +103,9 @@ namespace bolt {
         //   face and the face as the file gives it.
         //   The bound is the sum of these worst cases, with no safety factor: each is a bound and they
         //   are added, not combined in quadrature, and the test is made against each vertex alone.
-        double face_distance_bound(double eps) {
-            const double u = eps / 2.0, root3 = std::sqrt(3.0);
-            return gamma(11, eps) * 2.0 * root3 + (2.0 * root3 + 1.0) * u;
+        Real face_distance_bound(Real eps) {
+            const Real u = eps / 2, root3 = std::sqrt(Real(3));
+            return gamma(11, eps) * 2 * root3 + (2 * root3 + 1) * u;
         }
 
         // The polygons of the cut (geometry/polygon.cpp: tidy, canonical) lie in a face's (s, t) coordinates,
@@ -123,74 +123,75 @@ namespace bolt {
         // below its vertices' rounding, which leaves a vertex that rounding made unequal where it is
         // (an extra, harmless vertex), never removes one that is real: the failure of a tolerance too large is
         // the loss of a part (a sliver of 3.4e-4 of its own length was dropped at sqrt(eps)).
-        constexpr double CLIPS_PER_POLYGON = 16.0;
-        constexpr double REFERENCE_EXTENT = 1.0;
-        double vertex_position_bound(double eps) {
+        constexpr Real CLIPS_PER_POLYGON = 16;
+        constexpr Real REFERENCE_EXTENT = 1;
+        Real vertex_position_bound(Real eps) {
             return CLIPS_PER_POLYGON * gamma(5, eps);
         }
         // polygon_vertex_merge and canonical_vertex_merge: two vertices that are one point differ by at most
         // 2 V in each coordinate.
-        double polygon_merge_bound(double eps) {
-            return 2.0 * vertex_position_bound(eps) / REFERENCE_EXTENT;
+        Real polygon_merge_bound(Real eps) {
+            return 2 * vertex_position_bound(eps) / REFERENCE_EXTENT;
         }
         // canonical_collinear: the distance of a vertex v from the line through its neighbours a and b, of
         // three vertices that are collinear: v is off by V, the line at v by at most 2 V (the neighbours are
         // not nearer to each other than to v: the line's displacement at v is at most the sum of the
         // endpoints' errors times (1 + 2 |va| / |ab|) <= V + 2 V), and the computation of the distance
         // (a difference, two products, a sum, the division by |ab|: gamma_5 of |v - a| <= E).
-        double polygon_collinear_bound(double eps) {
-            return (3.0 * vertex_position_bound(eps) + gamma(5, eps)) / REFERENCE_EXTENT;
+        Real polygon_collinear_bound(Real eps) {
+            return (3 * vertex_position_bound(eps) + gamma(5, eps)) / REFERENCE_EXTENT;
         }
 
         // plane_group_normal: 1 - |m . m'| for the unit normals of two triangles of one plane. The dot
         // product of two unit vectors has an error of at most gamma_3; each normal is off its exact
         // direction by an angle of at most a = normal_error, so the angle between the two is at most 2 a
         // and 1 - cos is at most (2 a)^2 / 2 = 2 a^2: 3 u at the leading term, 4e-4 of it more.
-        double parallel_normals_bound(double eps) {
-            const double a = normal_error(eps);
-            return gamma(3, eps) + 2.0 * a * a;
+        Real parallel_normals_bound(Real eps) {
+            const Real a = normal_error(eps);
+            return gamma(3, eps) + 2 * a * a;
         }
 
         struct Entry {
             const char* name;
             Real Numerics::* member;
             // The written default under double precision.
-            double value;
+            Real value;
             // How the default under single precision is made from it.
             Single single;
         };
 
         Real default_value(const Entry& e) {
-            if (sizeof(Real) == sizeof(double)) {
-                return static_cast<Real>(e.value);
+            if (sizeof(Real) > sizeof(float)) {
+                return e.value;
             }
-            const double eps = std::numeric_limits<float>::epsilon();
-            const double eps64 = std::numeric_limits<double>::epsilon();
+            // The two epsilons are powers of two: their ratio is exact in single precision.
+            const Real eps = std::numeric_limits<float>::epsilon();
+            const Real eps64 = Real(1) / Real(1ULL << 52);
             switch (e.single) {
                 case Single::root:
-                    return static_cast<Real>(std::sqrt(eps));
+                    return std::sqrt(eps);
                 case Single::multiple:
-                    return static_cast<Real>(e.value * (eps / eps64));
+                    return e.value * (eps / eps64);
                 case Single::cube_root:
-                    return static_cast<Real>(e.value * std::cbrt(eps / eps64));
+                    return e.value * std::cbrt(eps / eps64);
                 case Single::smallest_normal:
-                    return static_cast<Real>(std::numeric_limits<float>::min());
+                    return std::numeric_limits<float>::min();
                 case Single::plane_distance:
-                    return static_cast<Real>(plane_distance_bound(eps));
+                    return plane_distance_bound(eps);
                 case Single::face_distance:
-                    return static_cast<Real>(face_distance_bound(eps));
+                    return face_distance_bound(eps);
                 case Single::parallel_normals:
-                    return static_cast<Real>(parallel_normals_bound(eps));
+                    return parallel_normals_bound(eps);
                 case Single::polygon_merge:
-                    return static_cast<Real>(polygon_merge_bound(eps));
+                    return polygon_merge_bound(eps);
                 case Single::polygon_collinear:
-                    return static_cast<Real>(polygon_collinear_bound(eps));
+                    return polygon_collinear_bound(eps);
                 case Single::grid:
-                    return static_cast<Real>(2.0 * std::sqrt(2.0 * parallel_normals_bound(eps)));
+                    return 2 * std::sqrt(2 * parallel_normals_bound(eps));
                 case Single::same:
                     break;
             }
-            return static_cast<Real>(e.value);
+            return e.value;
         }
 
         // Every member, its written default under double precision and how the default under
@@ -209,7 +210,9 @@ namespace bolt {
             {"region_axes_orthogonal", &Numerics::region_axes_orthogonal, 1e-12, Single::root},
             {"region_corner_determinant", &Numerics::region_corner_determinant, 1e-12, Single::root},
             {"region_corner_distance", &Numerics::region_corner_distance, 1e-12, Single::root},
-            {"region_scale_floor", &Numerics::region_scale_floor, 1e-300, Single::smallest_normal},
+            // 1e-300 under double precision (out of range under single, where the smallest normal number stands).
+            {"region_scale_floor", &Numerics::region_scale_floor, std::pow(Real(10), Real(-300)),
+             Single::smallest_normal},
             {"region_face_area", &Numerics::region_face_area, 1e-12, Single::root},
             {"region_closure", &Numerics::region_closure, 1e-9, Single::root},
             {"face_across_distance", &Numerics::face_across_distance, 1e-12, Single::root},
@@ -313,11 +316,11 @@ namespace bolt {
             {"check_lamp_ledger", &Numerics::check_lamp_ledger, 1e-9, Single::root},
             {"check_read_exact", &Numerics::check_read_exact, 1e-9, Single::root},
             {"spatial_min_cosine", &Numerics::spatial_min_cosine, 1e-7, Single::same},
-            // The moment solve and the slope limiter use wide accumulators in both builds.
-            {"spatial_jacobi_round", &Numerics::spatial_jacobi_round, 1e-15, Single::same},
-            {"spatial_variance_floor", &Numerics::spatial_variance_floor, 1e-13, Single::same},
-            {"spatial_relative_floor", &Numerics::spatial_relative_floor, 1e-10, Single::same},
-            {"spatial_slope_round", &Numerics::spatial_slope_round, 1e-12, Single::same},
+            // The moment solve and the slope limiter run in the type of the build.
+            {"spatial_jacobi_round", &Numerics::spatial_jacobi_round, 1e-15, Single::multiple},
+            {"spatial_variance_floor", &Numerics::spatial_variance_floor, 1e-13, Single::multiple},
+            {"spatial_relative_floor", &Numerics::spatial_relative_floor, 1e-10, Single::root},
+            {"spatial_slope_round", &Numerics::spatial_slope_round, 1e-12, Single::multiple},
             {"pencil_distance_round", &Numerics::pencil_distance_round, 1e-9, Single::root},
             {"kept_witness_expected", &Numerics::kept_witness_expected, 20.0, Single::same},
             {"pencil_lattice_side_min", &Numerics::pencil_lattice_side_min, 8.0, Single::same},
@@ -411,7 +414,11 @@ namespace bolt {
             std::size_t used = 0;
             Real value = 0;
             try {
-                value = static_cast<Real>(std::stold(text, &used));
+                if constexpr (sizeof(Real) > sizeof(float)) {
+                    value = std::stod(text, &used);
+                } else {
+                    value = std::stof(text, &used);
+                }
             } catch (const std::exception&) {
                 used = 0;
             }

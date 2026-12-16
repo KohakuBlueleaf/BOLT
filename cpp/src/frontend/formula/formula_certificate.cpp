@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <set>
 #include <utility>
 
@@ -163,7 +164,7 @@ namespace bolt {
             // channels the expectation is above 0 in, "0 = 0" where both are 0, else the two numbers.
             std::string compare(Colour value, Colour expected) {
                 char buf[160];
-                Real lo = 1e300, hi = -1e300;
+                Real lo = std::numeric_limits<Real>::max(), hi = std::numeric_limits<Real>::lowest();
                 bool any = false, mismatch = false;
                 const Real v[3] = {value.x, value.y, value.z}, e[3] = {expected.x, expected.y, expected.z};
                 for (int k = 0; k < 3; ++k) {

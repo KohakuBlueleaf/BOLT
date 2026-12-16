@@ -6,6 +6,7 @@
 #include <memory>
 #include "surface_cubature.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/core/sum.hpp"
 
 namespace bolt::detail {
     namespace observation {
@@ -42,7 +43,7 @@ namespace bolt::detail {
             std::vector<int> index;
             int key(int i, int j, int z) const { return ((i + n) * (2 * n + 1) + j + n) * 2 + int(z < 0); }
             void prepare(const PatchSet& set, const SurfaceChart& chart) {
-                k = int(std::sqrt(set.square_count()));
+                k = int(std::sqrt(static_cast<Real>(set.square_count())));
                 frame = set.patch(chart.id).frame;
                 const bool flat = std::all_of(chart.points.begin(), chart.points.end(), [&](const auto& a) {
                     return dot(frame.m, set.patch(a.support_key).frame.m) >=
@@ -54,7 +55,7 @@ namespace bolt::detail {
                             axes.push_back(square_direction(frame, {(i + Real(.5)) / k, (j + Real(.5)) / k}));
                     return;
                 }
-                n = std::max(1, int(std::ceil(std::sqrt((set.square_count() - 1) * .5))));
+                n = std::max(1, int(std::ceil(std::sqrt(static_cast<Real>(set.square_count() - 1) * Real(.5)))));
                 index.assign(2 * (2 * n + 1) * (2 * n + 1), -1);
                 for (int i = -n; i <= n; ++i)
                     for (int j = std::abs(i) - n; j <= n - std::abs(i); ++j) {
@@ -149,14 +150,14 @@ namespace bolt::detail {
                 }
                 const auto count = directions.axes.size();
                 // Integrate each patch's basis once, independent of K and the camera.
-                std::map<std::pair<int, Index>, double> areas;
+                std::map<std::pair<int, Index>, CompensatedSum> areas;
                 for (const auto& pt : chart.points)
                     simplex(coordinates(pt.position),
-                            [&](Index q, Real w) { areas[{pt.support_key, q}] += double(pt.area) * w; });
+                            [&](Index q, Real w) { areas[{pt.support_key, q}] += pt.area * w; });
                 std::vector<std::pair<int, Real>> tent;
                 std::vector<Bin> bins(count);
                 int previous = -1;
-                for (const auto& [source, area] : areas) {
+                for (const auto& [source, area_sum] : areas) {
                     const auto& [p, q] = source;
                     if (p != previous) {
                         previous = p;
@@ -186,7 +187,7 @@ namespace bolt::detail {
                     }
                     auto& node = nodes.try_emplace(q, count).first->second;
                     for (size_t i = 0; i < count; ++i) {
-                        const Real w = Real(area * bins[i].mass);
+                        const Real w = area_sum.value() * bins[i].mass;
                         if (!(w > 0))
                             continue;
                         node[i].mass += w;
