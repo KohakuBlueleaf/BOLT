@@ -199,8 +199,8 @@ namespace bolt::setup {
              "split | rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: "
              "the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined "
              "by their pilot)"},
-            {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
-            {"K", 'i', "4", "the bins a face side (as render_scene)"},
+            {"n", 'i', "8", "position bins: the cut's lattice of the regions' faces, n along the longest side"},
+            {"K", 'i', "4", "direction bins: K x K directions at every position bin"},
             {"hm", 'i', text_of(8), "the hand-over's lattice m"},
             {"lamp", 'i', "0", "lines of the lamp end (0: its own rule)"},
             {"lampd", 'i', "16", "the lamp end's direction side"},
