@@ -63,7 +63,7 @@ namespace bolt {
     struct SiteBatch;
     struct SpatialSample;
     // How a solved field is observed, independent of the direction quadrature.
-    enum class ReadStrategy { RAY, FIELD, HYBRID };
+    enum class ReadStrategy { RAY, FIELD, FLIGHT, HYBRID };
 
     // The form of the gather's sum over the direction nodes (implementation 7.1.1), each a value of the key
     // `gform`, tested separately: POINT a node stands for the value along its centre (the form of the first
@@ -94,6 +94,8 @@ namespace bolt {
     std::shared_ptr<const DirectObservation> make_observation(const FrameResult& frame);
     struct ReadOptions {
         ReadStrategy strategy = ReadStrategy::RAY;
+        bool chart_read = true;
+        bool flight_lines = true;
         bool spatial = true;  // additional field reconstruction, not the row's own reconstruction
         // The boundary between field and rays (section 7): 0 never reads (path tracing
         // through the cells), infinity reads at the first face (the bare field). The
@@ -207,6 +209,19 @@ namespace bolt {
             return options_.strategy == ReadStrategy::HYBRID ||
                    (options_.strategy == ReadStrategy::FIELD && options_.spatial);
         }
+        bool chart_read() const { return options_.chart_read && (flight() || spatial()); }
+        void prepare_surface();
+        bool surface_value(int cell, int arrival, Vec3 point, Colour& value, ReadStats& stats) const;
+        Real surface_pitch(int cell, int chart) const;
+        struct SurfaceTable;
+        std::shared_ptr<const SurfaceTable> surfaces_;
+        struct DirectionalRow {
+            std::vector<Colour> arriving, leaving;
+            DirectionalProjection projection;
+        };
+        std::vector<DirectionalRow> directional_;
+        bool split_flight() const { return flight() && chart_read() && options_.flight_lines; }
+        bool flight() const { return options_.strategy == ReadStrategy::FLIGHT; }
         bool hybrid() const { return options_.strategy == ReadStrategy::HYBRID; }
         bool shared() const { return options_.gather == GatherMode::SHARED && options_.push == 1; }
         int spacing() const { return options_.spacing; }
@@ -248,6 +263,8 @@ namespace bolt {
             // The weight of the row on `arrival_field` entries.
             Colour arrival_weight{};
         };
+        // Resolve one matching surface row in the selected table, applying its response once.
+        bool surface_row(const LookupRow&, int, const Answer&, RowRead&, ReadStats&) const;
         // `stats` takes the counts of what the row could not read (an item whose product the solution
         // does not hold).
         // `along`: the world direction of the line the row is read for (the phase function of a box of squares is
@@ -402,6 +419,8 @@ namespace bolt {
         // The gather's lattice of directions and rasters (built by build_gather), and what building
         // them counted.
         std::unique_ptr<GatherField> field_;
+        // Exact zero-tail optimization only. Zero sampled flux is NOT a certificate.
+        bool flight_no_turns_ = false;
         ReadStats build_stats_;
         // The patches of the gather at nodes, by (cell, triangle key), and their tables of nodes.
         std::vector<Patch> patches_;

@@ -60,13 +60,13 @@ namespace bolt::setup {
         const bool lookup = !given.contains("read") || given.at("read") == "lookup";
         const bool raster = given.contains("gk") || given.contains("gr") || given.contains("gm") ||
                             given.contains("gform") || given.contains("gdetect") || given.contains("nodes");
-        const bool legacy = !lookup || raster || given.contains("push") || given.contains("gather") ||
-                            given.contains("leaves") || given.contains("lobes") || given.contains("shell") ||
-                            given.contains("g") || given.contains("gd");
-        const std::string default_reader = legacy ? "rank" : "hybrid";
+        // Quality controls must not change the observation strategy.
+        const bool legacy =
+            !lookup || raster || given.contains("push") || given.contains("gather") || given.contains("leaves");
+        const std::string default_reader = legacy ? "rank" : "flight";
         const std::string selection = given.contains("reader") ? given.at("reader") : default_reader;
         const bool field = selection == "field";
-        const bool ray_rule = selection == "ray" || selection == "hybrid";
+        const bool ray_rule = selection == "ray" || selection == "hybrid" || selection == "flight";
         const long default_push = lookup && !field ? reader.push : 0;
         const long push = given.contains("push") ? std::atol(given.at("push").c_str()) : default_push;
         std::string default_gather = "raster";
@@ -85,7 +85,10 @@ namespace bolt::setup {
             {"read", 'w', "lookup", "lookup | lines: the read"},
             {"solve", 'w', "standard", "standard | compressed: field iteration"},
             {"reader", 'w', default_reader,
-             "hybrid | ray | field: observations of one solution (read=lookup); rank | direct: legacy readers"},
+             "flight | hybrid | ray | field: observations of one solution (read=lookup); rank | direct: legacy "
+             "readers"},
+            {"chart", 'i', "1",
+             "surface reconstruction: 1 enabled, 0 raw; 2 Flight ablation without separated line tails"},
             {"spatial", 'i', text_of(reader.spatial), "reader=field only: 1 spatial reconstruction, 0 raw event row"},
             {"arrival", 'w', reader.arrival == ArrivalMode::MAP ? "map" : "connect",
              "map | connect: how a pushed event takes the sources (read=lookup)"},
@@ -99,7 +102,10 @@ namespace bolt::setup {
              "sample square; rank: g squared shifted rank-one points carried as lines)"},
             {"spacing", 'i', text_of(reader.spacing), "shared only: site spacing on the camera lattice"},
             {"lobes", 'i', split ? "1" : text_of(reader.lobes), "split or shared: lobe count (0: all)"},
-            {"shell", 'i', ray_rule ? "2" : text_of(reader.shell),
+            {"shell", 'i',
+             selection == "flight" ? "1"
+             : ray_rule            ? "2"
+                                   : text_of(reader.shell),
              "split only: maximum inverse shell survival weight (1: trace all)"},
             {"exchange", 'i', "0", "shared only: conditional exchange of distant indirect contributions"},
             {"gform", 'w', gather_form_name(reader.gather_form),
@@ -388,9 +394,9 @@ namespace bolt::setup {
         const std::string read = rk.word("read"), arrival = rk.word("arrival"), cammap = rk.word("cammap"),
                           share = rk.word("share"), gather = rk.word("gather");
         const std::string reader = rk.word("reader");
-        const bool ray_rule = reader == "ray" || reader == "hybrid";
+        const bool ray_rule = reader == "ray" || reader == "hybrid" || reader == "flight";
         if (!ray_rule && reader != "field" && reader != "rank" && reader != "direct") {
-            std::fprintf(err, "reader is hybrid, ray, field, rank or direct\n");
+            std::fprintf(err, "reader is hybrid, flight, ray, field, rank or direct\n");
             return false;
         }
         if (ray_rule && (read != "lookup" || gather != "split" || rk.key("push") != 1 || rk.key("leaves") != 0)) {
@@ -399,6 +405,10 @@ namespace bolt::setup {
         }
         if (reader == "field" && (read != "lookup" || rk.key("push") != 0 || rk.given("gather"))) {
             std::fprintf(err, "reader=field needs read=lookup push=0 and no gather\n");
+            return false;
+        }
+        if (rk.key("chart") == 2 && reader != "flight") {
+            std::fprintf(err, "chart=2 requires reader=flight\n");
             return false;
         }
         if (rk.given("spatial") && reader != "field") {
@@ -499,7 +509,7 @@ namespace bolt::setup {
                                        {"steps", 0, 100000000}, {"edepth", 0, 1000},    {"ejoin", 0, 10000},
                                        {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1},
                                        {"shell", 1, 16},        {"spacing", 1, 1000},   {"lobes", 0, 1000000},
-                                       {"exchange", 0, 1},      {"spatial", 0, 1}};
+                                       {"exchange", 0, 1},      {"spatial", 0, 1},      {"chart", 0, 2}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {

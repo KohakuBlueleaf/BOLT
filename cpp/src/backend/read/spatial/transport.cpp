@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <map>
 
 namespace bolt {
     namespace {
@@ -125,6 +126,152 @@ namespace bolt {
             return true;
         }
     }  // namespace
+
+    // Estimate the low-frequency defect on connected receiver charts. For each
+    // nodal test function, replace only the broad integral, distributing the
+    // correction in proportion to the existing nonnegative angular response.
+    void compose_broad(const Carrier& carrier, const CarryCamera& camera, std::span<SpatialSample> samples,
+                       ReadStats& stats) {
+        using Key = std::array<int, 5>;
+        struct Moment {
+            double field[3]{}, observed[3]{}, square[3]{};
+            double mass = 0, mass2 = 0;
+        };
+        std::map<Key, Moment> nodes;
+        const auto front = normalize(camera.forward);
+        std::vector<Real> pitch(carrier.count());
+        for (int i = 0; i < carrier.count(); ++i)
+            pitch[i] = spacing(carrier.cell(i));
+        const auto visit = [&](const SpatialSample& s, auto f) {
+            const Vec3 x = (Real(1) / pitch[s.cell]) * s.local;
+            int j[3];
+            double fraction[3];
+            for (int d = 0; d < 3; ++d) {
+                if (!(std::abs(x[d]) < std::numeric_limits<int>::max() / 2))
+                    return;
+                j[d] = int(std::floor(x[d]));
+                fraction[d] = double(x[d]) - j[d];
+            }
+            for (int k = 0; k < 8; ++k) {
+                Key key{s.cell, s.chart, j[0], j[1], j[2]};
+                double w = 1;
+                for (int d = 0; d < 3; ++d) {
+                    if (k & (1 << d)) {
+                        ++key[2 + d];
+                        w *= fraction[d];
+                    } else
+                        w *= 1 - fraction[d];
+                }
+                if (w > 0)
+                    f(nodes[key], w);
+            }
+        };
+        for (auto& s : samples) {
+            if (s.cell < 0)
+                continue;
+            const double m = area(s, camera.position, front);
+            if (!(m > 0 && pitch[s.cell] > 0) || !nonnegative(s.continuation)) {
+                s.cell = -1;
+                continue;
+            }
+            visit(s, [&](Moment& n, double w) {
+                const double a = m * w;
+                n.mass += a;
+                n.mass2 += a * a;
+                for (int i = 0; i < 3; ++i) {
+                    n.field[i] += a * s.field[i];
+                    n.observed[i] += a * s.continuation[i];
+                    const double d = a * (s.continuation[i] - s.field[i]);
+                    n.square[i] += d * d;
+                }
+                ++stats.spatial_links;
+                stats.spatial_operations += 28;
+            });
+        }
+        stats.spatial_nodes += nodes.size();
+        for (auto& [key, n] : nodes) {
+            // A single independent sample cannot estimate a shared bias. Use
+            // the residual second moment to shrink noisy observations to zero.
+            double power = 0, noise = 0;
+            for (int i = 0; i < 3; ++i) {
+                const double d = n.observed[i] - n.field[i];
+                power += d * d;
+                noise += n.square[i];
+            }
+            const double trust = power > noise && n.mass * n.mass > n.mass2 ? (power - noise) / power : 0;
+            for (int i = 0; i < 3; ++i)
+                n.observed[i] = n.field[i] > 0 ? trust * (n.observed[i] - n.field[i]) / n.field[i] : 0;
+        }
+        for (auto& s : samples)
+            if (s.cell >= 0) {
+                double correction[3]{};
+                visit(s, [&](const Moment& n, double w) {
+                    for (int i = 0; i < 3; ++i)
+                        correction[i] += w * n.observed[i];
+                    stats.spatial_operations += 9;
+                });
+                const Colour delta{Real(correction[0] * s.field.x), Real(correction[1] * s.field.y),
+                                   Real(correction[2] * s.field.z)};
+                const Colour result = s.result + delta;
+                if (nonnegative(result))
+                    s.result = result;
+            }
+    }
+
+    // No pilot or surface-wide switch. A direct-contrast budget controls how much
+    // continuation noise is shared. The squared discrepancy is NOT incident light.
+    void compose_mixed(const Reader& reader, const Carrier& carrier, const CarryCamera& camera,
+                       std::span<SpatialSample> samples, ReadStats& stats) {
+        stats.spatial_queries += samples.size();
+        std::map<std::tuple<int, int, int, int>, std::vector<SpatialSample*>> groups;
+        for (auto& s : samples)
+            if (s.cell >= 0)
+                groups[{s.cell, s.surface, s.side, std::max(-1, s.chart)}].push_back(&s);
+        const auto front = normalize(camera.forward);
+        for (auto& [key, g] : groups) {
+            const auto& head = *g.front();
+            const Real pitch = head.chart < 0 ? 0 : reader.surface_pitch(head.cell, head.chart);
+            const Real h = (pitch > 0 ? pitch : spacing(carrier.cell(head.cell))) / std::sqrt(Real(3));
+            std::vector<FitSample> fit;
+            Accum power = 0, discrepancy = 0;
+            for (auto* s : g) {
+                const auto m = area(*s, camera.position, front);
+                if (!(m > 0 && h > 0) || !nonnegative(s->direct) || !nonnegative(s->field) ||
+                    !nonnegative(s->continuation) || !compatible(head.reflectance, s->reflectance))
+                    break;
+                for (int i = 0; i < 3; ++i) {
+                    const Accum d = s->direct[i], r = s->field[i] - d;
+                    power += m * d * d;
+                    discrepancy += m * r * r;
+                }
+                fit.push_back({(1 / h) * s->local, m, broad(*s)});
+            }
+            // An unavailable chart cannot anchor a mix. Keep the pointwise direct term.
+            const Real alpha = pitch <= 0 ? 1 : power <= 0 ? 0 : discrepancy <= power ? 1 : Real(power / discrepancy);
+            FitWork work;
+            const bool ok = fit.size() == g.size() && (alpha == 0 || fit_spatial(fit, work));
+            stats.spatial_nodes += work.nodes;
+            stats.spatial_links += work.links;
+            stats.spatial_rotations += work.rotations;
+            stats.spatial_operations += work.operations;
+            if (!ok) {
+                for (auto* s : g)
+                    s->retry = true;
+                stats.spatial_rejected += g.size();
+                continue;
+            }
+            if (std::getenv("AUDIT_CHART"))
+                std::printf("MIX %d %d %d %zu %.8g %.8g\n", head.cell, head.surface, head.side, g.size(), double(alpha),
+                            double(h));
+            (alpha > 0 ? stats.spatial_mixed : stats.spatial_field) += g.size();
+            for (size_t i = 0; i < g.size(); i++) {
+                auto& s = *g[i];
+                const Colour mixed = s.direct + fit[i].value + (s.continuation - broad(s));
+                s.result = (1 - alpha) * s.field + alpha * mixed;
+                s.tally.carried = alpha * s.tally.carried;
+            }
+        }
+    }
 
     void compose_spatial(const Carrier& carrier, const CarryCamera& camera, bool hybrid,
                          std::span<SpatialSample> samples, ReadStats& stats) {

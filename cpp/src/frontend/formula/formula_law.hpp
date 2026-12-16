@@ -20,10 +20,7 @@ namespace bolt {
         // invariance test draws the response again with its complement.
         constexpr Vec2 NUMBER_SHIFT{0.6180339887498949, 0.4142135623730951};
 
-        struct LawLine {
-            Vec3 direction{};
-            Colour weight{};
-        };
+        using LawLine = WideTerm;
 
         struct LawSplit {
             // The indices (of the ray part's `line`) of the branches, and of the density part

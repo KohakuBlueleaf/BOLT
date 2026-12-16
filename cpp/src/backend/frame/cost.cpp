@@ -262,6 +262,14 @@ namespace bolt {
     }  // namespace
 
     void print_spatial_work(std::FILE* out, const ReadStats& s) {
+        if (s.projected)
+            std::fprintf(out, "PROJECT query=%lld mac=%lld response=%lld\n", (long long)s.projected,
+                         (long long)s.projection_mac, (long long)s.projection_response);
+        if (s.flight_lines)
+            std::fprintf(out, "FLIGHT_LINES roots=%lld\n", (long long)s.flight_lines);
+        if (s.flight_hits || s.flight_refused || s.flight_chain)
+            std::fprintf(out, "FLIGHT hits=%lld refused=%lld chain=%lld\n", (long long)s.flight_hits,
+                         (long long)s.flight_refused, (long long)s.flight_chain);
         if (s.spatial_queries > 0) {
             std::fprintf(out,
                          "SPATIAL samples=%" PRId64 " field=%" PRId64 " mixed=%" PRId64 " unfitted=%" PRId64

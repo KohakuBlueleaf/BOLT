@@ -11,6 +11,8 @@
 namespace bolt {
 
     struct ReadStats {
+        OpCount projected = 0, projection_mac = 0, projection_response = 0;
+        OpCount flight_hits = 0, flight_refused = 0, flight_lines = 0, flight_chain = 0;
         // Events met by camera lines (each draws the lattice of its field part) and by
         // the lines of a lattice (each draws one line).
         long camera_events = 0, reader_events = 0;
@@ -143,6 +145,13 @@ namespace bolt {
         }
 
         void add(const ReadStats& o) {
+            projected += o.projected;
+            projection_mac += o.projection_mac;
+            projection_response += o.projection_response;
+            flight_hits += o.flight_hits;
+            flight_refused += o.flight_refused;
+            flight_lines += o.flight_lines;
+            flight_chain += o.flight_chain;
             tail_steps += o.tail_steps;
             tail_skipped += o.tail_skipped;
             add_to(tail_light, o.tail_light);

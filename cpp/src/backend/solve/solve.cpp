@@ -106,6 +106,13 @@ namespace bolt {
                                 if (out.incident.empty()) {
                                     g.no_incident.assign(u.size(), Colour{});
                                 }
+                                if (!out.after_first.empty() && c < out.flight_local.size() && out.flight_local[c]) {
+                                    v.after_first = set_spans(out.after_first);
+                                    v.first_z = set_spans(out.first_z);
+                                    v.first_rel = set_spans(out.first_rel);
+                                    for (int i : num.in_global[c])
+                                        v.first_in.push_back(out.first_in[i]);
+                                }
                                 v.incident = set_spans(out.incident.empty() ? g.no_incident : out.incident);
                                 break;
                             case CallbackTakes::RELATION_INCIDENT:
@@ -480,7 +487,12 @@ namespace bolt {
                     static_cast<OpCount>(apply_relation_private(*relation, x, fs.relation_landed));
             }
             if (wants_incident && !relation->inc_start.empty()) {
-                // The incident twin of the landing, with the same solution.
+                // The private RHS already includes G(laid_in) after response. Its
+                // incident twin has no RHS counterpart: evaluate it on the full
+                // incoming field, including external IN, only after the landing.
+                for (const auto& group : num.in_global)
+                    for (int j : group)
+                        x[j] = fs.in_field[j];
                 fs.relation_incident.assign(N, Colour{});
                 fs.relation_landed_count +=
                     static_cast<OpCount>(apply_relation_incident(*relation, x, fs.relation_incident));
@@ -500,6 +512,92 @@ namespace bolt {
                 }
             }
         }
+        // Observation products only. No new source is fed to the solver.
+        // Zero-response transfer: carried through exits but stopped BEFORE the first scattering response.
+        if (options.emit && options.after_first && relation && relation->tagged) {
+            const auto& e = *options.emit;
+            std::vector<Colour> frontier = e, next(N), flight(N), out0(N), arrived(N);
+            fs.flight_local = options.flight_local ? *options.flight_local : std::vector<char>(cells.size(), 0);
+            // An external IN is part of a cell's arrival and drives its straight exits.
+            // It is not a second incidence of the solved relation (see x = u + xu above).
+            if (options.first_boundary) {
+                for (const auto& group : num.in_global)
+                    for (int j : group) {
+                        flight[j] = frontier[j] = (*options.first_boundary)[j];
+                    }
+            }
+            auto relation_input = e;
+            bool done = false;
+            long passes = 0;
+            long long pushes = 0;
+            for (int iteration = 0; iteration < options.max_rounds; iteration++) {
+                auto send = apply_blocks(ops, scene, frontier, FORMAT_ALL, relation);
+                for (size_t j = num.entry_count; j < N; ++j)
+                    send[j] = {};  // discard every post-response private value
+                if (iteration == 0 && options.lamp_exit) {
+                    for (const auto& group : num.out_global)
+                        for (int j : group)
+                            send[j] = send[j] + (*options.lamp_exit)[j];
+                }
+                if (iteration == 0 && options.first_out_delta) {
+                    for (const auto& group : num.out_global)
+                        for (int j : group)
+                            send[j] = send[j] + (*options.first_out_delta)[j];
+                }
+                for (const auto& t : relation->straight_out) {
+                    send[t.out] = send[t.out] + t.weight * frontier[t.in];
+                    ++pushes;
+                }
+                // Directional post-response landing excludes external IN, already in the RHS.
+                for (const auto& group : num.out_global)
+                    for (int j : group)
+                        out0[j] = out0[j] + send[j];
+                apply_transport(transport, send, next);
+                for (const auto& group : num.in_global)
+                    for (int j : group)
+                        relation_input[j] = relation_input[j] + next[j];
+                if (iteration == 0 && options.first_in_delta) {
+                    for (const auto& group : num.in_global)
+                        for (int j : group)
+                            next[j] = next[j] + (*options.first_in_delta)[j];
+                }
+                std::fill(frontier.begin(), frontier.end(), Colour{});
+                done = true;
+                ++passes;
+                for (const auto& group : num.in_global)
+                    for (int j : group) {
+                        const Colour a = next[j];
+                        flight[j] = flight[j] + a;
+                        frontier[j] = a;
+                        if (a.x != 0 || a.y != 0 || a.z != 0)
+                            done = false;
+                    }
+                if (done)
+                    break;
+            }
+            if (done) {
+                // Pre-response rows instead include external IN and its first-flight correction.
+                auto incidence = e;
+                for (const auto& group : num.in_global)
+                    for (int j : group)
+                        incidence[j] = flight[j];
+                for (const auto& t : relation->straight_inc) {
+                    arrived[t.out] = arrived[t.out] + t.weight * incidence[t.in];
+                    ++pushes;
+                }
+                fs.first_relation_input = std::move(relation_input);
+                fs.first_in = std::move(flight);
+                fs.first_out = std::move(out0);
+                fs.first_z = e;
+                fs.first_rel = std::move(arrived);
+                fs.after_first = *options.after_first;
+            }
+            std::printf("FLIGHT_LANE active=%d passes=%ld straight_out=%zu straight_inc=%zu pushes=%lld "
+                        "extra_RGB_MAC_upper=%lld\n",
+                        int(done), passes, relation->straight_out.size(), relation->straight_inc.size(), pushes,
+                        pushes + passes * (long long)(fs.blocks_multiply_adds + fs.transport_multiply_adds));
+        }
+
         const std::vector<Colour>& b_callbacks = b_uncorrected.empty() ? b : b_uncorrected;
         run_callbacks(CallbackWhen::AFTER_SOLVE, cells, ops, num, fs.u, fs.in_field, b_callbacks, fs.relation_landed,
                       fs.dark, fs);

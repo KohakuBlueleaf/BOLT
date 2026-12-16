@@ -10,7 +10,7 @@
 #include "bolt/core/numerics.hpp"
 
 namespace bolt {
-    namespace {
+    namespace spatial_detail {
         using Triple = std::array<Accum, 3>;
         using Matrix = std::array<Triple, 3>;
         constexpr int NODE_CAP = 300000;
@@ -147,6 +147,14 @@ namespace bolt {
             }
 
             template <class Visit> void visit(Vec3 point, FitWork& work, Visit visit_node) {
+                apply(*this, point, work, visit_node);
+            }
+            template <class Visit> void visit(Vec3 point, FitWork& work, Visit visit_node) const {
+                apply(*this, point, work, visit_node);
+            }
+            template <class G, class Visit> static void apply(G& grid, Vec3 point, FitWork& work, Visit visit_node) {
+                const auto& low = grid.low;
+                const auto& size = grid.size;
                 // Three axis setups at 13 each and two products per tensor weight.
                 work.operations += 93;
                 int base[3];
@@ -167,14 +175,54 @@ namespace bolt {
                             if (weight == 0) {
                                 continue;
                             }
+                            if (base[0] + i < 0 || base[1] + j < 0 || base[2] + k < 0 || base[0] + i >= size[0] ||
+                                base[1] + j >= size[1] || base[2] + k >= size[2])
+                                continue;
                             const int index = ((base[0] + i) * size[1] + base[1] + j) * size[2] + base[2] + k;
-                            visit_node(nodes[index], Triple{x[0] - i, x[1] - j, x[2] - k}, weight);
+                            visit_node(grid.nodes[index], Triple{x[0] - i, x[1] - j, x[2] - k}, weight);
                         }
                     }
                 }
             }
         };
-    }  // namespace
+
+        // Both surface quadrature and stochastic samples use the same fit.
+        // The lattice determines incidence only. For a warped surface the linear
+        // polynomial is expressed in physical coordinates, not lattice coordinates.
+        template <class Position>
+        bool fit_nodes(Grid& grid, std::span<const FitSample> samples, FitWork& work, Position position) {
+            const auto& cfg = numerics();
+            for (const auto& sample : samples) {
+                grid.visit(sample.position, work, [&](Node& node, const Triple& offset, Accum weight) {
+                    ++work.links;
+                    work.operations += 71;
+                    node.add(sample.mass * weight, position(&sample - samples.data(), offset), sample.value);
+                });
+            }
+            for (auto& node : grid.nodes) {
+                if (!std::isfinite(node.mass))
+                    return false;
+                if (node.mass > 0)
+                    node.solve(cfg, work);
+            }
+            const Accum safety = 1 - static_cast<Accum>(cfg.spatial_slope_round);
+            for (const auto& sample : samples) {
+                grid.visit(sample.position, work, [&](Node& node, const Triple& offset, Accum) {
+                    work.operations += 30;
+                    const auto x = position(&sample - samples.data(), offset);
+                    for (int j = 0; j < 3; ++j) {
+                        const Accum d = node.delta(x, j);
+                        if (d < -node.mean[j]) {
+                            node.limit[j] = std::min(node.limit[j], safety * node.mean[j] / -d);
+                            work.operations += 2;
+                        }
+                    }
+                });
+            }
+            return true;
+        }
+    }  // namespace spatial_detail
+    using namespace spatial_detail;
 
     bool fit_spatial(std::span<FitSample> samples, FitWork& work) {
         if (samples.empty()) {
@@ -190,34 +238,8 @@ namespace bolt {
         } catch (const std::bad_alloc&) {
             return false;
         }
-        const auto& cfg = numerics();
-        for (const auto& sample : samples) {
-            grid.visit(sample.position, work, [&](Node& node, const Triple& x, Accum weight) {
-                ++work.links;
-                work.operations += 71;  // Three offsets, mass product and 67 moment operations.
-                node.add(sample.mass * weight, x, sample.value);
-            });
-        }
-        for (auto& node : grid.nodes) {
-            if (!std::isfinite(node.mass)) {
-                return false;
-            }
-            if (node.mass > 0) {
-                node.solve(cfg, work);
-            }
-        }
-        const Accum safety = 1 - static_cast<Accum>(cfg.spatial_slope_round);
-        for (const auto& sample : samples) {
-            grid.visit(sample.position, work, [&](Node& node, const Triple& x, Accum) {
-                work.operations += 30;  // Three offsets and three dot products about the centroid.
-                for (int j = 0; j < 3; ++j) {
-                    const Accum d = node.delta(x, j);
-                    if (d < -node.mean[j]) {
-                        node.limit[j] = std::min(node.limit[j], safety * node.mean[j] / -d);
-                        work.operations += 2;
-                    }
-                }
-            });
+        if (!fit_nodes(grid, samples, work, [](std::size_t, const Triple& offset) { return offset; })) {
+            return false;
         }
         for (std::size_t i = 0; i < samples.size(); ++i) {
             Triple value{};
@@ -240,3 +262,4 @@ namespace bolt {
         return true;
     }
 }  // namespace bolt
+#include "project.inc"

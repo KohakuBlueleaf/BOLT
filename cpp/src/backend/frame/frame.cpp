@@ -341,7 +341,56 @@ namespace bolt {
             // (the solve copies it; it never holds the correction's source: the corrected solve is
             // given the same).
             SolveOptions solve_options = counts.solve;
+            std::vector<Colour> emission;
+            std::vector<char> local;
+            if (counts.want_flight) {
+                emission.resize(r.scene().numbering.unknown_count);
+                local.resize(cells.size());
+            }
             if (r.products.has(product::LAMP_INCIDENT)) {
+                if (counts.want_flight && relation && relation->tagged && r.products.has(product::FIRST_EXIT) &&
+                    r.products.has(product::AFTER_FIRST) && r.products.has(product::SOURCE_CARRIERS) &&
+                    r.products.has(product::FIRST_BOUNDARY)) {
+                    const auto& tags = r.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS);
+                    const auto& returned = r.products.get<std::vector<Colour>>(product::FIRST_EXIT);
+                    const auto& after = r.products.get<std::vector<Colour>>(product::AFTER_FIRST);
+                    const auto& boundary = r.products.get<std::vector<Colour>>(product::FIRST_BOUNDARY);
+                    if (returned.size() != emission.size() || after.size() != emission.size() ||
+                        boundary.size() != emission.size() || tags.size() != cells.size())
+                        throw std::logic_error("Flight: inconsistent lamp products");
+                    int receivers = 0, sky = 0, both = 0;
+                    for (size_t c = 0; c < cells.size(); ++c) {
+                        const auto& cell = cells[c];
+                        const auto& light = cell.source;
+                        const bool region = cell.geometry.has_region();
+                        local[c] = !region || (cell.abilities.has(Ability::FLIGHT_PARTITION) && relation->chosen(c) &&
+                                               !r.operators().built[c]);
+                        if (light.present() &&
+                            !(light.toward && (light.toward_complete || cell.abilities.has(Ability::EMPTY))))
+                            local[c] = false;
+                        if (carries_field(tags[c])) {
+                            sky += bool(light.sky);
+                            both += tags[c] == SourceCarrier::BOTH;
+                            for (const auto& t : light.field) {
+                                // IN and OUT source terms are already in the lamp's boundary and exit lanes.
+                                if (t.set.kind == SetKind::IN || t.set.kind == SetKind::OUT)
+                                    continue;
+                                if (t.set.kind != SetKind::PRIVATE)
+                                    throw std::logic_error("invalid Flight source set");
+                                const int k = r.scene().numbering.private_first.at(c).at(t.set.index);
+                                for (size_t i = 0; i < t.values.size(); ++i)
+                                    emission.at(k + i) = emission.at(k + i) + t.values[i];
+                            }
+                        }
+                        receivers += region && local[c];
+                    }
+                    std::printf("FLIGHT_READY %d receivers=%d sky=%d both=%d\n", receivers > 0, receivers, sky, both);
+                    solve_options.flight_local = &local;
+                    solve_options.first_boundary = &boundary;
+                    solve_options.after_first = &after;
+                    solve_options.emit = &emission;
+                    solve_options.lamp_exit = &returned;
+                }
                 solve_options.incident = &r.products.get<std::vector<Colour>>(product::LAMP_INCIDENT);
             }
             FieldSolution solution =
@@ -512,6 +561,7 @@ namespace bolt {
             lines.stream = counts.builder.stream + 2000;
             lines.share = counts.builder.share;
             lines.retain_paths = counts.retain_paths;
+            lines.want_flight = counts.want_flight;
             all.push_back(kept_relation_stage(lines));
             return all;
         }

@@ -1,3 +1,6 @@
+#include <string>
+#include <cstdio>
+#include <cstdlib>
 // The bench of the read's forms (docs/implementation.md 9): ONE frame is built and solved once, and the read is
 // made on it many times, one setting each, so that the differences between the pictures are the read's alone.
 // Usage: read_bench [--numerics=FILE] SCENE WIDTH HEIGHT ref=SETTING list=SETTING;SETTING;... [box=x0,y0,x1,y1]
@@ -354,6 +357,7 @@ static int program_main(int argc, char** argv) {
     }
     // The reference and all actual settings, not an unused base reader,
     // determine the common frame. Different readers can share the same default order.
+    bool flight = ref_keys.word("reader") == "flight";
     bool retain = ref_keys.word("reader") == "direct";
     for (const auto& sk : setting_keys_list) {
         if (sk.word("gather") == "split" && sk.key("leaves") > 0 &&
@@ -361,6 +365,7 @@ static int program_main(int argc, char** argv) {
             std::fprintf(stderr, "split projection requires a split reference with the same leaves budget\n");
             return 2;
         }
+        flight = flight || sk.word("reader") == "flight";
         retain = retain || sk.word("reader") == "direct";
         if (sk.key("order") != ref_keys.key("order")) {
             std::fprintf(stderr, "different reader defaults require a shared order (direct=%ld, otherwise %ld)\n",
@@ -383,7 +388,7 @@ static int program_main(int argc, char** argv) {
     // The one frame.
     say_begin("read_bench: the one frame");
     ReadFrame rf;
-    build_read_frame(rf, name, width, height, ref_keys, retain);
+    build_read_frame(rf, name, width, height, ref_keys, retain, flight);
     std::printf("bench: one frame (%.1f s), %zu settings, region %d,%d,%d,%d of %d x %d; reference: %s\n",
                 rf.frame_seconds, settings.size(), box.x0, box.y0, box.x1, box.y1, width, height, ref_text.c_str());
 

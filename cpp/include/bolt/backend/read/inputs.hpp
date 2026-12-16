@@ -21,7 +21,9 @@ namespace bolt {
     struct AngularField;
     struct AngularProjection;
     struct SplitProjection;
+    struct EntryRelation;
     struct ReadInputs {
+        const EntryRelation* flight_relation = nullptr;
         // The assembly of the cells the carrier holds, in the same order (the global
         // numbering, the entries of each cell), after prepare_operators has bound every
         // cell to it. It must outlive the read.

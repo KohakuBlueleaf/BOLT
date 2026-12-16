@@ -125,6 +125,7 @@ namespace bolt {
         // the classical rule, taking nothing from a field law. `tail_entry` is the global
         // in-entry it read (for the statistics of what the ray-only line found).
         bool ray_only = false;
+        Real observe_broad = 0;
         // The chain already follows a line of a lobe's lattice: at its later events one line of a
         // lattice goes on, not all (Handle::lattice).
         bool lattice_spent = false;
@@ -247,6 +248,28 @@ namespace bolt {
         };
         void add(const Unknown& unknown, Colour weight) override { items.push_back({unknown, weight}); }
         std::vector<Item> items;
+        const DirectionalProjection* prepared = nullptr;
+        ReadStats* stats = nullptr;
+        bool projected = false;
+        Colour combined{};
+        bool project(int id, Vec3 x, Vec3 away, Colour carried, std::span<const WideTerm> law) override {
+            if (!prepared || !items.empty())
+                return false;
+            ProjectedRead value;
+            const bool ok = prepared->query(id, x, away, law, value);
+            stats->projection_mac += value.products;
+            stats->projection_response += value.response_terms;
+            stats->row_entries += value.products + value.response_terms;
+            if (!ok)
+                return false;
+            combined = carried * (value.arriving + value.leaving);
+            if (!(combined.x >= 0 && combined.y >= 0 && combined.z >= 0 &&
+                  std::isfinite(combined.x + combined.y + combined.z)))
+                return false;
+            ++stats->projected;
+            projected = true;
+            return true;
+        }
     };
 
     // The receiver that sums a row times the solution: weight x the solution of the
@@ -300,9 +323,9 @@ namespace bolt {
     Reader::Reader(const Carrier& carrier, const ReadInputs& inputs, const ReadOptions& options)
         : carrier_(carrier), in_(inputs), options_(options), connector_(carrier),
           lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split, options.direct) {
-        if ((hybrid() && (options.push != 1 || options.gather != GatherMode::SPLIT || inputs.split)) ||
+        if (((hybrid() || flight()) && (options.push != 1 || options.gather != GatherMode::SPLIT || inputs.split)) ||
             (options.strategy == ReadStrategy::FIELD && options.push != 0)) {
-            throw std::invalid_argument("hybrid needs an unprojected one-push split; field needs push=0");
+            throw std::invalid_argument("hybrid/flight need an unprojected one-push split; field needs push=0");
         }
         lights_.index_cost(build_stats_);
         // A surface certificate does not cover volume emission or field stops.
@@ -435,6 +458,51 @@ namespace bolt {
         return !c.rays.present() || c.declaration.gives == Gives::FIELD_ONLY;
     }
 
+    bool Reader::surface_row(const LookupRow& row, int cell, const Answer& a, RowRead& out, ReadStats& stats) const {
+        if (!surfaces_ || a.kind != Answer::Kind::EVENT || a.segment_row_items || row.items.empty())
+            return false;
+        const auto& first = row.items.front();
+        const auto named = [&](const Unknown& u, const char* name) {
+            return u.set.kind == SetKind::PRODUCT && u.index >= 0 &&
+                   size_t(u.set.index) < product_names_[cell].size() && product_names_[cell][u.set.index] == name;
+        };
+        if (split_flight() && a.flight_directional_row && size_t(cell) < directional_.size()) {
+            const auto& d = directional_[cell];
+            bool arrival = false, exit = false;
+            for (const auto& it : row.items) {
+                const auto& u = it.unknown;
+                if (named(u, ARRIVAL_FIELD) && size_t(u.index) < d.arriving.size()) {
+                    out.field = out.field + it.weight * d.arriving[u.index];
+                    arrival = true;
+                } else if (named(u, "leaving_landed") && size_t(u.index) < d.leaving.size()) {
+                    out.field = out.field + it.weight * d.leaving[u.index];
+                    exit = true;
+                } else
+                    return false;
+            }
+            return arrival && exit;
+        }
+        const int j = first.unknown.index;
+        Colour value{};
+        if (!flight() && !a.lines && !a.value && named(first.unknown, "leaving_landed")) {
+            if (!surface_value(cell, -1 - j, a.point, value, stats))
+                return false;
+        } else {
+            if (!named(first.unknown, ARRIVAL_FIELD))
+                return false;
+            for (size_t i = 1; i < row.items.size(); ++i) {
+                const auto& u = row.items[i].unknown;
+                if (!named(u, "slopes") || u.index / 2 != j)
+                    return false;
+            }
+            if (!surface_value(cell, j, a.point, value, stats))
+                return false;
+            out.arrival_weight = first.weight;
+        }
+        out.field = first.weight * value;
+        return true;
+    }
+
     // The row of an event, read by look-up (7.1). A named product or a private unknown: weight
     // times the value the cell wrote (the cell reconstructs across its own unknowns itself);
     // `arrival_field` is the whole arrival, so nothing is read beside it. An in-entry: the flux of xu, through the
@@ -446,6 +514,9 @@ namespace bolt {
     Reader::RowRead Reader::read_row(const LookupRow& row, int cell, const Answer& a, const FieldSolution& sol,
                                      ReadStats* stats, Vec3 along, bool stored) const {
         RowRead out;
+        // Only total tables are valid for a terminal row after an integration.
+        if (!flight() && surface_row(row, cell, a, out, *stats))
+            return out;
         // The weights of the items on the states of one box of squares, summed by box (read after the loop).
         struct Aniso {
             int medium, box;
@@ -653,6 +724,14 @@ namespace bolt {
             }
             const Real probability = std::max(Real(1) / options_.shell, 2 * variation / light);
             const Colour base = p.share * b;
+            // Before drawing, test the worst possible continuation (black).
+            // If the accrued light cannot cover the control subtraction, trace
+            // exactly instead. This leaves the conditional mean unchanged.
+            if (flight()) {
+                const Colour floor = L + (1 - Real(1) / probability) * base;
+                if (floor.x < 0 || floor.y < 0 || floor.z < 0 || base.x < 0 || base.y < 0 || base.z < 0)
+                    return false;
+            }
             ++count.trials;
             p.shell_pending = false;
             if (r.tally) {
@@ -850,6 +929,12 @@ namespace bolt {
                                   options_.mode[static_cast<std::size_t>(cell)] == ReadMode::ROW;
             RowSum row_sum(*this, cell);
             LookupRow lookup_row;
+            if (split_flight() && r.lookup && !bare && !p.reader && !p.ray_only && !p.slots_only && !r.batch &&
+                !r.fragment && p.pushes < options_.push && c.rays.kernel && c.rays.line &&
+                size_t(cell) < directional_.size() && directional_[cell].projection.query) {
+                lookup_row.prepared = &directional_[cell].projection;
+                lookup_row.stats = &st;
+            }
             Receiver& receiver = r.lookup   ? static_cast<Receiver&>(lookup_row)
                                  : row_mode ? static_cast<Receiver&>(row_sum)
                                             : discard;
@@ -865,7 +950,8 @@ namespace bolt {
             // line crossed: formulation 9.5, "the read"): every answer of the look-up read has it read like
             // an event's, a segment that ends, is turned or passes alike.
             const auto read_segment_row = [&]() {
-                if (!p.slots_only && r.lookup && !bare && !lookup_row.items.empty()) {
+                if (!p.slots_only && !(p.ray_only && split_flight()) && r.lookup && !bare &&
+                    !lookup_row.items.empty()) {
                     L = L + p.share * read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, !r.fragment).field;
                     st.segment_rows += 1;
                 }
@@ -1119,11 +1205,46 @@ namespace bolt {
                     r.tally->carried = r.tally->carried + p.share * direct;
                 }
             };
+            // A straight slot inherits the previous direct-light responsibility;
+            // any turn starts a new one. Both kinds of continuations must agree.
+            const auto slot_child = [&](const GoesOn& g) {
+                const int i = g.index;
+                const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
+                const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
+                if (auto* q = query_counts()) {
+                    ++q->slots;
+                }
+                const LineDraw d = c.rays.line(a.handle, i, u);
+                Packet child = p;
+                child.at = Packet::At::LEAVE;
+                child.point = c.placement.to_world(d.origin);
+                const bool straight = continues_straight(line, d.direction);
+                child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
+                child.handle = a.handle;
+                child.weight = g.factor * (p.weight * d.weight);
+                child.lattice_spent = p.lattice_spent || g.of_lattice;
+                child.connected = straight && p.connected;
+                child.mapped_taken = straight && p.mapped_taken;
+                child.since = 0.0;
+                child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
+                child.conditional = nullptr;
+                split_surface(child, g, d.direction, straight);
+                next_slots(child, g);
+                return child;
+            };
             // An event of a ray-only line: it takes the emission the event gives by the
-            // classical rule and goes on along the event's ray lines; it takes nothing from
-            // a field law (no connection, no lattice, no read: that light is mixed and has
-            // been read) and ends where the event has no ray line.
+            // classical rule and goes on along the event's ray lines. A broad row
+            // observed here is evidence for the residual, never another term of L.
             if (p.ray_only) {
+                // Sample only the wide row of this event, never its emission or discrete slots.
+                // A slot child inherits responsibility for reaching a further wide row.
+                if (!bare && p.observe_broad > 0 && r.receiver && !lookup_row.items.empty()) {
+                    const auto b = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, true);
+                    r.receiver->continuation = r.receiver->continuation + (p.share * p.observe_broad) * b.field;
+                    ++st.lookup_events;
+                    st.row_entries += static_cast<long>(lookup_row.items.size());
+                    bump(st.lookup_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
+                }
                 p.events += 1;
                 if (a.value && counted(p, cell)) {
                     L = L + p.share * (hit_share * *a.value);
@@ -1151,26 +1272,7 @@ namespace bolt {
                 std::size_t heaviest = 0;
                 for (const GoesOn& g : on) {
                     const int i = g.index;
-                    const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
-                    const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
-                    if (auto* q = query_counts()) {
-                        ++q->slots;
-                    }
-                    const LineDraw d = c.rays.line(a.handle, i, u);
-                    Packet child = p;
-                    child.at = Packet::At::LEAVE;
-                    child.point = c.placement.to_world(d.origin);
-                    const bool straight = continues_straight(line, d.direction);
-                    child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
-                    child.handle = a.handle;
-                    child.weight = g.factor * (p.weight * d.weight);
-                    child.connected = straight && p.connected;
-                    child.mapped_taken = straight && p.mapped_taken;
-                    child.since = 0.0;
-                    child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
-                    child.conditional = nullptr;
-                    split_surface(child, g, d.direction, straight);
-                    next_slots(child, g);
+                    Packet child = slot_child(g);
                     if (sharp_split(a.lines, a.handle.lattice, i) && !selected(child)) {
                         continue;
                     }
@@ -1246,11 +1348,18 @@ namespace bolt {
                     r.tally->random = true;
                 }
             }
-            // Only the untouched primary observation is replaceable, not a camera chain
-            // that already picked up some light before reaching the surface.
-            if (r.receiver && camera_event && !bare && p.events == 1 && p.share == 1 && p.weight.x == 1 &&
-                p.weight.y == 1 && p.weight.z == 1 && !a.lines && !a.value && !a.segment_row_items && L.x == 0 &&
-                L.y == 0 && L.z == 0 && !lookup_row.items.empty() &&
+            // Spatial aggregation still needs a clean first event and a surface certificate.
+            // A Flight read is local: a texture is applied by the row, never averaged or divided out.
+            const bool plain = camera_event && !bare && !a.lines && !a.value && !a.segment_row_items &&
+                               (lookup_row.projected || !lookup_row.items.empty());
+            const bool primary = plain && p.events == 1 && p.share == 1 && p.weight.x == 1 && p.weight.y == 1 &&
+                                 p.weight.z == 1 && L.x == 0 && L.y == 0 && L.z == 0;
+            const auto record_row = [&] {
+                ++st.lookup_events;
+                st.row_entries += static_cast<long>(lookup_row.items.size());
+                bump(st.lookup_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
+            };
+            if (r.receiver && !flight() && primary &&
                 (lookup_event || (hybrid() && connectable_ && c.rays.kernel && c.rays.line)) &&
                 c.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && c.abilities.diffuse_point) {
                 if (auto pt = c.abilities.diffuse_point(a.handle); pt && pt->surface >= 0) {
@@ -1258,19 +1367,71 @@ namespace bolt {
                     sample.cell = cell;
                     sample.surface = pt->surface;
                     sample.side = pt->side;
+                    sample.local = pt->point;
+                    sample.chart = pt->chart;
                     sample.position = xw;
                     sample.normal = c.placement.to_world_direction(pt->geometric_normal);
                     sample.reflectance = pt->reflectance;
                     r.probe = hybrid();
                     if (r.probe) {
                         sample.field = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, true).field;
-                        ++st.lookup_events;
-                        st.row_entries += static_cast<long>(lookup_row.items.size());
-                        bump(st.lookup_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
-                    } else {
+                        record_row();
+                    } else
                         sample.field = rr.field;
+                }
+            }
+            Colour remainder{};
+            bool ready = false;
+            if (flight() && plain && !lookup_event && c.rays.kernel && c.rays.line &&
+                c.abilities.has(Ability::FLIGHT_PARTITION) &&
+                (a.flight_diffuse_row || (split_flight() && a.flight_directional_row)) &&
+                (split_flight() || (primary && c.abilities.diffuse_point && c.abilities.diffuse_point(a.handle)))) {
+                RowRead projected;
+                bool complete = true;
+                if (lookup_row.projected)
+                    projected.field = lookup_row.combined;
+                else if (chart_read()) {
+                    complete = surface_row(lookup_row, cell, a, projected, st);
+                } else {
+                    const auto& products = in_.solution->products[cell];
+                    for (const auto& it : lookup_row.items) {
+                        const auto& u = it.unknown;
+                        if (u.set.kind != SetKind::PRODUCT || size_t(u.set.index) >= product_names_[cell].size()) {
+                            complete = false;
+                            break;
+                        }
+                        const auto& name = product_names_[cell][u.set.index];
+                        const auto product = name == ARRIVAL_FIELD ? "scattered_arrival"
+                                             : name == "slopes"    ? "scattered_slopes"
+                                                                   : "";
+                        const auto v = products.find(product);
+                        if (v == products.end() || size_t(u.index) >= v->second.size()) {
+                            complete = false;
+                            break;
+                        }
+                        projected.field = projected.field + it.weight * v->second[u.index];
                     }
                 }
+                const Colour e = projected.field;
+                if (complete && e.x >= 0 && e.y >= 0 && e.z >= 0 && std::isfinite(e.x + e.y + e.z)) {
+                    if (p.events == 1)
+                        ++st.flight_hits;
+                    else
+                        ++st.flight_chain;
+                    record_row();
+                    remainder = p.share * e;
+                    if (r.receiver && primary && split_flight() && !flight_no_turns_ && a.flight_chart >= 0) {
+                        auto& s = *r.receiver;
+                        s.cell = cell;
+                        s.chart = a.flight_chart;
+                        s.position = xw;
+                        s.local = a.point;
+                        s.normal = c.placement.to_world_direction(a.visibility.geometric_normal);
+                        s.field = remainder;
+                    }
+                    ready = true;
+                } else
+                    ++st.flight_refused;
             }
             // The segment's in-scatter at an event the weight is pushed through: the first items of its row
             // (Answer::segment_row_items) are the medium's along the segment, read from the field; the
@@ -1331,6 +1492,17 @@ namespace bolt {
                 if (maps) {
                     Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st);
                 }
+                if (ready) {
+                    if (!split_flight() || flight_no_turns_) {
+                        const Colour direct = p.share * (p.weight * Dp);
+                        if (r.tally)
+                            r.tally->carried = r.tally->carried + direct;
+                        return L + direct + remainder;
+                    }
+                    // Only the broad response is in remainder. Direct light is
+                    // added below, and the turned line slots stay live on this pixel.
+                    L = L + remainder;
+                }
                 if (r.probe) {
                     r.receiver->direct = Dp;
                 }
@@ -1384,38 +1556,10 @@ namespace bolt {
                         g.factor = static_cast<Real>(size);
                     }
                     const int i = g.index;
-                    const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
-                    const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
-                    if (auto* q = query_counts()) {
-                        ++q->slots;
-                    }
-                    const LineDraw d = c.rays.line(a.handle, i, u);
-                    st.chain_lines += 1;
-                    if (r.tally != nullptr) {
+                    ++st.chain_lines;
+                    if (r.tally)
                         r.tally->random = true;
-                    }
-                    Packet child = p;
-                    child.at = Packet::At::LEAVE;
-                    child.point = c.placement.to_world(d.origin);
-                    const bool straight = continues_straight(line, d.direction);
-                    child.direction = straight ? p.direction : c.placement.to_world_direction(d.direction);
-                    child.handle = a.handle;
-                    child.weight = g.factor * (p.weight * d.weight);
-                    child.lattice_spent = p.lattice_spent || g.of_lattice;
-                    // A sharp line of a camera event is a camera line (it gets a lattice
-                    // at its next event); one of an event of a reader's line stays in
-                    // that reader's tree (one draw an event), or the lattices would
-                    // multiply at every such event. A line that passes the surface straight (a partly
-                    // covered surface's pass line, weight 1 - a) is the line that arrived, still unturned:
-                    // it keeps what the event it left took (a connection, a map) and does not count the
-                    // emission of a source it meets (implementation 13.5); any other line was turned.
-                    child.connected = straight && p.connected;
-                    child.mapped_taken = straight && p.mapped_taken;
-                    child.since = 0.0;
-                    child.key = mix64(p.key ^ (KEY_LINE * (i + 1)));
-                    child.conditional = nullptr;
-                    split_surface(child, g, d.direction, straight);
-                    next_slots(child, g);
+                    Packet child = slot_child(g);
                     if (!sharp_split(a.lines, a.handle.lattice, i) || selected(child)) {
                         r.stack.push_back(child);
                     }
@@ -1811,6 +1955,9 @@ namespace bolt {
                         child.since = 0.0;
                         child.share = p.share / (static_cast<Real>(g) * g);
                         child.key = mix64(p.key ^ (KEY_LATTICE * (1 + aa + g * b)));
+                        // One uniformly shifted stratum, before the zero-weight rejection.
+                        if (aa == 0 && b == 0 && ready && r.receiver && r.receiver->cell >= 0 && p.events == 1)
+                            child.observe_broad = Real(g)*g;
                         if (!projected || domain.contains(child.direction, 0, domain.planes.size())) {
                             lines.push_back(child);
                         }
@@ -1880,6 +2027,12 @@ namespace bolt {
                 r.prepare_view(cell, lines);
             }
             for (Packet& q : lines) {
+                // Reuse the carrier's existing line-only continuation: no field
+                // law or shell read. A straight emitter hit is already in Dp.
+                if (ready && split_flight()) {
+                    q.ray_only = true;
+                    ++st.flight_lines;
+                }
                 q.shell_pending =
                     !r.probe && split && rank && options_.shell > 1 && q.connected && !q.slots_only && !q.ray_only;
                 q.lref = lref;
@@ -3000,6 +3153,8 @@ namespace bolt {
     void Reader::build_gather(const CarryCamera& camera) {
         field_.reset();
         build_stats_ = ReadStats{};
+        if (chart_read())
+            prepare_surface();
         lights_.index_cost(build_stats_);
         if (options_.gather != GatherMode::RASTER || options_.push < 1) {
             return;
@@ -3126,7 +3281,8 @@ namespace bolt {
             *sample = {};
         }
         const Colour result = trace_meeting(meeting, line, rep, stats, tally, batch, sample, options_.stream);
-        if (sample && hybrid() && sample->cell >= 0 && (mix64(line ^ 0x8d50479fe139211dULL) & 31) == 0) {
+        if (sample && hybrid() && !chart_read() && sample->cell >= 0 &&
+            (mix64(line ^ 0x8d50479fe139211dULL) & 31) == 0) {
             SpatialSample pilot;
             ++stats->spatial_pilots;
             trace_meeting(meeting, line, rep, stats, nullptr, nullptr, &pilot, options_.stream + 0x6ef2b402fb3eda11ULL);

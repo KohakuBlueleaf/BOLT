@@ -34,7 +34,10 @@ namespace bolt {
                        product::SOURCE_CARRIERS,
                        product::LAMP_SHARES,
                        product::LAMP_CROSSINGS,
-                       product::LAMP_INCIDENT};
+                       product::LAMP_INCIDENT,
+                       product::AFTER_FIRST,
+                       product::FIRST_EXIT,
+                       product::FIRST_BOUNDARY};
         const bool maps = counts.pencil_first != PencilFirst::OFF;
         if (maps) {
             stage.makes.push_back(product::LAMP_MAPS);
@@ -106,6 +109,9 @@ namespace bolt {
             if (maps) {
                 ctx.products.make(product::LAMP_MAPS, std::move(side.light_maps), name);
             }
+            ctx.products.make(product::FIRST_BOUNDARY, std::move(side.first_boundary), name);
+            ctx.products.make(product::FIRST_EXIT, std::move(side.first_exit), name);
+            ctx.products.make(product::AFTER_FIRST, std::move(side.after_first), name);
             ctx.products.make(product::LAMP_INCIDENT, std::move(side.incident), name);
             ctx.products.make(product::S, std::move(side.S), name);
             ctx.products.make(product::LAID_IN, std::move(side.laid_in), name);

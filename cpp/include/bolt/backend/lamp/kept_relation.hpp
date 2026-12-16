@@ -32,6 +32,7 @@ namespace bolt {
 
     // The counts of the relation: there is no default.
     struct KeptCounts {
+        bool want_flight = false;
         // The builder's own counts: positions l_p x l_p for a piece of average shape, l_d x
         // l_d sub-squares of an entry's direction square; lines an in-entry = strata x l_d^2.
         int l_p = 0, l_d = 0;

@@ -439,13 +439,14 @@ namespace bolt {
             lc.max_steps = counts.max_steps;
             lc.sequence_length = 0;
             lc.stream = counts.stream;
+            lc.want_flight = counts.want_flight;
             lc.event_depth = counts.event_depth;
             lc.event_share = counts.event_share >= 0.0 ? counts.event_share : 0.0;
 
             // By origin: G's row (the field parts landed), the crossings, the ray part that left
             // the origin's cell, its fate, and the records of the stage now being made.
             std::vector<std::vector<std::pair<int, Colour>>> rows(n_origins), crossings(n_origins),
-                incidents(n_origins);
+                incidents(n_origins), straight(n_origins), straight_out(n_origins);
             std::vector<Colour> kept_of(n_origins), absorbed(n_origins), cut(n_origins), unresolved(n_origins),
                 sink(n_origins), lost_walk(n_origins), laid(n_origins), dropped(n_origins);
             std::vector<std::vector<lamp_detail::ExitRecord>> records(n_origins);
@@ -459,6 +460,8 @@ namespace bolt {
             long long dispatches = 0, pilots = 0;
             std::string error;
             const auto book = [&](std::size_t w, lamp_detail::Follower& follower, long long& issued) {
+                straight[w].insert(straight[w].end(), follower.straight.begin(), follower.straight.end());
+                follower.straight.clear();
                 follower.take_row(&rows[w], &crossings[w], &incidents[w]);
                 const LampLedger l = follower.take_ledger();
                 issued += l.dispatched;
@@ -724,6 +727,8 @@ namespace bolt {
                                                               sample.z > 0 ? Real(0) : v.z};
                                         if (fallback.x != 0 || fallback.y != 0 || fallback.z != 0) {
                                             rows[w].emplace_back(out, fallback);
+                                            if (counts.want_flight)
+                                                straight_out[w].emplace_back(out, fallback);
                                         }
                                     }
                                     kept_of[w] = mass;
@@ -840,6 +845,9 @@ namespace bolt {
                                     const Colour weight = rec.p.weight;
                                     if (share < 1.0) {
                                         rows[w].push_back({rec.out, (1.0 - share) * weight});
+                                        if (counts.want_flight && rec.p.before_response()) {
+                                            straight_out[w].emplace_back(rec.out, (1 - share) * weight);
+                                        }
                                     }
                                     if (share > 0.0) {
                                         lines_total += 1;
@@ -945,6 +953,15 @@ namespace bolt {
             made.dispatched += pilots;
             EntryRelation relation = make_relation(num.entry_count, num.unknown_count, values, std::move(kept),
                                                    std::move(lost), by_lines, made, incident_values);
+            relation.tagged = counts.want_flight;
+            for (size_t w = 0; w < n_origins; w++) {
+                gather(straight[w]);
+                gather(straight_out[w]);
+                for (auto [j, v] : straight[w])
+                    relation.straight_inc.push_back({origins[w].global, j, v});
+                for (auto [j, v] : straight_out[w])
+                    relation.straight_out.push_back({origins[w].global, j, v});
+            }
             relation.paths = std::move(paths);
             relation.cross_start = std::move(cross_start);
             relation.cross_entry = std::move(cross_entry);

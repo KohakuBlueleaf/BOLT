@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "bolt/unified/field_part.hpp"
@@ -106,6 +107,21 @@ namespace bolt {
     // IN-entries, private unknowns or the unknowns of named products (the camera's
     // receiver adds weight x solution to the pixel): the row of the event. The two are
     // the column and the row of the same block.
+    // A wide response in cell coordinates, before quantising into local squares.
+    struct WideTerm {
+        Vec3 direction{};
+        Colour weight{};
+    };
+    struct ProjectedRead {
+        Colour arriving{}, leaving{};
+        long products = 0, response_terms = 0;
+    };
+    struct DirectionalProjection {
+        using Query = std::function<bool(int, Vec3, Vec3, std::span<const WideTerm>, ProjectedRead&)>;
+        Query query;
+        long long products = 0, bytes = 0, nodes = 0;
+    };
+
     class Receiver {
     public:
         virtual ~Receiver() = default;
@@ -118,6 +134,9 @@ namespace bolt {
         // is empty). A row on a state whose arrival is by direction (a side of squares, written after
         // the law) has no incident light.
         virtual void add_incident(const Unknown&, Colour) {}
+        // A prepared, read-only observation replaces the unsmoothed directional
+        // row only if complete. Not available to deposition or ordinary lookups.
+        virtual bool project(int, Vec3, Vec3, Colour, std::span<const WideTerm>) { return false; }
     };
 
     // What a line met that no stage computes light with (the point, the normals, the
@@ -168,6 +187,13 @@ namespace bolt {
         // being the event's own. The read takes them at every event, also at one the weight is pushed
         // through; the answers of the other kinds (PASS, EMIT, ENDED) have only such items. 0: none.
         int segment_row_items = 0;
+        // A receiver certificate about this row only. The arrival weight already
+        // includes the point albedo (possibly textured) and path throughput.
+        bool flight_diffuse_row = false;
+        int flight_chart = -1; // opaque connected surface, side and material
+        // A complete directional row: arriving field times the local kernel
+        // plus projected landed radiance (already responded). No sharp slots.
+        bool flight_directional_row = false;
 
         // EMIT (met an emitter): the radiance toward the line (already times the line's
         // weight), the point on the emitter (in `point`), the cosine of the emitter's

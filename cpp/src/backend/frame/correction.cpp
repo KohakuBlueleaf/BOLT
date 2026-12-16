@@ -40,6 +40,8 @@ namespace bolt {
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
+            const bool split_source = !solution.first_in.empty();
+            std::vector<Colour> d_in(split_source ? S.size() : 0), d_out(d_in.size());
             BoundaryCorrection boundary;
             OutSlopes trial_slopes;
             Colour vacuum{};
@@ -54,9 +56,18 @@ namespace bolt {
                 for (std::size_t e = 0; e < ne; ++e) {
                     flux[e] = {solution.u[e].x, solution.u[e].y, solution.u[e].z};
                 }
-                const std::vector<std::array<Real, 3>> c =
-                    second_order_correction(scene.faces, scene.table, flux, &dark, &boundary,
-                                            accepted_slopes ? &trial_slopes : nullptr);
+                const std::vector<std::array<Real, 3>> c = second_order_correction(
+                    scene.faces, scene.table, flux, &dark, &boundary, accepted_slopes ? &trial_slopes : nullptr);
+                if (split_source) {
+                    for (size_t e = 0; e < ne; e++)
+                        for (int ch = 0; ch < 3; ch++)
+                            flux[e][ch] -= solution.first_out[e][ch];
+                    BoundaryCorrection discard;
+                    const auto residual =
+                        second_order_correction(scene.faces, scene.table, flux, &dark, &discard, nullptr);
+                    for (size_t e = 0; e < ne; e++)
+                        d_in[e] = {c[e][0] - residual[e][0], c[e][1] - residual[e][1], c[e][2] - residual[e][2]};
+                }
                 for (std::size_t e = 0; e < ne; ++e) {
                     const Colour delta{c[e][0], c[e][1], c[e][2]};
                     laid[e] = laid[e] + delta;
@@ -121,6 +132,11 @@ namespace bolt {
                             }
                             delta = unaffected + retained * priv_exit;
                         }
+                        if (split_source && c < solution.flight_local.size() && solution.flight_local[c]) {
+                            const auto extra = products.find("flight_exit_delta");
+                            if (extra != products.end() && extra->second.size() == n)
+                                d_out[g] = relation->scale_of(int(g)) * extra->second[o];
+                        }
                         source[g] = source[g] + delta;
                     }
                     values += static_cast<long>(out->second.size());
@@ -156,6 +172,13 @@ namespace bolt {
             }
             with_dark.correction = laid_colour;
             // The callbacks read the right-hand side of the sources without the correction.
+            if (split_source) {
+                with_dark.first_out_delta = &d_out;
+                with_dark.first_in_delta = &d_in;
+            } else {
+                // A truncated first-flight series cannot become valid by dropping its correction.
+                with_dark.emit = nullptr;
+            }
             with_dark.uncorrected_S = &S;
             with_dark.uncorrected_laid_in = &laid_in;
             FieldSolution candidate = solve(cells, ops, scene, source, laid, with_dark, relation);

@@ -83,6 +83,7 @@ namespace bolt {
     constexpr int SOURCES_AS_DECLARED = 0, SOURCES_FIELD = 1, SOURCES_RAYS = 2;
 
     struct LampCounts {
+        bool want_flight = false;
         long lines = 0;
         int lines_a_entry = 0;
         Real pilot_fraction = 0.0625;
@@ -309,7 +310,9 @@ namespace bolt {
         // arrived at the unknown before the response, Receiver::add_incident), shared by an event
         // exactly as its row is. It holds no correction: the field's arrival has that already. Handed
         // to the cells' callback after the solve beside the right-hand side (CallbackTakes::INCIDENT).
-        std::vector<Colour> incident;
+        std::vector<Colour> incident, after_first;
+        // Straight lamp lines returned to the field at an OUT before their first response.
+        std::vector<Colour> first_exit, first_boundary;
         // The ray shares the lines were split by.
         LampShares shares;
         LampLedger ledger;

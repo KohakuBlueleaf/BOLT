@@ -207,6 +207,9 @@ namespace bolt {
                     const Colour flux = (itf.measure(in) * share) * mean;
                     const std::size_t g = static_cast<std::size_t>(in);
                     out->laid_in[g] = out->laid_in[g] + flux;
+                    // Capture the sky here, before other IN deposits and correction terms.
+                    if (!out->first_boundary.empty())
+                        out->first_boundary[g] = out->first_boundary[g] + flux;
                     out->ledger.laid_in = out->ledger.laid_in + flux;
                     out->ledger.emitted = out->ledger.emitted + flux;
                 }
@@ -726,6 +729,11 @@ namespace bolt {
         out.laid_in.assign(unknowns, Colour{});
         out.crossings.assign(unknowns, Colour{});
         out.incident.assign(unknowns, Colour{});
+        if (counts.want_flight) {
+            out.after_first.resize(unknowns);
+            out.first_exit.resize(unknowns);
+            out.first_boundary.resize(unknowns);
+        }
         out.shares.setting = counts.share;
 
         // A source in the FIELD carrier: its field form is its light, added at once, in the
@@ -741,9 +749,13 @@ namespace bolt {
                     const std::size_t g = field_unknown(scene, c, v.set, static_cast<int>(i));
                     if (v.set.kind == SetKind::IN) {
                         out.laid_in[g] = out.laid_in[g] + v.values[i];
+                        if (counts.want_flight)
+                            out.first_boundary[g] = out.first_boundary[g] + v.values[i];
                         out.ledger.laid_in = out.ledger.laid_in + v.values[i];
                     } else {
                         out.S[g] = out.S[g] + v.values[i];
+                        if (counts.want_flight && v.set.kind == SetKind::OUT)
+                            out.first_exit[g] = out.first_exit[g] + v.values[i];
                         out.ledger.s_field = out.ledger.s_field + v.values[i];
                     }
                     out.ledger.emitted = out.ledger.emitted + v.values[i];
@@ -969,6 +981,7 @@ namespace bolt {
                         ++q;
                     }
                     const Lattice& l = lattices[q];
+                    follower.image_source = l.image;
                     const long k = g - l.first;
                     std::size_t view = l.view_first.size() - 1;
                     while (l.view_first[view] > k) {
@@ -1104,6 +1117,7 @@ namespace bolt {
                 if (events) {
                     follower.record_events(events, plan.cell);
                 }
+                follower.image_source = false;
                 follower.follow(plan.cell, line,
                                 mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(plan.cell)) ^
                                       static_cast<std::uint64_t>(k)));
@@ -1266,6 +1280,9 @@ namespace bolt {
                 const Colour field = (1.0 - r[i]) * records[i].p.weight;
                 const std::size_t g = static_cast<std::size_t>(records[i].out);
                 out.S[g] = out.S[g] + field;
+                if (counts.want_flight && records[i].p.before_response()) {
+                    out.first_exit[g] = out.first_exit[g] + field;
+                }
                 out.ledger.s_exits = out.ledger.s_exits + field;
             }
             std::vector<lamp_detail::ExitRecord> next;

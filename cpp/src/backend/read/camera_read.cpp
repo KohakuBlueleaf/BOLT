@@ -157,7 +157,12 @@ namespace bolt {
                 }
                 (rep == 0 ? out.lines : out.repeated_lines) += static_cast<long>(samples.size());
                 const auto rejected = stats.spatial_rejected;
-                compose_spatial(carrier, fine, reader.hybrid(), samples, stats);
+                if (reader.split_flight())
+                    compose_broad(carrier, fine, samples, stats);
+                else if (reader.chart_read() && reader.hybrid())
+                    compose_mixed(reader, carrier, fine, samples, stats);
+                else
+                    compose_spatial(carrier, fine, reader.hybrid(), samples, stats);
                 // A failed group cannot publish the reduced one-direction probe. Reuse the
                 // primary map and key, not the probe's tally. Charge both walks.
                 if (reader.hybrid() && stats.spatial_rejected > rejected) {
@@ -386,7 +391,7 @@ namespace bolt {
         out.value.assign(cells, 0.0);
         out.carried.assign(cells, 0.0);
         out.row_sum.assign(cells, 0.0);
-        if (reader.spatial()) {
+        if (reader.split_flight() || (reader.spatial() && (!reader.chart_read() || reader.hybrid()))) {
             spatial_pass(reader, carrier, fine, field_only, entries, out);
             return out;
         }

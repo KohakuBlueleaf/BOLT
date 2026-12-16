@@ -113,6 +113,7 @@ namespace bolt {
             }
             if (out != nullptr) {
                 out->surface = c.patches->patch(p).surface;
+                out->chart = c.patches->patch(p).chart;
                 out->side = side;
                 out->point = ep.point;
                 out->geometric_normal = ep.geometric_normal;

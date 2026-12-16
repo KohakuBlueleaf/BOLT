@@ -2,6 +2,7 @@
 // with read=lines and e=0, assembled and bound for path tracing by the cells), and the read's inputs and options made
 // from the keys (read_keys.hpp). Header only: every program is built twice (one real type each) from its own source.
 #pragma once
+#include "bolt/backend/solve/relation.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -78,7 +79,7 @@ namespace bolt::setup {
 
     // Builds the frame of the keys (docs/implementation.md 7): the one frame every read of a run is made on.
     inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk,
-                                 bool retain_paths = false) {
+                                 bool retain_paths = false, bool want_flight = false) {
         const std::map<std::string, std::string>& keys = rk.keys;
         const auto key = [&](const char* k) { return rk.key(k); };
         const auto real = [&](const char* k) { return rk.real(k); };
@@ -195,6 +196,7 @@ namespace bolt::setup {
             lamp.event_share = static_cast<Real>(real("eshare"));
             lamp.event_depth = static_cast<int>(key("edepth"));
             FrameCounts fc;
+            fc.want_flight = lamp.want_flight = want_flight || word("reader") == "flight";
             fc.handover_m = hm;
             fc.table_s = TABLE_S;
             fc.builder.l_p = lp;
@@ -284,6 +286,10 @@ namespace bolt::setup {
         inputs.edge = rk.key("edge") != 0;
         inputs.patch_split = static_cast<int>(rk.key("patch"));
         inputs.solution = solved ? &rf.frame->solution() : &rf.empty_solution;
+        if (solved && rk.word("reader") == "flight" && rk.real("eshare") == 0 &&
+            rf.frame->products.has(product::KEPT_RELATION)) {
+            inputs.flight_relation = &rf.frame->products.get<EntryRelation>(product::KEPT_RELATION);
+        }
         if (solved && rf.frame->products.has("angular_field")) {
             inputs.angular = &rf.frame->products.get<AngularField>("angular_field");
             if (rk.word("gather") == "split" && rk.key("leaves") > 0 && rf.frame->products.has("split_projection")) {
@@ -332,9 +338,12 @@ namespace bolt::setup {
         const int recon_value = static_cast<int>(rk.key("recon"));
         ReadOptions options;
         const std::string reader = rk.word("reader");
-        options.strategy = reader == "field"    ? ReadStrategy::FIELD
+        options.strategy = reader == "flight"   ? ReadStrategy::FLIGHT
+                           : reader == "field"  ? ReadStrategy::FIELD
                            : reader == "hybrid" ? ReadStrategy::HYBRID
                                                 : ReadStrategy::RAY;
+        options.flight_lines = rk.key("chart") == 1;
+        options.chart_read = rk.key("chart") != 0;
         options.spatial = rk.key("spatial") != 0;
         options.e = static_cast<Real>(rk.real("e"));
         options.g = static_cast<int>(rk.key("g"));

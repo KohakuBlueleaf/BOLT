@@ -44,6 +44,11 @@ namespace bolt {
         // The incident light of the lamp's rows by unknown (null: none; LampSide::incident), copied into
         // the solution and handed to the callbacks that take it. It never holds a correction's source.
         const std::vector<Colour>* incident = nullptr;
+        // Optional observation metadata. Never added to the solve's RHS.
+        const std::vector<char>* flight_local = nullptr;
+        const std::vector<Colour>* first_boundary = nullptr;
+        const std::vector<Colour>*after_first = nullptr, *emit = nullptr, *lamp_exit = nullptr;
+        const std::vector<Colour>*first_out_delta = nullptr, *first_in_delta = nullptr;
         // The sources WITHOUT a correction (S and laid_in as the lamp end made them; null: this solve's
         // own). A corrected solve gives them: the right-hand side the cells' callbacks are handed after
         // the solve is made from these, so that no cell reads a correction's source as light its lines

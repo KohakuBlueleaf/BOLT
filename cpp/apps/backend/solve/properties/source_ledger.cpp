@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -117,6 +118,65 @@ namespace {
         return f;
     }
 
+    // Isolate the boundary tags from transport and from the sky. Supply a
+    // typed source through normal binding; test every slot, not just totals.
+    void check_flight_sources(const Arrangement& a) {
+        auto cells = cells_of(a);
+        int emitter = -1;
+        for (size_t i = 0; i < cells.size(); ++i) {
+            if (cells[i].source.present()) {
+                if (emitter != -1)
+                    throw std::logic_error("fixture needs one emitter");
+                emitter = int(i);
+            }
+        }
+        if (emitter < 0)
+            throw std::logic_error("missing handmade source");
+        auto& lamp = cells[emitter];
+        lamp.abilities.set(Ability::SOURCE_FIELD);
+        lamp.declaration.source = SourceAsks::FIELD;
+        lamp.callbacks.express_source = [](const CellEntries& e) {
+            SourceVector in, out;
+            in.set = {SetKind::IN, 0};
+            out.set = {SetKind::OUT, 0};
+            in.values.resize(e.in_count());
+            out.values.resize(e.out_count());
+            in.values.at(0) = Colour{2, 3, 5};
+            out.values.at(0) = Colour{7, 11, 13};
+            return std::vector<SourceVector>{in, out};
+        };
+        auto b = build(std::move(cells), build_counts(3, 1));
+        LampCounts c{};
+        c.lines = 1;
+        c.direction_side = 1;
+        c.max_events = 64;
+        c.max_steps = 4096;
+        c.stream = 1;
+        c.field_sources = SOURCES_FIELD;
+        c.want_flight = true;
+        const auto light = lamp_side(*b->carrier, b->scene, c);
+        const auto& num = b->scene.numbering;
+        const auto i = size_t(num.in_global.at(emitter).at(0));
+        const auto o = size_t(num.out_global.at(emitter).at(0));
+        const auto same = [](Colour actual, Colour expected) {
+            if (actual.x != expected.x || actual.y != expected.y || actual.z != expected.z)
+                throw std::logic_error("Flight IN/OUT source deposit mismatch");
+        };
+        for (size_t k = 0; k < size_t(num.unknown_count); ++k) {
+            const Colour in = k == i ? Colour{2, 3, 5} : Colour{};
+            const Colour out = k == o ? Colour{7, 11, 13} : Colour{};
+            same(light.laid_in.at(k), in);
+            same(light.first_boundary.at(k), in);
+            same(light.S.at(k), out);
+            same(light.first_exit.at(k), out);
+            same(light.after_first.at(k), {});
+        }
+        same(light.ledger.laid_in, {2, 3, 5});
+        same(light.ledger.s_field, {7, 11, 13});
+        same(light.ledger.emitted, {9, 14, 18});
+        std::printf("Flight IN/OUT: checked %d slots, no duplicated deposits\n", num.unknown_count);
+    }
+
     Real mean3(Colour c) {
         return (c.x + c.y + c.z) / 3.0;
     }
@@ -173,6 +233,7 @@ static int program_main(int argc, char** argv) {
         const Arrangement a = make_arrangement("room", 8, 8, counts);
         const std::unique_ptr<Built> b = build(cells_of(a), build_counts(3, 1));
         total_ledger("room (n 6, K 2)", *b, 400000);
+        check_flight_sources(a);
     }
     {
         const ArrangementCounts counts = room_counts(4, 2, 2);

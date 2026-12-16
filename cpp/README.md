@@ -264,26 +264,43 @@ path of a glTF file (`.gltf` or `.glb`, with a `.regions` file of the same name 
 carries every key that changed the result. Small scenes to start with: `room`, `small_lamp` and
 `open_sky`.
 
-**Three observations of one solution** (`read=lookup`, [implementation, READ2](../docs/implementation.md)).
+**Four observations of one solution** (`read=lookup`, [implementation, READ2](../docs/implementation.md)).
 `reader=ray` expands the camera event once. `reader=field` reads its unexpanded row, including
 emission, and keeps discrete continuations. It applies a spatial fit on eligible surfaces;
 `reader=field spatial=0` gives the raw read without this fit, leaving `recon` unchanged.
-`reader=hybrid` (default) uses the ray rule except on certified receivers, where it can use the
-fitted field alone or combine direct light with a partly fitted continuation. The fit can introduce bias.
+`reader=hybrid` combines two estimates of the same light on certified receivers: a
+reconstructed field and a direct connection with a partly fitted continuation. These weights
+are not the physical fractions of ray and field light. The fit can introduce bias.
+
+`reader=flight` (First-Flight Read, default) uses `g=2 reps=1 shell=1`. To increase quality,
+try `read_scene room 960 540 g=4 reps=4`. The direction lattice has `g` samples per side;
+`reps` repeats the observation with fresh draws on the same camera lattice and solution.
+Where the cell and tagged relation provide the partition, it adds a direct connection,
+the complementary field and the turned-line contribution **at the same event**. An unchanged
+pass is not a scattering event. The partition excludes deposits represented by the live lines;
+a full-field shell proxy is not used on those lines. At eligible primary receivers, one
+existing direction sample also measures the broad response along that line. An area-weighted
+estimate of its difference from the complementary field corrects only that field, not the
+direct connection or the turned-line contribution. This adds row reads and spatial work,
+not another lattice. The reconstruction depends on visible samples and can introduce bias.
+Use `eshare=0` (default) for the separated tail. Without a usable partition the ordinary
+transport expansion remains available. `chart=0` and `chart=2` are diagnostic ablations,
+not quality presets.
 
 Ray and Hybrid use `push=1 gather=split leaves=0` and default to `g=2 gd=1 lobes=1 shell=2`.
 For example, `reader=hybrid g=4 shell=1` changes the fallback ray rule, not the fit.
-Field takes `push=0` and no gather. All three default to `order=2 reps=1`.
+Field takes `push=0` and no gather. All four default to `order=2 reps=1`.
 Compare them on one solve, with Ray as the reference setting (not a ground truth):
 
-    cpp/out/build/read_bench room 160 90 ref=reader=ray 'list=reader=field,spatial=0;reader=field;reader=hybrid'
+    cpp/out/build/read_bench room 160 90 ref=reader=ray 'list=reader=field,spatial=0;reader=field;reader=hybrid;reader=flight'
 
 The bench writes `room_bench_ref.npy` and numbered pictures in list order (`room_bench_1.npy`
 is the raw Field read here), their signed differences and `room_bench_table.txt`. Give frame keys
 outside the settings. To include `reader=direct` with other readers, give `order=0` there.
 
-**Compatibility.** Without `reader`, specifying `push`, `gather`, `g`, `gd`, `lobes`, `shell`,
-`leaves` or a raster control (`gk`, `gr`, `gm`, `gform`, `gdetect`, `nodes`) keeps the old lookup
+**Compatibility.** Without `reader`, `g`, `gd`, `lobes`, `shell`, `lat` and `reps` alone
+keep Flight selected. Use `reader=hybrid` to select Hybrid explicitly. Specifying `push`,
+`gather`, `leaves` or a raster control (`gk`, `gr`, `gm`, `gform`, `gdetect`, `nodes`) keeps the old lookup
 defaults. In particular `push=0` does not add a spatial fit, `gather=split` defaults to
 `leaves=1024 shell=1 gd=4`, and raster controls imply raster unless a gather is given.
 Explicit `reader=rank` defaults to the rank gather in an expanded lookup without raster controls.
