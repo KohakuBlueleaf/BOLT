@@ -144,6 +144,7 @@ keys of `apps/common/read_keys.hpp` (below). The last column marks the programs 
 | `pencil_lamp_end` | `backend/pencil` | use (c): the power a light's regular lattice lays on each piece its lines meet first, by the map against the same by lines Keys: `light=point\|spot\|directional` (default point), `pos=x,y,z` (default: in front of the brightest emitter), `dir=x,y,z` (the way a spot points or a directional light travels), `outer=DEG` (a spot's outer angle, default 40), `size=N` (the lattice side, default 128), `glass=1`, `tag=NAME`. | `SCENE WIDTH HEIGHT [glass=...] [size=...] [tag=...] [light=...] [pos=...] [dir=...] [outer=...]` | |
 | `render_unified` | `backend/read` | the whole chain on a hand-written arrangement: assemble, operators, lamp side, solve, then the read for every boundary of a list, beside the rays-only truth's picture | `ARRANGEMENT WIDTH HEIGHT [e[,e...] [g [samples]]] [key=value ...]` | |
 | `read_scene` | `backend/read` | the read of a scene by carriers: the scene cut into cells, the field solved, the camera read by look-up or by lines, with the predicted size of each class of error per pixel | `SCENE WIDTH HEIGHT [key=value ...]` | |
+| `compare_field` | `unified` | compares two builder products written by `read_scene field=DIR`, cell by cell: the blocks, the exits by line key, the losses, and the flux of each column against 1; status 0 when the structures agree (and the values within `tol`) | `A B [tol=REL]` | |
 | `read_bench` | `backend/read` | the bench of the read's forms: one frame built and solved once, the read made on it many times, one setting each | `SCENE WIDTH HEIGHT ref=SETTING list='SETTING;SETTING;...' [box=x0,y0,x1,y1]` | |
 | `read_combine` | `backend/read` | the batches of a reference read made apart (`read_scene batch=B read=lines`) averaged into one reference with its standard error by pixel | `WIDTH HEIGHT OUT_BASE BATCH_BASE [BATCH_BASE ...]` | |
 | `read_stats` | `backend/read` | the statistics of one configuration: R runs of `read_scene` with different `batch=` against the reference's batches, read by pixel | `WIDTH HEIGHT OUT_BASE prefix=P count=R [first=0] ref=BASE [tag=TEXT]` | |
@@ -362,6 +363,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `share` | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |
 | `batch` | `0` | the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines) |
 | `ref` | (empty) | a reference picture BASE.npy and BASE_error.npy of the same size |
+| `field` | (empty) | DIR: write the builder's product of each cell (its blocks, exits and losses) under DIR (compare_field compares two) |
 | `cam` | (empty) | ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical) |
 | `skyd` | `8` | the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines) |
 | `lp` | `1` | the builder's and the formula kind's regular lines a side |

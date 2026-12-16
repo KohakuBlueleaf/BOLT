@@ -45,6 +45,7 @@
 #include "bolt/io/npy.hpp"
 #include "bolt/scene/kit_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
+#include "bolt/unified/field_files.hpp"
 
 #include "../../common/read_frame.hpp"
 #include "../../common/arguments.hpp"
@@ -123,6 +124,30 @@ static int program_main(int argc, char** argv) {
     const std::unique_ptr<FrameResult>& frame = rf.frame;
     const std::string& effective = rf.effective;
     const Real frame_seconds = rf.frame_seconds;
+    if (!word("field").empty()) {
+        // The builder's product of each cell, written for a comparison (compare_field) or a later stage.
+        if (!frame || !frame->products.has(product::OPERATORS)) {
+            std::fprintf(stderr, "read_scene: field= needs the frame's builder (no frame was run)\n");
+            return 2;
+        }
+        FieldFilesHeader header;
+        header.scene = name;
+        header.kind = word("kind");
+        header.share = share_name;
+        header.hand_on = word("handon");
+        header.counts.l_p = lp;
+        header.counts.l_d = ld;
+        header.counts.max_events = rf.events;
+        header.counts.stream = rf.stream;
+        const std::vector<CellEntries>& entries = frame->scene().cell_entries;
+        for (std::size_t c = 0; c < entries.size(); ++c) {
+            header.names.push_back(rf.cell_name(c));
+            header.in_counts.push_back(entries[c].in_count());
+            header.out_counts.push_back(entries[c].out_count());
+        }
+        write_built_fields(word("field"), header, frame->operators().parts, frame->operators().built);
+        std::printf("the builder's product: %s/field.json\n", word("field").c_str());
+    }
     const Carrier& carrier = rf.carrier();
     const ReadInputs inputs = make_read_inputs(rf, rk, true);
     ReadOptions options;

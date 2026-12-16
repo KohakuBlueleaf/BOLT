@@ -157,6 +157,9 @@ namespace bolt::setup {
              "the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of "
              "squares for read_combine, read=lines)"},
             {"ref", 'w', "", "a reference picture BASE.npy and BASE_error.npy of the same size"},
+            {"field", 'w', "",
+             "DIR: write the builder's product of each cell (its blocks, exits and losses) under DIR (compare_field "
+             "compares two)"},
             {"cam", 'w', "",
              "ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, "
              "horizontal or with v vertical)"},
@@ -224,7 +227,7 @@ namespace bolt::setup {
 
     // Keys that change only what is printed or where it goes, not the picture or the counts.
     inline bool result_free(const std::string& k) {
-        return k == "out" || k == "tag" || k == "ref" || k == "cost" || k == "diag" || k == "compare";
+        return k == "out" || k == "tag" || k == "ref" || k == "cost" || k == "diag" || k == "compare" || k == "field";
     }
 
     inline bool parse_integer(const std::string& s, long* out) {
@@ -354,7 +357,7 @@ namespace bolt::setup {
             "lu",          "ep",     "sources", "handon", "deposit", "breport", "bsweeps", "bfine",
             "certify",     "order",  "tent",    "n",      "K",       "hm",      "lamp",    "lampd",
             "rounds",      "events", "steps",   "stream", "eshare",  "edepth",  "ejoin",   "emax",
-            "arrangement", "share",  "batch",   "diag",   "cost",    "compare", "solve"};
+            "arrangement", "share",  "batch",   "diag",   "cost",    "compare", "solve",   "field"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
     }
 
