@@ -260,9 +260,6 @@ namespace bolt {
                 stats.spatial_rejected += g.size();
                 continue;
             }
-            if (std::getenv("AUDIT_CHART"))
-                std::printf("MIX %d %d %d %zu %.8g %.8g\n", head.cell, head.surface, head.side, g.size(), double(alpha),
-                            double(h));
             (alpha > 0 ? stats.spatial_mixed : stats.spatial_field) += g.size();
             for (size_t i = 0; i < g.size(); i++) {
                 auto& s = *g[i];

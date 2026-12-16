@@ -1957,7 +1957,7 @@ namespace bolt {
                         child.key = mix64(p.key ^ (KEY_LATTICE * (1 + aa + g * b)));
                         // One uniformly shifted stratum, before the zero-weight rejection.
                         if (aa == 0 && b == 0 && ready && r.receiver && r.receiver->cell >= 0 && p.events == 1)
-                            child.observe_broad = Real(g)*g;
+                            child.observe_broad = Real(g) * g;
                         if (!projected || domain.contains(child.direction, 0, domain.planes.size())) {
                             lines.push_back(child);
                         }

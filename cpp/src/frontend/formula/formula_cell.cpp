@@ -897,8 +897,6 @@ namespace bolt {
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
             const std::span<const Colour>& landed = v.relation_landed.at(0);
             std::vector<Colour> indirect, exit_delta;
-            std::vector<Colour> firstFlux;
-            Real gap = 0, smallest = 0;
             if (!v.after_first.empty()) {
                 auto xi = in, zi = z;
                 for (size_t i = 0; i < xi.size(); i++)
@@ -906,14 +904,12 @@ namespace bolt {
                 for (size_t j = 0; j < zi.size(); j++)
                     zi[j] = zi[j] - v.first_z.at(0)[j];
                 indirect = t.field_flux(xi, zi);
-                firstFlux = t.field_flux(v.first_in, std::vector<Colour>(v.first_z[0].begin(), v.first_z[0].end()));
                 if (state->correction) {
                     detail::Correction::Result rem;
                     state->correction->run(xi, zi, &rem);
                     for (size_t a = 0; a < indirect.size(); a++) {
                         const Colour d = rem.arrival_x[a] + rem.arrival_z[a];
                         indirect[a] = indirect[a] + d;
-                        firstFlux[a] = firstFlux[a] + (corrected.arrival_x[a] + corrected.arrival_z[a] - d);
                     }
                     exit_delta = corrected.out_private;
                     for (size_t i = 0; i < exit_delta.size(); i++)
@@ -943,13 +939,6 @@ namespace bolt {
                     if (!v.after_first.empty()) {
                         const Colour val = v.after_first[0][l], r0 = v.first_rel[0][l];
                         indirect[a] = inv_area * (indirect[a] + val + (landed_incident[l] - r0));
-                        auto direct = inv_area * (firstFlux[a] + (incident[l] - val) + r0);
-                        for (int ch = 0; ch < 3; ch++) {
-                            const auto full = f[ch] + inv_area * (incident[l][ch] + landed_incident[l][ch]);
-                            gap = std::max(gap, std::abs(Real(direct[ch] + indirect[a][ch] - full)) /
-                                                    std::max(Real(1), full));
-                            smallest = std::min(smallest, indirect[a][ch]);
-                        }
                     }
                     f = f + inv_area * (incident[l] + landed_incident[l]);
                 }
@@ -999,8 +988,6 @@ namespace bolt {
             }
             (*v.products)["diffuse_exit_mean"] = std::move(exit_mean);
             (*v.products)["slopes"] = std::move(slopes);
-            if (!v.after_first.empty())
-                printf("FLIGHT_BALANCE %d %.10g %.10g\n", t.arriving, double(gap), double(smallest));
             std::vector<Colour> grad(v.after_first.empty() ? 0 : 2 * t.arriving);
             if (v.after_first.empty()) {
                 indirect.clear();

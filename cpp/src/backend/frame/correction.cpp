@@ -17,7 +17,8 @@ namespace bolt {
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
                                      const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
                                      OutSlopes* accepted_slopes) {
-        if (accepted_slopes) accepted_slopes->clear();
+        if (accepted_slopes)
+            accepted_slopes->clear();
         const auto t0 = std::chrono::steady_clock::now();
         const EntryNumbering& num = scene.numbering;
         FieldSolution solution = std::move(first);
@@ -211,7 +212,8 @@ namespace bolt {
             candidate.ledger.lost_moment = rgb(boundary.lost);
             // These are the derivatives that supplied this candidate, not derivatives
             // reconstructed from it. A rejected trial must leave the prior pair intact.
-            if (accepted_slopes) *accepted_slopes = std::move(trial_slopes);
+            if (accepted_slopes)
+                *accepted_slopes = std::move(trial_slopes);
             solution = std::move(candidate);
             ++accepted;
         }

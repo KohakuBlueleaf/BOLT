@@ -99,9 +99,6 @@ namespace bolt {
                 }
             std::sort(gaps.begin(), gaps.end());
             gaps.erase(std::unique(gaps.begin(), gaps.end()), gaps.end());
-            if (std::getenv("AUDIT_CHART"))
-                for (auto [a, b] : gaps)
-                    printf("GAP %d %d %g %g h=%g\n", chart.id, axis, double(a), double(b), double(pitch));
             // Pointwise maximum: repeated or overlapping projections of the
             // same wall must not multiply the amount of refinement.
             std::map<Real, std::vector<std::pair<double, int>>> events;
@@ -168,8 +165,6 @@ namespace bolt {
                 const Real matched = Real(std::sqrt(a / (6 * ids.size())));
                 const Real pitch = std::max(matched, Real(chart.pitch * fraction));
                 receiver_metric(set, ids, chart, pitch, true);
-                if (std::getenv("AUDIT_CHART"))
-                    printf("PITCH %d %.8g %.8g %.8g\n", chart.id, double(chart.pitch), double(matched), double(pitch));
             }
             for (int i : ids) {
                 const auto& p = set.patch(i);

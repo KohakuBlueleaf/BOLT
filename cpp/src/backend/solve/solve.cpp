@@ -254,56 +254,57 @@ namespace bolt {
         if (options.compressed) {
             u = response::iterate(ops, scene, relation, transport, options, b, fs, stop);
         } else {
-        u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b;
-        std::vector<Colour> hu, next, d(N);
-        for (int it = 1;; ++it) {
-            apply_transport(transport, u, hu);
-            for (std::size_t k = 0; k < N; ++k) {
-                x[k] = u[k] + hu[k];
-            }
-            next = apply(ops, scene, x, FORMAT_ALL, relation);
-            ++fs.t_applications;
-            for (std::size_t k = 0; k < N; ++k) {
-                next[k] = next[k] + b[k];
-            }
-            Real worst = 0.0;
-            for (int ch = 0; ch < 3; ++ch) {
-                Real change = 0.0, total = 0.0;
+            u = options.initial != nullptr && options.initial->size() == N ? *options.initial : b;
+            std::vector<Colour> hu, next, d(N);
+            for (int it = 1;; ++it) {
+                apply_transport(transport, u, hu);
                 for (std::size_t k = 0; k < N; ++k) {
-                    const Real v = next[k][ch];
-                    if (!std::isfinite(v) || !std::isfinite(u[k][ch])) {
-                        throw std::runtime_error("solve: nonfinite iterate at round " + std::to_string(it) +
-                                                 ", unknown " + std::to_string(k) + ", channel " + std::to_string(ch));
+                    x[k] = u[k] + hu[k];
+                }
+                next = apply(ops, scene, x, FORMAT_ALL, relation);
+                ++fs.t_applications;
+                for (std::size_t k = 0; k < N; ++k) {
+                    next[k] = next[k] + b[k];
+                }
+                Real worst = 0.0;
+                for (int ch = 0; ch < 3; ++ch) {
+                    Real change = 0.0, total = 0.0;
+                    for (std::size_t k = 0; k < N; ++k) {
+                        const Real v = next[k][ch];
+                        if (!std::isfinite(v) || !std::isfinite(u[k][ch])) {
+                            throw std::runtime_error("solve: nonfinite iterate at round " + std::to_string(it) +
+                                                     ", unknown " + std::to_string(k) + ", channel " +
+                                                     std::to_string(ch));
+                        }
+                        change += std::fabs(v - u[k][ch]);
+                        total += std::fabs(v);
                     }
-                    change += std::fabs(v - u[k][ch]);
-                    total += std::fabs(v);
+                    if (!std::isfinite(change) || !std::isfinite(total)) {
+                        throw std::runtime_error("solve: nonfinite convergence norm at round " + std::to_string(it));
+                    }
+                    worst = std::max(worst, total > 0.0 ? change / total : Real(0));
                 }
-                if (!std::isfinite(change) || !std::isfinite(total)) {
-                    throw std::runtime_error("solve: nonfinite convergence norm at round " + std::to_string(it));
+                for (std::size_t k = 0; k < N; ++k) {
+                    d[k] = next[k] - u[k];
                 }
-                worst = std::max(worst, total > 0.0 ? change / total : Real(0));
+                u.swap(next);
+                fs.rounds = it;
+                fs.last_change = worst;
+                if (worst <= stop) {
+                    break;
+                }
+                if (it >= options.max_rounds) {
+                    throw std::runtime_error("solve: not converged in " + std::to_string(it) +
+                                             " rounds (the last round changed the solution by " +
+                                             std::to_string(worst) + ")");
+                }
+                if (coarse) {
+                    coarse->correct(d, u);
+                    ++fs.corrections;
+                    fs.apply_passes += coarse->has_apply() ? 1 : 0;
+                    fs.coarse_h_calls += coarse->has_apply() ? 1 : 0;
+                }
             }
-            for (std::size_t k = 0; k < N; ++k) {
-                d[k] = next[k] - u[k];
-            }
-            u.swap(next);
-            fs.rounds = it;
-            fs.last_change = worst;
-            if (worst <= stop) {
-                break;
-            }
-            if (it >= options.max_rounds) {
-                throw std::runtime_error("solve: not converged in " + std::to_string(it) +
-                                         " rounds (the last round changed the solution by " + std::to_string(worst) +
-                                         ")");
-            }
-            if (coarse) {
-                coarse->correct(d, u);
-                ++fs.corrections;
-                fs.apply_passes += coarse->has_apply() ? 1 : 0;
-                fs.coarse_h_calls += coarse->has_apply() ? 1 : 0;
-            }
-        }
         }
         fs.u = u;
         apply_transport(transport, u, fs.xu);
@@ -528,8 +529,6 @@ namespace bolt {
             }
             auto relation_input = e;
             bool done = false;
-            long passes = 0;
-            long long pushes = 0;
             for (int iteration = 0; iteration < options.max_rounds; iteration++) {
                 auto send = apply_blocks(ops, scene, frontier, FORMAT_ALL, relation);
                 for (size_t j = num.entry_count; j < N; ++j)
@@ -546,7 +545,6 @@ namespace bolt {
                 }
                 for (const auto& t : relation->straight_out) {
                     send[t.out] = send[t.out] + t.weight * frontier[t.in];
-                    ++pushes;
                 }
                 // Directional post-response landing excludes external IN, already in the RHS.
                 for (const auto& group : num.out_global)
@@ -563,7 +561,6 @@ namespace bolt {
                 }
                 std::fill(frontier.begin(), frontier.end(), Colour{});
                 done = true;
-                ++passes;
                 for (const auto& group : num.in_global)
                     for (int j : group) {
                         const Colour a = next[j];
@@ -583,7 +580,6 @@ namespace bolt {
                         incidence[j] = flight[j];
                 for (const auto& t : relation->straight_inc) {
                     arrived[t.out] = arrived[t.out] + t.weight * incidence[t.in];
-                    ++pushes;
                 }
                 fs.first_relation_input = std::move(relation_input);
                 fs.first_in = std::move(flight);
@@ -592,10 +588,6 @@ namespace bolt {
                 fs.first_rel = std::move(arrived);
                 fs.after_first = *options.after_first;
             }
-            std::printf("FLIGHT_LANE active=%d passes=%ld straight_out=%zu straight_inc=%zu pushes=%lld "
-                        "extra_RGB_MAC_upper=%lld\n",
-                        int(done), passes, relation->straight_out.size(), relation->straight_inc.size(), pushes,
-                        pushes + passes * (long long)(fs.blocks_multiply_adds + fs.transport_multiply_adds));
         }
 
         const std::vector<Colour>& b_callbacks = b_uncorrected.empty() ? b : b_uncorrected;

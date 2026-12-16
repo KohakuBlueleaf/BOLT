@@ -50,14 +50,12 @@ namespace bolt {
     void Reader::prepare_surface() {
         auto table = std::make_shared<SurfaceTable>();
         FitWork work;
-        long long bytes = 0, failed = 0;
-        double error = 0;
         // At zero event sharing, on tagged rows, the incident relation on the
         // unscattered solution consists of direct lines and turned line chains.
         // Remove only the latter from the complement. Reflections of light that
         // has already entered a field response are NOT in this subtraction.
         flight_no_turns_ = false;
-        long long projection_bytes = 0, projection_nodes = 0, projection_mac = 0;
+        long long projection_mac = 0;
         std::vector<Colour> tail, residual_landed;
         directional_.clear();
         if (split_flight() && in_.flight_relation && in_.flight_relation->tagged && in_.solution) {
@@ -107,12 +105,9 @@ namespace bolt {
                     residual_landed[o] = sum;
                 }
                 build_stats_.row_entries += mac + landing_mac;
-                std::printf("FLIGHT_DIRECTIONAL landed_mac=%ld\n", long(landing_mac));
                 directional_.resize(carrier_.count());
-                double net = 0;
                 for (size_t j = 0; j < n; ++j) {
                     tail[j] = (tail[j] - sol.first_rel[j]) + sol.after_first[j];
-                    net += tail[j].x + tail[j].y + tail[j].z;
                 }
                 // A zero sample sum alone does not exclude an unresolved caustic.
                 flight_no_turns_ =
@@ -122,8 +117,6 @@ namespace bolt {
                     flight_no_turns_ =
                         a.has(Ability::EMPTY) || (a.has(Ability::PASSES_UNCHANGED) && a.has(Ability::DIFFUSE_SUPPORT));
                 }
-                std::printf("FLIGHT_SPLIT relation_mac=%ld projected_sum=%.9g zero_cert=%d\n", mac, net,
-                            int(flight_no_turns_));
             }
         }
         for (int c = 0; c < carrier_.count(); ++c) {
@@ -160,8 +153,6 @@ namespace bolt {
                         d.arriving = base;
                         if (ab.project_directions) {
                             d.projection = ab.project_directions(base, d.leaving);
-                            projection_bytes += d.projection.bytes;
-                            projection_nodes += d.projection.nodes;
                             projection_mac += d.projection.products;
                         }
                     }
@@ -171,36 +162,14 @@ namespace bolt {
                                                          split_flight() ? grad : slopes->second, mean)) {
                 SurfaceTable::Fit fit;
                 if (!fit.build(chart, work)) {
-                    ++failed;
                     continue;
                 }
-                if (std::getenv("AUDIT_CHART")) {
-                    double gap[3]{}, sum[3]{};
-                    FitWork extra;
-                    for (const auto& pt : chart.points) {
-                        Colour E{};
-                        if (!fit.value(pt.position, E, extra))
-                            throw std::logic_error("invalid cubature");
-                        for (int j = 0; j < 3; j++) {
-                            gap[j] += double(pt.area) * (E[j] - pt.irradiance[j]);
-                            sum[j] += double(pt.area) * pt.irradiance[j];
-                        }
-                    }
-                    for (int j = 0; j < 3; j++)
-                        if (sum[j] > 0)
-                            error = std::max(error, std::abs(gap[j]) / sum[j]);
-                }
-                bytes += fit.grid.nodes.size() * sizeof(Node);
                 const auto& stored = table->charts.emplace(std::make_pair(c, chart.id), std::move(fit)).first->second;
                 for (auto j : chart.arrivals)
                     table->terms.emplace(std::make_pair(c, j), &stored);
             }
         }
-        std::printf("SURFACE charts=%zu rejected=%lld bytes_nodes=%lld fit_ops=%lld balance=%.10g\n",
-                    table->charts.size(), failed, bytes, work.operations, std::getenv("AUDIT_CHART") ? error : -1.0);
         if (split_flight()) {
-            std::printf("PROJECT_BUILD nodes=%lld bytes_payload=%lld mac=%lld\n", projection_nodes, projection_bytes,
-                        projection_mac);
             build_stats_.row_entries += projection_mac;
         }
         build_stats_.spatial_nodes += work.nodes;

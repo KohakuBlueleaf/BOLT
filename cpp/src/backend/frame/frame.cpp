@@ -358,7 +358,7 @@ namespace bolt {
                     if (returned.size() != emission.size() || after.size() != emission.size() ||
                         boundary.size() != emission.size() || tags.size() != cells.size())
                         throw std::logic_error("Flight: inconsistent lamp products");
-                    int receivers = 0, sky = 0, both = 0;
+                    int receivers = 0;
                     for (size_t c = 0; c < cells.size(); ++c) {
                         const auto& cell = cells[c];
                         const auto& light = cell.source;
@@ -369,8 +369,6 @@ namespace bolt {
                             !(light.toward && (light.toward_complete || cell.abilities.has(Ability::EMPTY))))
                             local[c] = false;
                         if (carries_field(tags[c])) {
-                            sky += bool(light.sky);
-                            both += tags[c] == SourceCarrier::BOTH;
                             for (const auto& t : light.field) {
                                 // IN and OUT source terms are already in the lamp's boundary and exit lanes.
                                 if (t.set.kind == SetKind::IN || t.set.kind == SetKind::OUT)
@@ -384,7 +382,6 @@ namespace bolt {
                         }
                         receivers += region && local[c];
                     }
-                    std::printf("FLIGHT_READY %d receivers=%d sky=%d both=%d\n", receivers > 0, receivers, sky, both);
                     solve_options.flight_local = &local;
                     solve_options.first_boundary = &boundary;
                     solve_options.after_first = &after;

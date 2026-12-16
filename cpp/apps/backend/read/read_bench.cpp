@@ -1,6 +1,3 @@
-#include <string>
-#include <cstdio>
-#include <cstdlib>
 // The bench of the read's forms (docs/implementation.md 9): ONE frame is built and solved once, and the read is
 // made on it many times, one setting each, so that the differences between the pictures are the read's alone.
 // Usage: read_bench [--numerics=FILE] SCENE WIDTH HEIGHT ref=SETTING list=SETTING;SETTING;... [box=x0,y0,x1,y1]

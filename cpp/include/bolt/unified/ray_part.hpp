@@ -190,7 +190,7 @@ namespace bolt {
         // A receiver certificate about this row only. The arrival weight already
         // includes the point albedo (possibly textured) and path throughput.
         bool flight_diffuse_row = false;
-        int flight_chart = -1; // opaque connected surface, side and material
+        int flight_chart = -1;  // opaque connected surface, side and material
         // A complete directional row: arriving field times the local kernel
         // plus projected landed radiance (already responded). No sharp slots.
         bool flight_directional_row = false;
