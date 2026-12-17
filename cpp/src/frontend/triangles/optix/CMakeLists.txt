@@ -27,3 +27,31 @@ add_executable(build_field_gpu ${BOLT_ROOT}/apps/frontend/triangles/build_field_
 target_link_libraries(build_field_gpu PRIVATE bolt_frontend_triangles_optix_fp32 bolt_backend_assembly_fp32
                       bolt_unified_fp32 bolt_scene_fp32 bolt_core_fp32)
 target_compile_definitions(build_field_gpu PRIVATE BOLT_OUT_DIR="${BOLT_ROOT}/out")
+
+# The nearest-hit batch on OptiX's traversal (optix_nearest.hpp) and its comparison with the CUDA search
+# (compare_nearest), when the OptiX SDK's headers are given (OptiX_INSTALL_DIR, the directory that holds
+# include/optix.h).
+if(OptiX_INSTALL_DIR)
+    add_library(bolt_optix_nearest_programs OBJECT ${BOLT_ROOT}/src/frontend/triangles/optix/optix_nearest_programs.cu)
+    set_property(TARGET bolt_optix_nearest_programs PROPERTY CUDA_PTX_COMPILATION ON)
+    target_include_directories(bolt_optix_nearest_programs PRIVATE ${BOLT_ROOT}/include ${OptiX_INSTALL_DIR}/include)
+    target_compile_definitions(bolt_optix_nearest_programs PRIVATE BOLT_REAL=float)
+    target_compile_options(bolt_optix_nearest_programs PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --fmad=false>)
+
+    add_library(bolt_frontend_triangles_optix_nearest_fp32 STATIC
+                ${BOLT_ROOT}/src/frontend/triangles/optix/optix_nearest.cpp
+                ${BOLT_ROOT}/src/frontend/triangles/optix/optix_nearest_kernels.cu
+                ${BOLT_ROOT}/src/frontend/triangles/optix/nearest_compare.cu)
+    target_include_directories(bolt_frontend_triangles_optix_nearest_fp32 PUBLIC ${OptiX_INSTALL_DIR}/include)
+    target_compile_definitions(bolt_frontend_triangles_optix_nearest_fp32 PRIVATE
+                               BOLT_OPTIX_NEAREST_PTX="$<TARGET_OBJECTS:bolt_optix_nearest_programs>")
+    target_compile_options(bolt_frontend_triangles_optix_nearest_fp32 PRIVATE
+                           $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false -lineinfo --expt-relaxed-constexpr>)
+    target_link_libraries(bolt_frontend_triangles_optix_nearest_fp32 PUBLIC bolt_frontend_triangles_optix_fp32)
+    set_property(TARGET bolt_frontend_triangles_optix_nearest_fp32 PROPERTY CUDA_STANDARD 20)
+    add_dependencies(bolt_frontend_triangles_optix_nearest_fp32 bolt_optix_nearest_programs)
+
+    add_executable(compare_nearest ${BOLT_ROOT}/apps/frontend/triangles/compare_nearest.cpp)
+    target_link_libraries(compare_nearest PRIVATE bolt_frontend_triangles_optix_nearest_fp32 bolt_backend_assembly_fp32
+                          bolt_unified_fp32 bolt_scene_fp32 bolt_core_fp32)
+endif()
