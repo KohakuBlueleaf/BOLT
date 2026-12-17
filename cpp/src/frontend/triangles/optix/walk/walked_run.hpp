@@ -8,7 +8,7 @@
 #include <functional>
 #include <vector>
 
-#include "bolt/frontend/triangles/optix/device_walks.hpp"
+#include "bolt/frontend/triangles/optix/walk/device_walks.hpp"
 #include "walk_arrays.hpp"
 
 namespace bolt::device_walk {

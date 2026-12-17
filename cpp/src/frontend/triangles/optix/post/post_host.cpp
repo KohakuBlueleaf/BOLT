@@ -17,11 +17,11 @@
 #include <thread>
 #include <vector>
 
-#include "bolt/frontend/triangles/optix/device_fields.hpp"
+#include "bolt/frontend/triangles/optix/post/device_fields.hpp"
 #include "bolt/unified/ray_share.hpp"
-#include "device_memory.hpp"
+#include "../device_memory.hpp"
 #include "post_arrays.hpp"
-#include "walked_run.hpp"
+#include "../walk/walked_run.hpp"
 
 namespace bolt {
 

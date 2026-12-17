@@ -14,13 +14,13 @@
 #include <string>
 #include <vector>
 
-#include "../surface_event.hpp"
+#include "../../surface_event.hpp"
 #include "bolt/core/numerics.hpp"
-#include "bolt/frontend/triangles/optix/device_walks.hpp"
-#include "bolt/frontend/triangles/optix/walk_structures.hpp"
+#include "bolt/frontend/triangles/optix/walk/device_walks.hpp"
+#include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/texture.hpp"
-#include "device_memory.hpp"
+#include "../device_memory.hpp"
 #include "in_face_grid.hpp"
 #include "walk_arrays.hpp"
 #include "walked_run.hpp"

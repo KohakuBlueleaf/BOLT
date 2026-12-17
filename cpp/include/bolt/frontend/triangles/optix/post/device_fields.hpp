@@ -5,7 +5,7 @@
 #pragma once
 #include <vector>
 
-#include "bolt/frontend/triangles/optix/device_walks.hpp"
+#include "bolt/frontend/triangles/optix/walk/device_walks.hpp"
 
 namespace bolt {
 

@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "walk_arrays.hpp"
+#include "../walk/walk_arrays.hpp"
 
 namespace bolt::device_walk {
 

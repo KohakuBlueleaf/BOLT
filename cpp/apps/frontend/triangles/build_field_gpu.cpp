@@ -1,5 +1,5 @@
 // The builder's product of a scene's line-built cells made on an NVIDIA GPU
-// (frontend/triangles/optix/device_fields.hpp): the scene cut into cells of the line-built kind (kind=lines),
+// (frontend/triangles/optix/post/device_fields.hpp): the scene cut into cells of the line-built kind (kind=lines),
 // assembled, and each cell's field part made on the device, its walks and what build_field_part makes of them (cells
 // of equal content once, as the framework's cache does). It writes the product as read_scene field=DIR does
 // (write_built_fields, the exits and losses; no blocks: they are the framework's, made with the neighbours' shares),
@@ -30,8 +30,8 @@
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
-#include "bolt/frontend/triangles/optix/device_fields.hpp"
-#include "bolt/frontend/triangles/optix/walk_structures.hpp"
+#include "bolt/frontend/triangles/optix/post/device_fields.hpp"
+#include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"

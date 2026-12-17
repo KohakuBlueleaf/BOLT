@@ -1,7 +1,7 @@
 // The structures the device walks trace against (walk_structures.hpp): the cells' triangles taken from their regions'
 // pieces, one acceleration structure a cell built and compacted, the walks' pipeline (walk_programs.cu), and
 // the launch.
-#include "bolt/frontend/triangles/optix/walk_structures.hpp"
+#include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
 
 #include <cuda_runtime.h>
 #include <optix.h>
@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "device_memory.hpp"
+#include "../device_memory.hpp"
 #include "walk_arrays.hpp"
 
 namespace bolt {
