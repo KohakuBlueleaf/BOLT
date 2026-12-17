@@ -84,6 +84,7 @@ namespace bolt {
                 out.cells.push_back(region.unified_cell());
                 out.kinds.push_back("lines (" + refusal + ")");
             }
+            out.regions.push_back(region);
             out.pieces.push_back(region.piece_count());
             out.emitters.push_back(region.emitter_count());
         }

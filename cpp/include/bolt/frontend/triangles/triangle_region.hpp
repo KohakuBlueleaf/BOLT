@@ -29,6 +29,7 @@
 #include "bolt/frontend/common/lobe_budget.hpp"
 #include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
+#include "bolt/frontend/triangles/region_arrays.hpp"
 #include "bolt/geometry/polygon.hpp"
 #include "bolt/scene/types.hpp"
 #include "bolt/unified/unified_cell.hpp"
@@ -77,6 +78,8 @@ namespace bolt {
         // The handle of a line that starts on a piece's surface (event_place.hpp), for the formula kind's tables.
         EventStartFn event_start() const;
 
+        // The region's content as plain arrays (region_arrays.hpp).
+        RegionArrays arrays() const;
         int piece_count() const;
         int emitter_count() const;
 

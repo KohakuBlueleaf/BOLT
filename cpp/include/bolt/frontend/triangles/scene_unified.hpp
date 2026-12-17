@@ -11,6 +11,7 @@
 #include "bolt/backend/carry/camera.hpp"
 #include "bolt/frontend/formula/formula_cell.hpp"
 #include "bolt/frontend/triangles/scene_cells.hpp"
+#include "bolt/frontend/triangles/triangle_region.hpp"
 #include "bolt/scene/types.hpp"
 #include "bolt/unified/unified_cell.hpp"
 
@@ -40,6 +41,8 @@ namespace bolt {
         // kind did not take it).
         std::vector<std::string> kinds;
         CarryCamera camera;
+        // By region: the triangle region its cell is made from (the formula kind's cell too wraps one).
+        std::vector<TriangleRegion> regions;
         // By region: the pieces its cell owns and its emitters.
         std::vector<int> pieces, emitters;
         // The pieces dropped as slivers by the clipping (the area, in the scene's units).

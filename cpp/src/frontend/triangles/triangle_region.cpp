@@ -404,6 +404,21 @@ namespace bolt {
             plane_tolerance, medium, std::move(bodies));
     }
 
+    RegionArrays TriangleRegion::arrays() const {
+        RegionArrays a;
+        a.scene = parts_->scene;
+        a.geometry = parts_->content.geometry();
+        a.origin = parts_->content.origin();
+        a.pieces = parts_->content.pieces();
+        a.in_face = parts_->content.in_face();
+        a.nodes = parts_->content.tree().nodes();
+        a.members = parts_->content.tree().members();
+        a.partial = parts_->content.partial();
+        a.medium = parts_->medium.has_value();
+        a.bodies = parts_->has_bodies;
+        return a;
+    }
+
     LobeBudgetFn TriangleRegion::lobe_of() const {
         const std::shared_ptr<const Parts> p = parts_;
         // The tables of the coated budgets are made here, once, outside the parallel regions of the cell's tables.

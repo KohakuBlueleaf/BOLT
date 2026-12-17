@@ -93,6 +93,11 @@ namespace bolt {
             // The length of the segment inside the region (what a medium of the region
             // attenuates).
             Real length_inside(const LineSegment& segment) const;
+            // The tree over the pieces not in a face, and by face the pieces lying in it (what march reads).
+            const PieceTree& tree() const { return tree_; }
+            const std::vector<std::vector<int>>& in_face() const { return in_face_; }
+            // By piece: 0 opaque, 1 partly covered, 2 alpha-tested (empty: none partly covered).
+            const std::vector<char>& partial() const { return partial_; }
 
         private:
             Meeting march(Vec3 o, Vec3 d, int skip_plane, int candidate = -1) const;

@@ -24,13 +24,17 @@ namespace bolt {
         int nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t, Real t_lo = 0.0,
                     int candidate = -1) const;
 
-    private:
         struct Node {
             Vec3 lo, hi;
             // A leaf holds members [first, first + count); an inner node has count 0
             // and its children at first and second.
             int first = 0, count = 0, second = 0;
         };
+        // The tree as it is walked (node 0 the root; a leaf's members are members()[first, first + count)).
+        const std::vector<Node>& nodes() const { return nodes_; }
+        const std::vector<int>& members() const { return members_; }
+
+    private:
         int build(const std::vector<Piece>& pieces, int begin, int end);
 
         std::vector<int> members_;

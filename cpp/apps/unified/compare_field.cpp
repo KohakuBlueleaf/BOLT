@@ -3,7 +3,9 @@
 // in any order), the losses and the lines; and for each side, the largest departure of a column's fates from
 // its flux (blocks + first rays + losses = 1, build_field.hpp). It prints the numbers and the first
 // difference (a column's flux is not closed where the cell expressed its part: printed -1); status 0 when the
-// structures agree (and, with tol=REL, the values within REL), 1 otherwise.
+// structures agree (and, with tol=REL, the values within REL), 1 otherwise. blocks=0 leaves the blocks out (a
+// product with none: build_field_gpu's); it prints how many in-entries' exits differ in number or in their lines
+// and the largest difference of a matched exit's face point and direction.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -58,7 +60,9 @@ namespace {
     struct Result {
         long structure = 0;
         std::string first;
-        Diff blocks, exits, losses;
+        Diff blocks, exits, losses, places, directions;
+        // The in-entries compared, and of them those whose exits differ in number or in their lines.
+        long entries = 0, entries_differ = 0;
         double flux_a = 0.0, flux_b = 0.0;
         void differ(const std::string& what) {
             if (structure++ == 0) {
@@ -113,15 +117,16 @@ namespace {
         return {x.key, x.out, x.face, x.field_law};
     }
 
-    void compare_cell(const BuiltFieldPart& a, const BuiltFieldPart& b, Result& r) {
-        r.flux_a = flux_departure(a);
-        r.flux_b = flux_departure(b);
-        if (a.part.blocks.size() != b.part.blocks.size()) {
+    void compare_cell(const BuiltFieldPart& a, const BuiltFieldPart& b, bool with_blocks, Result& r) {
+        r.flux_a = with_blocks ? flux_departure(a) : -1.0;
+        r.flux_b = with_blocks ? flux_departure(b) : -1.0;
+        if (!with_blocks) {
+        } else if (a.part.blocks.size() != b.part.blocks.size()) {
             r.differ("blocks: " + std::to_string(a.part.blocks.size()) + " against " +
                      std::to_string(b.part.blocks.size()));
             return;
         }
-        for (std::size_t k = 0; k < a.part.blocks.size(); ++k) {
+        for (std::size_t k = 0; with_blocks && k < a.part.blocks.size(); ++k) {
             const Block& ba = a.part.blocks[k];
             const Block& bb = b.part.blocks[k];
             const std::string name = "block " + std::to_string(k);
@@ -169,7 +174,9 @@ namespace {
             r.losses.add(a.losses.unresolved[e], b.losses.unresolved[e], "unresolved of in " + std::to_string(e));
             std::vector<BuiltExit> xa(a.exits.begin() + a.exit_start[e], a.exits.begin() + a.exit_start[e + 1]);
             std::vector<BuiltExit> xb(b.exits.begin() + b.exit_start[e], b.exits.begin() + b.exit_start[e + 1]);
+            ++r.entries;
             if (xa.size() != xb.size()) {
+                ++r.entries_differ;
                 r.differ("in " + std::to_string(e) + ": " + std::to_string(xa.size()) + " exits against " +
                          std::to_string(xb.size()));
                 continue;
@@ -181,10 +188,13 @@ namespace {
                 const std::string where = "in " + std::to_string(e) + ", exit " + std::to_string(i) + " (key " +
                                           std::to_string(xa[i].key) + ", out " + std::to_string(xa[i].out) + ")";
                 if (exit_key(xa[i]) != exit_key(xb[i])) {
+                    ++r.entries_differ;
                     r.differ(where + ": its line, out-entry, face or field law");
                     break;
                 }
                 r.exits.add(xa[i].weight, xb[i].weight, where);
+                r.places.add({xa[i].st.x, xa[i].st.y, 0.0}, {xb[i].st.x, xb[i].st.y, 0.0}, where);
+                r.directions.add(xa[i].direction, xb[i].direction, where);
             }
         }
     }
@@ -203,13 +213,26 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3 || argc > 4 || (argc == 4 && std::string(argv[3]).rfind("tol=", 0) != 0)) {
-        std::fprintf(stderr, "usage: %s A B [tol=REL]  (A, B: the folders of read_scene field=DIR)\n", argv[0]);
+    // The keys: tol=REL, and blocks=0 to leave the blocks out (a product with no blocks: build_field_gpu's).
+    bool has_tol = false, with_blocks = true, keys_valid = argc >= 3;
+    double tol = 0.0;
+    for (int k = 3; k < argc; ++k) {
+        const std::string key = argv[k];
+        if (key.rfind("tol=", 0) == 0) {
+            has_tol = true;
+            tol = std::atof(key.c_str() + 4);
+        } else if (key == "blocks=0" || key == "blocks=1") {
+            with_blocks = key == "blocks=1";
+        } else {
+            keys_valid = false;
+        }
+    }
+    if (!keys_valid) {
+        std::fprintf(stderr, "usage: %s A B [tol=REL] [blocks=0|1]  (A, B: the folders of read_scene field=DIR)\n",
+                     argv[0]);
         return 2;
     }
     const std::string dir_a = argv[1], dir_b = argv[2];
-    const bool has_tol = argc == 4;
-    const double tol = has_tol ? std::atof(argv[3] + 4) : 0.0;
     for (const std::string& d : {dir_a, dir_b}) {
         if (!std::filesystem::exists(d + "/field.json")) {
             std::fprintf(stderr, "%s has no field.json\n", d.c_str());
@@ -234,7 +257,7 @@ int main(int argc, char** argv) {
             const BuiltFieldPart a = read_built_field(dir_a + name);
             const BuiltFieldPart b = read_built_field(dir_b + name);
             exits = static_cast<long>(a.exits.size());
-            compare_cell(a, b, r);
+            compare_cell(a, b, with_blocks, r);
         }
         std::printf("%6d %9ld %9ld %11.3e %11.3e %11.3e %11.3e %11.3e %11.3e\n", c, exits, r.structure,
                     r.blocks.largest, r.blocks.relative(), r.exits.largest, r.losses.largest, r.flux_a, r.flux_b);
@@ -248,6 +271,10 @@ int main(int argc, char** argv) {
         total.blocks.merge(r.blocks);
         total.exits.merge(r.exits);
         total.losses.merge(r.losses);
+        total.places.merge(r.places);
+        total.directions.merge(r.directions);
+        total.entries += r.entries;
+        total.entries_differ += r.entries_differ;
         total.flux_a = std::max(total.flux_a, r.flux_a);
         total.flux_b = std::max(total.flux_b, r.flux_b);
     }
@@ -260,6 +287,9 @@ int main(int argc, char** argv) {
                 total.blocks.where.empty() ? "-" : total.blocks.where.c_str(), total.blocks.relative());
     std::printf("exits:  largest difference %.3e at %s, relative L1 %.3e\n", total.exits.largest,
                 total.exits.where.empty() ? "-" : total.exits.where.c_str(), total.exits.relative());
+    std::printf("in-entries whose exits differ in number or lines: %ld of %ld\n", total.entries_differ, total.entries);
+    std::printf("exits matched: largest difference of the face point %.3e, of the direction %.3e\n",
+                total.places.largest, total.directions.largest);
     std::printf("losses: largest difference %.3e at %s\n", total.losses.largest,
                 total.losses.where.empty() ? "-" : total.losses.where.c_str());
     std::printf("flux: largest departure of a column from 1, A %.3e, B %.3e\n", total.flux_a, total.flux_b);

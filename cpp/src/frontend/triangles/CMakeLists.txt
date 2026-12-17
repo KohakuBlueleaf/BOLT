@@ -16,3 +16,9 @@ bolt_app(frontend/triangles legal_scene bolt_frontend_triangles bolt_backend_ass
 
 bolt_app(frontend/triangles furnace_faces bolt_frontend_triangles bolt_backend_lamp
          bolt_backend_carry bolt_backend_assembly)
+
+# frontend/triangles/optix: the builder's walks of this kind's cells on NVIDIA GPUs (CUDA), optional.
+option(BOLT_WITH_GPU_BUILDER "Build the builder's walks of the line-built cells on NVIDIA GPUs (CUDA)" OFF)
+if(BOLT_WITH_GPU_BUILDER)
+    include(${BOLT_ROOT}/src/frontend/triangles/optix/CMakeLists.txt)
+endif()
