@@ -1924,6 +1924,9 @@ namespace bolt {
                     return std::vector<Colour>{};
                 return result;
             };
+            cell.abilities.receiver_barriers = [state](Real pitch) {
+                return receiver_barriers(*state->patches, pitch);
+            };
             cell.abilities.surface_cubature = [state](const std::vector<Colour>& arrival,
                                                       const std::vector<Colour>& slopes,
                                                       const std::vector<Colour>& mean) {

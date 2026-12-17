@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 #include "bolt/backend/pencil/regions.hpp"
 
@@ -118,6 +119,11 @@ namespace bolt {
             const int n = out.width * out.height, lat = out.lattice;
             const Real inv = Real(1) / (lat * lat), weight = inv / out.reps;
             std::vector<SpatialSample> samples(static_cast<std::size_t>(fine.width) * fine.height);
+            // The pitch and the barriers of the broad correction, made once for all repetitions.
+            std::optional<BroadLayout> layout;
+            if (reader.split_flight()) {
+                layout.emplace(carrier);
+            }
             const auto index = [&](int p, int u, int v) {
                 return ((p / out.width) * lat + v) * fine.width + (p % out.width) * lat + u;
             };
@@ -159,7 +165,7 @@ namespace bolt {
                 (rep == 0 ? out.lines : out.repeated_lines) += static_cast<long>(samples.size());
                 const auto rejected = stats.spatial_rejected;
                 if (reader.split_flight())
-                    compose_broad(carrier, fine, samples, stats);
+                    compose_broad(*layout, fine, samples, stats);
                 else if (reader.chart_read() && reader.hybrid())
                     compose_mixed(reader, carrier, fine, samples, stats);
                 else

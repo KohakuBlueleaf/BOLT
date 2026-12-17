@@ -2,8 +2,10 @@
 
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/core/sum.hpp"
+#include <map>
 #include <span>
 #include <tuple>
+#include <vector>
 
 namespace bolt {
     // A certified first meeting and the disjoint terms of its observation. No frontend handles survive the walk.
@@ -35,8 +37,16 @@ namespace bolt {
         CompensatedSum field_[3], difference_[3], square_[3], mass_, mass2_;
     };
 
+    // What the broad correction needs of the cells and no repetition changes: the pitch of each cell's nodes and,
+    // where the cell declares barriers, the metric of each chart that has them (the chart's own coordinates for its
+    // nodes, so that two sides of a dark strip share no node). Made once for a read.
+    struct BroadLayout {
+        explicit BroadLayout(const Carrier&);
+        std::vector<Real> pitch;
+        std::vector<std::map<int, SurfaceMetric>> barriers;
+    };
     // Finish one repetition on the fine camera lattice. Mark rejected probes for a ray retry.
-    void compose_broad(const Carrier&, const CarryCamera&, std::span<SpatialSample>, ReadStats&);
+    void compose_broad(const BroadLayout&, const CarryCamera&, std::span<SpatialSample>, ReadStats&);
     void compose_mixed(const Reader&, const Carrier&, const CarryCamera&, std::span<SpatialSample>, ReadStats&);
     void compose_spatial(const Carrier&, const CarryCamera&, bool hybrid, std::span<SpatialSample>, ReadStats&);
 }  // namespace bolt

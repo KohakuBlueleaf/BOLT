@@ -1540,6 +1540,26 @@ are `(1/2-d)^2/2, 3/4-d^2, (1/2+d)^2/2`. A node carries a value and a slope, the
 channel so that the reconstruction stays nonnegative, and the total flux of the pieces is preserved. The
 albedo is applied once, at the camera's own event. Finite pieces and the pitch are its approximations.
 
+**Surface charts.** The nodes of `S`, and those of the calibration below, live on a chart: a connected component of the
+graph whose vertices are the patches of the cell (5.5) and whose edges are the edges two patches share, where the two
+are compatible: the same scene surface, side and material, both of one uniform light or both of squares, the same kind
+of diffuse mean, and both dark or both not (the structurally dark unknowns, 6.4). Nothing is taken off and put back: no
+ring of patches about a dark patch is removed before the components are found. A patch beside a dark patch is not dark
+itself, and a lit corridor between two dark strips is one chart however narrow it is. The way that removed the first
+ring of the dark set, found the components and gave the ring back to the nearest one cut a corridor narrower than two
+rings into two charts. The two halves share an edge but no node (a node is keyed by cell, chart and place), so the
+reconstruction took different limits on the two sides of it, a seam in the picture that no light made. A dark patch is
+in a chart of its own.
+
+What keeps the two sides of a dark strip apart is the support, not the component. The metric of a lit chart on a plane
+of the cell's faces (`receiver_metric`) stretches the chart's coordinate across a strip of dark receiver that is less
+than three pitches wide, lies between lit parts of the chart on both sides and is longer along the other axis than it
+is wide (an isolated dark sample is no wall), at the rate `max(1/h, 3/w)` for the width `w` and the pitch `h`. Two nodes
+on the two sides are then at least three apart, the diameter of the support of the quadratic B-spline, and no basis
+function reaches across. The cubature of the chart takes this metric, and so do the nodes of the calibration, at the
+pitch of the cell's nodes (`receiver_barriers`, one function with the first; the pitch and the metrics are made once for
+a read, `BroadLayout`).
+
 **Hybrid.** On a certified receiver (a connectable kernel, an outgoing line law, a public diffuse point)
 take the field `F`, the direct connection `D`, and one full continuation `V`, of which `Vbar` is the part
 within the field's scale. With one weight a group of receivers,
@@ -1574,7 +1594,8 @@ the partition uses the ray rule at that event; both can stand in one picture.
 **Calibration of the complement by the lines.** At an eligible receiver, seen by the camera directly, one
 continuation of the existing lattice (the first stratum, with weight `g^2`) also reads the broad row at its
 next event: `V_i`, a second estimate of `F_i = C(x_i)`. Nodes are keyed by cell and chart with trilinear
-weights `b_n` at the pitch of the cell's face grid. With `a_i = m_i b_n(x_i)` and `d_i = V_i - F_i`,
+weights `b_n` at the pitch of the cell's face grid, in the chart's own coordinates where a dark strip stretches
+them (surface charts, above). With `a_i = m_i b_n(x_i)` and `d_i = V_i - F_i`,
 
     P = | sum a_i d_i |^2,   Q = sum |a_i d_i|^2,
     t = 1 - Q/P if P > Q and there is more than one sample, otherwise 0,

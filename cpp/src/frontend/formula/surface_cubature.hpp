@@ -7,50 +7,32 @@ namespace bolt {
     void detail::PatchSet::form_charts() {
         for (auto& p : patches_)
             p.chart = -1;
-        std::vector<bool> rim(count(), false);
-        for (int i = 0; i < count(); i++)
-            if (!dark_.empty() && dark_[i] && patches_[i].face >= 0)
-                for (int j : edges(i))
-                    rim[j] = true;
+        // Connectivity and support are different. A patch touching a dark patch is
+        // not itself dark: removing the one-ring before flooding can sever a lit
+        // corridor. Do not introduce a watershed seam when restoring that ring.
+        // Keep the barrier in the support metric (receiver_metric), not in a
+        // dilation of the dark set.
         const auto compatible = [&](int i, int j) {
             const auto& a = patches_[i];
             const auto& b = patches_[j];
             return a.surface == b.surface && a.side == b.side && a.material == b.material && a.uniform == b.uniform &&
                    a.diffuse_average == b.diffuse_average && (dark_.empty() || dark_[i] == dark_[j]);
         };
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int i = 0; i < count(); ++i) {
-                if (!pass && rim[i])
-                    continue;
-                auto& root = patches_[i];
-                if (root.chart >= 0 || root.box || root.surface < 0)
-                    continue;
-                root.chart = i;
-                std::vector<int> work{i};
-                while (!work.empty()) {
-                    int j = work.back();
-                    work.pop_back();
-                    for (int k : edges(j)) {
-                        auto& q = patches_[k];
-                        if ((!pass && rim[k]) || q.chart >= 0 || q.box || !compatible(i, k))
-                            continue;
-                        q.chart = i;
-                        work.push_back(k);
-                    }
-                }
-            }
-            if (!pass) {
-                std::vector<int> queue;
-                for (int i = 0; i < count(); ++i)
-                    if (patches_[i].chart >= 0)
-                        queue.push_back(i);
-                for (size_t k = 0; k < queue.size(); ++k) {
-                    int i = queue[k];
-                    for (int j : edges(i))
-                        if (rim[j] && patches_[j].chart < 0 && compatible(i, j)) {
-                            patches_[j].chart = patches_[i].chart;
-                            queue.push_back(j);
-                        }
+        for (int i = 0; i < count(); ++i) {
+            auto& root = patches_[i];
+            if (root.chart >= 0 || root.box || root.surface < 0)
+                continue;
+            root.chart = i;
+            std::vector<int> work{i};
+            while (!work.empty()) {
+                const int j = work.back();
+                work.pop_back();
+                for (int k : edges(j)) {
+                    auto& q = patches_[k];
+                    if (q.chart >= 0 || q.box || !compatible(i, k))
+                        continue;
+                    q.chart = i;
+                    work.push_back(k);
                 }
             }
         }
@@ -178,6 +160,42 @@ namespace bolt {
             }
         }
     }
+
+    // A chart has a support metric when it is a lit sheet on a plane of the cell's faces with more than one patch.
+    static bool has_support_metric(const detail::PatchSet& set, const std::vector<int>& ids) {
+        return ids.size() > 1 && set.patch(ids.front()).face >= 0 && !set.dark_patches().empty() &&
+               !set.dark_patches()[ids.front()];
+    }
+
+    // The metric of every chart whose support is stretched by a dark strip, at the physical spacing `pitch`, by the
+    // chart's id: the one `receiver_metric` that the chart's cubature uses, so that nodes made on the chart's
+    // observations (the broad correction's) have no node in common across the strip.
+    static std::vector<std::pair<int, SurfaceMetric>> receiver_barriers(const detail::PatchSet& set, Real pitch) {
+        std::vector<std::pair<int, SurfaceMetric>> result;
+        if (!(pitch > 0)) {
+            return result;
+        }
+        std::map<int, std::vector<int>> groups;
+        for (int i = 0; i < set.count(); ++i) {
+            if (set.patch(i).chart >= 0) {
+                groups[set.patch(i).chart].push_back(i);
+            }
+        }
+        for (const auto& [id, ids] : groups) {
+            if (!has_support_metric(set, ids)) {
+                continue;
+            }
+            SurfaceChart chart{id, pitch, {}, {}};
+            receiver_metric(set, ids, chart, pitch, true);
+            // A knot beyond the two ends of an axis is a strip's.
+            const auto& axes = chart.metric.coordinates;
+            if (std::any_of(axes.begin(), axes.end(), [](const auto& axis) { return axis.size() > 2; })) {
+                result.emplace_back(id, std::move(chart.metric));
+            }
+        }
+        return result;
+    }
+
     static std::vector<SurfaceChart> surface_cubature(const detail::PatchSet& set, const std::vector<Colour>& field,
                                                       const std::vector<Colour>& slopes,
                                                       const std::vector<Colour>& mean, bool directional = false) {
@@ -202,8 +220,7 @@ namespace bolt {
                 continue;
             SurfaceChart chart{id, std::sqrt(area_square.value() / a), {}, {}};
             const auto& first = set.patch(ids.front());
-            const bool planar =
-                first.face >= 0 && !set.dark_patches().empty() && !set.dark_patches()[ids.front()] && ids.size() > 1;
+            const bool planar = has_support_metric(set, ids);
             if (directional && planar)
                 receiver_metric(set, ids, chart, chart.pitch, true);
             if (!directional && planar) {

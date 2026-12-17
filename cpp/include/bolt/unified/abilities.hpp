@@ -195,6 +195,9 @@ namespace bolt {
         std::function<std::vector<SurfaceChart>(const std::vector<Colour>&, const std::vector<Colour>&,
                                                 const std::vector<Colour>&)>
             surface_cubature;
+        // The charts whose coordinates a dark strip stretches, at the given physical spacing of nodes, each by its id
+        // and its metric (the one the chart's own cubature uses); a chart with no such strip is not in the list.
+        std::function<std::vector<std::pair<int, SurfaceMetric>>(Real)> receiver_barriers;
 
         bool has(Ability a) const { return (flags >> static_cast<unsigned>(a)) & 1u; }
         void set(Ability a) { flags |= 1u << static_cast<unsigned>(a); }

@@ -154,19 +154,33 @@ namespace bolt {
         return field > 0 ? trust * difference_[i].value() / field : 0;
     }
 
+    BroadLayout::BroadLayout(const Carrier& carrier) : pitch(carrier.count()), barriers(carrier.count()) {
+        for (int i = 0; i < carrier.count(); ++i) {
+            const auto& cell = carrier.cell(i);
+            pitch[i] = spacing(cell);
+            if (cell.abilities.receiver_barriers && pitch[i] > 0) {
+                for (auto& [id, metric] : cell.abilities.receiver_barriers(pitch[i])) {
+                    barriers[i].emplace(id, std::move(metric));
+                }
+            }
+        }
+    }
+
     // Estimate the low-frequency defect on connected receiver charts. For each
     // nodal test function, replace only the broad integral, distributing the
     // correction in proportion to the existing nonnegative angular response.
-    void compose_broad(const Carrier& carrier, const CarryCamera& camera, std::span<SpatialSample> samples,
+    void compose_broad(const BroadLayout& layout, const CarryCamera& camera, std::span<SpatialSample> samples,
                        ReadStats& stats) {
         using Key = std::array<int, 5>;
         std::map<Key, BroadNode> nodes;
         const auto front = normalize(camera.forward);
-        std::vector<Real> pitch(carrier.count());
-        for (int i = 0; i < carrier.count(); ++i)
-            pitch[i] = spacing(carrier.cell(i));
+        const auto& pitch = layout.pitch;
+        const auto& barriers = layout.barriers;
         const auto visit = [&](const SpatialSample& s, auto f) {
-            const Vec3 x = (Real(1) / pitch[s.cell]) * s.local;
+            const auto& maps = barriers[s.cell];
+            const auto found = maps.find(s.chart);
+            const Vec3 x = found == maps.end() ? (Real(1) / pitch[s.cell]) * s.local
+                                               : found->second.lattice(s.local, pitch[s.cell]);
             int j[3];
             Real fraction[3];
             for (int d = 0; d < 3; ++d) {
