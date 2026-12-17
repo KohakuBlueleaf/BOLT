@@ -97,15 +97,12 @@ namespace bolt::setup {
     }  // namespace resolution
 
     // Minimize the number of bins under the larger of the two original
-    // squared drift contributions. Halve the nominal count only, keeping
-    // the default floor and the longest box's requested spatial pitch.
+    // squared drift contributions. Halve the nominal counts only: the position
+    // count keeps the default floor and the longest box's requested spatial
+    // pitch, the direction count has no floor but one square.
     // Short-axis grid counts round independently; grids need not be nested.
     inline std::vector<CellCounts> balanced_counts(const Scene& scene, int n, int K) {
         std::vector<CellCounts> result;
-        // A single-axis refinement is an explicit choice, not a joint budget.
-        if (n <= 8 || K <= 4) {
-            return result;
-        }
         Real longest = 0;
         for (const auto& r : scene.regions) {
             if (r.is_box()) {
@@ -133,7 +130,7 @@ namespace bolt::setup {
             };
             const Real size = std::max({r.half.x, r.half.y, r.half.z});
             const int spatial = std::max(8, int(std::ceil(n * (size / longest))));
-            result[i] = {reduce(n, spatial, d.position), reduce(K, 4, d.direction)};
+            result[i] = {reduce(n, spatial, d.position), reduce(K, 1, d.direction)};
             std::printf("resolution cell=%zu hits=%d ratio=%g n=%d K=%d\n", i, d.hits,
                         std::sqrt(d.position / d.direction), result[i].n, result[i].K);
         }

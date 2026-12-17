@@ -210,8 +210,8 @@ namespace bolt::setup {
             {"K", 'i', "4", "direction bins: K x K directions at every position bin"},
             {"nk", 'i', "0",
              "1: the position and direction counts of each box region from the geometry, with n and K as ceilings "
-             "(read=lookup, a scene, n above 8 and K above 4; it changes the discrete solve and is not a bound on the "
-             "picture's error)"},
+             "(read=lookup, a scene; n goes down to 8 at the least, K to 1; it changes the discrete solve and is not a "
+             "bound on the picture's error)"},
             {"hm", 'i', text_of(8), "the hand-over's lattice m"},
             {"tc", 'r', text_of_real(EMPTY_TABLE_C_DEFAULT),
              "the empty space's table's tolerance c: a node is divided until its landing moves by at most c of a "
