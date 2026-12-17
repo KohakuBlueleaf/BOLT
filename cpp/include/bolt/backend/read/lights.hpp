@@ -122,7 +122,7 @@ namespace bolt {
         // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
         // whose map answered `t` (1 or 0): t where no change is within the ramp.
         Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw, Real t,
-                  int receiver, const Answer& event, bool classify_only) const;
+                  int receiver, const Answer& event, bool classify_only, ReadStats* stats) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
         bool edge_ramp_ = true;
@@ -130,7 +130,7 @@ namespace bolt {
         // The transmittance of pencil k of cell s at the point of the event `a` of cell e: the
         // map's look-up (counted into *counts) and the penumbra ramp.
         Colour visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                          PencilLookupCounts* counts, bool classify_only = false) const;
+                          PencilLookupCounts* counts, ReadStats* stats, bool classify_only = false) const;
 
         // THE PER-PATCH LIST (7.2). The receiver's triangle is cut into split x split patches (a
         // regular subdivision, the triangle's own barycentric lattice). For a patch and a pencil,

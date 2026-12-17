@@ -263,6 +263,8 @@ namespace bolt {
     }  // namespace
 
     void print_spatial_work(std::FILE* out, const ReadStats& s) {
+        if (s.edge_search_reads || s.edge_area_reads)
+            std::fprintf(out, "EDGE search_reads=%lld area_reads=%lld\n", s.edge_search_reads, s.edge_area_reads);
         if (s.projected)
             std::fprintf(out, "PROJECT query=%lld mac=%lld response=%lld\n", (long long)s.projected,
                          (long long)s.projection_mac, (long long)s.projection_response);

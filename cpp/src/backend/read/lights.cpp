@@ -580,9 +580,25 @@ namespace bolt {
         // blocker depth. Find the nearest edge in the square's maximum norm, then
         // integrate all lit cells under the footprint, not just that edge's half-plane.
         // This remains a single-depth approximation when several blockers overlap.
+        // The cells of the map it reads, by the ring search of the nearest change and by the integral over
+        // the footprint, are added to the statistics when the call ends.
+        struct EdgeReads {
+            ReadStats* stats;
+            long long search = 0, area = 0;
+            bool searching = true;
+            ~EdgeReads() {
+                if (stats != nullptr) {
+                    stats->edge_search_reads += search;
+                    stats->edge_area_reads += area;
+                }
+            }
+        };
+
         Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth, Real cell_size,
                           Real width, Real nearest, bool point_lit, int w, int h, Vec3 xw, Vec3 normal,
-                          const UnifiedCell& receiver, int receiver_id, const Answer& event, bool classify_only) {
+                          const UnifiedCell& receiver, int receiver_id, const Answer& event, bool classify_only,
+                          ReadStats* stats) {
+            EdgeReads reads{stats};
             const PencilView& pv = map.pencil.views[vw];
             // The distance along the line of cell (x, y) to the receiver's PLANE (through the point,
             // with its normal): a cell whose first meeting is nearer than that is a blocker; the
@@ -614,7 +630,10 @@ namespace bolt {
                 (map.at(vw, i, j).distance >= plane_depth(i, j) - tol) != point_lit) {
                 return -1.0;
             }
-            const auto lit_for = [&](int x, int y) { return map.at(vw, x, y).distance >= plane_depth(x, y) - tol; };
+            const auto lit_for = [&](int x, int y) {
+                ++(reads.searching ? reads.search : reads.area);
+                return map.at(vw, x, y).distance >= plane_depth(x, y) - tol;
+            };
             Real best = std::numeric_limits<Real>::infinity(), best_blocker = 0.0;
             for (int r = 0; r <= limit; ++r) {
                 if (static_cast<Real>(r) - 1.5 > best) {
@@ -663,6 +682,7 @@ namespace bolt {
                     }
                 }
             }
+            reads.searching = false;
             if (!std::isfinite(best)) {
                 return -1.0;
             }
@@ -746,7 +766,7 @@ namespace bolt {
     // constructor), and its depth. Where no change is within the ramp, or the nearest change is not a
     // blocker of this point, the map's own answer.
     Real LightMaps::ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw,
-                         Real t, int receiver, const Answer& event, bool classify_only) const {
+                         Real t, int receiver, const Answer& event, bool classify_only, ReadStats* stats) const {
         // The view that holds the point, its lattice cell, the point's distance along its line and
         // the length of one lattice cell in the units the width is given in: PARALLEL across the
         // lines (the width an angle, the blocker's depth multiplies it); a point's cube in angle at
@@ -805,7 +825,7 @@ namespace bolt {
             const UnifiedCell& cell = carrier_.cell(receiver);
             const Vec3 normal = cell.placement.to_world_direction(event.visibility.geometric_normal);
             const Real share = ramp_by_edge(map, vw, fi, fj, depth, cell_size, sp.width, nearest, t > 0.5, f.width,
-                                            f.height, xw, normal, cell, receiver, event, classify_only);
+                                            f.height, xw, normal, cell, receiver, event, classify_only, stats);
             return share < 0.0 ? t : share;
         }
         const std::size_t at = static_cast<std::size_t>(j) * f.width + i;
@@ -854,7 +874,7 @@ namespace bolt {
     }
 
     Colour LightMaps::visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                                 PencilLookupCounts* counts, bool classify_only) const {
+                                 PencilLookupCounts* counts, ReadStats* stats, bool classify_only) const {
         const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
         const auto& pencil = *maps_[static_cast<std::size_t>(s)][k];
         Colour transmittance{};
@@ -889,8 +909,8 @@ namespace bolt {
         const bool ramped = direct_.form == DirectForm::RAMP || k >= bins.size() || bins[k].group < 0;
         if (edge_ramp_ && ramped && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
             transmittance.y == transmittance.z && (transmittance.x == 0.0 || transmittance.x == 1.0)) {
-            const Real share =
-                ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x, e, a, classify_only);
+            const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x, e, a,
+                                    classify_only, stats);
             transmittance = {share, share, share};
         }
         return transmittance;
@@ -987,7 +1007,7 @@ namespace bolt {
         PatchState state = PatchState::UNKNOWN;
         {
             PencilLookupCounts counts;
-            const Colour t = visibility(s, k, e, a, probes[6], key, &counts, true);
+            const Colour t = visibility(s, k, e, a, probes[6], key, &counts, stats, true);
             stats->map_asked += counts.asked;
             stats->map_seen += counts.seen;
             stats->map_hidden += counts.hidden;
@@ -1398,7 +1418,7 @@ namespace bolt {
             t = {1.0, 1.0, 1.0};
         } else if (state != PatchState::SHADOW) {
             PencilLookupCounts counts;
-            t = visibility(s, q, e, a, xw, key, &counts);
+            t = visibility(s, q, e, a, xw, key, &counts, stats);
             add_lookup(stats, counts);
         }
         work.t[q] = t;
@@ -2542,7 +2562,7 @@ namespace bolt {
                         transmittance = bin_transmittance(s, k, e, a, xw, key, stats, work, tally);
                     } else {
                         PencilLookupCounts counts;
-                        transmittance = visibility(s, k, e, a, xw, key, &counts);
+                        transmittance = visibility(s, k, e, a, xw, key, &counts, stats);
                         add_lookup(stats, counts);
                     }
                 }
