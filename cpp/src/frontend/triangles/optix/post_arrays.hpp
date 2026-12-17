@@ -11,6 +11,9 @@ namespace bolt::device_walk {
 
     // The most outcome classes of a line (2 + a cell's faces) the device's tables hold.
     constexpr int MAX_CLASSES = 32;
+    // The most vertices a piece's polygon has once clipped (it has at most four fewer before: a convex polygon gains
+    // one a clip, and a grid's cell is clipped four times).
+    constexpr int MAX_POLYGON_VERTICES = 64;
     // The sums of an own beam: its 16 sub-cells, its sum and its square.
     constexpr int OWN_SUMS = 18;
 
@@ -86,15 +89,21 @@ namespace bolt::device_walk {
         const Exit* made;
         long long made_count;
         const int* launch_of;
-        // The run's cells and pieces, by in-entry and by out-entry (run-wide) its piece (run-wide) and square, the
-        // start grids' cuts, and the hand-on factor's setting (HandOn).
+        // The run's cells and pieces (their medians and quarters made on the device, post_pieces), by in-entry and by
+        // out-entry (run-wide) its piece (run-wide) and square, the start grids' cuts (start_cut_count, made on the
+        // device), and the hand-on factor's setting (HandOn).
         const PostCell* post_cells;
         int cell_count;
         const PostPiece* pieces;
         int piece_count;
         const int *in_piece, *in_square, *out_piece, *out_square;
         const Real* start_cuts;
+        int start_cut_count;
         int hand_on;
+        // The pieces' geometry: the polygons' vertex merge (numerics' polygon_vertex_merge), and a flag raised when a
+        // clipped polygon outgrows MAX_POLYGON_VERTICES.
+        Real vertex_merge;
+        int* overflow;
         // The exits by in-entry in each one's own order (exit_start: entries + 1), as places in `made`.
         int* exit_start;
         int* order;
@@ -108,13 +117,15 @@ namespace bolt::device_walk {
         int* hand_start;
         int* hand_out;
         Real* hand_value;
-        // The pooled beams by (piece, in-face): pass 1's sums, the grid's side; after the grids are made: where each
-        // one's cuts and cells lie, the cuts, the cells' measure, the counts by cell, the sum and the square.
+        // The pooled beams by (piece, in-face): pass 1's sums, the grid's side, where each one's cuts and cells lie
+        // (pooled_count + 1, the last their totals); once the grids have their room: the cuts (pooled_cut_count), the
+        // cells' measure, the counts by cell, the sum and the square.
         int pooled_count;
         Real *pooled_sum, *pooled_square;
         int* side;
-        const int *cut_first, *bin_first;
-        const Real *cuts, *measure;
+        long long *cut_first, *bin_first;
+        long long pooled_cut_count;
+        Real *cuts, *measure;
         Real *bins, *bin_sum, *bin_square;
         // The own beams by (out-entry, in-face): whether it has field-law exits (own_count + 1, the last 0), its place
         // among those that have (own_slot: own_has exclusively summed), and OWN_SUMS sums by place.
@@ -133,6 +144,14 @@ namespace bolt::device_walk {
     // Pass 1 and what needs no pooled grid: the lines' tables and the in-entries' products, the hand-on lists'
     // lengths, the pooled sums and the grids' sides, the own beams that have field-law exits and their places.
     void post_before_grids(const Post& post, void* scratch, std::size_t scratch_bytes, void* stream);
+    // The pieces' medians and quarters' shares into `pieces` and the start grids' cuts into `cuts` (SubCells).
+    void post_pieces(const Post& post, PostPiece* pieces, Real* cuts, void* stream);
+    // The room of the scans of post_grid_places for `count` pooled beams.
+    std::size_t pooled_scan_bytes(int count);
+    // Once the grids' sides are known: where each pooled grid's cuts and cells lie (cut_first, bin_first).
+    void post_grid_places(const Post& post, void* scratch, std::size_t scratch_bytes, void* stream);
+    // The pooled grids' cuts and cells' measures (SubCells::grid) where cut_first and bin_first place them.
+    void post_grids(const Post& post, void* stream);
     // Once the pooled grids, the own sums and the hand-on lists have their room on the device: the hand-on lists, pass
     // 2 and the beams' statistics, the product.
     void post_after_grids(const Post& post, void* stream);

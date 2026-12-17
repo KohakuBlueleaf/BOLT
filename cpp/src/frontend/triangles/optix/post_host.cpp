@@ -1,7 +1,7 @@
-// The host side of the field parts made on the device: the pieces' sub-cells and start grids (SubCells) and the
-// run's numbering made before the walks, the post's arrays up after them, the pooled grids made here between the
-// device's two passes (their sides down, their cuts and measures up), and the product, made on the device in the
-// host's types, copied by cell into each cell's part.
+// The host side of the field parts made on the device: the run's numbering made before the walks, the post's arrays
+// up after them (the pieces' sub-cells and start grids made on the device, piece_grids.cu), the pooled grids' room
+// between the device's two passes (their totals down, the grids made on the device), and the product, made on the
+// device in the host's types, copied by cell into each cell's part.
 #include <cuda_runtime.h>
 #include <nvtx3/nvToolsExt.h>
 
@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/device_fields.hpp"
 #include "bolt/unified/ray_share.hpp"
 #include "device_memory.hpp"
@@ -35,14 +36,13 @@ namespace bolt {
         using dw::Layout;
         using dw::ms_since;
 
-        // The post's arrays the host makes before the walks: by cell its sub-cells, numbering and counts; by piece,
-        // in-entry and out-entry (run-wide) what the device reads; the start grids' cuts.
+        // The post's arrays the host makes before the walks: by cell its numbering and counts; by piece, in-entry and
+        // out-entry (run-wide) what the device reads; the start grids' cuts' number.
         struct HostPost {
-            std::vector<std::unique_ptr<SubCells>> sub;
             std::vector<dw::PostCell> cells;
             std::vector<dw::PostPiece> pieces;
             std::vector<int> in_piece, in_square, out_piece, out_square;
-            std::vector<Real> start_cuts;
+            int start_cuts = 0;
             long long tables = 0;
             int pooled = 0, own = 0;
         };
@@ -50,15 +50,8 @@ namespace bolt {
         HostPost host_post(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts) {
             HostPost h;
             const long n_cells = static_cast<long>(jobs.size());
-            h.sub.resize(jobs.size());
-#pragma omp parallel for schedule(dynamic, 1)
-            for (long c = 0; c < n_cells; ++c) {
-                const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
-                h.sub[static_cast<std::size_t>(c)] = std::make_unique<SubCells>(*job.geometry, *job.entries);
-            }
             int piece_first = 0, out_first = 0, pooled_first = 0, own_first = 0, entry_first = 0, cut_first = 0;
             long long table_first = 0;
-            std::vector<int> piece_job;
             for (long c = 0; c < n_cells; ++c) {
                 const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
                 const CellEntries& entries = *job.entries;
@@ -80,6 +73,13 @@ namespace bolt {
                 const int K = job.geometry->K;
                 for (int p = 0; p < n_pieces; ++p) {
                     const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
+                    for (const Polygon& poly : pc.polygons) {
+                        if (poly.size() + 4 > static_cast<std::size_t>(dw::MAX_POLYGON_VERTICES)) {
+                            throw std::invalid_argument("device_fields: a piece's polygon has " +
+                                                        std::to_string(poly.size()) +
+                                                        " vertices, more than the device's clips hold");
+                        }
+                    }
                     const int first = entries.in_group[static_cast<std::size_t>(p)].first;
                     // The piece's strata: its in-entries' lines over l_d^2 (entry_lines).
                     const std::size_t strata = (*job.lines)[static_cast<std::size_t>(first)].size() /
@@ -95,7 +95,6 @@ namespace bolt {
                     d.start_cut = cut_first;
                     d.table_first = static_cast<int>(table_first);
                     h.pieces.push_back(d);
-                    piece_job.push_back(p);
                     cut_first += 2 * (side - 1);
                     table_first += 4LL * side * side * classes;
                 }
@@ -111,25 +110,7 @@ namespace bolt {
             h.tables = table_first;
             h.pooled = pooled_first;
             h.own = own_first;
-            h.start_cuts.assign(static_cast<std::size_t>(cut_first), 0.0);
-            const long n_pieces = static_cast<long>(h.pieces.size());
-#pragma omp parallel for schedule(dynamic, 16)
-            for (long q = 0; q < n_pieces; ++q) {
-                dw::PostPiece& d = h.pieces[static_cast<std::size_t>(q)];
-                const SubCells& sub = *h.sub[static_cast<std::size_t>(d.cell)];
-                const int p = piece_job[static_cast<std::size_t>(q)];
-                const Vec2 m = sub.median(p);
-                d.median = {m.x, m.y};
-                for (int k = 0; k < 4; ++k) {
-                    d.quarter[k] = sub.quarters(p)[static_cast<std::size_t>(k)];
-                }
-                const PieceGrid& g = sub.grid(p, d.start_side);
-                Real* cuts = h.start_cuts.data() + d.start_cut;
-                for (int i = 0; i + 1 < d.start_side; ++i) {
-                    cuts[i] = g.s_cut[static_cast<std::size_t>(i)];
-                    cuts[d.start_side - 1 + i] = g.t_cut[static_cast<std::size_t>(i)];
-                }
-            }
+            h.start_cuts = cut_first;
             return h;
         }
 
@@ -185,7 +166,7 @@ namespace bolt {
             const std::size_t at_in_piece = in.place<int>(n_e), at_in_square = in.place<int>(n_e);
             const std::size_t at_out_piece = in.place<int>(h.out_piece.size()),
                               at_out_square = in.place<int>(h.out_square.size());
-            const std::size_t at_cuts = in.place<Real>(h.start_cuts.size());
+            const std::size_t at_cuts = in.place<Real>(static_cast<std::size_t>(h.start_cuts));
             const std::size_t at_launch = in.place<int>(n_e);
             const std::size_t made = static_cast<std::size_t>(w.made);
             Layout work;
@@ -198,8 +179,12 @@ namespace bolt {
             const std::size_t n_pooled = static_cast<std::size_t>(h.pooled), n_own = static_cast<std::size_t>(h.own);
             const std::size_t at_psum = work.place<Real>(n_pooled), at_psq = work.place<Real>(n_pooled);
             const std::size_t at_side = work.place<int>(n_pooled);
+            const std::size_t at_cut_first = work.place<long long>(n_pooled + 1),
+                              at_bin_first = work.place<long long>(n_pooled + 1);
+            const std::size_t at_overflow = work.place<int>(1);
             const std::size_t at_own_has = work.place<int>(n_own + 1), at_own_slot = work.place<int>(n_own + 1);
-            const std::size_t scratch_bytes = dw::post_scan_bytes(std::max(n_entries, h.own));
+            const std::size_t scratch_bytes =
+                std::max(dw::post_scan_bytes(std::max(n_entries, h.own)), dw::pooled_scan_bytes(h.pooled));
             const std::size_t at_scratch = work.place<char>(scratch_bytes);
             HostBlock host_in;
             host_in.allocate(in.size);
@@ -209,7 +194,6 @@ namespace bolt {
             put(host_in.data, at_in_square, h.in_square);
             put(host_in.data, at_out_piece, h.out_piece);
             put(host_in.data, at_out_square, h.out_square);
-            put(host_in.data, at_cuts, h.start_cuts);
             put(host_in.data, at_launch, w.launch_of);
             DeviceBlock dev_in, dev_work;
             dev_in.allocate(in.size);
@@ -217,9 +201,6 @@ namespace bolt {
             check(cudaMemcpyAsync(dev_in.data, host_in.data, in.size, cudaMemcpyHostToDevice, stream),
                   "copy to the device");
             check(cudaMemsetAsync(dev_work.data, 0, work.size, stream), "cudaMemset");
-            sync("the post's arrays");
-            ft.upload = ms_since(t0);
-            nvtxRangePop();
             char* const iw = dev_in.data;
             char* const ww = dev_work.data;
             dw::Post p{};
@@ -246,6 +227,9 @@ namespace bolt {
             p.out_piece = in_block<int>(iw, at_out_piece);
             p.out_square = in_block<int>(iw, at_out_square);
             p.start_cuts = in_block<Real>(iw, at_cuts);
+            p.start_cut_count = h.start_cuts;
+            p.vertex_merge = numerics().polygon_vertex_merge;
+            p.overflow = in_block<int>(ww, at_overflow);
             p.hand_on = counts.hand_on == HandOn::NONE ? 0 : counts.hand_on == HandOn::BOUND ? 1 : 2;
             p.exit_start = in_block<int>(ww, at_exit_start);
             p.order = in_block<int>(ww, at_order);
@@ -257,10 +241,18 @@ namespace bolt {
             p.pooled_sum = in_block<Real>(ww, at_psum);
             p.pooled_square = in_block<Real>(ww, at_psq);
             p.side = in_block<int>(ww, at_side);
+            p.cut_first = in_block<long long>(ww, at_cut_first);
+            p.bin_first = in_block<long long>(ww, at_bin_first);
             p.own_count = h.own;
             p.own_has = in_block<int>(ww, at_own_has);
             p.own_slot = in_block<int>(ww, at_own_slot);
             void* scratch = ww + at_scratch;
+            // The pieces' medians, quarters and start grids, made on the device from the walk's polygons.
+            dw::post_pieces(p, in_block<dw::PostPiece>(iw, at_pieces), in_block<Real>(iw, at_cuts), stream);
+            check(cudaGetLastError(), "the pieces' grids");
+            sync("the post's arrays");
+            ft.upload = ms_since(t0);
+            nvtxRangePop();
             // The exits by in-entry, and their number.
             nvtxRangePushA("post: exits by in-entry");
             t0 = Clock::now();
@@ -276,19 +268,22 @@ namespace bolt {
             nvtxRangePushA("post: before the grids");
             t0 = Clock::now();
             dw::post_before_grids(p, scratch, scratch_bytes, stream);
+            dw::post_grid_places(p, scratch, scratch_bytes, stream);
             check(cudaGetLastError(), "the post's first kernels");
             sync("the post's first kernels");
             ft.before_grids = ms_since(t0);
             nvtxRangePop();
-            // The pooled grids: their sides down, made here, up.
+            // The pooled grids: their totals down, their room made, the grids made on the device.
             nvtxRangePushA("post: grids down");
             t0 = Clock::now();
-            std::vector<int> side(n_pooled);
+            long long cuts_total = 0, bins_total = 0;
+            check(
+                cudaMemcpyAsync(&cuts_total, p.cut_first + n_pooled, sizeof(long long), cudaMemcpyDeviceToHost, stream),
+                "copy from the device");
+            check(
+                cudaMemcpyAsync(&bins_total, p.bin_first + n_pooled, sizeof(long long), cudaMemcpyDeviceToHost, stream),
+                "copy from the device");
             int hand_count = 0;
-            if (n_pooled > 0) {
-                check(cudaMemcpyAsync(side.data(), p.side, n_pooled * sizeof(int), cudaMemcpyDeviceToHost, stream),
-                      "copy from the device");
-            }
             check(cudaMemcpyAsync(&hand_count, p.hand_start + n_entries, sizeof(int), cudaMemcpyDeviceToHost, stream),
                   "copy from the device");
             int own_lines = 0;
@@ -297,55 +292,15 @@ namespace bolt {
             sync("the grids' sides");
             ft.grids_download = ms_since(t0);
             nvtxRangePop();
-            nvtxRangePushA("post: grids on the host");
-            t0 = Clock::now();
-            std::vector<int> cut_first(n_pooled, 0), bin_first(n_pooled, 0);
-            long long cuts_total = 0, bins_total = 0;
-            for (std::size_t k = 0; k < n_pooled; ++k) {
-                cut_first[k] = static_cast<int>(cuts_total);
-                bin_first[k] = static_cast<int>(bins_total);
-                if (side[k] > 0) {
-                    cuts_total += 2 * (side[k] - 1);
-                    bins_total += static_cast<long long>(side[k]) * side[k];
-                }
-            }
-            if (bins_total > 2147483647LL || cuts_total > 2147483647LL) {
-                throw std::runtime_error("device_fields: the pooled grids outgrow an int's numbering");
-            }
-            std::vector<Real> cuts(static_cast<std::size_t>(cuts_total)), measure(static_cast<std::size_t>(bins_total));
-#pragma omp parallel for schedule(dynamic, 16)
-            for (int q = 0; q < n_pieces; ++q) {
-                const dw::PostPiece& d = h.pieces[static_cast<std::size_t>(q)];
-                const dw::PostCell& pc = h.cells[static_cast<std::size_t>(d.cell)];
-                const SubCells& sub = *h.sub[static_cast<std::size_t>(d.cell)];
-                for (int f = 0; f < pc.slots; ++f) {
-                    const std::size_t key =
-                        static_cast<std::size_t>(pc.pooled_first + (q - pc.piece_first) * pc.slots + f);
-                    const int s = side[key];
-                    if (s < 1) {
-                        continue;
-                    }
-                    const PieceGrid& g = sub.grid(q - pc.piece_first, s);
-                    Real* c = cuts.data() + cut_first[key];
-                    for (int i = 0; i + 1 < s; ++i) {
-                        c[i] = g.s_cut[static_cast<std::size_t>(i)];
-                        c[s - 1 + i] = g.t_cut[static_cast<std::size_t>(i)];
-                    }
-                    std::copy(g.measure.begin(), g.measure.end(), measure.begin() + bin_first[key]);
-                }
-            }
-            ft.grids_host = ms_since(t0);
-            nvtxRangePop();
             nvtxRangePushA("post: grids up");
             t0 = Clock::now();
-            // The grids' cuts and measures up; their counts, the own sums and the cells' totals zeroed; the hand-on
-            // lists and the product after them (written whole, not zeroed).
+            // The grids' cuts and measures (made on the device); their counts, the own sums and the cells' totals
+            // zeroed; the hand-on lists and the product after them (written whole, not zeroed).
             Layout grid;
-            const std::size_t at_cut_first = grid.place<int>(n_pooled), at_bin_first = grid.place<int>(n_pooled);
-            const std::size_t at_grid_cuts = grid.place<Real>(cuts.size()),
-                              at_measure = grid.place<Real>(measure.size());
+            const std::size_t at_grid_cuts = grid.place<Real>(static_cast<std::size_t>(cuts_total)),
+                              at_measure = grid.place<Real>(static_cast<std::size_t>(bins_total));
             const std::size_t up = grid.size;
-            const std::size_t at_bins = grid.place<Real>(measure.size());
+            const std::size_t at_bins = grid.place<Real>(static_cast<std::size_t>(bins_total));
             const std::size_t at_bin_sum = grid.place<Real>(n_pooled), at_bin_square = grid.place<Real>(n_pooled);
             const std::size_t at_own = grid.place<Real>(dw::OWN_SUMS * static_cast<std::size_t>(own_lines));
             const std::size_t at_totals = grid.place<unsigned long long>(dw::CELL_TOTALS * h.cells.size());
@@ -361,24 +316,21 @@ namespace bolt {
             const std::size_t at_p_spread = grid.place<Real>(n_e), at_p_spread_noise = grid.place<Real>(n_e),
                               at_p_fine = grid.place<Real>(n_e), at_p_fine_noise = grid.place<Real>(n_e),
                               at_p_holes = grid.place<Real>(n_e), at_p_side = grid.place<int>(n_e);
-            HostBlock host_grid;
-            host_grid.allocate(up);
-            put(host_grid.data, at_cut_first, cut_first);
-            put(host_grid.data, at_bin_first, bin_first);
-            put(host_grid.data, at_grid_cuts, cuts);
-            put(host_grid.data, at_measure, measure);
             DeviceBlock dev_grid;
             dev_grid.allocate(grid.size);
-            check(cudaMemcpyAsync(dev_grid.data, host_grid.data, up, cudaMemcpyHostToDevice, stream),
-                  "copy to the device");
             check(cudaMemsetAsync(dev_grid.data + up, 0, at_p_exits - up, stream), "cudaMemset");
-            sync("the grids up");
             ft.grids_upload = ms_since(t0);
             nvtxRangePop();
-            p.cut_first = in_block<int>(dev_grid.data, at_cut_first);
-            p.bin_first = in_block<int>(dev_grid.data, at_bin_first);
             p.cuts = in_block<Real>(dev_grid.data, at_grid_cuts);
             p.measure = in_block<Real>(dev_grid.data, at_measure);
+            p.pooled_cut_count = cuts_total;
+            nvtxRangePushA("post: grids on the device");
+            t0 = Clock::now();
+            dw::post_grids(p, stream);
+            check(cudaGetLastError(), "the pooled grids");
+            sync("the pooled grids");
+            ft.grids_host = ms_since(t0);
+            nvtxRangePop();
             p.bins = in_block<Real>(dev_grid.data, at_bins);
             p.bin_sum = in_block<Real>(dev_grid.data, at_bin_sum);
             p.bin_square = in_block<Real>(dev_grid.data, at_bin_square);
@@ -428,6 +380,11 @@ namespace bolt {
             down(exit_start.data(), p.exit_start, exit_start.size() * sizeof(int));
             down(hand_start.data(), p.hand_start, hand_start.size() * sizeof(int));
             down(totals.data(), pd.totals, totals.size() * sizeof(unsigned long long));
+            int overflow = 0;
+            down(&overflow, p.overflow, sizeof(int));
+            if (overflow != 0) {
+                throw std::runtime_error("device_fields: a clipped polygon outgrew the device's room");
+            }
             ft.product_download = ms_since(t0);
             nvtxRangePop();
             nvtxRangePushA("post: by cell");

@@ -12,6 +12,7 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/in_face_grid.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/post_kernel.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/piece_grids.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post_host.cpp)
 target_include_directories(bolt_frontend_triangles_optix_fp32 PUBLIC ${BOLT_ROOT}/include)
 # The project's warnings for the host sources (nvcc's own host pass writes line markers -Wpedantic refuses).
