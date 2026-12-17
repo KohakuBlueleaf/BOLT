@@ -10,7 +10,8 @@
 // every surface made a flat opaque Lambert one of its albedo (for the host and the device alike: the time of the walks
 // over the scene's own triangles and cells); post_check=1: the walks downloaded as well, and the host's
 // build_field_part of the same walks compared with the device's product field by field (integers: the entries that
-// differ; reals: the largest differences).
+// differ; reals: the largest differences); repeat=N: the timed builders (the start lines and the device's, and the
+// host's with cpu=1) made N times on the same setup, each run's times printed (the products are the last run's).
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -215,6 +216,21 @@ namespace {
         }
     }
 
+    // A run's stage times (run 0: the one run, printed as before; else "run N: " ahead).
+    void print_times(long run, Real lines_ms, Real walks_ms, const DeviceWalkTimes& times, const DeviceFieldTimes& ft) {
+        if (run > 0) {
+            std::printf("run %ld: ", run);
+        }
+        std::printf(
+            "time (ms): start lines %.2f | device fields %.2f (prepare %.2f, post arrays %.2f, device %.2f "
+            "[allocate %.2f, upload %.2f, kernel %.2f], post upload %.2f, sort %.2f, post kernels 1 %.2f, sync F "
+            "%.2f [side down %.2f, grids %.2f, up %.2f], post kernels 2 %.2f, product down %.2f, by cell %.2f) "
+            "| total %.2f\n",
+            lines_ms, walks_ms, times.prepare, ft.host_arrays, times.device, times.allocate, times.upload, times.walk,
+            ft.upload, ft.sort, ft.before_grids, ft.grids_download + ft.grids_host + ft.grids_upload, ft.grids_download,
+            ft.grids_host, ft.grids_upload, ft.after_grids, ft.product_download, ft.assemble, lines_ms + walks_ms);
+    }
+
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
@@ -222,7 +238,7 @@ namespace {
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
                                     {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device", "post_check"}},
+                                     "cpu", "materials", "device", "post_check", "repeat"}},
                                    &taken)) {
             return 2;
         }
@@ -249,6 +265,11 @@ namespace {
         const bool cpu = integer("cpu", 0) != 0;
         // device=0: the host builder alone (any material), its time and its walks' work, for comparison.
         const bool device = integer("device", 1) != 0;
+        const long repeat = integer("repeat", 1);
+        if (repeat < 1) {
+            std::fprintf(stderr, "build_field_gpu: repeat= is a count of at least 1\n");
+            return 2;
+        }
         // The hand-over's lattice and the empty space's table: read_scene's (hm=8, TABLE_S = 8).
         constexpr int HANDOVER_M = 8, TABLE_S = 8;
 
@@ -331,16 +352,20 @@ namespace {
         // The regions' arrays and the starting lines of every cell walked, the cells in parallel.
         std::vector<RegionArrays> regions(walked.size());
         std::vector<std::vector<std::vector<Line>>> lines(walked.size());
-        nvtxRangePushA("start lines");
-        t0 = Clock::now();
+        const auto start_lines = [&]() {
+            nvtxRangePushA("start lines");
+            const auto s0 = Clock::now();
 #pragma omp parallel for schedule(dynamic, 1)
-        for (long i = 0; i < n_walked; ++i) {
-            const std::size_t c = walked[static_cast<std::size_t>(i)];
-            regions[static_cast<std::size_t>(i)] = unified.regions[c].arrays();
-            lines[static_cast<std::size_t>(i)] = field_start_lines(unified.cells[c], assembled.cell_entries[c], counts);
-        }
-        const Real lines_ms = milliseconds_since(t0);
-        nvtxRangePop();
+            for (long i = 0; i < n_walked; ++i) {
+                const std::size_t c = walked[static_cast<std::size_t>(i)];
+                regions[static_cast<std::size_t>(i)] = unified.regions[c].arrays();
+                lines[static_cast<std::size_t>(i)] =
+                    field_start_lines(unified.cells[c], assembled.cell_entries[c], counts);
+            }
+            nvtxRangePop();
+            return milliseconds_since(s0);
+        };
+        Real lines_ms = start_lines();
         if (!device) {
             nvtxRangePushA("host builder");
             t0 = Clock::now();
@@ -394,12 +419,25 @@ namespace {
         // device's, field by field.
         const bool post_check = integer("post_check", 0) != 0;
         std::vector<FieldWalks> walks;
-        t0 = Clock::now();
-        nvtxRangePushA("device fields");
-        std::vector<BuiltFieldPart> made =
-            device_fields(jobs, counts, &times, &field_times, post_check ? &walks : nullptr);
-        const Real walks_ms = milliseconds_since(t0);
-        nvtxRangePop();
+        std::vector<BuiltFieldPart> made;
+        Real walks_ms = 0.0;
+        // The runs before the last: their times printed, their products dropped.
+        for (long run = 1; run <= repeat; ++run) {
+            if (run > 1) {
+                lines_ms = start_lines();
+            }
+            times = DeviceWalkTimes{};
+            field_times = DeviceFieldTimes{};
+            walks.clear();
+            t0 = Clock::now();
+            nvtxRangePushA("device fields");
+            made = device_fields(jobs, counts, &times, &field_times, post_check && run == repeat ? &walks : nullptr);
+            walks_ms = milliseconds_since(t0);
+            nvtxRangePop();
+            if (run < repeat) {
+                print_times(run, lines_ms, walks_ms, times, field_times);
+            }
+        }
         std::vector<std::shared_ptr<const BuiltFieldPart>> built(unified.cells.size()),
             host_built(unified.cells.size());
         for (std::size_t i = 0; i < walked.size(); ++i) {
@@ -473,14 +511,19 @@ namespace {
         Real cpu_ms = 0.0;
         long differ = 0, lines_total = 0, entries_total = 0;
         if (cpu) {
-            nvtxRangePushA("host builder");
-            t0 = Clock::now();
-            for (const std::size_t c : walked) {
-                host_built[c] = std::make_shared<const BuiltFieldPart>(
-                    build_field_part(unified.cells[c], assembled.cell_entries[c], counts, false));
+            for (long run = 1; run <= repeat; ++run) {
+                nvtxRangePushA("host builder");
+                t0 = Clock::now();
+                for (const std::size_t c : walked) {
+                    host_built[c] = std::make_shared<const BuiltFieldPart>(
+                        build_field_part(unified.cells[c], assembled.cell_entries[c], counts, false));
+                }
+                cpu_ms = milliseconds_since(t0);
+                nvtxRangePop();
+                if (run < repeat) {
+                    std::printf("run %ld: host builder %.2f ms\n", run, cpu_ms);
+                }
             }
-            cpu_ms = milliseconds_since(t0);
-            nvtxRangePop();
             for (const std::size_t c : walked) {
                 const std::string where = first_difference(*host_built[c], *built[c]);
                 if (!where.empty()) {
@@ -505,19 +548,11 @@ namespace {
                     "%ld; device memory %.1f MB\n",
                     walked_cells, entries_total, lines_total, times.exits, times.tiers, times.walked_again,
                     static_cast<double>(times.device_bytes) / 1048576.0);
-        const DeviceFieldTimes& ft = field_times;
-        std::printf(
-            "time (ms): start lines %.2f | device fields %.2f (prepare %.2f, post arrays %.2f, device %.2f "
-            "[allocate %.2f, upload %.2f, kernel %.2f], post upload %.2f, sort %.2f, post kernels 1 %.2f, sync F "
-            "%.2f [side down %.2f, grids %.2f, up %.2f], post kernels 2 %.2f, product down %.2f, by cell %.2f) "
-            "| total %.2f\n",
-            lines_ms, walks_ms, times.prepare, ft.host_arrays, times.device, times.allocate, times.upload, times.walk,
-            ft.upload, ft.sort, ft.before_grids, ft.grids_download + ft.grids_host + ft.grids_upload, ft.grids_download,
-            ft.grids_host, ft.grids_upload, ft.after_grids, ft.product_download, ft.assemble, lines_ms + walks_ms);
+        print_times(repeat > 1 ? repeat : 0, lines_ms, walks_ms, times, field_times);
         std::printf("device memory: the walks %.1f MB; walks and post %.1f MB, of which the post %.1f MB\n",
                     static_cast<double>(field_times.walk_device_bytes) / 1048576.0,
                     static_cast<double>(times.device_bytes) / 1048576.0,
-                    static_cast<double>(ft.device_bytes) / 1048576.0);
+                    static_cast<double>(field_times.device_bytes) / 1048576.0);
         if (cpu) {
             std::printf("host builder %.2f ms; cells whose product differs from the host's: %ld of %ld\n", cpu_ms,
                         differ, walked_cells);
