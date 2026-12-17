@@ -1,6 +1,7 @@
-// The host side of the OptiX nearest-hit batch (optix_nearest.hpp): the cells' triangles gathered from their pieces,
-// one acceleration structure a cell built and compacted, the pipeline of optix_nearest_programs.cu, and the launch.
-#include "optix_nearest.hpp"
+// The structures the device walks trace against (walk_structures.hpp): the cells' triangles taken from their regions'
+// pieces, one acceleration structure a cell built and compacted, the walks' pipeline (walk_programs.cu), and
+// the launch.
+#include "bolt/frontend/triangles/optix/walk_structures.hpp"
 
 #include <cuda_runtime.h>
 #include <optix.h>
@@ -10,27 +11,28 @@
 
 #include <algorithm>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 
 #include "device_memory.hpp"
-#include "optix_nearest_params.hpp"
+#include "walk_arrays.hpp"
 
-namespace bolt::device_walk {
+namespace bolt {
 
     namespace {
 
         void check_optix(OptixResult r, const std::string& what) {
             if (r != OPTIX_SUCCESS) {
-                throw std::runtime_error("optix_nearest: " + what + ": " + optixGetErrorName(r));
+                throw std::runtime_error("walk_structures: " + what + ": " + optixGetErrorName(r));
             }
         }
 
         std::string read_file(const std::string& path) {
             std::ifstream in(path, std::ios::binary);
             if (!in) {
-                throw std::runtime_error("optix_nearest: cannot read the module " + path);
+                throw std::runtime_error("walk_structures: cannot read the module " + path);
             }
             std::ostringstream s;
             s << in.rdbuf();
@@ -48,43 +50,50 @@ namespace bolt::device_walk {
 
     }  // namespace
 
-    // A pipeline of one module's programs: its raygen, the miss, the hit group of the closest hit and the skipped
-    // planes' any-hit (optix_trace.cuh), and the device's block of its launch's parameters.
-    struct OptixNearest::Program {
-        OptixModule module = nullptr;
-        OptixProgramGroup raygen = nullptr, miss = nullptr, hit = nullptr;
-        OptixPipeline pipeline = nullptr;
-        OptixShaderBindingTable sbt{};
-        DeviceBlock records, params;
-        StackSizes stack;
+    namespace {
 
-        Program() = default;
-        Program(const Program&) = delete;
-        Program& operator=(const Program&) = delete;
-        ~Program() {
-            if (pipeline) {
-                optixPipelineDestroy(pipeline);
-            }
-            for (OptixProgramGroup g : {raygen, miss, hit}) {
-                if (g) {
-                    optixProgramGroupDestroy(g);
+        namespace dw = device_walk;
+        using dw::check;
+        using dw::DeviceBlock;
+
+        // The walks' pipeline: its raygen, the miss, the hit group of the closest hit and the skipped planes'
+        // any-hit (optix_trace.cuh), the shader binding table's records and the device's block of a launch's
+        // parameters.
+        struct Program {
+            OptixModule module = nullptr;
+            OptixProgramGroup raygen = nullptr, miss = nullptr, hit = nullptr;
+            OptixPipeline pipeline = nullptr;
+            OptixShaderBindingTable sbt{};
+            DeviceBlock records, params;
+            unsigned raygen_stack = 0, continuation_stack = 0;
+
+            Program() = default;
+            Program(const Program&) = delete;
+            Program& operator=(const Program&) = delete;
+            ~Program() {
+                if (pipeline) {
+                    optixPipelineDestroy(pipeline);
+                }
+                for (OptixProgramGroup g : {raygen, miss, hit}) {
+                    if (g) {
+                        optixProgramGroupDestroy(g);
+                    }
+                }
+                if (module) {
+                    optixModuleDestroy(module);
                 }
             }
-            if (module) {
-                optixModuleDestroy(module);
-            }
-        }
-    };
+        };
 
-    struct OptixNearest::Impl {
+    }  // namespace
+
+    struct WalkStructures::Impl {
         OptixDeviceContext context = nullptr;
         DeviceBlock gas, handles;
-        const Cell* cells = nullptr;
+        std::vector<std::size_t> pieces;
         Real ms = 0;
-        // The batch's pipeline, and the walks' (made at their first launch).
-        std::unique_ptr<Program> nearest, walk;
+        std::unique_ptr<Program> walk;
         ~Impl() {
-            nearest.reset();
             walk.reset();
             if (context) {
                 optixDeviceContextDestroy(context);
@@ -96,10 +105,10 @@ namespace bolt::device_walk {
 
         // The pipeline of the module at `ptx` (its raygen `raygen`, launch parameters of `params_bytes`), its stack
         // sizes those of one level of trace.
-        std::unique_ptr<OptixNearest::Program> make_program(OptixDeviceContext context, const char* ptx_path,
-                                                            const char* raygen, std::size_t params_bytes) {
-            auto pr = std::make_unique<OptixNearest::Program>();
-            OptixNearest::Program& p = *pr;
+        std::unique_ptr<Program> make_program(OptixDeviceContext context, const char* ptx_path, const char* raygen,
+                                              std::size_t params_bytes) {
+            auto pr = std::make_unique<Program>();
+            Program& p = *pr;
             OptixModuleCompileOptions module_options{};
             module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
             module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
@@ -156,7 +165,8 @@ namespace bolt::device_walk {
                         "optixUtilComputeStackSizes");
             check_optix(optixPipelineSetStackSize(p.pipeline, dc_traversal, dc_state, continuation, 1),
                         "optixPipelineSetStackSize");
-            p.stack = {stack.cssRG, stack.cssCH, stack.cssAH, stack.cssMS, continuation};
+            p.raygen_stack = stack.cssRG;
+            p.continuation_stack = continuation;
             Record rg, ms, hg;
             check_optix(optixSbtRecordPackHeader(p.raygen, &rg), "pack raygen");
             check_optix(optixSbtRecordPackHeader(p.miss, &ms), "pack miss");
@@ -179,33 +189,55 @@ namespace bolt::device_walk {
 
     }  // namespace
 
-    OptixNearest::OptixNearest(const Cell* cells, const std::vector<int>& piece_counts, void* stream_in)
-        : impl_(std::make_unique<Impl>()) {
+    WalkStructures::WalkStructures(const std::vector<DeviceWalkCell>& jobs) : impl_(std::make_unique<Impl>()) {
         Impl& im = *impl_;
-        const auto t0 = Clock::now();
-        const cudaStream_t stream = static_cast<cudaStream_t>(stream_in);
-        im.cells = cells;
+        const auto t0 = dw::Clock::now();
         check(cudaFree(nullptr), "cudaFree");
         check_optix(optixInit(), "optixInit");
         OptixDeviceContextOptions options{};
         check_optix(optixDeviceContextCreate(nullptr, &options, &im.context), "optixDeviceContextCreate");
+        cudaStream_t stream = nullptr;
+        check(cudaStreamCreate(&stream), "cudaStreamCreate");
+        struct StreamOwner {
+            cudaStream_t s;
+            ~StreamOwner() { cudaStreamDestroy(s); }
+        } stream_owner{stream};
 
-        // The corners.
-        const int n_cells = static_cast<int>(piece_counts.size());
+        // The corners of every piece of every cell, in order (cell c's from first[c]: piece i at 3 (first[c] + i)),
+        // as the walks' arrays hold them (walk_host.cpp). A piece lying in a face is met only at the exit (t = t_hi,
+        // outside the open range) or at the entry (t = 0): it is left out, its corners not numbers (an inactive
+        // triangle).
+        const int n_cells = static_cast<int>(jobs.size());
+        std::vector<int> piece_counts(jobs.size());
         std::vector<int> first(static_cast<std::size_t>(n_cells) + 1, 0);
         for (int c = 0; c < n_cells; ++c) {
-            first[static_cast<std::size_t>(c) + 1] = first[static_cast<std::size_t>(c)] + piece_counts[c];
+            const std::size_t i = static_cast<std::size_t>(c);
+            piece_counts[i] = static_cast<int>(jobs[i].region->pieces.size());
+            im.pieces.push_back(jobs[i].region->pieces.size());
+            first[i + 1] = first[i] + piece_counts[i];
         }
         const int n_pieces = first.back();
-        DeviceBlock corners, firsts;
-        corners.allocate(static_cast<std::size_t>(n_pieces) * 3 * sizeof(V3));
-        firsts.allocate(first.size() * sizeof(int));
-        check(cudaMemcpyAsync(firsts.data, first.data(), first.size() * sizeof(int), cudaMemcpyHostToDevice, stream),
-              "copy to the device");
-        if (n_pieces > 0) {
-            gather_corners(cells, reinterpret_cast<const int*>(firsts.data), n_cells, n_pieces,
-                           reinterpret_cast<V3*>(corners.data), stream);
+        std::vector<dw::V3> corner(static_cast<std::size_t>(n_pieces) * 3);
+        const Real none = std::numeric_limits<Real>::quiet_NaN();
+        for (int c = 0; c < n_cells; ++c) {
+            const std::vector<Piece>& pieces = jobs[static_cast<std::size_t>(c)].region->pieces;
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                const Piece& pc = pieces[i];
+                for (int k = 0; k < 3; ++k) {
+                    const std::size_t at = 3 * (static_cast<std::size_t>(first[static_cast<std::size_t>(c)]) + i) +
+                                           static_cast<std::size_t>(k);
+                    corner[at] = pc.face >= 0
+                                     ? dw::V3{none, none, none}
+                                     : dw::V3{pc.p[static_cast<std::size_t>(k)].x, pc.p[static_cast<std::size_t>(k)].y,
+                                              pc.p[static_cast<std::size_t>(k)].z};
+                }
+            }
         }
+        DeviceBlock corners;
+        corners.allocate(corner.size() * sizeof(dw::V3));
+        check(cudaMemcpyAsync(corners.data, corner.data(), corner.size() * sizeof(dw::V3), cudaMemcpyHostToDevice,
+                              stream),
+              "copy to the device");
 
         // One structure a cell with pieces, built into one block, then compacted into another.
         const unsigned geometry_flags = OPTIX_GEOMETRY_FLAG_NONE;
@@ -221,11 +253,12 @@ namespace bolt::device_walk {
             if (piece_counts[i] == 0) {
                 continue;
             }
-            vertex_of[i] = reinterpret_cast<CUdeviceptr>(corners.data) + 3 * sizeof(V3) * first[i];
+            vertex_of[i] =
+                reinterpret_cast<CUdeviceptr>(corners.data) + 3 * sizeof(dw::V3) * static_cast<std::size_t>(first[i]);
             OptixBuildInput& in = inputs[i];
             in.type = OPTIX_BUILD_INPUT_TYPE_TRIANGLES;
             in.triangleArray.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;
-            in.triangleArray.vertexStrideInBytes = sizeof(V3);
+            in.triangleArray.vertexStrideInBytes = sizeof(dw::V3);
             in.triangleArray.numVertices = static_cast<unsigned>(3 * piece_counts[i]);
             in.triangleArray.vertexBuffers = &vertex_of[i];
             in.triangleArray.flags = &geometry_flags;
@@ -289,62 +322,51 @@ namespace bolt::device_walk {
               "copy to the device");
         check(cudaStreamSynchronize(stream), "the structures' compaction");
 
-        im.nearest = make_program(im.context, BOLT_OPTIX_NEAREST_PTX, "__raygen__nearest", sizeof(OptixNearestParams));
-        im.ms = ms_since(t0);
+        im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk", sizeof(dw::WalkParams));
+        im.ms = dw::ms_since(t0);
     }
 
-    OptixNearest::~OptixNearest() = default;
+    WalkStructures::~WalkStructures() = default;
 
-    void OptixNearest::launch(const NearestQuery* queries, NearestHit* hits, const int* count, int capacity,
-                              void* stream_in) const {
+    std::size_t WalkStructures::cells() const {
+        return impl_->pieces.size();
+    }
+
+    std::size_t WalkStructures::pieces(std::size_t c) const {
+        return impl_->pieces[c];
+    }
+
+    std::size_t WalkStructures::bytes() const {
         const Impl& im = *impl_;
-        if (capacity <= 0) {
-            return;
-        }
-        const cudaStream_t stream = static_cast<cudaStream_t>(stream_in);
-        // The parameters written on the stream by a kernel (its argument is taken by value, also into a graph).
-        const OptixNearestParams p{reinterpret_cast<const OptixTraversableHandle*>(im.handles.data), im.cells, queries,
-                                   hits, count};
-        const Program& pr = *im.nearest;
-        OptixNearestParams* at = reinterpret_cast<OptixNearestParams*>(pr.params.data);
-        put_params(at, p, stream);
-        check_optix(optixLaunch(pr.pipeline, stream, reinterpret_cast<CUdeviceptr>(at), sizeof(OptixNearestParams),
-                                &pr.sbt, static_cast<unsigned>(capacity), 1, 1),
-                    "optixLaunch");
+        return im.gas.size + im.handles.size + im.walk->records.size + im.walk->params.size;
     }
 
-    void OptixNearest::load_walks() {
-        Impl& im = *impl_;
-        if (!im.walk) {
-            im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk", sizeof(OptixWalkParams));
-        }
+    Real WalkStructures::setup_ms() const {
+        return impl_->ms;
     }
 
-    void OptixNearest::launch_walks(const Run& run, void* stream_in) {
-        load_walks();
+    unsigned WalkStructures::raygen_stack() const {
+        return impl_->walk->raygen_stack;
+    }
+
+    unsigned WalkStructures::continuation_stack() const {
+        return impl_->walk->continuation_stack;
+    }
+
+    void WalkStructures::launch_walks(const dw::Run& run, void* stream_in) const {
         if (run.walked <= 0) {
             return;
         }
         const Impl& im = *impl_;
         const cudaStream_t stream = static_cast<cudaStream_t>(stream_in);
         const Program& pr = *im.walk;
-        OptixWalkParams* at = reinterpret_cast<OptixWalkParams*>(pr.params.data);
-        put_params(at, OptixWalkParams{reinterpret_cast<const OptixTraversableHandle*>(im.handles.data), run}, stream);
-        check_optix(optixLaunch(pr.pipeline, stream, reinterpret_cast<CUdeviceptr>(at), sizeof(OptixWalkParams),
-                                &pr.sbt, static_cast<unsigned>(run.walked), 1, 1),
+        // The parameters copied on the stream from the host's memory (the call returns once they are taken).
+        const dw::WalkParams params{reinterpret_cast<const unsigned long long*>(im.handles.data), run};
+        check(cudaMemcpyAsync(pr.params.data, &params, sizeof params, cudaMemcpyHostToDevice, stream),
+              "copy to the device");
+        check_optix(optixLaunch(pr.pipeline, stream, reinterpret_cast<CUdeviceptr>(pr.params.data),
+                                sizeof(dw::WalkParams), &pr.sbt, static_cast<unsigned>(run.walked), 1, 1),
                     "optixLaunch");
     }
 
-    OptixNearest::StackSizes OptixNearest::walk_stack() const {
-        return impl_->walk ? impl_->walk->stack : StackSizes{};
-    }
-
-    std::size_t OptixNearest::bytes() const {
-        return impl_->gas.size;
-    }
-
-    Real OptixNearest::build_ms() const {
-        return impl_->ms;
-    }
-
-}  // namespace bolt::device_walk
+}  // namespace bolt

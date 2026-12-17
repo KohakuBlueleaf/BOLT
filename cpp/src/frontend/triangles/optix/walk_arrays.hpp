@@ -1,6 +1,6 @@
 // The flat arrays the device walk reads and writes (private to frontend/triangles/optix): plain
 // structures of the region's content, of the cell's entry locator and of the walks' lines, read
-// by the host side (walk_host.cpp) and the device side (walk_kernel.cu) alike.
+// by the host side (walk_host.cpp) and the device side (walk_programs.cu) alike.
 #pragma once
 #include <cstdint>
 #include "bolt/core/real.hpp"
@@ -45,11 +45,9 @@ namespace bolt::device_walk {
     // The most lines an event draws: the base's ray lines, a coat's lobe, a partly covered surface's straight line
     // and the field-law line (a metallic-roughness or a smooth dielectric's surface with a coat or a coverage: 4).
     constexpr int MAX_CHILDREN = 4;
-    // The room of the first walk's stack of pending lines, a thread's own (walk_entries): an in-entry whose walk
+    // The room of the first walk's stack of pending lines, a thread's own (tier 0): an in-entry whose walk
     // outgrows it is walked again from the start with a deeper stack (device_walks).
     constexpr int LOCAL_PENDING = 4;
-    // The room of a thread's stack of the tree's nodes (the host refuses a tree whose walk needs more).
-    constexpr int TREE_STACK = 64;
 
     // A piece of the region in the cell's frame (frontend/triangles/ownership.hpp, Piece).
     struct Piece {
@@ -77,12 +75,6 @@ namespace bolt::device_walk {
     struct Texture {
         long long first;
         int width, height, channels, wrap_u, wrap_v, nearest;
-    };
-
-    // A node of the region's tree (piece_tree.hpp).
-    struct Node {
-        V3 lo, hi;
-        int first, count, second;
     };
 
     // A material as the walk reads it: its kind, its base colour and its texture, a dielectric's index and
@@ -145,9 +137,6 @@ namespace bolt::device_walk {
         const InGrid* in_grids;
         const int* in_grid_start;
         const int* in_grid;
-        const Node* nodes;
-        int node_count;
-        const int* members;
         const Material* materials;
         const Parent* parents;
         // The cell's frame's origin in the scene's.
@@ -219,19 +208,11 @@ namespace bolt::device_walk {
         Ledger* ledgers;
     };
 
-    // The device and the walks' kernel as it runs there: SMs, the limits of an SM, the kernel's own use and
-    // the blocks of `block` threads that an SM holds at once.
-    struct Facts {
-        int sms, threads_per_sm, registers_per_sm, warp, block, blocks_per_sm, registers_per_thread;
-        long local_bytes_per_thread;
+    // What a launch of the walks' OptiX programs reads (walk_programs.cu): the cells' acceleration structures
+    // (OptiX's traversable handles, 0 for a cell without pieces) and the run.
+    struct WalkParams {
+        const unsigned long long* handles;
+        Run run;
     };
-    Facts facts();
-
-    // Loads the walks' kernel on the device (the runtime loads a kernel at its first launch otherwise).
-    void load_walks();
-
-    // Launches the run's walk (the `walked` in-entries, all or listed, by the tier's kernel), one thread an in-entry,
-    // on `stream` (a cudaStream_t, or null).
-    void launch_walks(const Run& run, void* stream);
 
 }  // namespace bolt::device_walk

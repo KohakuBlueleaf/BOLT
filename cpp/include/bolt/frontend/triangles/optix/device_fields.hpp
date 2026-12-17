@@ -29,10 +29,10 @@ namespace bolt {
     };
 
     // The field parts (no FieldPart: with_part false) of every cell, by cell; `walks`, when given, gets the walks
-    // they were made from (device_walks'). Throws as device_walks does.
-    std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& cells, const FieldBuildCounts& counts,
+    // they were made from (device_walks', traced against `structures`). Throws as device_walks does.
+    std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& cells,
+                                              const WalkStructures& structures, const FieldBuildCounts& counts,
                                               DeviceWalkTimes* times = nullptr, DeviceFieldTimes* field_times = nullptr,
-                                              std::vector<FieldWalks>* walks = nullptr,
-                                              DeviceWalker walker = DeviceWalker::CUDA);
+                                              std::vector<FieldWalks>* walks = nullptr);
 
 }  // namespace bolt

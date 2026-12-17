@@ -1,7 +1,8 @@
-// The device programs of the walks on OptiX (optix_nearest.hpp, launch_walks): a launch index an in-entry, walked as
-// the CUDA kernel walks it (walk_device.cuh, walk_kernel.cu's tiers), the nearest piece found by OptiX's trace against
-// the cell's acceleration structure (optix_trace.cuh) in place of the cell's own tree.
-#include "optix_nearest_params.hpp"
+// The device programs of the walks on OptiX (walk_structures.hpp, launch_walks): a launch index an in-entry, walked by
+// walk_device.cuh's walk in the run's tier, the nearest piece found by OptiX's trace against the cell's acceleration
+// structure (optix_trace.cuh).
+#include <type_traits>
+
 #include "optix_trace.cuh"
 #include "walk_device.cuh"
 
@@ -9,8 +10,10 @@ using bolt::Real;
 using namespace bolt::device_walk;
 
 extern "C" {
-__constant__ OptixWalkParams params;
+__constant__ WalkParams params;
 }
+
+static_assert(std::is_same<OptixTraversableHandle, unsigned long long>::value, "WalkParams' handles are OptiX's");
 
 namespace {
 
@@ -30,7 +33,7 @@ namespace {
 }  // namespace
 
 // Tier 0 walks with the thread's own stack of LOCAL_PENDING lines, a later tier with `room` lines of the run's
-// stacks; an in-entry whose walk outgrows its stack is listed for the next tier (walk_kernel.cu's two kernels).
+// stacks; an in-entry whose walk outgrows its stack is listed for the next tier (walk_host.cpp's tiers).
 extern "C" __global__ void __raygen__walk() {
     const Run& R = params.run;
     const int k = static_cast<int>(optixGetLaunchIndex().x);

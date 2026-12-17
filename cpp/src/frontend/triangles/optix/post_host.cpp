@@ -132,9 +132,9 @@ namespace bolt {
 
     }  // namespace
 
-    std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts,
-                                              DeviceWalkTimes* times, DeviceFieldTimes* field_times,
-                                              std::vector<FieldWalks>* walks, DeviceWalker walker) {
+    std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
+                                              const FieldBuildCounts& counts, DeviceWalkTimes* times,
+                                              DeviceFieldTimes* field_times, std::vector<FieldWalks>* walks) {
         DeviceFieldTimes ft;
         nvtxRangePushA("post: host arrays");
         auto t0 = Clock::now();
@@ -466,7 +466,7 @@ namespace bolt {
                 times->exits += exit_count;
             }
         };
-        dw::walk_cells(jobs, counts, times, post, walker);
+        dw::walk_cells(jobs, structures, counts, times, post);
         if (field_times) {
             *field_times = ft;
         }

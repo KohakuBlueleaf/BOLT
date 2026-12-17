@@ -1,11 +1,10 @@
-// The walk of an in-entry on the device (private to frontend/triangles/optix), shared by the CUDA kernel
-// (walk_kernel.cu, the cell's own tree) and the OptiX programs (optix_walk_programs.cu, the hardware's traversal),
-// which differ in the search for the nearest piece alone (march's `find`): build_field.cpp's walk over
-// triangle_region.cpp's answer (region_content.cpp's enter, leave and march with partly covered surfaces,
-// piece_tree.cpp's nearest, primitive.cpp's tests, region_medium.cpp's flight and scattering), the entry locator
-// (unified/locate.cpp) and the lines of every surface the kind builds: a Lambert surface, a mirror, a smooth and a
-// frosted dielectric, the metallic-roughness law, with a clear coat, a coverage, a base colour texture and the shading
-// normal of vertex normals or a normal map (surface_event.cpp, material/), each written in the same operations in the
+// The walk of an in-entry on the device (private to frontend/triangles/optix), run by the OptiX programs
+// (walk_programs.cu), whose trace gives the search for the nearest piece (march's `find`, PieceTree::nearest on
+// the host): build_field.cpp's walk over triangle_region.cpp's answer (region_content.cpp's enter, leave and march with
+// partly covered surfaces, region_medium.cpp's flight and scattering), the entry locator (unified/locate.cpp) and the
+// lines of every surface the kind builds: a Lambert surface, a mirror, a smooth and a frosted dielectric, the
+// metallic-roughness law, with a clear coat, a coverage, a base colour texture and the shading normal of vertex normals
+// or a normal map (surface_event.cpp, material/), each written in the same operations in the
 // same order, so that a line gives the same numbers as on the host. The literals keep their type: an expression the
 // host evaluates in double precision (a Real against a double literal) is evaluated in double precision here, and
 // rounded where the host rounds. The one exception is the cosine and sine of an angle (the direction maps, the GGX
@@ -321,29 +320,6 @@ namespace bolt::device_walk {
             return found;
         }
 
-        // --- frontend/triangles/primitive.cpp ---
-        __device__ bool ray_triangle(V3 o, V3 d, const Piece& p, Real& t) {
-            const V3 e1 = sub(p.p1, p.p0), e2 = sub(p.p2, p.p0);
-            const V3 h = cross(d, e2);
-            const Real det = dot(e1, h);
-            if (det == 0.0) {
-                return false;
-            }
-            const Real inv = 1.0 / det;
-            const V3 s = sub(o, p.p0);
-            const Real u = dot(s, h) * inv;
-            if (u < 0.0 || u > 1.0) {
-                return false;
-            }
-            const V3 q = cross(s, e1);
-            const Real v = dot(d, q) * inv;
-            if (v < 0.0 || u + v > 1.0) {
-                return false;
-            }
-            t = dot(e2, q) * inv;
-            return t > 0.0;
-        }
-
         __device__ bool point_in_triangle_2d(V2 q, V2 c0, V2 c1, V2 c2) {
             const Real area = cross(sub(c1, c0), sub(c2, c0));
             const Real sign = area > 0.0 ? 1.0 : -1.0;
@@ -356,74 +332,6 @@ namespace bolt::device_walk {
             }
             return area != 0.0;
         }
-
-        // --- frontend/triangles/piece_tree.cpp ---
-        __device__ Real box_entry(V3 o, V3 inv, V3 lo, V3 hi) {
-            Real t0 = -REAL_INFINITY;
-            Real t1 = REAL_INFINITY;
-            for (int a = 0; a < 3; ++a) {
-                Real ta = (component(lo, a) - component(o, a)) * component(inv, a),
-                     tb = (component(hi, a) - component(o, a)) * component(inv, a);
-                if (isnan(ta) || isnan(tb)) {
-                    continue;
-                }
-                if (ta > tb) {
-                    const Real swap = ta;
-                    ta = tb;
-                    tb = swap;
-                }
-                t0 = real_max(t0, ta);
-                t1 = real_min(t1, tb);
-            }
-            return (t0 <= t1 && t1 >= 0.0) ? t0 : REAL_INFINITY;
-        }
-
-        // PieceTree::nearest with no candidate (the builder's lines lend none).
-        __device__ int nearest(const Cell& S, V3 o, V3 d, int skip_a, int skip_b, Real* t, Real t_lo) {
-            if (S.node_count == 0) {
-                return -1;
-            }
-            const V3 inv{Real(1.0 / d.x), Real(1.0 / d.y), Real(1.0 / d.z)};
-            const Real bound = *t;
-            int hit = -1;
-            int stack[TREE_STACK];
-            int top = 0;
-            stack[top++] = 0;
-            while (top > 0) {
-                const Node n = S.nodes[stack[--top]];
-                if (box_entry(o, inv, n.lo, n.hi) > real_min(*t, bound)) {
-                    continue;
-                }
-                if (n.count == 0) {
-                    stack[top++] = n.first;
-                    stack[top++] = n.second;
-                    continue;
-                }
-                for (int k = n.first; k < n.first + n.count; ++k) {
-                    const int i = S.members[k];
-                    const Piece& pc = S.pieces[i];
-                    if (pc.plane == skip_a || pc.plane == skip_b) {
-                        continue;
-                    }
-                    Real ti = bound;
-                    if (!ray_triangle(o, d, pc, ti)) {
-                        continue;
-                    }
-                    if (ti > t_lo && (ti < *t || (ti == *t && i < hit))) {
-                        *t = ti;
-                        hit = i;
-                    }
-                }
-            }
-            return hit;
-        }
-
-        // The walk's search for the nearest piece (the `find` of march): the cell's own tree (nearest).
-        struct TreeNearest {
-            __device__ int operator()(const Cell& S, V3 o, V3 d, int skip_a, int skip_b, Real* t, Real t_lo) const {
-                return nearest(S, o, d, skip_a, skip_b, t, t_lo);
-            }
-        };
 
         // --- frontend/common/triangle_barycentric.hpp ---
         __device__ V2 triangle_barycentric(V3 p0, V3 p1, V3 p2, V3 x) {
@@ -589,8 +497,8 @@ namespace bolt::device_walk {
             return {S.in_grid, S.in_grid_start[c], S.in_grid_start[c + 1]};
         }
 
-        // `find(S, o, d, skip_a, skip_b, &t, t_lo)`: nearest's piece and t over the cell S (TreeNearest, or the
-        // OptiX programs' trace).
+        // `find(S, o, d, skip_a, skip_b, &t, t_lo)`: nearest's piece and t over the cell S (the OptiX programs'
+        // trace).
         template <class Find>
         __device__ Meeting march(const Run& R, const Cell& S, V3 o, V3 d, int skip_plane, const Find& find) {
             RayExit ex;

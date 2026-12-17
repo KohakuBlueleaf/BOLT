@@ -1,14 +1,20 @@
-// The trace of one nearest-hit query on OptiX (private to frontend/triangles/optix), shared by the batch's programs
-// (optix_nearest_programs.cu) and the walk's (optix_walk_programs.cu): the line traced against its cell's acceleration
+// The trace of one nearest-hit query on OptiX (private to frontend/triangles/optix), the walk's search for the nearest
+// piece (walk_programs.cu): the line traced against its cell's acceleration
 // structure over the open range t_lo < t < t_hi (and t > 0, as ray_triangle), both sides of every triangle met; the
 // closest hit gives the piece and its t. The pieces of the query's skipped planes are ignored by the any-hit program,
 // which runs only for a query that skips a plane. Five payload values: t, piece, skip_a, skip_b, cell.
 #pragma once
 #include <optix.h>
 
-#include "nearest_batch.hpp"
+#include "walk_arrays.hpp"
 
 namespace bolt::device_walk {
+
+    // The piece met (-1: none) and its t (t_hi when none).
+    struct NearestHit {
+        Real t;
+        int piece;
+    };
 
     // The smallest float above x, for x >= 0 finite (the open bound below as OptiX's closed tmin).
     __device__ __forceinline__ Real above_real(Real x) {

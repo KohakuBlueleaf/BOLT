@@ -34,9 +34,11 @@ namespace bolt::device_walk {
         std::size_t* peak = nullptr;
     };
 
-    // Walks the cells (device_walks' checks and tiers) and calls `then` with the walks on the device.
-    void walk_cells(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts, DeviceWalkTimes* times,
-                    const std::function<void(WalkedRun&)>& then, DeviceWalker walker = DeviceWalker::CUDA);
+    // Walks the cells against `structures` (device_walks' checks and tiers) and calls `then` with the walks on the
+    // device.
+    void walk_cells(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
+                    const FieldBuildCounts& counts, DeviceWalkTimes* times,
+                    const std::function<void(WalkedRun&)>& then);
 
     // The walks by cell (build_field_part's FieldWalks), each in-entry's exits in the order its thread made them.
     std::vector<FieldWalks> download_walks(WalkedRun& run, DeviceWalkTimes* times);

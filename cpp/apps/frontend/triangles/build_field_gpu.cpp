@@ -11,9 +11,8 @@
 // over the scene's own triangles and cells); post_check=1: the walks downloaded as well, and the host's
 // build_field_part of the same walks compared with the device's product field by field (integers: the entries that
 // differ; reals: the largest differences); repeat=N: the timed builders (the start lines and the device's, and the
-// host's with cpu=1) made N times on the same setup, each run's times printed (the products are the last run's);
-// walker=cuda|optix: the walks' search for the nearest piece by the CUDA kernel's trees (the default) or by OptiX's
-// traversal (built with OptiX_INSTALL_DIR), a temporary choice for comparing the two.
+// host's with cpu=1) made N times on the same setup (the walks' OptiX structures and pipeline among it, made once),
+// each run's times printed (the products are the last run's).
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -32,6 +31,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/device_fields.hpp"
+#include "bolt/frontend/triangles/optix/walk_structures.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -240,7 +240,7 @@ namespace {
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
                                     {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device", "post_check", "repeat", "walker"}},
+                                     "cpu", "materials", "device", "post_check", "repeat"}},
                                    &taken)) {
             return 2;
         }
@@ -272,12 +272,6 @@ namespace {
             std::fprintf(stderr, "build_field_gpu: repeat= is a count of at least 1\n");
             return 2;
         }
-        const std::string walker_name = word("walker", "cuda");
-        if (walker_name != "cuda" && walker_name != "optix") {
-            std::fprintf(stderr, "build_field_gpu: walker= is cuda or optix\n");
-            return 2;
-        }
-        const DeviceWalker walker = walker_name == "optix" ? DeviceWalker::OPTIX : DeviceWalker::CUDA;
         // The hand-over's lattice and the empty space's table: read_scene's (hm=8, TABLE_S = 8).
         constexpr int HANDOVER_M = 8, TABLE_S = 8;
 
@@ -314,10 +308,21 @@ namespace {
         nvtxRangePushA("device start");
         const Real device_ms = device ? device_start() : 0.0;
         nvtxRangePop();
-        std::printf("scene %s: %zu regions, %zu triangles; lp %d ld %d events %d stream %llu; setup %.1f ms, device "
-                    "start %.1f ms\n",
-                    name.c_str(), scene->regions.size(), scene->triangles.size(), lp, ld, events,
-                    static_cast<unsigned long long>(stream), setup_ms, device_ms);
+        // The setup's line (with the walks' structures, once made: printed before the timed runs).
+        const auto print_setup = [&](const WalkStructures* structures) {
+            std::printf(
+                "scene %s: %zu regions, %zu triangles; lp %d ld %d events %d stream %llu; setup %.1f ms, device "
+                "start %.1f ms",
+                name.c_str(), scene->regions.size(), scene->triangles.size(), lp, ld, events,
+                static_cast<unsigned long long>(stream), setup_ms, device_ms);
+            if (structures) {
+                std::printf(", walk structures and pipeline %.1f ms, %.1f MB (stack a thread: raygen %u B, pipeline "
+                            "continuation %u B)",
+                            structures->setup_ms(), static_cast<double>(structures->bytes()) / 1048576.0,
+                            structures->raygen_stack(), structures->continuation_stack());
+            }
+            std::printf("\n");
+        };
 
         FieldBuildCounts counts;
         counts.l_p = lp;
@@ -375,6 +380,7 @@ namespace {
         };
         Real lines_ms = start_lines();
         if (!device) {
+            print_setup(nullptr);
             nvtxRangePushA("host builder");
             t0 = Clock::now();
             std::vector<long> answers;
@@ -421,6 +427,11 @@ namespace {
             const std::size_t c = walked[i];
             jobs.push_back({&regions[i], &unified.cells[c].geometry, &assembled.cell_entries[c], &lines[i]});
         }
+        // The walks' OptiX structures and pipeline, made once from the cells' regions (the same pieces every run).
+        nvtxRangePushA("setup: walk structures");
+        const WalkStructures structures(jobs);
+        nvtxRangePop();
+        print_setup(&structures);
         DeviceWalkTimes times;
         DeviceFieldTimes field_times;
         // post_check=1: the walks downloaded as well, and the host's post of the same walks compared with the
@@ -439,8 +450,8 @@ namespace {
             walks.clear();
             t0 = Clock::now();
             nvtxRangePushA("device fields");
-            made = device_fields(jobs, counts, &times, &field_times, post_check && run == repeat ? &walks : nullptr,
-                                 walker);
+            made = device_fields(jobs, structures, counts, &times, &field_times,
+                                 post_check && run == repeat ? &walks : nullptr);
             walks_ms = milliseconds_since(t0);
             nvtxRangePop();
             if (run < repeat) {
@@ -503,17 +514,11 @@ namespace {
                 }
                 ++warps;
             }
-            const long resident = static_cast<long>(f.blocks_per_sm) * f.block * f.sms;
-            std::printf("device: %d SMs, an SM at most %d threads and %d registers, warp %d; kernel: block %d, %d "
-                        "registers and %ld bytes of local memory a thread, %d blocks an SM at once (%ld threads, "
-                        "occupancy %.0f%%)\n",
-                        f.sms, f.threads_per_sm, f.registers_per_sm, f.warp, f.block, f.registers_per_thread,
-                        f.local_bytes_per_thread, f.blocks_per_sm, resident,
-                        100.0 * static_cast<double>(f.blocks_per_sm * f.block) / f.threads_per_sm);
-            std::printf("threads: %zu (blocks %zu, warps %ld, rounds of resident blocks %.1f); answers an in-entry: "
-                        "mean %.2f, median %ld, p90 %ld, p99 %ld, max %ld; warp efficiency %.1f%%\n",
-                        answers.size(), (answers.size() + static_cast<std::size_t>(f.block) - 1) / f.block, warps,
-                        static_cast<double>(answers.size()) / static_cast<double>(std::max(1L, resident)),
+            std::printf("device: %d SMs, an SM at most %d threads and %d registers, warp %d\n", f.sms, f.threads_per_sm,
+                        f.registers_per_sm, f.warp);
+            std::printf("threads: %zu (warps %ld); answers an in-entry: mean %.2f, median %ld, p90 %ld, p99 %ld, max "
+                        "%ld; warp efficiency %.1f%%\n",
+                        answers.size(), warps,
                         answers.empty() ? 0.0 : static_cast<double>(total) / static_cast<double>(answers.size()),
                         at(0.5), at(0.9), at(0.99), at(1.0), warps ? 100.0 * efficiency / warps : 0.0);
         }
@@ -558,12 +563,6 @@ namespace {
                     walked_cells, entries_total, lines_total, times.exits, times.tiers, times.walked_again,
                     static_cast<double>(times.device_bytes) / 1048576.0);
         print_times(repeat > 1 ? repeat : 0, lines_ms, walks_ms, times, field_times);
-        if (walker == DeviceWalker::OPTIX) {
-            std::printf("walker optix: structures and pipeline %.2f ms, structures %.1f MB, stack a thread: raygen %u "
-                        "B, pipeline continuation %u B\n",
-                        times.structures, static_cast<double>(times.structure_bytes) / 1048576.0, times.raygen_stack,
-                        times.continuation_stack);
-        }
         std::printf("device memory: the walks %.1f MB; walks and post %.1f MB, of which the post %.1f MB\n",
                     static_cast<double>(field_times.walk_device_bytes) / 1048576.0,
                     static_cast<double>(times.device_bytes) / 1048576.0,

@@ -17,13 +17,11 @@
 #include "../surface_event.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/device_walks.hpp"
+#include "bolt/frontend/triangles/optix/walk_structures.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/texture.hpp"
 #include "device_memory.hpp"
 #include "in_face_grid.hpp"
-#ifdef BOLT_OPTIX_WALKER
-#include "optix_nearest.hpp"
-#endif
 #include "walk_arrays.hpp"
 #include "walked_run.hpp"
 
@@ -47,7 +45,7 @@ namespace bolt {
             return {a.x, a.y};
         }
 
-        // The sixteen arrays of a cell, in the order they lie in the input block.
+        // The fourteen arrays of a cell, in the order they lie in the input block.
         enum : int {
             FACES,
             PIECES,
@@ -57,8 +55,6 @@ namespace bolt {
             IN_GRIDS,
             IN_GRID_START,
             IN_GRID,
-            NODES,
-            MEMBERS,
             MATERIALS,
             CELL_START,
             CELL_PIECES,
@@ -116,8 +112,6 @@ namespace bolt {
             a.count[IN_GRIDS] = grids.grids.size();
             a.count[IN_GRID_START] = grids.start.size();
             a.count[IN_GRID] = grids.at.size();
-            a.count[NODES] = region.nodes.size();
-            a.count[MEMBERS] = region.members.size();
             a.count[MATERIALS] = region.scene->materials.size();
             a.count[CELL_START] = grid_cells + 1;
             a.count[CELL_PIECES] = entries.pieces.size();
@@ -250,7 +244,7 @@ namespace bolt {
                 cell_pieces[next[static_cast<std::size_t>(grid_of[p])]++] = static_cast<int>(p);
             }
             // The region's pieces (one that reads its triangle with the triangle's corners, normals, texture
-            // coordinates and tangents), tree and materials.
+            // coordinates and tangents) and materials.
             dw::Piece* pieces = at_in<dw::Piece>(block, a, PIECES);
             dw::Parent* parents = at_in<dw::Parent>(block, a, PARENTS);
             int parent = 0;
@@ -286,39 +280,11 @@ namespace bolt {
             std::copy(grids.grids.begin(), grids.grids.end(), at_in<dw::InGrid>(block, a, IN_GRIDS));
             std::copy(grids.start.begin(), grids.start.end(), at_in<int>(block, a, IN_GRID_START));
             std::copy(grids.at.begin(), grids.at.end(), at_in<int>(block, a, IN_GRID));
-            dw::Node* nodes = at_in<dw::Node>(block, a, NODES);
-            for (std::size_t i = 0; i < region.nodes.size(); ++i) {
-                const PieceTree::Node& n = region.nodes[i];
-                nodes[i] = {v3(n.lo), v3(n.hi), n.first, n.count, n.second};
-            }
-            if (!region.members.empty()) {
-                std::memcpy(block + a.at[MEMBERS], region.members.data(), region.members.size() * sizeof(int));
-            }
             dw::Material* materials = at_in<dw::Material>(block, a, MATERIALS);
             for (std::size_t i = 0; i < region.scene->materials.size(); ++i) {
                 const Material& m = region.scene->materials[i];
                 materials[i] = device_material(m);
             }
-        }
-
-        // The most nodes the device's walk of the tree (walk_kernel.cu: nearest) holds on its stack at once: the walk
-        // that culls no node, which every other walk's stack stays within.
-        int tree_stack(const std::vector<PieceTree::Node>& nodes) {
-            if (nodes.empty()) {
-                return 0;
-            }
-            std::vector<int> stack{0};
-            int most = 1;
-            while (!stack.empty()) {
-                const PieceTree::Node& n = nodes[static_cast<std::size_t>(stack.back())];
-                stack.pop_back();
-                if (n.count == 0) {
-                    stack.push_back(n.first);
-                    stack.push_back(n.second);
-                    most = std::max(most, static_cast<int>(stack.size()));
-                }
-            }
-            return most;
         }
 
         template <class T> const T* on_device(char* base, std::size_t at) {
@@ -330,24 +296,15 @@ namespace bolt {
     Real device_start() {
         const auto t0 = std::chrono::steady_clock::now();
         check(cudaFree(nullptr), "the device's context");
-        device_walk::load_walks();
-        check(cudaGetLastError(), "the walks' kernel");
         return std::chrono::duration<Real, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
 
     DeviceFacts device_facts() {
-        const dw::Facts f = dw::facts();
-        check(cudaGetLastError(), "the device's facts");
-        DeviceFacts d;
-        d.sms = f.sms;
-        d.threads_per_sm = f.threads_per_sm;
-        d.registers_per_sm = f.registers_per_sm;
-        d.warp = f.warp;
-        d.block = f.block;
-        d.blocks_per_sm = f.blocks_per_sm;
-        d.registers_per_thread = f.registers_per_thread;
-        d.local_bytes_per_thread = f.local_bytes_per_thread;
-        return d;
+        int device = 0;
+        check(cudaGetDevice(&device), "cudaGetDevice");
+        cudaDeviceProp p{};
+        check(cudaGetDeviceProperties(&p, device), "cudaGetDeviceProperties");
+        return {p.multiProcessorCount, p.maxThreadsPerMultiProcessor, p.regsPerMultiprocessor, p.warpSize};
     }
 
     std::string device_walk_refusal(const RegionArrays& region) {
@@ -360,16 +317,20 @@ namespace bolt {
     namespace {
 
         // device_walk::walk_cells.
-        void walk_run(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts, DeviceWalkTimes* times,
-                      const std::function<void(dw::WalkedRun&)>& then, DeviceWalker walker) {
-#ifndef BOLT_OPTIX_WALKER
-            if (walker == DeviceWalker::OPTIX) {
-                throw std::invalid_argument("device_walks: built without OptiX (OptiX_INSTALL_DIR), no OptiX walker");
-            }
-#endif
+        void walk_run(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
+                      const FieldBuildCounts& counts, DeviceWalkTimes* times,
+                      const std::function<void(dw::WalkedRun&)>& then) {
             nvtxRangePushA("prepare the arrays");
             const auto t_prepare = Clock::now();
             const long n_cells = static_cast<long>(jobs.size());
+            if (structures.cells() != jobs.size()) {
+                throw std::invalid_argument("device_walks: the structures are not of the run's cells");
+            }
+            for (std::size_t c = 0; c < jobs.size(); ++c) {
+                if (structures.pieces(c) != jobs[c].region->pieces.size()) {
+                    throw std::invalid_argument("device_walks: the structures are not of the run's cells");
+                }
+            }
             for (const DeviceWalkCell& job : jobs) {
                 const std::string refusal = device_walk_refusal(*job.region);
                 if (!refusal.empty()) {
@@ -380,9 +341,6 @@ namespace bolt {
                 }
                 if (job.lines->size() != static_cast<std::size_t>(job.entries->in_count())) {
                     throw std::invalid_argument("device_walks: the lines are not one list an in-entry");
-                }
-                if (tree_stack(job.region->nodes) > dw::TREE_STACK) {
-                    throw std::invalid_argument("device_walks: the region's tree is deeper than a thread's stack");
                 }
             }
             // The run's numbering: cell c's in-entries from entry_first[c], their lines from line_start.
@@ -467,8 +425,6 @@ namespace bolt {
                 a.at[IN_GRIDS] = in.place<dw::InGrid>(a.count[IN_GRIDS]);
                 a.at[IN_GRID_START] = in.place<int>(a.count[IN_GRID_START]);
                 a.at[IN_GRID] = in.place<int>(a.count[IN_GRID]);
-                a.at[NODES] = in.place<dw::Node>(a.count[NODES]);
-                a.at[MEMBERS] = in.place<int>(a.count[MEMBERS]);
                 a.at[MATERIALS] = in.place<dw::Material>(a.count[MATERIALS]);
                 a.at[CELL_START] = in.place<int>(a.count[CELL_START]);
                 a.at[CELL_PIECES] = in.place<int>(a.count[CELL_PIECES]);
@@ -553,9 +509,6 @@ namespace bolt {
                 d.in_grids = on_device<dw::InGrid>(dev_in.data, a.at[IN_GRIDS]);
                 d.in_grid_start = on_device<int>(dev_in.data, a.at[IN_GRID_START]);
                 d.in_grid = on_device<int>(dev_in.data, a.at[IN_GRID]);
-                d.nodes = on_device<dw::Node>(dev_in.data, a.at[NODES]);
-                d.node_count = static_cast<int>(a.count[NODES]);
-                d.members = on_device<int>(dev_in.data, a.at[MEMBERS]);
                 d.materials = on_device<dw::Material>(dev_in.data, a.at[MATERIALS]);
                 d.cell_start = on_device<int>(dev_in.data, a.at[CELL_START]);
                 d.cell_pieces = on_device<int>(dev_in.data, a.at[CELL_PIECES]);
@@ -684,26 +637,6 @@ namespace bolt {
             };
             grow(2 * n_lines + 1024);
             held(0);
-            // walker=optix: the cells' acceleration structures and the walks' pipeline, made before the walks' clock.
-#ifdef BOLT_OPTIX_WALKER
-            std::unique_ptr<dw::OptixNearest> optix;
-            if (walker == DeviceWalker::OPTIX) {
-                const auto t_structures = Clock::now();
-                std::vector<int> piece_counts(jobs.size());
-                for (std::size_t c = 0; c < jobs.size(); ++c) {
-                    piece_counts[c] = static_cast<int>(jobs[c].region->pieces.size());
-                }
-                optix = std::make_unique<dw::OptixNearest>(run.cells, piece_counts, stream);
-                optix->load_walks();
-                if (times) {
-                    const dw::OptixNearest::StackSizes st = optix->walk_stack();
-                    times->structures += ms_since(t_structures);
-                    times->structure_bytes = static_cast<long long>(optix->bytes());
-                    times->raygen_stack = st.raygen;
-                    times->continuation_stack = st.continuation;
-                }
-            }
-#endif
             check(cudaMemsetAsync(run.exit_count, 0, sizeof(unsigned long long), stream), "cudaMemset");
             check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
             // One launch of the run as it stands: the exits made, the in-entries listed for the next tier and those
@@ -722,15 +655,7 @@ namespace bolt {
                 if (fresh_overflow) {
                     check(cudaMemsetAsync(overflowed, 0, sizeof(unsigned int), stream), "cudaMemset");
                 }
-#ifdef BOLT_OPTIX_WALKER
-                if (optix) {
-                    optix->launch_walks(run, stream);
-                } else {
-                    device_walk::launch_walks(run, stream);
-                }
-#else
-                device_walk::launch_walks(run, stream);
-#endif
+                structures.launch_walks(run, stream);
                 check(cudaGetLastError(), "the walks' launch");
                 Counts k{};
                 check(cudaMemcpyAsync(&tier_made, run.exit_count, sizeof tier_made, cudaMemcpyDeviceToHost, stream),
@@ -970,17 +895,19 @@ namespace bolt {
             return walks;
         }
 
-        void walk_cells(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts, DeviceWalkTimes* times,
-                        const std::function<void(WalkedRun&)>& then, DeviceWalker walker) {
-            walk_run(jobs, counts, times, then, walker);
+        void walk_cells(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
+                        const FieldBuildCounts& counts, DeviceWalkTimes* times,
+                        const std::function<void(WalkedRun&)>& then) {
+            walk_run(jobs, structures, counts, times, then);
         }
 
     }  // namespace device_walk
 
-    std::vector<FieldWalks> device_walks(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts,
-                                         DeviceWalkTimes* times, DeviceWalker walker) {
+    std::vector<FieldWalks> device_walks(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
+                                         const FieldBuildCounts& counts, DeviceWalkTimes* times) {
         std::vector<FieldWalks> walks;
-        dw::walk_cells(jobs, counts, times, [&](dw::WalkedRun& w) { walks = dw::download_walks(w, times); }, walker);
+        dw::walk_cells(jobs, structures, counts, times,
+                       [&](dw::WalkedRun& w) { walks = dw::download_walks(w, times); });
         return walks;
     }
 

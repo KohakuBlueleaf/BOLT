@@ -1,6 +1,6 @@
 // The grids of a region's in-face pieces (private to frontend/triangles/optix): by face, a uniform grid over the
 // bounds of the pieces' corners in the face's two coordinates, about one grid cell a piece, each grid cell listing in
-// the face's order every piece whose triangle a point of the cell can pass point_in_triangle_2d of (walk_kernel.cu).
+// the face's order every piece whose triangle a point of the cell can pass point_in_triangle_2d of (walk_device.cuh).
 #pragma once
 #include <vector>
 

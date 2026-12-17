@@ -3,8 +3,8 @@
 // statistics, ray_share.cpp's grid_side, PieceGrid::cell, SubCells::of and direction_quarter, raw_estimate, beam_stat
 // and table_effect), every cell of a run at once: one thread a line, an exit, an in-entry, a piece or a key, each
 // written in the host's operations in the host's order, the sums over many threads added atomically (in no fixed
-// order). The literals keep their type, as in walk_kernel.cu; the arc tangent of the direction maps is evaluated in
-// double precision and rounded (walk_kernel.cu's exception).
+// order). The literals keep their type, as in walk_device.cuh; the arc tangent of the direction maps is evaluated in
+// double precision and rounded (walk_device.cuh's exception).
 #include <cuda_runtime.h>
 
 #include <cub/device/device_scan.cuh>
