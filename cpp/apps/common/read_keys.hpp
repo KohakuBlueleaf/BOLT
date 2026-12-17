@@ -209,6 +209,9 @@ namespace bolt::setup {
             {"n", 'i', "8", "position bins: the cut's lattice of the regions' faces, n along the longest side"},
             {"K", 'i', "4", "direction bins: K x K directions at every position bin"},
             {"hm", 'i', text_of(8), "the hand-over's lattice m"},
+            {"tc", 'r', text_of_real(EMPTY_TABLE_C_DEFAULT),
+             "the empty space's table's tolerance c: a node is divided until its landing moves by at most c of a "
+             "receiving piece (smaller: finer nodes)"},
             {"lamp", 'i', "0", "lines of the lamp end (0: its own rule)"},
             {"lampd", 'i', "16", "the lamp end's direction side"},
             {"rounds", 'i', "2000", "the solve's most rounds"},
@@ -367,7 +370,7 @@ namespace bolt::setup {
             "lu",          "ep",     "sources", "handon", "deposit", "breport", "bsweeps", "bfine",
             "certify",     "order",  "tent",    "n",      "K",       "hm",      "lamp",    "lampd",
             "rounds",      "events", "steps",   "stream", "eshare",  "edepth",  "ejoin",   "emax",
-            "arrangement", "share",  "batch",   "diag",   "cost",    "compare", "solve"};
+            "arrangement", "share",  "batch",   "diag",   "cost",    "compare", "solve",   "tc"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
     }
 
@@ -524,6 +527,10 @@ namespace bolt::setup {
                 std::fprintf(err, "the key %s is from %ld to %ld: %ld is not\n", r.name, r.least, r.most, v);
                 return false;
             }
+        }
+        if (!(rk.real("tc") > 0)) {
+            std::fprintf(err, "the key tc is a number above 0: %g is not\n", static_cast<double>(rk.real("tc")));
+            return false;
         }
         if (rk.key("skyn") < 4 || rk.key("skyn") > 256 || (rk.key("skyn") & (rk.key("skyn") - 1)) != 0) {
             std::fprintf(err, "the key skyn is a power of two from 4 to 256: %ld is not\n", rk.key("skyn"));

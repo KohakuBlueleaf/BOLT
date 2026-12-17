@@ -414,6 +414,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `n` | `8` | position bins: the cut's lattice of the regions' faces, n along the longest side |
 | `K` | `4` | direction bins: K x K directions at every position bin |
 | `hm` | `8` | the hand-over's lattice m |
+| `tc` | `0.5` | the empty space's table's tolerance c: a node is divided until its landing moves by at most c of a receiving piece (smaller: finer nodes) |
 | `lamp` | `0` | lines of the lamp end (0: its own rule) |
 | `lampd` | `16` | the lamp end's direction side |
 | `rounds` | `2000` | the solve's most rounds |

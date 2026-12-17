@@ -89,6 +89,7 @@ namespace bolt::setup {
         const Real e = static_cast<Real>(real("e"));
         const int n = static_cast<int>(key("n")), K = static_cast<int>(key("K"));
         const int hm = static_cast<int>(key("hm"));
+        const Real table_c = real("tc");
         const int lp = static_cast<int>(key("lp")), ld = static_cast<int>(key("ld"));
         const long lamp_lines = key("lamp");
         const int lamp_d = static_cast<int>(key("lampd"));
@@ -200,6 +201,7 @@ namespace bolt::setup {
             fc.want_flight = lamp.want_flight = want_flight || word("reader") == "flight";
             fc.handover_m = hm;
             fc.table_s = TABLE_S;
+            fc.table_c = table_c;
             fc.builder.l_p = lp;
             fc.builder.l_d = ld;
             fc.builder.max_events = events;
@@ -254,7 +256,7 @@ namespace bolt::setup {
             // frame does (a cell with a region and no ray part, or that gives the field part only, has the
             // framework's table ray part on its entries); no builder runs: nothing is made to be thrown away.
             say_begin("e = 0: assembly and binding (no builder, no solve)");
-            assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
+            assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S, table_c));
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 UnifiedCell& cell = cells[c];
                 if (cell.geometry.has_region() &&
