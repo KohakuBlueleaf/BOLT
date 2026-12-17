@@ -415,6 +415,12 @@ namespace bolt {
         a.members = parts_->content.tree().members();
         a.partial = parts_->content.partial();
         a.medium = parts_->medium.has_value();
+        if (parts_->medium) {
+            a.medium_sigma = parts_->medium->sigma;
+            a.medium_g = parts_->medium->g;
+            a.medium_albedo = parts_->medium->albedo;
+            a.medium_sharp = parts_->medium->sharp;
+        }
         a.bodies = parts_->has_bodies;
         return a;
     }

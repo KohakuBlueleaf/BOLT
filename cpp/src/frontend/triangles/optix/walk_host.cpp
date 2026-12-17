@@ -15,6 +15,8 @@
 #include "../surface_event.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/device_walks.hpp"
+#include "bolt/material/gltf.hpp"
+#include "bolt/scene/texture.hpp"
 #include "walk_arrays.hpp"
 
 namespace bolt {
@@ -67,6 +69,7 @@ namespace bolt {
         // workshop's 160 000 entries) but takes 56-67 ms to allocate, more than it saves in one call.
         struct DeviceBlock {
             char* data = nullptr;
+            std::size_t size = 0;
             DeviceBlock() = default;
             DeviceBlock(const DeviceBlock&) = delete;
             DeviceBlock& operator=(const DeviceBlock&) = delete;
@@ -79,8 +82,10 @@ namespace bolt {
                 if (data) {
                     cudaFree(data);
                     data = nullptr;
+                    size = 0;
                 }
                 check(cudaMalloc(&data, std::max<std::size_t>(bytes, 1)), "cudaMalloc");
+                size = std::max<std::size_t>(bytes, 1);
             }
         };
         struct HostBlock {
@@ -109,7 +114,7 @@ namespace bolt {
         enum : int {
             FACES,
             PIECES,
-            SHADES,
+            PARENTS,
             IN_FACE_START,
             IN_FACE,
             NODES,
@@ -129,6 +134,18 @@ namespace bolt {
             std::size_t at[ARRAYS] = {};
         };
 
+        // Whether a point of the piece reads its triangle of the scene: a smooth triangle (its vertex normals), or a
+        // material with a texture (the texture coordinates) or a normal map (the tangents).
+        bool reads_parent(const Scene& scene, const Piece& pc) {
+            if (pc.triangle < 0) {
+                return false;
+            }
+            const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+            return scene.triangles[static_cast<std::size_t>(pc.triangle)].smooth() || m.base_texture >= 0 ||
+                   m.opacity.texture >= 0 || m.coat.factor_texture >= 0 || m.coat.roughness_texture >= 0 ||
+                   m.normal.present();
+        }
+
         CellPlace cell_counts(const DeviceWalkCell& job) {
             const RegionArrays& region = *job.region;
             const CellGeometry& geometry = *job.geometry;
@@ -141,9 +158,9 @@ namespace bolt {
             for (const std::vector<int>& here : region.in_face) {
                 in_face += here.size();
             }
-            std::size_t shades = 0;
+            std::size_t parents = 0;
             for (const Piece& pc : region.pieces) {
-                shades += region.scene->triangles[static_cast<std::size_t>(pc.triangle)].smooth() ? 1 : 0;
+                parents += reads_parent(*region.scene, pc) ? 1 : 0;
             }
             for (const EntryPiece& pc : entries.pieces) {
                 polygons += pc.polygons.size();
@@ -153,7 +170,7 @@ namespace bolt {
             }
             a.count[FACES] = geometry.faces.size();
             a.count[PIECES] = region.pieces.size();
-            a.count[SHADES] = shades;
+            a.count[PARENTS] = parents;
             a.count[IN_FACE_START] = region.in_face.size() + 1;
             a.count[IN_FACE] = in_face;
             a.count[NODES] = region.nodes.size();
@@ -176,23 +193,61 @@ namespace bolt {
                     return dw::MIRROR;
                 case detail::SurfaceKind::GLASS:
                     return dw::GLASS;
-                default:
-                    return -1;
+                case detail::SurfaceKind::ROUGH:
+                    return dw::ROUGH;
+                case detail::SurfaceKind::FROSTED:
+                    return dw::FROSTED;
             }
+            return -1;
         }
 
-        // The most lines of weight above 0 an event of the cells' surfaces makes: a Lambert surface's and a
-        // mirror's one (a mirror's field-law line has weight 0), a smooth dielectric's two (its reflection and
-        // refraction; its field-law line has weight 0).
+        // The most lines of weight above 0 an event of the cells' surfaces (or a scattering in their media) makes:
+        // the base's (a Lambert surface's field-law line, a mirror's reflection, a frosted dielectric's draw: one; a
+        // smooth dielectric's reflection and refraction, the metallic-roughness law's ray line and field-law line:
+        // two; the other field-law lines have weight 0), and a coat's lobe and a partly covered surface's straight
+        // line beside them; a scattering's one (a sharp lobe's field-law line has weight 0).
         int weighted_lines(const std::vector<DeviceWalkCell>& jobs) {
             int most = 1;
             for (const DeviceWalkCell& job : jobs) {
                 for (const Piece& pc : job.region->pieces) {
                     const Material& m = job.region->scene->materials[static_cast<std::size_t>(pc.material)];
-                    most = std::max(most, device_kind(m) == dw::GLASS ? 2 : 1);
+                    const int kind = device_kind(m);
+                    const detail::LineLayout layout = detail::line_layout(m);
+                    const int base = kind == dw::GLASS || kind == dw::ROUGH ? 2 : 1;
+                    most = std::max(most, base + (layout.coat ? 1 : 0) + (layout.straight ? 1 : 0));
                 }
             }
             return most;
+        }
+
+        // A material as the device reads it (walk_arrays.hpp).
+        dw::Material device_material(const Material& m) {
+            const detail::LineLayout layout = detail::line_layout(m);
+            dw::Material d{};
+            d.rho = v3(m.rho);
+            d.attenuation = v3(m.attenuation);
+            d.ior = m.ior;
+            d.metallic = m.metallic;
+            d.roughness = m.roughness;
+            d.kind = device_kind(m);
+            d.base_texture = m.base_texture;
+            d.alpha_mode = m.opacity.mode == AlphaMode::MASK    ? dw::ALPHA_MASK
+                           : m.opacity.mode == AlphaMode::BLEND ? dw::ALPHA_BLEND
+                                                                : dw::ALPHA_OPAQUE;
+            d.alpha_texture = m.opacity.texture;
+            d.alpha_cutoff = m.opacity.cutoff;
+            d.alpha_factor = m.opacity.factor;
+            d.coat_factor = m.coat.factor;
+            d.coat_roughness = m.coat.roughness;
+            d.coat_factor_texture = m.coat.factor_texture;
+            d.coat_roughness_texture = m.coat.roughness_texture;
+            d.normal_texture = m.normal.texture;
+            d.normal_scale = m.normal.scale;
+            d.base = layout.base;
+            d.coat_index = layout.coat_index;
+            d.straight_index = layout.straight_index;
+            d.lines = layout.n;
+            return d;
         }
 
         template <class T> T* at_in(char* block, const CellPlace& a, int which) {
@@ -251,21 +306,25 @@ namespace bolt {
             for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
                 cell_pieces[next[static_cast<std::size_t>(grid_of[p])]++] = static_cast<int>(p);
             }
-            // The region's pieces (a smooth triangle's piece with its triangle's corners and normals), tree and
-            // materials.
+            // The region's pieces (one that reads its triangle with the triangle's corners, normals, texture
+            // coordinates and tangents), tree and materials.
             dw::Piece* pieces = at_in<dw::Piece>(block, a, PIECES);
-            dw::Shade* shades = at_in<dw::Shade>(block, a, SHADES);
-            int shade = 0;
+            dw::Parent* parents = at_in<dw::Parent>(block, a, PARENTS);
+            int parent = 0;
             for (std::size_t i = 0; i < region.pieces.size(); ++i) {
                 const Piece& pc = region.pieces[i];
                 const Triangle& t = region.scene->triangles[static_cast<std::size_t>(pc.triangle)];
+                const char partial = region.partial.empty() ? 0 : region.partial[i];
                 const int flags = (pc.two_sided ? dw::TWO_SIDED : 0) | (pc.back_across ? dw::BACK_ACROSS : 0) |
-                                  (t.two_sided ? dw::TRIANGLE_TWO_SIDED : 0);
+                                  (t.two_sided ? dw::TRIANGLE_TWO_SIDED : 0) | (partial != 0 ? dw::PARTIAL : 0) |
+                                  (partial == 2 ? dw::FINE : 0);
                 int here = -1;
-                if (t.smooth()) {
-                    here = shade++;
-                    shades[here] = {v3(t.p[0]),      v3(t.p[1]),      v3(t.p[2]),
-                                    v3(t.normal[0]), v3(t.normal[1]), v3(t.normal[2])};
+                if (reads_parent(*region.scene, pc)) {
+                    here = parent++;
+                    parents[here] = {v3(t.p[0]),       v3(t.p[1]),      v3(t.p[2]),       v3(t.normal[0]),
+                                     v3(t.normal[1]),  v3(t.normal[2]), v3(t.tangent[0]), v3(t.tangent[1]),
+                                     v3(t.tangent[2]), v2(t.uv[0]),     v2(t.uv[1]),      v2(t.uv[2]),
+                                     t.tangent_w[0],   t.tangent_w[1],  t.tangent_w[2],   t.smooth() ? 1 : 0};
                 }
                 pieces[i] = {v3(pc.p[0]),  v3(pc.p[1]),  v3(pc.p[2]),  v3(pc.frame.t1), v3(pc.frame.t2), v3(pc.frame.m),
                              v2(pc.st[0]), v2(pc.st[1]), v2(pc.st[2]), pc.plane,        pc.face,         pc.material,
@@ -292,7 +351,7 @@ namespace bolt {
             dw::Material* materials = at_in<dw::Material>(block, a, MATERIALS);
             for (std::size_t i = 0; i < region.scene->materials.size(); ++i) {
                 const Material& m = region.scene->materials[i];
-                materials[i] = {v3(m.rho), v3(m.attenuation), m.ior, device_kind(m)};
+                materials[i] = device_material(m);
             }
         }
 
@@ -346,37 +405,8 @@ namespace bolt {
     }
 
     std::string device_walk_refusal(const RegionArrays& region) {
-        if (region.medium) {
-            return "a medium in the region";
-        }
         if (region.bodies) {
             return "a glass body reaching a face";
-        }
-        for (std::size_t i = 0; i < region.pieces.size(); ++i) {
-            const Piece& pc = region.pieces[i];
-            const Material& m = region.scene->materials[static_cast<std::size_t>(pc.material)];
-            if (!region.partial.empty() && region.partial[i] != 0) {
-                return "a partly covered surface";
-            }
-            switch (detail::surface_kind(m)) {
-                case detail::SurfaceKind::LAMBERT:
-                case detail::SurfaceKind::MIRROR:
-                case detail::SurfaceKind::GLASS:
-                    break;
-                case detail::SurfaceKind::ROUGH:
-                    return "a metallic-roughness surface";
-                case detail::SurfaceKind::FROSTED:
-                    return "a frosted surface";
-            }
-            if (m.base_texture >= 0) {
-                return "a base colour texture";
-            }
-            if (m.coat.present()) {
-                return "a clear coat";
-            }
-            if (m.normal.present()) {
-                return "a normal map";
-            }
         }
         return "";
     }
@@ -419,6 +449,30 @@ namespace bolt {
             }
         }
         const std::size_t n_lines = static_cast<std::size_t>(line_start.back());
+        // The scene's own numbers the surfaces read: its textures (where a material has one), the sRGB code's linear
+        // values, and the GGX lobe's tables (where a material has the metallic-roughness law or a coat).
+        const Scene* scene = jobs.empty() ? nullptr : jobs.front().region->scene.get();
+        bool textured = false, tabled = false;
+        for (const DeviceWalkCell& job : jobs) {
+            if (job.region->scene.get() != scene) {
+                throw std::invalid_argument("device_walks: the cells are not of one scene");
+            }
+        }
+        if (scene) {
+            for (const Material& m : scene->materials) {
+                textured = textured || m.base_texture >= 0 || m.opacity.texture >= 0 || m.coat.factor_texture >= 0 ||
+                           m.coat.roughness_texture >= 0 || m.normal.present();
+                tabled = tabled || detail::surface_kind(m) == detail::SurfaceKind::ROUGH || m.coat.present();
+            }
+        }
+        const std::size_t n_textures = textured ? scene->textures.size() : 0;
+        std::size_t n_texels = 0;
+        for (std::size_t k = 0; k < n_textures; ++k) {
+            n_texels += scene->textures[k].image.bytes.size();
+        }
+        const RoughTableData tables =
+            tabled ? rough_table_data() : RoughTableData{0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+        const std::size_t table_nodes = static_cast<std::size_t>(tables.nodes);
         // Each cell's arrays' lengths, in parallel (the arrays themselves are written once, into the block).
         std::vector<CellPlace> places(static_cast<std::size_t>(n_cells));
 #pragma omp parallel for schedule(dynamic, 1)
@@ -431,10 +485,24 @@ namespace bolt {
         const std::size_t at_cell_of = in.place<int>(cell_of_entry.size());
         const std::size_t at_line_start = in.place<int>(line_start.size());
         const std::size_t at_lines = in.place<dw::StartLine>(n_lines);
+        const std::size_t at_textures = in.place<dw::Texture>(n_textures);
+        const std::size_t at_texels = in.place<unsigned char>(n_texels);
+        const std::size_t at_srgb = in.place<Real>(textured ? 256 : 0);
+        std::size_t at_table[6] = {};
+        const std::size_t table_size[6] = {table_nodes * table_nodes,
+                                           table_nodes * table_nodes,
+                                           table_nodes,
+                                           table_nodes,
+                                           table_nodes * table_nodes,
+                                           table_nodes};
+        const Real* table_of[6] = {tables.a1, tables.a5, tables.mean1, tables.mean5, tables.cumulative, tables.total};
+        for (int k = 0; k < 6; ++k) {
+            at_table[k] = in.place<Real>(table_size[k]);
+        }
         for (CellPlace& a : places) {
             a.at[FACES] = in.place<dw::Face>(a.count[FACES]);
             a.at[PIECES] = in.place<dw::Piece>(a.count[PIECES]);
-            a.at[SHADES] = in.place<dw::Shade>(a.count[SHADES]);
+            a.at[PARENTS] = in.place<dw::Parent>(a.count[PARENTS]);
             a.at[IN_FACE_START] = in.place<int>(a.count[IN_FACE_START]);
             a.at[IN_FACE] = in.place<int>(a.count[IN_FACE]);
             a.at[NODES] = in.place<dw::Node>(a.count[NODES]);
@@ -450,6 +518,8 @@ namespace bolt {
         Layout out;
         const std::size_t at_exits_after = out.place<int>(n_lines);
         const std::size_t at_landed = out.place<dw::V3>(n_lines);
+        const std::size_t at_passes = out.place<int>(n_lines);
+        const std::size_t at_blocks = out.place<int>(n_lines);
         const std::size_t at_ledgers = out.place<dw::Ledger>(static_cast<std::size_t>(n_entries));
         const std::size_t at_count = out.place<unsigned long long>(1);
         const Real prepare_arrays_ms = ms_since(t_prepare);
@@ -470,6 +540,33 @@ namespace bolt {
         dw::StartLine* starts = reinterpret_cast<dw::StartLine*>(host_in.data + at_lines);
         std::memcpy(host_in.data + at_cell_of, cell_of_entry.data(), cell_of_entry.size() * sizeof(int));
         std::memcpy(host_in.data + at_line_start, line_start.data(), line_start.size() * sizeof(int));
+        {
+            dw::Texture* textures = reinterpret_cast<dw::Texture*>(host_in.data + at_textures);
+            long long first = 0;
+            for (std::size_t k = 0; k < n_textures; ++k) {
+                const Texture& t = scene->textures[k];
+                const auto wrap = [](Wrap w) {
+                    return w == Wrap::CLAMP ? dw::WRAP_CLAMP : w == Wrap::MIRROR ? dw::WRAP_MIRROR : dw::WRAP_REPEAT;
+                };
+                textures[k] = {first,          t.image.width,  t.image.height,   t.image.channels,
+                               wrap(t.wrap_u), wrap(t.wrap_v), t.nearest ? 1 : 0};
+                if (!t.image.bytes.empty()) {
+                    std::memcpy(host_in.data + at_texels + first, t.image.bytes.data(), t.image.bytes.size());
+                }
+                first += static_cast<long long>(t.image.bytes.size());
+            }
+            if (textured) {
+                Real* srgb = reinterpret_cast<Real*>(host_in.data + at_srgb);
+                for (int k = 0; k < 256; ++k) {
+                    srgb[k] = srgb_to_linear(k);
+                }
+            }
+            for (int k = 0; k < 6; ++k) {
+                if (table_size[k] > 0) {
+                    std::memcpy(host_in.data + at_table[k], table_of[k], table_size[k] * sizeof(Real));
+                }
+            }
+        }
 #pragma omp parallel for schedule(dynamic, 1)
         for (long c = 0; c < n_cells; ++c) {
             const CellPlace& a = places[static_cast<std::size_t>(c)];
@@ -480,8 +577,13 @@ namespace bolt {
             d.face_count = static_cast<int>(a.count[FACES]);
             d.K = job.geometry->K;
             d.pieces = on_device<dw::Piece>(dev_in.data, a.at[PIECES]);
-            d.shades = on_device<dw::Shade>(dev_in.data, a.at[SHADES]);
+            d.parents = on_device<dw::Parent>(dev_in.data, a.at[PARENTS]);
             d.origin = v3(job.region->origin);
+            d.medium = job.region->medium ? 1 : 0;
+            d.sharp = job.region->medium_sharp ? 1 : 0;
+            d.sigma = job.region->medium_sigma;
+            d.g = job.region->medium_g;
+            d.albedo = v3(job.region->medium_albedo);
             d.in_face_start = on_device<int>(dev_in.data, a.at[IN_FACE_START]);
             d.in_face = on_device<int>(dev_in.data, a.at[IN_FACE]);
             d.nodes = on_device<dw::Node>(dev_in.data, a.at[NODES]);
@@ -529,11 +631,23 @@ namespace bolt {
         run.bend_cosine = numerics().shading_bend_cosine;
         run.raise_fraction = numerics().shading_raise_fraction;
         run.raise_height = numerics().shading_raise_height;
+        run.alpha_min = numerics().rough_alpha_min;
+        run.textures = on_device<dw::Texture>(dev_in.data, at_textures);
+        run.texels = on_device<unsigned char>(dev_in.data, at_texels);
+        run.srgb = on_device<Real>(dev_in.data, at_srgb);
+        run.a1 = on_device<Real>(dev_in.data, at_table[0]);
+        run.a5 = on_device<Real>(dev_in.data, at_table[1]);
+        run.mean1 = on_device<Real>(dev_in.data, at_table[2]);
+        run.mean5 = on_device<Real>(dev_in.data, at_table[3]);
+        run.cumulative = on_device<Real>(dev_in.data, at_table[4]);
+        run.total = on_device<Real>(dev_in.data, at_table[5]);
         run.lines = on_device<dw::StartLine>(dev_in.data, at_lines);
         run.line_start = on_device<int>(dev_in.data, at_line_start);
         run.exit_count = reinterpret_cast<unsigned long long*>(dev_out.data + at_count);
         run.exits_after = reinterpret_cast<int*>(dev_out.data + at_exits_after);
         run.landed_after = reinterpret_cast<dw::V3*>(dev_out.data + at_landed);
+        run.passes_after = reinterpret_cast<int*>(dev_out.data + at_passes);
+        run.blocks_after = reinterpret_cast<int*>(dev_out.data + at_blocks);
         run.ledgers = reinterpret_cast<dw::Ledger*>(dev_out.data + at_ledgers);
         // The walks in tiers. Tier 0 walks every in-entry with a thread's own stack of LOCAL_PENDING lines; an
         // in-entry whose walk outgrows its stack stops and is listed, and the next tier walks the listed ones again
@@ -561,6 +675,12 @@ namespace bolt {
         run.list = nullptr;
         run.stacks = nullptr;
         run.overflow = overflow_lists[0];
+        // The most memory of the device the call holds at once.
+        std::size_t peak = 0;
+        const auto held = [&](std::size_t besides) {
+            peak = std::max(peak,
+                            dev_in.size + dev_out.size + dev_exits.size + dev_tiers.size + dev_stacks.size + besides);
+        };
         // The exits' room: a guess, and a tier walked again with the room it took when it was short (the exits of
         // the earlier tiers kept).
         std::size_t capacity = 2 * n_lines + 1024;
@@ -570,6 +690,7 @@ namespace bolt {
             const auto t_alloc = Clock::now();
             dev_exits.allocate(capacity * sizeof(dw::Exit));
             alloc_ms += ms_since(t_alloc);
+            held(0);
         }
         check(cudaMemsetAsync(run.exit_count, 0, sizeof(unsigned long long), stream), "cudaMemset");
         check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
@@ -594,6 +715,7 @@ namespace bolt {
                 const auto t_alloc = Clock::now();
                 DeviceBlock larger;
                 larger.allocate(static_cast<std::size_t>(made) * sizeof(dw::Exit));
+                held(larger.size);
                 check(cudaMemcpyAsync(larger.data, dev_exits.data, static_cast<std::size_t>(before) * sizeof(dw::Exit),
                                       cudaMemcpyDeviceToDevice, stream),
                       "copy on the device");
@@ -601,6 +723,7 @@ namespace bolt {
                       "copy to the device");
                 check(cudaStreamSynchronize(stream), "the exits' room");
                 std::swap(larger.data, dev_exits.data);
+                std::swap(larger.size, dev_exits.size);
                 capacity = static_cast<std::size_t>(made);
                 alloc_ms += ms_since(t_alloc);
             }
@@ -631,6 +754,7 @@ namespace bolt {
             dev_stacks.allocate(static_cast<std::size_t>(run.walked) * static_cast<std::size_t>(run.room) *
                                 sizeof(dw::Pending));
             alloc_ms += ms_since(t_alloc);
+            held(0);
             run.stacks = reinterpret_cast<dw::Pending*>(dev_stacks.data);
         }
         check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
@@ -653,6 +777,8 @@ namespace bolt {
         const auto t_unpack = Clock::now();
         const int* exits_after = reinterpret_cast<const int*>(host_out.data + at_exits_after);
         const dw::V3* landed = reinterpret_cast<const dw::V3*>(host_out.data + at_landed);
+        const int* passes = reinterpret_cast<const int*>(host_out.data + at_passes);
+        const int* blocks = reinterpret_cast<const int*>(host_out.data + at_blocks);
         const dw::Ledger* ledgers = reinterpret_cast<const dw::Ledger*>(host_out.data + at_ledgers);
         const dw::Exit* exits = reinterpret_cast<const dw::Exit*>(host_exits.data);
         std::vector<FieldWalks> walks(static_cast<std::size_t>(n_cells));
@@ -679,8 +805,8 @@ namespace bolt {
                 const dw::V3 x = landed[li];
                 w.landed_after[static_cast<std::size_t>(li - l0)] = {x.x, x.y, x.z};
             }
-            w.passes_after.assign(static_cast<std::size_t>(l1 - l0), 0);
-            w.blocks_after.assign(static_cast<std::size_t>(l1 - l0), 0);
+            w.passes_after.assign(passes + l0, passes + l1);
+            w.blocks_after.assign(blocks + l0, blocks + l1);
             w.absorbed.resize(n);
             w.cut.resize(n);
             w.lost.resize(n);
@@ -737,6 +863,7 @@ namespace bolt {
                 times->exits += static_cast<long>(w.exits.size());
             }
             times->tiers = std::max(times->tiers, run.tier + 1);
+            times->device_bytes = std::max<long long>(times->device_bytes, static_cast<long long>(peak));
             times->walked_again += static_cast<long>(walked_again);
         }
         return walks;

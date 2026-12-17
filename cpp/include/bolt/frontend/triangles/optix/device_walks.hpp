@@ -26,6 +26,9 @@ namespace bolt {
         // walked again with a deeper stack (counted once a tier).
         int tiers = 0;
         long walked_again = 0;
+        // The most memory of the device a call held at once (its input and output, the exits, the tiers' lists and
+        // stacks), in bytes.
+        long long device_bytes = 0;
     };
 
     // Makes the device ready (its context and the walks' kernel loaded: the cost of the first call) and gives the

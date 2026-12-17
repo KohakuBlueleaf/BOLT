@@ -379,8 +379,9 @@ namespace {
         }
         const long walked_cells = n_walked;
         std::printf("cells built %ld, in-entries %ld, lines %ld, exits %ld; tiers of walks %d, in-entries walked again "
-                    "%ld\n",
-                    walked_cells, entries_total, lines_total, times.exits, times.tiers, times.walked_again);
+                    "%ld; device memory %.1f MB\n",
+                    walked_cells, entries_total, lines_total, times.exits, times.tiers, times.walked_again,
+                    static_cast<double>(times.device_bytes) / 1048576.0);
         std::printf("time (ms): start lines %.2f | device walks %.2f (prepare %.2f, device %.2f [allocate %.2f, upload "
                     "%.2f, kernel "
                     "%.2f, download %.2f], unpack %.2f) | post %.2f | total %.2f\n",

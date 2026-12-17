@@ -24,12 +24,18 @@ namespace bolt::device_walk {
         int cell_first;
     };
 
-    // Piece flags.
-    constexpr int TWO_SIDED = 1, BACK_ACROSS = 2, TRIANGLE_TWO_SIDED = 4;
-    // The surfaces the device walks (surface_event.hpp, SurfaceKind): a Lambert one, a mirror, a smooth dielectric.
-    constexpr int LAMBERT = 0, MIRROR = 1, GLASS = 2;
-    // The most lines an event of those surfaces draws (a smooth dielectric's two ray lines and its field-law line).
-    constexpr int MAX_CHILDREN = 3;
+    // Piece flags: the piece is met from both sides, its side in a face is the neighbour's, its triangle is
+    // two-sided; its surface is partly covered (13.5), and alpha-tested (MASK: fine content).
+    constexpr int TWO_SIDED = 1, BACK_ACROSS = 2, TRIANGLE_TWO_SIDED = 4, PARTIAL = 8, FINE = 16;
+    // The surfaces (surface_event.hpp, SurfaceKind): a Lambert one, a mirror, a smooth dielectric, the
+    // metallic-roughness law, a frosted dielectric.
+    constexpr int LAMBERT = 0, MIRROR = 1, GLASS = 2, ROUGH = 3, FROSTED = 4;
+    // glTF's alpha modes (material/opacity.hpp) and a texture's wraps (scene/texture.hpp).
+    constexpr int ALPHA_OPAQUE = 0, ALPHA_MASK = 1, ALPHA_BLEND = 2;
+    constexpr int WRAP_REPEAT = 0, WRAP_CLAMP = 1, WRAP_MIRROR = 2;
+    // The most lines an event draws: the base's ray lines, a coat's lobe, a partly covered surface's straight line
+    // and the field-law line (a metallic-roughness or a smooth dielectric's surface with a coat or a coverage: 4).
+    constexpr int MAX_CHILDREN = 4;
     // The room of the first walk's stack of pending lines, a thread's own (walk_entries): an in-entry whose walk
     // outgrows it is walked again from the start with a deeper stack (device_walks).
     constexpr int LOCAL_PENDING = 4;
@@ -42,15 +48,26 @@ namespace bolt::device_walk {
         V3 t1, t2, m;
         V2 s0, s1, s2;
         int plane, face, material, flags;
-        // The piece's triangle's shading normals (Shade), or -1 for a flat triangle.
-        int shade;
+        // The piece's triangle of the scene (Parent), or -1 for one whose point reads nothing of it.
+        int parent;
     };
 
-    // A smooth triangle of the scene (the scene's frame): its corners and its vertex normals, which the
-    // shading normal at a point interpolates (surface_event.cpp, shading_normal_at).
-    struct Shade {
+    // A triangle of the scene (the scene's frame) as a point of its pieces reads it: its corners, its vertex
+    // normals (smooth: the shading normal interpolates them), texture coordinates and tangents with their signs.
+    struct Parent {
         V3 p0, p1, p2;
         V3 n0, n1, n2;
+        V3 tangent0, tangent1, tangent2;
+        V2 uv0, uv1, uv2;
+        Real sign0, sign1, sign2;
+        int smooth;
+    };
+
+    // A texture of the scene: its picture's size and channels, from `first` in the run's bytes, its wraps and
+    // its filter.
+    struct Texture {
+        long long first;
+        int width, height, channels, wrap_u, wrap_v, nearest;
     };
 
     // A node of the region's tree (piece_tree.hpp).
@@ -59,12 +76,21 @@ namespace bolt::device_walk {
         int first, count, second;
     };
 
-    // A material as the walk reads it: its kind (LAMBERT, MIRROR, GLASS), its base colour, and a smooth
-    // dielectric's index and attenuation.
+    // A material as the walk reads it: its kind, its base colour and its texture, a dielectric's index and
+    // attenuation, the metallic-roughness numbers, the opacity (mode, cutoff, factor, texture), the clear coat
+    // (factor, roughness and their textures), the normal map (texture, scale), and the layout of an event's lines
+    // (line_layout: the base's ray lines, the coat's and the straight line's index or -1, n).
     struct Material {
         V3 rho, attenuation;
-        Real ior;
-        int kind;
+        Real ior, metallic, roughness;
+        int kind, base_texture;
+        int alpha_mode, alpha_texture;
+        Real alpha_cutoff, alpha_factor;
+        Real coat_factor, coat_roughness;
+        int coat_factor_texture, coat_roughness_texture;
+        int normal_texture;
+        Real normal_scale;
+        int base, coat_index, straight_index, lines;
     };
 
     // An entry piece of the cell (locator): its polygons and its groups of entries.
@@ -110,9 +136,14 @@ namespace bolt::device_walk {
         int node_count;
         const int* members;
         const Material* materials;
-        const Shade* shades;
+        const Parent* parents;
         // The cell's frame's origin in the scene's.
         V3 origin;
+        // The medium filling the region (region_medium.hpp, MediumLaw), if `medium`: its extinction, mean cosine,
+        // albedo and whether its lobe is sharp.
+        int medium, sharp;
+        Real sigma, g;
+        V3 albedo;
         // The locator: by face grid cell, its entry pieces.
         const int* cell_start;
         const int* cell_pieces;
@@ -126,9 +157,10 @@ namespace bolt::device_walk {
         V3 origin, direction, weight;
         V2 st;
         std::uint64_t key;
-        // ENTER: the face; LEAVE: the piece left and its side, and the chain of glass events it has had.
+        // ENTER: the face; LEAVE: the piece left and its side (or a scattering in the medium), and the chain of a
+        // transmitting body's events it has had.
         int face, piece, events, chain;
-        bool enter, back, mixed, one_line;
+        bool enter, back, mixed, one_line, scatter;
     };
 
     // One launch: every in-entry of every cell (numbered run-wide), its lines, and what the walks write.
@@ -137,9 +169,16 @@ namespace bolt::device_walk {
         const int* cell_of_entry;
         int entries, max_events;
         Real cut_weight, entry_settle;
-        // The numerics of the surfaces: the glass chain's budget, the shading normal's bend and raise.
+        // The numerics of the surfaces: the glass chain's budget, the shading normal's bend and raise, GGX's least
+        // alpha.
         int chain_budget;
-        Real bend_cosine, raise_fraction, raise_height;
+        Real bend_cosine, raise_fraction, raise_height, alpha_min;
+        // The scene's textures and their bytes, the sRGB code's linear values (256), and the GGX lobe's tables of
+        // 13.1 (gltf.hpp, RoughTableData: 48 x 48 A1, A5 and cumulative, 48 means and totals).
+        const Texture* textures;
+        const unsigned char* texels;
+        const Real* srgb;
+        const Real *a1, *a5, *mean1, *mean5, *cumulative, *total;
         // The walk: `tier` 0 walks every in-entry with a thread's own stack (LOCAL_PENDING); a later tier walks
         // the `walked` in-entries of `list` again, each with `room` pending lines of `stacks`. An in-entry whose
         // walk outgrows its stack stops and is put on `overflow` (`overflowed` of them).
@@ -155,6 +194,9 @@ namespace bolt::device_walk {
         unsigned long long exit_capacity;
         int* exits_after;
         V3* landed_after;
+        // By line, the alpha-tested surfaces looked past and met so far in its in-entry (Answer::Fine).
+        int* passes_after;
+        int* blocks_after;
         Ledger* ledgers;
     };
 

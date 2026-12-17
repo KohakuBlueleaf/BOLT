@@ -29,6 +29,11 @@ namespace bolt {
         std::vector<char> partial;
         // The region holds a medium; a face meets a glass body's section.
         bool medium = false, bodies = false;
+        // The medium's law (frontend/triangles/region_medium.hpp, MediumLaw): its extinction, the phase function's
+        // mean cosine, the albedo, and whether its lobe is sharp (a ray line).
+        Real medium_sigma = 0.0, medium_g = 0.0;
+        Colour medium_albedo{};
+        bool medium_sharp = false;
     };
 
 }  // namespace bolt

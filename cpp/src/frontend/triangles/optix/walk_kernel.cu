@@ -1,13 +1,16 @@
 // The walks of a cell's in-entries on the device, one thread an in-entry: build_field.cpp's walk over
-// triangle_region.cpp's answer (region_content.cpp's enter, leave and march, piece_tree.cpp's nearest,
-// primitive.cpp's tests), the entry locator (unified/locate.cpp) and the lines of a Lambert surface, a mirror
-// and a smooth dielectric, with or without the shading normal of vertex normals (surface_event.cpp,
-// material/shading.cpp, material/dielectric.cpp), each written in the same operations in the same order, so
-// that a line gives the same numbers as on the host. The literals keep their type: an expression the host
-// evaluates in double precision (a Real against a double literal) is evaluated in double precision here, and
-// rounded where the host rounds. The one exception is the cosine, sine and arc tangent of the direction maps
-// and the exponential of a body's volume: the device's are evaluated in double precision and rounded, the
-// host's are its C library's.
+// triangle_region.cpp's answer (region_content.cpp's enter, leave and march with partly covered surfaces,
+// piece_tree.cpp's nearest, primitive.cpp's tests, region_medium.cpp's flight and scattering), the entry locator
+// (unified/locate.cpp) and the lines of every surface the kind builds: a Lambert surface, a mirror, a smooth and a
+// frosted dielectric, the metallic-roughness law, with a clear coat, a coverage, a base colour texture and the shading
+// normal of vertex normals or a normal map (surface_event.cpp, material/), each written in the same operations in the
+// same order, so that a line gives the same numbers as on the host. The literals keep their type: an expression the
+// host evaluates in double precision (a Real against a double literal) is evaluated in double precision here, and
+// rounded where the host rounds. The one exception is the cosine and sine of an angle (the direction maps, the GGX
+// visible normal's and the law's draws' azimuths, the phase function's azimuth), the arc tangent of the direction maps
+// and the exponential of a body's volume: the device's are evaluated in double precision and rounded, the host's are
+// its C library's single-precision functions (a host run with those replaced by the same double-precision evaluation
+// gives the device's product bit for bit). The logarithm of a flight is double precision on both.
 #include <cuda_runtime.h>
 
 #include <cmath>
@@ -25,7 +28,8 @@ namespace bolt::device_walk {
         constexpr Real REAL_INFINITY = std::numeric_limits<Real>::infinity();
         // The fixed point of a two-sided surface's barycentric coordinates (surface_event.cpp).
         constexpr Real FIXED_ONE = 2147483648.0;
-        constexpr std::uint64_t PURPOSE_DIRECTION_U = 4, PURPOSE_DIRECTION_V = 5, PURPOSE_ONE_LINE = 15;
+        constexpr std::uint64_t PURPOSE_DIRECTION_U = 4, PURPOSE_DIRECTION_V = 5, PURPOSE_FLIGHT = 6, PURPOSE_LOBE = 7,
+                                PURPOSE_ONE_LINE = 15;
 
         // --- core/vec.hpp ---
         __device__ __forceinline__ V3 add(V3 a, V3 b) {
@@ -52,8 +56,14 @@ namespace bolt::device_walk {
         __device__ __forceinline__ Real component(V3 a, int i) {
             return i == 0 ? a.x : i == 1 ? a.y : a.z;
         }
+        __device__ __forceinline__ V2 add(V2 a, V2 b) {
+            return {a.x + b.x, a.y + b.y};
+        }
         __device__ __forceinline__ V2 sub(V2 a, V2 b) {
             return {a.x - b.x, a.y - b.y};
+        }
+        __device__ __forceinline__ V2 mul(Real s, V2 a) {
+            return {s * a.x, s * a.y};
         }
         __device__ __forceinline__ Real dot(V2 a, V2 b) {
             return a.x * b.x + a.y * b.y;
@@ -405,123 +415,6 @@ namespace bolt::device_walk {
             return hit;
         }
 
-        // --- frontend/triangles/region_content.cpp ---
-        enum class Kind { SURFACE, EXIT, ABSORBED };
-
-        struct Meeting {
-            Kind kind;
-            Real distance;
-            int piece;
-            bool back;
-            int face;
-            V2 st;
-            V3 point;
-        };
-
-        __device__ __forceinline__ Meeting absorbed(Real distance) {
-            Meeting m{};
-            m.kind = Kind::ABSORBED;
-            m.distance = distance;
-            m.piece = -1;
-            m.face = -1;
-            return m;
-        }
-
-        __device__ Meeting march(const Cell& S, V3 o, V3 d, int skip_plane) {
-            RayExit ex;
-            if (!ray_exit(S, o, d, ex)) {
-                return absorbed(0.0);
-            }
-            const Real to_exit = real_max(Real(0.0), ex.distance);
-            Real best = to_exit;
-            const Real past = 0.0;
-            const int hit = nearest(S, o, d, skip_plane, -1, &best, past);
-            if (hit >= 0) {
-                const Piece& pc = S.pieces[hit];
-                const bool back = dot(d, pc.m) > 0.0;
-                if (back && !(pc.flags & TWO_SIDED)) {
-                    return absorbed(best);
-                }
-                Meeting m{};
-                m.kind = Kind::SURFACE;
-                m.distance = best;
-                m.piece = hit;
-                m.back = back;
-                m.face = -1;
-                m.point = add(o, mul(best, d));
-                return m;
-            }
-            // At the exit, a surface lying in that face is met from behind.
-            for (int k = S.in_face_start[ex.face]; k < S.in_face_start[ex.face + 1]; ++k) {
-                const int i = S.in_face[k];
-                const Piece& pc = S.pieces[i];
-                if (pc.flags & BACK_ACROSS) {
-                    continue;
-                }
-                if (point_in_triangle_2d(ex.st, pc.s0, pc.s1, pc.s2)) {
-                    if (!(pc.flags & TWO_SIDED)) {
-                        return absorbed(to_exit);
-                    }
-                    Meeting m{};
-                    m.kind = Kind::SURFACE;
-                    m.distance = to_exit;
-                    m.piece = i;
-                    m.back = true;
-                    m.face = ex.face;
-                    m.st = ex.st;
-                    m.point = ex.point;
-                    return m;
-                }
-            }
-            Meeting m{};
-            m.kind = Kind::EXIT;
-            m.distance = to_exit;
-            m.piece = -1;
-            m.face = ex.face;
-            m.st = ex.st;
-            m.point = ex.point;
-            return m;
-        }
-
-        __device__ Meeting enter(const Cell& S, int face, V2 st, V3 d) {
-            const V3 q = face_point(S.faces[face], st);
-            for (int k = S.in_face_start[face]; k < S.in_face_start[face + 1]; ++k) {
-                const int i = S.in_face[k];
-                const Piece& pc = S.pieces[i];
-                if (point_in_triangle_2d(st, pc.s0, pc.s1, pc.s2)) {
-                    Meeting m{};
-                    m.kind = Kind::SURFACE;
-                    m.distance = 0.0;
-                    m.piece = i;
-                    m.back = false;
-                    m.face = face;
-                    m.st = st;
-                    m.point = q;
-                    return m;
-                }
-            }
-            return march(S, q, d, -1);
-        }
-
-        __device__ Meeting leave(const Cell& S, int piece, V3 from, V3 d) {
-            const Piece& pc = S.pieces[piece];
-            if (pc.face >= 0) {
-                const Face& fg = S.faces[pc.face];
-                if (dot(d, fg.normal) > 0.0) {
-                    Meeting m{};
-                    m.kind = Kind::EXIT;
-                    m.distance = 0.0;
-                    m.piece = -1;
-                    m.face = pc.face;
-                    m.st = face_coords(fg, from);
-                    m.point = from;
-                    return m;
-                }
-                return (pc.flags & TWO_SIDED) ? march(S, from, d, pc.plane) : absorbed(0.0);
-            }
-            return march(S, from, d, pc.plane);
-        }
-
         // --- frontend/common/triangle_barycentric.hpp ---
         __device__ V2 triangle_barycentric(V3 p0, V3 p1, V3 p2, V3 x) {
             const V3 e1 = sub(p1, p0), e2 = sub(p2, p0), r = sub(x, p0);
@@ -540,6 +433,247 @@ namespace bolt::device_walk {
             }
             const Real t = dot(r, e2) / d22, lambda = dot(e1, e2) / d22, s = 1.0 / (1.0 + lambda * lambda);
             return {lambda * t * s, t * s};
+        }
+
+        // --- scene/texture.cpp, frontend/triangles/texture_channel.cpp ---
+        __device__ __forceinline__ long wrapped(long i, long n, int mode) {
+            switch (mode) {
+                case WRAP_CLAMP:
+                    return i < 0 ? 0 : i >= n ? n - 1 : i;
+                case WRAP_MIRROR: {
+                    const long m = ((i % (2 * n)) + 2 * n) % (2 * n);
+                    return m < n ? m : 2 * n - 1 - m;
+                }
+                default:
+                    return ((i % n) + n) % n;
+            }
+        }
+        __device__ __forceinline__ unsigned char texel_byte(const Run& R, const Texture& t, long i, long j, int c) {
+            const int x = static_cast<int>(wrapped(i, t.width, t.wrap_u));
+            const int y = static_cast<int>(wrapped(j, t.height, t.wrap_v));
+            return R.texels[t.first + (static_cast<long long>(y) * t.width + x) * t.channels + c];
+        }
+        // The channels a surface reads of a texture as numbers (texture_channel.hpp, Channel).
+        constexpr int RED = 0, GREEN = 1, BLUE = 2, ALPHA = 3;
+        // texture_channel: the channel's bytes as they are, filtered and wrapped as the texture says.
+        __device__ Real texture_channel(const Run& R, const Texture& t, V2 uv, int channel) {
+            const int c = channel == RED     ? 0
+                          : channel == GREEN ? (t.channels >= 3 ? 1 : 0)
+                          : channel == BLUE  ? (t.channels >= 3 ? 2 : 0)
+                                             : (t.channels == 4   ? 3
+                                                : t.channels == 2 ? 1
+                                                                  : -1);
+            if (c < 0) {
+                return 1.0;
+            }
+            const auto texel = [&](long i, long j) {
+                return static_cast<Real>(static_cast<Real>(texel_byte(R, t, i, j, c)) / 255.0);
+            };
+            const Real x = uv.x * static_cast<Real>(t.width), y = uv.y * static_cast<Real>(t.height);
+            if (t.nearest) {
+                return texel(static_cast<long>(floorf(x)), static_cast<long>(floorf(y)));
+            }
+            const Real fx = x - 0.5, fy = y - 0.5;
+            const long i = static_cast<long>(floorf(fx)), j = static_cast<long>(floorf(fy));
+            const Real ax = fx - static_cast<Real>(i), ay = fy - static_cast<Real>(j);
+            return (1.0 - ay) * ((1.0 - ax) * texel(i, j) + ax * texel(i + 1, j)) +
+                   ay * ((1.0 - ax) * texel(i, j + 1) + ax * texel(i + 1, j + 1));
+        }
+        // texture_colour: the texels' sRGB codes decoded to linear before the filter.
+        __device__ V3 texture_colour(const Run& R, const Texture& t, V2 uv) {
+            const auto texel = [&](long i, long j) {
+                const Real r = R.srgb[texel_byte(R, t, i, j, 0)];
+                return t.channels < 3 ? V3{r, r, r}
+                                      : V3{r, R.srgb[texel_byte(R, t, i, j, 1)], R.srgb[texel_byte(R, t, i, j, 2)]};
+            };
+            const Real x = uv.x * static_cast<Real>(t.width), y = uv.y * static_cast<Real>(t.height);
+            if (t.nearest) {
+                return texel(static_cast<long>(floorf(x)), static_cast<long>(floorf(y)));
+            }
+            const Real fx = x - 0.5, fy = y - 0.5;
+            const long i = static_cast<long>(floorf(fx)), j = static_cast<long>(floorf(fy));
+            const Real ax = fx - static_cast<Real>(i), ay = fy - static_cast<Real>(j);
+            const V3 a = texel(i, j), b = texel(i + 1, j), c = texel(i, j + 1), d = texel(i + 1, j + 1);
+            return add(add(add(mul((1.0 - ay) * (1.0 - ax), a), mul((1.0 - ay) * ax, b)), mul(ay * (1.0 - ax), c)),
+                       mul(ay * ax, d));
+        }
+
+        // --- frontend/triangles/region_content.cpp ---
+        enum class Kind { SURFACE, EXIT, ABSORBED };
+
+        struct Meeting {
+            Kind kind;
+            Real distance;
+            int piece;
+            bool back;
+            int face;
+            V2 st;
+            V3 point;
+            // Fine content (Answer::Fine): the alpha-tested surfaces the line looked past, whether the one met is one.
+            int holes;
+            bool board;
+        };
+
+        __device__ __forceinline__ Meeting absorbed(Real distance) {
+            Meeting m{};
+            m.kind = Kind::ABSORBED;
+            m.distance = distance;
+            m.piece = -1;
+            m.face = -1;
+            return m;
+        }
+
+        // The texture coordinates of a point of the cell's frame on the piece's triangle (surface_event.cpp, uv_at).
+        __device__ V2 uv_at(const Cell& S, const Parent& t, V3 point) {
+            const V2 b = triangle_barycentric(t.p0, t.p1, t.p2, add(point, S.origin));
+            const Real w0 = 1.0 - b.x - b.y;
+            return add(add(mul(w0, t.uv0), mul(b.x, t.uv1)), mul(b.y, t.uv2));
+        }
+
+        // coverage_at (13.5): 1 for an opaque surface; the coverage of the factor times the texture's alpha.
+        __device__ Real coverage_at(const Run& R, const Cell& S, const Piece& pc, V3 point) {
+            const Material& m = S.materials[pc.material];
+            if (m.alpha_mode == ALPHA_OPAQUE) {
+                return 1.0;
+            }
+            Real alpha = m.alpha_factor;
+            if (m.alpha_texture >= 0) {
+                alpha = m.alpha_factor *
+                        texture_channel(R, R.textures[m.alpha_texture], uv_at(S, S.parents[pc.parent], point), ALPHA);
+            }
+            if (m.alpha_mode == ALPHA_MASK) {
+                return alpha >= m.alpha_cutoff ? 1.0 : 0.0;
+            }
+            return alpha < Real(0.0) ? Real(0.0) : (Real(1.0) < alpha ? Real(1.0) : alpha);
+        }
+
+        // The piece is there at the point: not a partly covered one of coverage 0.
+        __device__ __forceinline__ bool there(const Run& R, const Cell& S, int piece, V3 point) {
+            const Piece& pc = S.pieces[piece];
+            return !(pc.flags & PARTIAL) || coverage_at(R, S, pc, point) > 0.0;
+        }
+        __device__ __forceinline__ int fine(const Cell& S, int piece) {
+            return (S.pieces[piece].flags & FINE) ? 1 : 0;
+        }
+
+        __device__ Meeting march(const Run& R, const Cell& S, V3 o, V3 d, int skip_plane) {
+            RayExit ex;
+            if (!ray_exit(S, o, d, ex)) {
+                return absorbed(0.0);
+            }
+            const Real to_exit = real_max(Real(0.0), ex.distance);
+            Real best = to_exit, past = 0.0;
+            int hit = nearest(S, o, d, skip_plane, -1, &best, past);
+            // A partly covered surface of coverage 0 at the point is not there: look past it.
+            int holes = 0;
+            while (hit >= 0 && !there(R, S, hit, add(o, mul(best, d)))) {
+                holes += fine(S, hit);
+                past = best;
+                best = to_exit;
+                hit = nearest(S, o, d, skip_plane, -1, &best, past);
+            }
+            if (hit >= 0) {
+                const Piece& pc = S.pieces[hit];
+                const bool back = dot(d, pc.m) > 0.0;
+                if (back && !(pc.flags & TWO_SIDED)) {
+                    return absorbed(best);
+                }
+                Meeting m{};
+                m.kind = Kind::SURFACE;
+                m.distance = best;
+                m.piece = hit;
+                m.back = back;
+                m.face = -1;
+                m.point = add(o, mul(best, d));
+                m.holes = holes;
+                m.board = fine(S, hit) != 0;
+                return m;
+            }
+            // At the exit, a surface lying in that face is met from behind.
+            for (int k = S.in_face_start[ex.face]; k < S.in_face_start[ex.face + 1]; ++k) {
+                const int i = S.in_face[k];
+                const Piece& pc = S.pieces[i];
+                if (pc.flags & BACK_ACROSS) {
+                    continue;
+                }
+                if (point_in_triangle_2d(ex.st, pc.s0, pc.s1, pc.s2)) {
+                    if (!there(R, S, i, ex.point)) {
+                        holes += fine(S, i);
+                        continue;
+                    }
+                    if (!(pc.flags & TWO_SIDED)) {
+                        return absorbed(to_exit);
+                    }
+                    Meeting m{};
+                    m.kind = Kind::SURFACE;
+                    m.distance = to_exit;
+                    m.piece = i;
+                    m.back = true;
+                    m.face = ex.face;
+                    m.st = ex.st;
+                    m.point = ex.point;
+                    m.holes = holes;
+                    m.board = fine(S, i) != 0;
+                    return m;
+                }
+            }
+            Meeting m{};
+            m.kind = Kind::EXIT;
+            m.distance = to_exit;
+            m.piece = -1;
+            m.face = ex.face;
+            m.st = ex.st;
+            m.point = ex.point;
+            m.holes = holes;
+            return m;
+        }
+
+        __device__ Meeting enter(const Run& R, const Cell& S, int face, V2 st, V3 d) {
+            const V3 q = face_point(S.faces[face], st);
+            int holes = 0;
+            for (int k = S.in_face_start[face]; k < S.in_face_start[face + 1]; ++k) {
+                const int i = S.in_face[k];
+                const Piece& pc = S.pieces[i];
+                if (point_in_triangle_2d(st, pc.s0, pc.s1, pc.s2)) {
+                    if (!there(R, S, i, q)) {
+                        holes += fine(S, i);
+                        continue;
+                    }
+                    Meeting m{};
+                    m.kind = Kind::SURFACE;
+                    m.distance = 0.0;
+                    m.piece = i;
+                    m.back = false;
+                    m.face = face;
+                    m.st = st;
+                    m.point = q;
+                    m.holes = holes;
+                    m.board = fine(S, i) != 0;
+                    return m;
+                }
+            }
+            Meeting m = march(R, S, q, d, -1);
+            m.holes += holes;
+            return m;
+        }
+
+        __device__ Meeting leave(const Run& R, const Cell& S, int piece, V3 from, V3 d) {
+            const Piece& pc = S.pieces[piece];
+            if (pc.face >= 0) {
+                const Face& fg = S.faces[pc.face];
+                if (dot(d, fg.normal) > 0.0) {
+                    Meeting m{};
+                    m.kind = Kind::EXIT;
+                    m.distance = 0.0;
+                    m.piece = -1;
+                    m.face = pc.face;
+                    m.st = face_coords(fg, from);
+                    m.point = from;
+                    return m;
+                }
+                return (pc.flags & TWO_SIDED) ? march(R, S, from, d, pc.plane) : absorbed(0.0);
+            }
+            return march(R, S, from, d, pc.plane);
         }
 
         // --- core/vec.hpp, core/frame.hpp, material/shading.cpp ---
@@ -635,9 +769,532 @@ namespace bolt::device_walk {
                     real_exp(-m.attenuation.z * length)};
         }
         // refraction_weight for a line that carries flux (the builder's lines carry light, never radiance).
-        __device__ V3 refraction_weight(const Material& m) {
+        __device__ V3 refraction_weight(V3 rho) {
             const Real k = 1.0;
-            return {k * sqrtf(m.rho.x), k * sqrtf(m.rho.y), k * sqrtf(m.rho.z)};
+            return {k * sqrtf(rho.x), k * sqrtf(rho.y), k * sqrtf(rho.z)};
+        }
+
+        // --- material/normal_map.cpp ---
+        struct TangentFrame {
+            V3 t, b, n;
+            bool valid;
+        };
+        __device__ TangentFrame tangent_frame(V3 n, V3 tangent, Real sign, const Parent& tri) {
+            TangentFrame f{};
+            f.n = n;
+            V3 t;
+            Real handed = 1.0;
+            if (dot(tangent, tangent) > 0.0) {
+                t = tangent;
+                handed = sign < 0.0 ? -1.0 : 1.0;
+            } else {
+                const V3 e1 = sub(tri.p1, tri.p0), e2 = sub(tri.p2, tri.p0);
+                const V2 d1 = sub(tri.uv1, tri.uv0), d2 = sub(tri.uv2, tri.uv0);
+                const Real det = d1.x * d2.y - d2.x * d1.y;
+                if (det == 0.0) {
+                    return f;
+                }
+                t = mul(1.0 / det, sub(mul(d2.y, e1), mul(d1.y, e2)));
+                const V3 up = mul(-1.0 / det, add(mul(-d2.x, e1), mul(d1.x, e2)));
+                const V3 across = cross(n, sub(t, mul(dot(n, t), n)));
+                handed = dot(across, up) < 0.0 ? -1.0 : 1.0;
+            }
+            const V3 along = sub(t, mul(dot(n, t), n));
+            const Real l2 = dot(along, along);
+            if (!(l2 > 0.0)) {
+                return f;
+            }
+            f.t = mul(1.0 / sqrtf(l2), along);
+            f.b = mul(handed, cross(n, f.t));
+            f.valid = true;
+            return f;
+        }
+        __device__ V3 mapped_normal(const TangentFrame& frame, V3 texel, Real scale) {
+            if (!frame.valid) {
+                return frame.n;
+            }
+            const Real x = (2.0 * texel.x - 1.0) * scale, y = (2.0 * texel.y - 1.0) * scale, z = 2.0 * texel.z - 1.0;
+            if (x == 0.0 && y == 0.0) {
+                return z > 0.0 ? frame.n : z < 0.0 ? V3{-frame.n.x, -frame.n.y, -frame.n.z} : frame.n;
+            }
+            const V3 v = add(add(mul(x, frame.t), mul(y, frame.b)), mul(z, frame.n));
+            const Real l2 = dot(v, v);
+            return l2 > 0.0 ? mul(1.0 / sqrtf(l2), v) : frame.n;
+        }
+
+        // --- material/ggx.hpp ---
+        __device__ __forceinline__ Real alpha_of(const Run& R, Real roughness) {
+            const Real a = roughness * roughness;
+            return a < R.alpha_min ? R.alpha_min : a;
+        }
+        __device__ __forceinline__ Real ggx_d(V3 n, V3 h, Real a2) {
+            const Real c = real_max(Real(0.0), dot(n, h));
+            const V3 p = sub(h, mul(c, n));
+            const Real q = a2 * c * c + dot(p, p);
+            return a2 / (PI_REAL * q * q);
+        }
+        __device__ __forceinline__ Real smith_g1(Real c, Real a2) {
+            return 2.0 * c / (c + sqrt(a2 + (1.0 - a2) * c * c));
+        }
+        __device__ __forceinline__ Real smith_v(Real co, Real ci, Real a2) {
+            const Real a = ci * sqrt(co * co * (1.0 - a2) + a2);
+            const Real b = co * sqrt(ci * ci * (1.0 - a2) + a2);
+            return 0.5 / (a + b);
+        }
+        __device__ __forceinline__ V3 to_world(const Frame& f, V3 v) {
+            return add(add(mul(v.x, f.t1), mul(v.y, f.t2)), mul(v.z, f.m));
+        }
+        __device__ __forceinline__ V3 to_local(const Frame& f, V3 v) {
+            return {dot(v, f.t1), dot(v, f.t2), dot(v, f.m)};
+        }
+        // Heitz's visible normal (see the head of the file for the cosine and sine).
+        __device__ V3 visible_normal(Real alpha, V3 v, V2 u) {
+            const V3 vh = normalize(V3{alpha * v.x, alpha * v.y, v.z});
+            const Real len2 = vh.x * vh.x + vh.y * vh.y;
+            const V3 a = len2 > 0.0 ? mul(1.0 / sqrtf(len2), V3{-vh.y, vh.x, 0.0}) : V3{1.0, 0.0, 0.0};
+            const V3 b = cross(vh, a);
+            const Real r = sqrtf(u.x), phi = 2.0 * PI_REAL * u.y;
+            const Real t1 = r * real_cos(phi);
+            const Real s = 0.5 * (1.0 + vh.z);
+            const Real t2 =
+                (1.0 - s) * sqrtf(real_max(Real(0.0), static_cast<Real>(1.0 - t1 * t1))) + s * r * real_sin(phi);
+            const V3 nh = add(add(mul(t1, a), mul(t2, b)),
+                              mul(sqrtf(real_max(Real(0.0), static_cast<Real>(1.0 - t1 * t1 - t2 * t2))), vh));
+            return normalize(V3{alpha * nh.x, alpha * nh.y, real_max(Real(0.0), nh.z)});
+        }
+
+        // --- material/gltf.cpp: the tables' look-ups ---
+        constexpr int NODES = 48;
+        __device__ __forceinline__ Real axis(Real value) {
+            return (NODES - 1) * sqrtf(real_min(Real(1.0), real_max(Real(0.0), value)));
+        }
+        __device__ __forceinline__ Real bilinear(const Real* t, Real x, Real y) {
+            const int i = min(NODES - 2, static_cast<int>(x));
+            const int j = min(NODES - 2, static_cast<int>(y));
+            const Real fx = x - i, fy = y - j;
+            const auto at = [&](int a, int b) { return t[b * NODES + a]; };
+            return (1.0 - fy) * ((1.0 - fx) * at(i, j) + fx * at(i + 1, j)) +
+                   fy * ((1.0 - fx) * at(i, j + 1) + fx * at(i + 1, j + 1));
+        }
+        __device__ __forceinline__ Real linear(const Real* t, Real y) {
+            const int j = min(NODES - 2, static_cast<int>(y));
+            const Real fy = y - j;
+            return (1.0 - fy) * t[j] + fy * t[j + 1];
+        }
+        struct LayerAlbedo {
+            Real a1, a5;
+        };
+        __device__ __forceinline__ LayerAlbedo layer_albedo(const Run& R, Real cos_o, Real roughness) {
+            const Real x = axis(cos_o), y = axis(roughness);
+            return {bilinear(R.a1, x, y), bilinear(R.a5, x, y)};
+        }
+        __device__ __forceinline__ LayerAlbedo layer_mean(const Run& R, Real roughness) {
+            const Real y = axis(roughness);
+            return {linear(R.mean1, y), linear(R.mean5, y)};
+        }
+        __device__ __forceinline__ Real mean3(V3 c) {
+            return (c.x + c.y + c.z) / 3.0;
+        }
+        __device__ __forceinline__ V3 schlick(V3 f0, Real c) {
+            const Real x = real_max(Real(0.0), static_cast<Real>(1.0 - c));
+            const Real x5 = x * x * x * x * x;
+            return add(f0, mul(x5, sub(V3{1.0, 1.0, 1.0}, f0)));
+        }
+        __device__ __forceinline__ V3 multiple_scattering_weight(V3 f, Real e1_avg) {
+            const auto one = [&](Real v) -> Real { return v * v * e1_avg / (1.0 - v * (1.0 - e1_avg)); };
+            return {one(f.x), one(f.y), one(f.z)};
+        }
+        struct Layers {
+            Real metallic;
+            V3 base, f0_dielectric;
+            Real roughness, a2;
+            LayerAlbedo mean;
+            V3 fms_metal, fms_dielectric;
+        };
+        // layers_of with the base colour at the point.
+        __device__ Layers layers_of(const Run& R, const Material& m, V3 rho) {
+            Layers l;
+            l.metallic = m.metallic;
+            l.base = rho;
+            const Real d = 0.04;
+            l.f0_dielectric = {d, d, d};
+            l.roughness = m.roughness;
+            const Real alpha = alpha_of(R, m.roughness);
+            l.a2 = alpha * alpha;
+            l.mean = layer_mean(R, m.roughness);
+            const V3 one{1.0, 1.0, 1.0};
+            l.fms_metal = multiple_scattering_weight(add(rho, mul(1.0 / 21.0, sub(one, rho))), l.mean.a1);
+            l.fms_dielectric =
+                multiple_scattering_weight(add(l.f0_dielectric, mul(1.0 / 21.0, sub(one, l.f0_dielectric))), l.mean.a1);
+            return l;
+        }
+        __device__ __forceinline__ V3 layer_e(const Layers& l, LayerAlbedo a) {
+            return add(add(mul(a.a1 - a.a5, l.f0_dielectric), V3{a.a5, a.a5, a.a5}), mul(1.0 - a.a1, l.fms_dielectric));
+        }
+        __device__ __forceinline__ Real scatter_density(Real total, Real a1, Real ci) {
+            if (!(total > 0.0)) {
+                return 0.0;
+            }
+            return real_max(Real(0.0), static_cast<Real>(1.0 - a1)) * ci / (PI_REAL * total);
+        }
+        __device__ Real scatter_cosine(const Run& R, Real roughness, Real u) {
+            const Real y = axis(roughness);
+            const int j = min(NODES - 2, static_cast<int>(y));
+            const Real fy = y - j;
+            const auto blend = [&](const Real* a, int i) {
+                return (1.0 - fy) * a[j * NODES + i] + fy * a[(j + 1) * NODES + i];
+            };
+            const Real target = u * blend(R.cumulative, NODES - 1);
+            int lo = 0, hi = NODES - 1;
+            while (hi - lo > 1) {
+                const int mid = (lo + hi) / 2;
+                (blend(R.cumulative, mid) <= target ? lo : hi) = mid;
+            }
+            const Real s0 = static_cast<Real>(lo) / (NODES - 1), s1 = static_cast<Real>(lo + 1) / (NODES - 1);
+            const Real g0 = 1.0 - blend(R.a1, lo), g1 = 1.0 - blend(R.a1, lo + 1);
+            const Real q = (g1 - g0) / (s1 - s0), p = g0 - q * s0;
+            const Real rest = target - blend(R.cumulative, lo);
+            const Real s04 = s0 * s0 * s0 * s0, s05 = s04 * s0;
+            const auto cumulative = [&](Real s) {
+                const Real s2 = s * s, s4 = s2 * s2;
+                return p * (s4 - s04) + 0.8 * q * (s4 * s - s05) - rest;
+            };
+            Real a = s0, b = s1, s = 0.5 * (s0 + s1);
+            for (int it = 0; it < 64; ++it) {
+                const Real f = cumulative(s);
+                (f > 0.0 ? b : a) = s;
+                const Real df = 4.0 * real_max(Real(0.0), p + q * s) * s * s * s;
+                Real next = df > 0.0 ? s - f / df : 0.5 * (a + b);
+                if (!(next > a && next < b)) {
+                    next = 0.5 * (a + b);
+                }
+                if (next == s || next == a || next == b) {
+                    s = next;
+                    break;
+                }
+                s = next;
+            }
+            return s * s;
+        }
+        // RoughPrepared: the law prepared for one (material, side, viewer).
+        struct Rough {
+            bool above;
+            Real co;
+            V3 wo_local;
+            Layers l;
+            Real alpha, total;
+            LayerAlbedo ao;
+            V3 eo, e_mean;
+            double one_minus_ao;
+            Real pi_denominator;
+            bool has_k;
+            V3 ms_colour;
+            double diffuse_prefix[3];
+            Real diffuse_denominator[3];
+            bool has_diffuse[3];
+            Real share_specular, share_scatter, share_diffuse;
+            Real specular_g1;
+            double four_co;
+        };
+        __device__ Rough rough_prepare(const Run& R, const Material& m, V3 rho, const Frame& side, V3 wo) {
+            Rough p;
+            const Real cos_o = dot(side.m, wo);
+            p.co = cos_o;
+            p.above = false;
+            if (!(cos_o > 0.0)) {
+                return p;
+            }
+            p.above = true;
+            p.l = layers_of(R, m, rho);
+            const Layers& l = p.l;
+            p.alpha = alpha_of(R, m.roughness);
+            p.total = linear(R.total, axis(l.roughness));
+            p.ao = layer_albedo(R, cos_o, l.roughness);
+            p.eo = layer_e(l, p.ao);
+            p.e_mean = layer_e(l, l.mean);
+            p.one_minus_ao = 1.0 - p.ao.a1;
+            const Real denominator = 1.0 - l.mean.a1;
+            p.has_k = denominator > 0.0;
+            p.pi_denominator = PI_REAL * denominator;
+            p.ms_colour = add(mul(l.metallic, l.fms_metal), mul(1.0 - l.metallic, l.fms_dielectric));
+            const Real base[3] = {l.base.x, l.base.y, l.base.z}, eo[3] = {p.eo.x, p.eo.y, p.eo.z},
+                       em[3] = {p.e_mean.x, p.e_mean.y, p.e_mean.z};
+            for (int c = 0; c < 3; ++c) {
+                const Real d = 1.0 - em[c];
+                p.has_diffuse[c] = d > 0.0;
+                p.diffuse_prefix[c] = (1.0 - l.metallic) * base[c] * (1.0 - eo[c]);
+                p.diffuse_denominator[c] = PI_REAL * d;
+            }
+            // shares_from: the terms' albedos at the viewer, their channels' means.
+            {
+                const LayerAlbedo a = p.ao;
+                const V3 e = layer_e(l, a);
+                const V3 metal_ss = add(mul(a.a1 - a.a5, l.base), V3{a.a5, a.a5, a.a5});
+                const V3 dielectric_ss = add(mul(a.a1 - a.a5, l.f0_dielectric), V3{a.a5, a.a5, a.a5});
+                const V3 one{1.0, 1.0, 1.0};
+                const V3 specular = add(mul(l.metallic, metal_ss), mul(1.0 - l.metallic, dielectric_ss));
+                const V3 scatter =
+                    mul(1.0 - a.a1, add(mul(l.metallic, l.fms_metal), mul(1.0 - l.metallic, l.fms_dielectric)));
+                const V3 diffuse = mul(1.0 - l.metallic, times(l.base, sub(one, e)));
+                const bool scatters = l.mean.a1 < 1.0 && p.total > 0.0;
+                const Real s = mean3(specular), sm = scatters ? mean3(scatter) : Real(0.0), sd = mean3(diffuse);
+                p.share_specular = 1.0;
+                p.share_scatter = 0.0;
+                p.share_diffuse = 0.0;
+                if (s + sm + sd > 0.0) {
+                    p.share_specular = s / (s + sm + sd);
+                    p.share_scatter = sm / (s + sm + sd);
+                    p.share_diffuse = sd / (s + sm + sd);
+                }
+            }
+            p.specular_g1 = p.share_specular * smith_g1(cos_o, l.a2);
+            p.four_co = 4.0 * cos_o;
+            p.wo_local = to_local(side, wo);
+            return p;
+        }
+        struct LawResponse {
+            V3 f, reflected, diffuse;
+            Real pdf;
+        };
+        __device__ LawResponse rough_response(const Run& R, const Rough& p, const Frame& side, V3 wo, V3 wi) {
+            LawResponse r{};
+            const Real ci = dot(side.m, wi);
+            if (!p.above || !(ci > 0.0)) {
+                return r;
+            }
+            const Layers& l = p.l;
+            const Real co = p.co;
+            const V3 h = normalize(add(wo, wi));
+            const Real oh = dot(wo, h);
+            const Real D = ggx_d(side.m, h, l.a2), V = smith_v(co, ci, l.a2);
+            const V3 fresnel =
+                add(mul(l.metallic, schlick(l.base, oh)), mul(1.0 - l.metallic, schlick(l.f0_dielectric, oh)));
+            const LayerAlbedo ai = layer_albedo(R, ci, l.roughness);
+            const Real k = p.has_k ? p.one_minus_ao * (1.0 - ai.a1) / p.pi_denominator : 0.0;
+            const V3 ms = mul(k, p.ms_colour);
+            const V3 ei = layer_e(l, ai);
+            const auto base_of = [&](int c, Real i) -> Real {
+                return p.has_diffuse[c] ? p.diffuse_prefix[c] * (1.0 - i) / p.diffuse_denominator[c] : Real(0.0);
+            };
+            const V3 diffuse{base_of(0, ei.x), base_of(1, ei.y), base_of(2, ei.z)};
+            r.reflected = add(mul(D * V, fresnel), ms);
+            r.diffuse = diffuse;
+            r.f = add(r.reflected, r.diffuse);
+            r.pdf = p.specular_g1 * D / p.four_co + p.share_scatter * scatter_density(p.total, ai.a1, ci) +
+                    p.share_diffuse * ci / PI_REAL;
+            return r;
+        }
+        struct LawSample {
+            V3 direction, weight;
+            Real pdf;
+        };
+        // rough_sample; `response` its response at the direction drawn.
+        __device__ LawSample rough_sample(const Run& R, const Rough& p, const Frame& side, V3 wo, Real u_lobe, V2 u,
+                                          LawResponse* response) {
+            LawSample out{};
+            *response = LawResponse{};
+            if (!p.above) {
+                return out;
+            }
+            V3 wi;
+            if (u_lobe < p.share_specular) {
+                const V3 h = to_world(side, visible_normal(p.alpha, p.wo_local, u));
+                wi = sub(mul(2.0 * dot(wo, h), h), wo);
+            } else {
+                const bool scatter = u_lobe < p.share_specular + p.share_scatter;
+                const Real z = scatter ? scatter_cosine(R, p.l.roughness, u.x)
+                                       : sqrtf(real_max(Real(0.0), static_cast<Real>(1.0 - u.x)));
+                const Real r = sqrtf(real_max(Real(0.0), static_cast<Real>(1.0 - z * z))), phi = 2.0 * PI_REAL * u.y;
+                wi = to_world(side, V3{r * real_cos(phi), r * real_sin(phi), z});
+            }
+            out.direction = wi;
+            *response = rough_response(R, p, side, wo, wi);
+            out.pdf = response->pdf;
+            if (response->pdf > 0.0) {
+                out.weight = mul(dot(side.m, wi) / response->pdf, response->f);
+            }
+            return out;
+        }
+
+        // --- material/dielectric.cpp: the frosted dielectric (13.3) ---
+        __device__ LawResponse rough_dielectric_response(const Run& R, const Material& m, V3 rho, const Frame& side,
+                                                         bool inside, V3 wo, V3 wi) {
+            LawResponse out{};
+            const Real co = dot(side.m, wo), signed_ci = dot(side.m, wi);
+            if (!(co > 0.0) || signed_ci == 0.0) {
+                return out;
+            }
+            const Real eta_o = inside ? m.ior : Real(1.0), eta_t = inside ? Real(1.0) : m.ior;
+            const Real alpha = alpha_of(R, m.roughness), a2 = alpha * alpha;
+            const Real ci = fabsf(signed_ci);
+            if (signed_ci > 0.0) {
+                const V3 h = normalize(add(wo, wi));
+                const Real oh = dot(wo, h);
+                const Real F = fresnel_dielectric(oh, eta_o, eta_t);
+                const Real D = ggx_d(side.m, h, a2);
+                const Real fr = F * D * smith_v(co, ci, a2);
+                out.f = {fr, fr, fr};
+                out.pdf = F * smith_g1(co, a2) * D / (4.0 * co);
+                return out;
+            }
+            const V3 v = add(mul(eta_o, wo), mul(eta_t, wi));
+            const Real len2 = dot(v, v);
+            if (!(len2 > 0.0)) {
+                return out;
+            }
+            V3 h = mul(1.0 / sqrtf(len2), v);
+            if (dot(h, side.m) < 0.0) {
+                h = mul(-1.0, h);
+            }
+            const Real oh = dot(wo, h), ih = dot(wi, h);
+            if (!(oh > 0.0 && ih < 0.0)) {
+                return out;
+            }
+            const Real F = fresnel_dielectric(oh, eta_o, eta_t);
+            if (!(F < 1.0)) {
+                return out;
+            }
+            const Real D = ggx_d(side.m, h, a2);
+            const Real g2 = 4.0 * co * ci * smith_v(co, ci, a2);
+            // A line of the builder carries light (flux), never radiance.
+            const Real k = eta_t * eta_t;
+            const Real ft = fabsf(ih) * oh / (co * ci) * (1.0 - F) * D * g2 * k / len2;
+            out.f = {ft * sqrtf(rho.x), ft * sqrtf(rho.y), ft * sqrtf(rho.z)};
+            out.pdf = (1.0 - F) * smith_g1(co, a2) * oh * D / co * eta_t * eta_t * fabsf(ih) / len2;
+            return out;
+        }
+        __device__ LawSample rough_dielectric_sample(const Run& R, const Material& m, V3 rho, const Frame& side,
+                                                     bool inside, V3 wo, Real u_branch, V2 u) {
+            LawSample out{};
+            const Real co = dot(side.m, wo);
+            if (!(co > 0.0)) {
+                return out;
+            }
+            const Real eta_o = inside ? m.ior : Real(1.0), eta_t = inside ? Real(1.0) : m.ior;
+            const V3 h = to_world(side, visible_normal(alpha_of(R, m.roughness), to_local(side, wo), u));
+            const Real oh = dot(wo, h);
+            const Real F = fresnel_dielectric(oh, eta_o, eta_t);
+            const bool reflect = u_branch < F;
+            if (reflect) {
+                out.direction = sub(mul(2.0 * oh, h), wo);
+            } else {
+                out.direction = dielectric_interface(mul(-1.0, wo), h, eta_o, eta_t).refracted;
+            }
+            if ((dot(side.m, out.direction) > 0.0) != reflect) {
+                return out;
+            }
+            const LawResponse r = rough_dielectric_response(R, m, rho, side, inside, wo, out.direction);
+            out.pdf = r.pdf;
+            if (r.pdf > 0.0) {
+                const Real c = fabsf(dot(side.m, out.direction)) / r.pdf;
+                out.weight = mul(c, r.f);
+            }
+            return out;
+        }
+
+        // --- material/clearcoat.cpp ---
+        __device__ __forceinline__ Real coat_fresnel(Real x) {
+            const Real m = 1.0 - (x < Real(0.0) ? Real(0.0) : (Real(1.0) < x ? Real(1.0) : x));
+            const Real m2 = m * m;
+            return 0.04 + 0.96 * m2 * m2 * m;
+        }
+        __device__ __forceinline__ Real coat_lobe_albedo(const Run& R, Real roughness, Real mu) {
+            const LayerAlbedo a = layer_albedo(R, mu, roughness);
+            return 0.04 * a.a1 + 0.96 * a.a5;
+        }
+        __device__ __forceinline__ Real coat_attenuation(const Run& R, Real factor, Real roughness, Real cos_o,
+                                                         Real cos_i) {
+            return 1.0 -
+                   factor * real_max(coat_lobe_albedo(R, roughness, cos_o), coat_lobe_albedo(R, roughness, cos_i));
+        }
+        __device__ LawSample coat_lobe_sample(const Run& R, Real factor, Real roughness, const Frame& side, V3 wo,
+                                              V2 u) {
+            LawSample out{};
+            const Real co = dot(side.m, wo);
+            if (!(co > 0.0) || !(factor > 0.0)) {
+                return out;
+            }
+            const Real alpha = alpha_of(R, roughness);
+            const V3 h = to_world(side, visible_normal(alpha, to_local(side, wo), u));
+            const V3 wi = sub(mul(2.0 * dot(wo, h), h), wo);
+            out.direction = wi;
+            // coat_lobe
+            const Real ci = dot(side.m, wi);
+            if (!(ci > 0.0)) {
+                return out;
+            }
+            const Real a2 = alpha * alpha;
+            const V3 hh = normalize(add(wo, wi));
+            const Real oh = dot(wo, hh);
+            const Real D = ggx_d(side.m, hh, a2);
+            const Real f = factor * coat_fresnel(oh) * D * smith_v(co, ci, a2);
+            const Real pdf = smith_g1(co, a2) * D / (4.0 * co);
+            out.pdf = pdf;
+            if (pdf > 0.0) {
+                out.weight = mul(dot(side.m, wi) / pdf, V3{f, f, f});
+            }
+            return out;
+        }
+
+        // --- material/medium.cpp, frontend/triangles/region_medium.cpp ---
+        __device__ __forceinline__ Real sign_of(Real v) {
+            return v >= 0.0 ? 1.0 : -1.0;
+        }
+        // The arrival a scattering's handle keeps: its octahedral map on 31 bits a coordinate, and back.
+        __device__ V3 scatter_along(V3 along) {
+            constexpr Real SCALE = 2147483647.0;
+            const Real l1 = fabsf(along.x) + fabsf(along.y) + fabsf(along.z);
+            Real u = along.x / l1, v = along.y / l1;
+            if (along.z < 0.0) {
+                const Real ou = u;
+                u = (1.0 - fabsf(v)) * sign_of(ou);
+                v = (1.0 - fabsf(ou)) * sign_of(v);
+            }
+            // The handle's word (pack_scatter), read back as along_of reads it.
+            const auto quantise = [](Real x) { return static_cast<std::uint64_t>(llround((x * 0.5 + 0.5) * SCALE)); };
+            const auto dequantise = [](std::uint64_t q) -> Real { return (static_cast<Real>(q) / SCALE - 0.5) * 2.0; };
+            constexpr std::uint64_t MASK31 = 0x7fffffffULL;
+            const std::uint64_t word = (quantise(v) << 31) | quantise(u);
+            u = dequantise(word & MASK31);
+            v = dequantise((word >> 31) & MASK31);
+            const Real z = 1.0 - fabsf(u) - fabsf(v);
+            if (z < 0.0) {
+                const Real ou = u;
+                u = (1.0 - fabsf(v)) * sign_of(ou);
+                v = (1.0 - fabsf(ou)) * sign_of(v);
+            }
+            return normalize(V3{u, v, z});
+        }
+        __device__ __forceinline__ std::uint64_t bits(Real r) {
+            return static_cast<std::uint64_t>(__float_as_uint(r));
+        }
+        // The distance the line flies before it scatters (flight_of; see the head of the file for the logarithm).
+        __device__ Real flight_of(const Cell& S, std::uint64_t key, V3 origin, V3 direction) {
+            if (!(S.sigma > 0.0)) {
+                return REAL_INFINITY;
+            }
+            std::uint64_t h = mix64(key);
+            h = mix64(h ^ bits(origin.x));
+            h = mix64(h ^ bits(origin.y));
+            h = mix64(h ^ bits(origin.z));
+            h = mix64(h ^ bits(direction.x));
+            h = mix64(h ^ bits(direction.y));
+            h = mix64(h ^ bits(direction.z));
+            const Real u = keyed_uniform(h, 0, 0, PURPOSE_FLIGHT);
+            const Real depth = -log(1.0 - u);
+            return depth / S.sigma;
+        }
+        __device__ V3 phase_direction(V3 along, Real g, V2 u) {
+            const Real c = 2.0 * u.x - 1.0;
+            const Real a = 1.0 + g * c;
+            const Real raw = (c + 0.5 * g * (c * c + 3.0) + g * g * c + 0.5 * g * g * g * (c * c - 1.0)) / (a * a);
+            const Real cos = real_min(Real(1.0), real_max(Real(-1.0), raw));
+            const Real sin = sqrtf(real_max(Real(0.0), static_cast<Real>(1.0 - cos * cos)));
+            const Real phi = 2.0 * PI_REAL * u.y;
+            const V3 x = fabsf(along.x) < 0.5 ? V3{1.0, 0.0, 0.0} : V3{0.0, 1.0, 0.0};
+            const V3 t1 = normalize(sub(x, mul(dot(x, along), along)));
+            const V3 t2 = cross(along, t1);
+            return normalize(add(add(mul(sin * real_cos(phi), t1), mul(sin * real_sin(phi), t2)), mul(cos, along)));
         }
 
         // --- frontend/triangles/surface_event.cpp: the handle, met_surface, own_line, surface_line ---
@@ -652,57 +1309,138 @@ namespace bolt::device_walk {
             const std::uint64_t q = static_cast<std::uint64_t>(llround((clamped + 1.0) * 0.5 * FIXED_ONE));
             return static_cast<Real>(q) / FIXED_ONE * 2.0 - 1.0;
         }
+        // The handle that keeps the arrival whole (a partly covered surface): its barycentric coordinates on 18 bits.
+        constexpr Real BARY_LOW = -0.0625, BARY_SPAN = 1.125;
+        constexpr std::uint64_t BARY_STEPS = (std::uint64_t(1) << 18) - 1,
+                                EXACT_PIECE_MASK = (std::uint64_t(1) << 24) - 1;
+        constexpr std::uint64_t EXACT_ARRIVAL = std::uint64_t(1) << 34, CHAIN_MASK = (std::uint64_t(1) << 23) - 1;
+        constexpr int CHAIN_SHIFT = 40;
+        __device__ __forceinline__ std::uint64_t quantise_bary18(Real b) {
+            const Real high = BARY_LOW + BARY_SPAN;
+            const Real clamped = b < BARY_LOW ? BARY_LOW : (high < b ? high : b);
+            return static_cast<std::uint64_t>(
+                llroundf((clamped - BARY_LOW) / BARY_SPAN * static_cast<Real>(BARY_STEPS)));
+        }
+        __device__ __forceinline__ Real dequantise_bary18(std::uint64_t q) {
+            return BARY_LOW + static_cast<Real>(q) / static_cast<Real>(BARY_STEPS) * BARY_SPAN;
+        }
+        __device__ __forceinline__ bool transmits(int kind) {
+            return kind == GLASS || kind == FROSTED;
+        }
 
-        // The surface an event met (MetSurface) as the device reads it.
+        // shading_normal_at: the interpolated vertex normal of a smooth triangle, carried through the material's
+        // normal map where it has one; false where the point has none (or it is the front normal itself).
+        __device__ bool shading_normal_at(const Run& R, const Cell& S, const Piece& pc, const Material& m, V3 point,
+                                          V3 front, V3* out) {
+            if (pc.parent < 0) {
+                return false;
+            }
+            const Parent& t = S.parents[pc.parent];
+            if (!t.smooth && m.normal_texture < 0) {
+                return false;
+            }
+            const V2 b = triangle_barycentric(t.p0, t.p1, t.p2, add(point, S.origin));
+            const Real w0 = 1.0 - b.x - b.y;
+            V3 n = front;
+            if (t.smooth) {
+                n = normalize(add(add(mul(w0, t.n0), mul(b.x, t.n1)), mul(b.y, t.n2)));
+            }
+            if (m.normal_texture >= 0) {
+                const V2 uv = add(add(mul(w0, t.uv0), mul(b.x, t.uv1)), mul(b.y, t.uv2));
+                const V3 tangent = add(add(mul(w0, t.tangent0), mul(b.x, t.tangent1)), mul(b.y, t.tangent2));
+                const Real sign = w0 * t.sign0 + b.x * t.sign1 + b.y * t.sign2;
+                const Texture& tex = R.textures[m.normal_texture];
+                const V3 texel{texture_channel(R, tex, uv, RED), texture_channel(R, tex, uv, GREEN),
+                               texture_channel(R, tex, uv, BLUE)};
+                n = mapped_normal(tangent_frame(n, tangent, sign, t), texel, m.normal_scale);
+            }
+            *out = n;
+            return n.x != front.x || n.y != front.y || n.z != front.z;
+        }
+
+        // The surface an event met (MetSurface) as the device reads it: the material and its base colour at the
+        // point, the point, the arrival, the frames, the coverage and the pass, the body's inside length, the coat
+        // at the point, and the handle's first word (what keys the law's choice of a lobe).
         struct Met {
             const Material* material;
+            V3 rho;
+            int kind;
             V3 point, along;
             Frame front, side, law;
-            Real cover, inside_length;
+            Real cover, pass, inside_length;
+            Real coat_factor, coat_roughness;
+            std::uint64_t word0;
             bool back, shaded;
         };
 
-        // met_surface of the handle pack_surface makes of a meeting at `point` of `piece` on side `back`, the
-        // line having arrived along `along` after `distance` (a smooth dielectric's inside length).
-        __device__ Met met_surface(const Run& R, const Cell& S, int piece, bool back, V3 point, V3 along,
-                                   Real distance) {
+        // met_surface of the handle pack_surface makes of a meeting at `point` of `piece` on side `back`, the line
+        // having arrived along `along` after `distance`, with `chain` body events.
+        __device__ Met met_surface(const Run& R, const Cell& S, int piece, bool back, V3 point, V3 along, Real distance,
+                                   int chain) {
             const Piece& pc = S.pieces[piece];
             Met s;
             s.material = &S.materials[pc.material];
+            const Material& m = *s.material;
+            s.kind = m.kind;
             s.back = back;
             V2 b = triangle_barycentric(pc.p0, pc.p1, pc.p2, point);
-            if (pc.flags & TWO_SIDED) {
-                b = {quantised_barycentric(b.x), quantised_barycentric(b.y)};
-                s.inside_length = distance;
+            s.inside_length = 0.0;
+            if (m.straight_index >= 0 && chain <= 0 && static_cast<std::uint64_t>(piece) <= EXACT_PIECE_MASK) {
+                // A surface that lets a line pass straight keeps the arrival whole and the point on 18 bits.
+                const std::uint64_t qx = quantise_bary18(b.x), qy = quantise_bary18(b.y);
+                s.word0 = (static_cast<std::uint64_t>(piece) & EXACT_PIECE_MASK) | ((qx & 0xffu) << 24) |
+                          (back ? (std::uint64_t(1) << 32) : 0) | EXACT_ARRIVAL | ((qx >> 8) << 35) | (qy << 45);
+                b = {dequantise_bary18(qx), dequantise_bary18(qy)};
+                s.along = along;
             } else {
-                s.inside_length = 0.0;
-            }
-            s.point = add(add(pc.p0, mul(b.x, sub(pc.p1, pc.p0))), mul(b.y, sub(pc.p2, pc.p0)));
-            s.front = {pc.t1, pc.t2, pc.m};
-            s.side = side_frame(s.front, back);
-            const int kind = s.material->kind;
-            // The arrival, read back from its two quantised components in the triangle's plane (a Lambert surface
-            // with no shading normal does not read it).
-            if (kind != LAMBERT || pc.shade >= 0) {
+                s.word0 = static_cast<std::uint64_t>(static_cast<std::uint32_t>(piece)) |
+                          (back ? (std::uint64_t(1) << 32) : 0) |
+                          ((static_cast<std::uint64_t>(chain < 0 ? 0 : chain) & CHAIN_MASK) << CHAIN_SHIFT);
+                if (pc.flags & TWO_SIDED) {
+                    b = {quantised_barycentric(b.x), quantised_barycentric(b.y)};
+                    s.inside_length = distance;
+                }
+                // The arrival, read back from its two quantised components in the triangle's plane.
                 const Real a = quantised_component(dot(along, pc.t1)), c = quantised_component(dot(along, pc.t2));
                 const Real z = sqrtf(real_max(Real(0.0), static_cast<Real>(1.0 - a * a - c * c)));
                 s.along = add(add(mul(a, pc.t1), mul(c, pc.t2)), mul(back ? z : -z, pc.m));
             }
-            const bool dead = back && !(pc.flags & TRIANGLE_TWO_SIDED) && kind != GLASS;
-            s.cover = dead ? 0.0 : 1.0;
+            s.point = add(add(pc.p0, mul(b.x, sub(pc.p1, pc.p0))), mul(b.y, sub(pc.p2, pc.p0)));
+            s.front = {pc.t1, pc.t2, pc.m};
+            s.side = side_frame(s.front, back);
+            // The base colour at the point (base_of, base_colour).
+            s.rho = m.rho;
+            if (m.base_texture >= 0) {
+                const Parent& t = S.parents[pc.parent];
+                const V2 bt = triangle_barycentric(t.p0, t.p1, t.p2, add(s.point, S.origin));
+                const V3 w{Real(1.0 - bt.x - bt.y), bt.x, bt.y};
+                const V2 uv = add(add(mul(w.x, t.uv0), mul(w.y, t.uv1)), mul(w.z, t.uv2));
+                s.rho = times(m.rho, texture_colour(R, R.textures[m.base_texture], uv));
+            }
+            const Real cover = coverage_at(R, S, pc, s.point);
+            const bool dead = back && !(pc.flags & TRIANGLE_TWO_SIDED) && !transmits(m.kind);
+            s.cover = dead ? 0.0 : cover;
+            s.pass = m.straight_index >= 0 ? 1.0 - cover : 0.0;
+            // The coat at the point: its factor and roughness, each times its texture's channel there.
+            s.coat_factor = m.coat_factor;
+            s.coat_roughness = m.coat_roughness;
+            if (m.coat_index >= 0 && (m.coat_factor_texture >= 0 || m.coat_roughness_texture >= 0)) {
+                const V2 uv = uv_at(S, S.parents[pc.parent], s.point);
+                if (m.coat_factor_texture >= 0) {
+                    s.coat_factor *= texture_channel(R, R.textures[m.coat_factor_texture], uv, RED);
+                }
+                if (m.coat_roughness_texture >= 0) {
+                    s.coat_roughness *= texture_channel(R, R.textures[m.coat_roughness_texture], uv, GREEN);
+                }
+            }
+            // The law's frame: the diffuse normal's for a Lambert surface with no coat, the glossy one's for the rest.
             s.law = s.side;
             s.shaded = false;
-            if (pc.shade >= 0) {
-                // shading_normal_at: the vertex normals interpolated at the point's barycentrics in the scene's
-                // triangle.
-                const Shade& t = S.shades[pc.shade];
-                const V2 bt = triangle_barycentric(t.p0, t.p1, t.p2, add(s.point, S.origin));
-                const Real w0 = 1.0 - bt.x - bt.y;
-                const V3 n = normalize(add(add(mul(w0, t.n0), mul(bt.x, t.n1)), mul(bt.y, t.n2)));
-                if (n.x != pc.m.x || n.y != pc.m.y || n.z != pc.m.z) {
-                    s.shaded = true;
-                    s.law = frame_about_normal(shading_normal(R, s.side.m, n, mul(-1.0, s.along), kind != LAMBERT));
-                }
+            V3 shading;
+            if (shading_normal_at(R, S, pc, m, s.point, pc.m, &shading)) {
+                s.shaded = true;
+                const bool glossy = !(m.kind == LAMBERT && m.coat_index < 0);
+                s.law = frame_about_normal(shading_normal(R, s.side.m, shading, mul(-1.0, s.along), glossy));
             }
             return s;
         }
@@ -711,56 +1449,115 @@ namespace bolt::device_walk {
             V3 origin, direction, weight;
         };
 
-        // The event's line i (i < lines a ray line, i = lines the field-law line) by the square point u:
-        // own_line and surface_line for a surface with no texture, coat or coverage.
-        __device__ Draw surface_line(const Met& s, int i, int lines, V2 u) {
+        // The surface's own line (own_line) by the square point u: `line` < the base's ray lines a ray line, else
+        // the field-law line. A line of weight 0 keeps the direction 0 (it is not followed).
+        __device__ Draw own_line(const Run& R, const Met& s, const Rough& rough, int line, V2 u) {
             Draw d;
             d.origin = s.point;
             d.direction = {0.0, 0.0, 0.0};
             d.weight = {0.0, 0.0, 0.0};
             const Material& m = *s.material;
             const V3 n = s.law.m;
-            const int line = i == lines ? (m.kind == LAMBERT ? 0 : m.kind == MIRROR ? 1 : 2) : i;
-            if (m.kind == LAMBERT) {
-                d.direction = s.shaded ? square_direction(s.law, u) : square_direction(side_frame(s.front, s.back), u);
-                d.weight = m.rho;
-            } else if (m.kind == MIRROR) {
-                if (line == 0) {
-                    d.direction = sub(s.along, mul(2.0 * dot(s.along, n), n));
-                    d.weight = m.rho;
-                } else {
-                    // The field-law line: the cosine draw with weight 0 (its direction is not read).
+            const V3 wo = mul(-1.0, s.along);
+            const auto cosine_draw = [&] {
+                return s.shaded ? square_direction(s.law, u) : square_direction(s.side, u);
+            };
+            switch (s.kind) {
+                case LAMBERT:
+                    d.direction = cosine_draw();
+                    d.weight = s.rho;
                     return d;
-                }
-            } else {
-                if (line == 2) {
-                    return d;
-                }
-                const bool inside = s.back;
-                const Real ior = m.ior;
-                const Interface di = dielectric_interface(s.along, n, inside ? ior : 1.0, inside ? 1.0 : ior);
-                const V3 volume = inside ? volume_factor(m, s.inside_length) : V3{1.0, 1.0, 1.0};
-                if (line == 0) {
-                    d.direction = di.reflected;
-                    d.weight = mul(di.fresnel, volume);
-                } else {
-                    d.direction = di.total ? di.reflected : di.refracted;
-                    if (!di.total) {
-                        d.weight = times(mul(1.0 - di.fresnel, refraction_weight(m)), volume);
+                case MIRROR:
+                    if (line == 0) {
+                        d.direction = sub(s.along, mul(2.0 * dot(s.along, n), n));
+                        d.weight = s.rho;
                     }
+                    return d;
+                case GLASS: {
+                    if (line > 1) {
+                        return d;
+                    }
+                    const bool inside = s.back;
+                    const Real ior = m.ior;
+                    const Interface di = dielectric_interface(s.along, n, inside ? ior : 1.0, inside ? 1.0 : ior);
+                    const V3 volume = inside ? volume_factor(m, s.inside_length) : V3{1.0, 1.0, 1.0};
+                    if (line == 0) {
+                        d.direction = di.reflected;
+                        d.weight = mul(di.fresnel, volume);
+                    } else {
+                        d.direction = di.total ? di.reflected : di.refracted;
+                        if (!di.total) {
+                            d.weight = times(mul(1.0 - di.fresnel, refraction_weight(s.rho)), volume);
+                        }
+                    }
+                    return d;
+                }
+                case FROSTED: {
+                    if (line != 0) {
+                        return d;
+                    }
+                    const Real branch = keyed_uniform(s.word0, bits(u.x), bits(u.y), PURPOSE_LOBE);
+                    const LawSample draw = rough_dielectric_sample(R, m, s.rho, s.law, s.back, wo, branch, u);
+                    d.direction = draw.direction;
+                    d.weight = times(draw.weight, s.back ? volume_factor(m, s.inside_length) : V3{1.0, 1.0, 1.0});
+                    return d;
+                }
+                default: {
+                    if (line == 0) {
+                        const Real lobe = keyed_uniform(s.word0, bits(u.x), bits(u.y), PURPOSE_LOBE);
+                        LawResponse response;
+                        const LawSample draw = rough_sample(R, rough, s.law, wo, lobe, u, &response);
+                        d.direction = draw.direction;
+                        if (draw.pdf > 0.0) {
+                            // The ray line carries the law's reflected part (the response at the direction drawn).
+                            const Real cosine = dot(draw.direction, n);
+                            d.weight = mul(cosine / draw.pdf, response.reflected);
+                        }
+                        return d;
+                    }
+                    d.direction = cosine_draw();
+                    if (dot(d.direction, n) > 0.0) {
+                        d.weight = mul(PI_REAL, rough_response(R, rough, s.law, wo, d.direction).diffuse);
+                    }
+                    return d;
                 }
             }
+        }
+
+        // The event's line i (surface_line): the straight line of a partly covered surface, the coat's lobe, or the
+        // surface's own line scaled by the coverage, the coat's attenuation and the shading normal's rule.
+        __device__ Draw surface_line(const Run& R, const Met& s, const Rough& rough, int i, V2 u) {
+            const Material& m = *s.material;
+            if (i == m.straight_index) {
+                Draw d;
+                d.origin = s.point;
+                d.direction = s.along;
+                d.weight = {s.pass, s.pass, s.pass};
+                return d;
+            }
+            const V3 wo = mul(-1.0, s.along);
+            if (i == m.coat_index) {
+                Draw d;
+                d.origin = s.point;
+                const LawSample draw = coat_lobe_sample(R, s.coat_factor, s.coat_roughness, s.law, wo, u);
+                d.direction = draw.direction;
+                d.weight = mul(s.cover, draw.weight);
+                if (s.shaded && !same_side(s.side.m, s.law.m, d.direction)) {
+                    d.weight = {0.0, 0.0, 0.0};
+                }
+                return d;
+            }
+            Draw d = own_line(R, s, rough, i == m.lines ? m.base : i, u);
             Real scale = s.cover;
+            if (m.coat_index >= 0 && dot(d.direction, s.law.m) > 0.0) {
+                scale *=
+                    coat_attenuation(R, s.coat_factor, s.coat_roughness, dot(wo, s.law.m), dot(d.direction, s.law.m));
+            }
             if (s.shaded && !same_side(s.side.m, s.law.m, d.direction)) {
                 scale = 0.0;
             }
             d.weight = mul(scale, d.weight);
             return d;
-        }
-
-        // The ray lines of an event (event_lines): a Lambert surface none, a mirror one, a smooth dielectric two.
-        __device__ __forceinline__ int event_lines(int kind) {
-            return kind == LAMBERT ? 0 : kind == MIRROR ? 1 : 2;
         }
 
         // --- unified/build_field.cpp: walk ---
@@ -769,7 +1566,7 @@ namespace bolt::device_walk {
         __device__ __forceinline__ bool walk_entry(const Run& R, int e, Pending* stack, int room) {
             const Cell& S = R.cells[R.cell_of_entry[e]];
             Ledger L{};
-            int exits = 0;
+            int exits = 0, passes = 0, blocks = 0;
             V3 landed{0.0, 0.0, 0.0};
             Pending children[MAX_CHILDREN];
             for (int li = R.line_start[e]; li < R.line_start[e + 1]; ++li) {
@@ -791,82 +1588,119 @@ namespace bolt::device_walk {
                 stack[top++] = first;
                 while (top > 0) {
                     const Pending cur = stack[--top];
-                    const Meeting m = cur.enter ? enter(S, cur.face, cur.st, cur.direction)
-                                                : leave(S, cur.piece, cur.origin, cur.direction);
+                    const Meeting m = cur.enter     ? enter(R, S, cur.face, cur.st, cur.direction)
+                                      : cur.scatter ? march(R, S, cur.origin, cur.direction, -1)
+                                                    : leave(R, S, cur.piece, cur.origin, cur.direction);
                     ++L.answers;
-                    if (m.kind == Kind::EXIT) {
-                        // PASS: the weight the line carries leaves by the face, a line inside a smooth dielectric
-                        // (one that left its surface toward the back) taking the body's volume on its way.
-                        V3 weight = cur.weight;
-                        if (!cur.enter) {
-                            const Piece& left = S.pieces[cur.piece];
-                            const Material& body = S.materials[left.material];
-                            if (body.kind == GLASS && dot(cur.direction, left.m) < 0.0) {
-                                weight = times(weight, volume_factor(body, m.distance));
-                            }
-                        }
-                        const int out = locate(S, R.entry_settle, m.face, m.st, cur.direction);
-                        if (out < 0) {
-                            L.lost = add(L.lost, weight);
-                        } else {
-                            const unsigned long long slot = atomicAdd(R.exit_count, 1ULL);
-                            if (slot < R.exit_capacity) {
-                                Exit x;
-                                x.direction = cur.direction;
-                                x.weight = weight;
-                                x.st = m.st;
-                                x.start = largest(start_weight);
-                                x.reach = length(sub(m.point, start.origin));
-                                x.key = cur.key;
-                                x.entry = e;
-                                x.seq = exits;
-                                x.out = out;
-                                x.face = m.face;
-                                x.field_law = cur.mixed ? 1 : 0;
-                                x.tier = R.tier;
-                                R.exits[slot] = x;
-                            }
-                            ++exits;
-                            landed = add(landed, weight);
-                        }
-                        L.absorbed = add(L.absorbed, sub(cur.weight, weight));
-                        continue;
+                    // The medium cuts the line where its flight ends before its first meeting: a scattering.
+                    V3 from{0.0, 0.0, 0.0};
+                    Real flight = REAL_INFINITY;
+                    if (S.medium) {
+                        from = cur.enter ? face_point(S.faces[cur.face], cur.st) : cur.origin;
+                        flight = flight_of(S, cur.key, from, cur.direction);
                     }
-                    if (m.kind == Kind::ABSORBED) {
-                        L.absorbed = add(L.absorbed, cur.weight);
-                        continue;
-                    }
-                    const Piece& met = S.pieces[m.piece];
-                    const int kind = S.materials[met.material].kind;
-                    // The chain of a smooth dielectric's consecutive events: past its budget the line ends, its
-                    // weight unresolved.
+                    const bool scattered = S.medium && flight < m.distance;
                     int chain = 0;
-                    if (kind == GLASS) {
-                        const int before = cur.enter ? 0 : cur.chain;
-                        if (before >= R.chain_budget) {
-                            const V3 unresolved = cur.weight;
-                            if (unresolved.x > 0.0 || unresolved.y > 0.0 || unresolved.z > 0.0) {
-                                L.unresolved = add(L.unresolved, unresolved);
-                                L.absorbed = add(L.absorbed, sub(cur.weight, unresolved));
-                            } else {
-                                L.absorbed = add(L.absorbed, cur.weight);
+                    if (!scattered) {
+                        passes += m.holes;
+                        blocks += m.board ? 1 : 0;
+                        if (m.kind == Kind::EXIT) {
+                            // PASS: the weight the line carries leaves by the face, a line inside a transmitting
+                            // body (one that left its surface toward the back) taking the body's volume on its way.
+                            V3 weight = cur.weight;
+                            if (!cur.enter && !cur.scatter) {
+                                const Piece& left = S.pieces[cur.piece];
+                                const Material& body = S.materials[left.material];
+                                if (transmits(body.kind) && dot(cur.direction, left.m) < 0.0) {
+                                    weight = times(weight, volume_factor(body, m.distance));
+                                }
                             }
+                            const int out = locate(S, R.entry_settle, m.face, m.st, cur.direction);
+                            if (out < 0) {
+                                L.lost = add(L.lost, weight);
+                            } else {
+                                const unsigned long long slot = atomicAdd(R.exit_count, 1ULL);
+                                if (slot < R.exit_capacity) {
+                                    Exit x;
+                                    x.direction = cur.direction;
+                                    x.weight = weight;
+                                    x.st = m.st;
+                                    x.start = largest(start_weight);
+                                    x.reach = length(sub(m.point, start.origin));
+                                    x.key = cur.key;
+                                    x.entry = e;
+                                    x.seq = exits;
+                                    x.out = out;
+                                    x.face = m.face;
+                                    x.field_law = cur.mixed ? 1 : 0;
+                                    x.tier = R.tier;
+                                    R.exits[slot] = x;
+                                }
+                                ++exits;
+                                landed = add(landed, weight);
+                            }
+                            L.absorbed = add(L.absorbed, sub(cur.weight, weight));
                             continue;
                         }
-                        chain = before + 1;
+                        if (m.kind == Kind::ABSORBED) {
+                            L.absorbed = add(L.absorbed, cur.weight);
+                            continue;
+                        }
+                        // The chain of a transmitting body's consecutive events: past its budget the line ends, its
+                        // weight unresolved.
+                        const int kind = S.materials[S.pieces[m.piece].material].kind;
+                        if (transmits(kind)) {
+                            const int before = cur.enter || cur.scatter ? 0 : cur.chain;
+                            if (before >= R.chain_budget) {
+                                const V3 unresolved = cur.weight;
+                                if (unresolved.x > 0.0 || unresolved.y > 0.0 || unresolved.z > 0.0) {
+                                    L.unresolved = add(L.unresolved, unresolved);
+                                    L.absorbed = add(L.absorbed, sub(cur.weight, unresolved));
+                                } else {
+                                    L.absorbed = add(L.absorbed, cur.weight);
+                                }
+                                continue;
+                            }
+                            chain = before + 1;
+                        }
                     }
-                    // EVENT: the surface's ray lines and its field-law line (i = lines).
+                    // EVENT: the surface's (or the scattering's) ray lines and its field-law line (i = lines).
                     ++L.events;
-                    const Met s = met_surface(R, S, m.piece, m.back, m.point, cur.direction, m.distance);
-                    const int lines = event_lines(kind);
+                    Met s;
+                    Rough rough;
+                    V3 at{0.0, 0.0, 0.0}, along{0.0, 0.0, 0.0};
+                    int lines;
+                    if (scattered) {
+                        at = add(from, mul(flight, cur.direction));
+                        along = scatter_along(cur.direction);
+                        lines = S.sharp ? 1 : 0;
+                    } else {
+                        s = met_surface(R, S, m.piece, m.back, m.point, cur.direction, m.distance, chain);
+                        if (s.kind == ROUGH) {
+                            rough = rough_prepare(R, *s.material, s.rho, s.law, mul(-1.0, s.along));
+                        }
+                        lines = s.material->lines;
+                    }
                     int count = 0;
                     const std::uint64_t ev = static_cast<std::uint64_t>(cur.events);
                     for (int i = 0; i <= lines; ++i) {
                         const std::uint64_t key = mix64(cur.key ^ (ev << 20) ^ static_cast<std::uint64_t>(i));
                         ++L.draws;
-                        const Draw d = surface_line(s, i, lines,
-                                                    {keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
-                                                     keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)});
+                        const V2 u{keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
+                                   keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)};
+                        Draw d;
+                        if (scattered) {
+                            // scatter_line: a sharp lobe's field-law line has weight 0, else the phase function's draw.
+                            d.origin = at;
+                            d.direction = {0.0, 0.0, 0.0};
+                            d.weight = {0.0, 0.0, 0.0};
+                            if (!(S.sharp && i == 1)) {
+                                d.direction = phase_direction(along, S.g, u);
+                                d.weight = S.albedo;
+                            }
+                        } else {
+                            d = surface_line(R, s, rough, i, u);
+                        }
                         const V3 w = times(cur.weight, d.weight);
                         if (!(largest(w) > 0.0)) {
                             continue;
@@ -877,14 +1711,16 @@ namespace bolt::device_walk {
                         next.weight = w;
                         next.key = key;
                         next.face = -1;
-                        next.piece = m.piece;
-                        next.back = m.back;
+                        next.piece = scattered ? -1 : m.piece;
+                        next.back = !scattered && m.back;
+                        next.scatter = scattered;
                         next.enter = false;
                         next.events = cur.events + 1;
                         next.chain = chain;
                         next.mixed = cur.mixed || i == lines;
                         children[count++] = next;
                     }
+
                     if (count > 1) {
                         if (cur.one_line) {
                             Real sum = 0.0;
@@ -933,6 +1769,8 @@ namespace bolt::device_walk {
                 }
                 R.exits_after[li] = exits;
                 R.landed_after[li] = landed;
+                R.passes_after[li] = passes;
+                R.blocks_after[li] = blocks;
             }
             L.exits = exits;
             R.ledgers[e] = L;
