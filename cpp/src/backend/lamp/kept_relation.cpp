@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <exception>
 #include <map>
@@ -333,12 +334,47 @@ namespace bolt {
 
     namespace {
 
+        // The survey (the pilot pass) and the assembly follow the same lines of an in-entry: the same strata,
+        // keys and local response. What the two share is the first split of a column, the part that does not
+        // depend on the event shares the survey is making: the lines' first exits from the cell (`pass`), the
+        // packets of the first split of the response (`first`) and the weight that left unmixed (`through`).
+        // The survey keeps it and the assembly takes it instead of following the lines again; what comes
+        // after the split (the downstream hits) depends on the event shares and is always made again.
+        struct KeptPrefix {
+            std::vector<lamp_detail::HomeExit> pass;
+            std::vector<lamp_detail::Packet> first;
+            Colour through{};
+        };
+        // The splits kept by the survey, one place for each in-entry, for the one call of the relation that
+        // made them. A column that finds its place empty (nothing kept, or the budget was used up) is followed
+        // again, by the same keyed lines: what is kept never changes a number, only the work. Which columns
+        // were kept can differ from run to run with the threads; the result cannot.
+        struct KeptSurvey {
+            // The bytes of records the survey may hold (the records themselves, not the containers around them).
+            static constexpr std::size_t BUDGET = std::size_t(64) << 20;
+            std::vector<std::unique_ptr<KeptPrefix>> entries;
+            std::atomic<std::size_t> available{BUDGET};
+            void save(std::size_t q, const std::vector<lamp_detail::HomeExit>& home,
+                      const std::vector<lamp_detail::Packet>& first, Colour through) {
+                const std::size_t bytes = sizeof(KeptPrefix) + home.size() * sizeof(lamp_detail::HomeExit) +
+                                          first.size() * sizeof(lamp_detail::Packet);
+                std::size_t left = available.load(std::memory_order_relaxed);
+                while (bytes <= left) {
+                    if (available.compare_exchange_weak(left, left - bytes, std::memory_order_relaxed)) {
+                        entries[q] = std::make_unique<KeptPrefix>(home, first, through);
+                        return;
+                    }
+                }
+            }
+        };
+
         // One pass of the relation by ONE walk. `event_table` (null: none) gives the share of an event with
         // a row; with `pilot` (by origin: its arriving bundles) the pass records them for make_event_shares.
         EntryRelation exit_relation_pass(const Carrier& carrier, const AssembledScene& scene, const Operators& ops,
                                          const std::vector<char>& chosen, const KeptCounts& counts, KeptLedger* ledger,
                                          const Channels* given_channels, const lamp_detail::EventShares* event_table,
-                                         std::vector<std::vector<lamp_detail::EventRecord>>* pilot) {
+                                         std::vector<std::vector<lamp_detail::EventRecord>>* pilot,
+                                         KeptSurvey& survey) {
             if (counts.l_p < 1 || counts.l_d < 1 || counts.max_events < 1 || counts.max_steps < 1) {
                 throw std::invalid_argument(
                     "exit relation: l_p, l_d, max_events and max_steps are counts of 1 or more");
@@ -674,41 +710,61 @@ namespace bolt {
                                 const bool split = !exits.empty() && ops.parts[cell_id]->first_rays.has_value();
                                 follower.collect_home(exits.empty() ? nullptr : &home,
                                                       split ? &first_packets : nullptr);
-                                const UnifiedCell& cell = carrier.cell(o.cell);
-                                const CellEntries& e = scene.cell_entries[static_cast<std::size_t>(o.cell)];
-                                const int K = cell.geometry.K;
-                                const EntryRef ref = e.in_ref[static_cast<std::size_t>(o.local)];
-                                const EntryPiece& pc = e.pieces[static_cast<std::size_t>(ref.piece)];
-                                const FaceGeometry& face = cell.geometry.faces[static_cast<std::size_t>(pc.face)];
-                                const Frame frame = face.frame();
-                                std::vector<FanTriangle> fan;
-                                const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
-                                Real total = 0.0;
-                                for (const Stratum& st : strata) {
-                                    total += st.weight;
-                                }
-                                const std::uint64_t stream =
-                                    mix64(mix64(KEPT_STREAM ^ counts.stream) ^ static_cast<std::uint64_t>(o.global));
-                                std::uint64_t ray = 0;
-                                for (const Stratum& st : strata) {
-                                    const Real each = st.weight / (total * counts.l_d * counts.l_d);
-                                    for (int b = 0; b < counts.l_d; ++b) {
-                                        for (int a = 0; a < counts.l_d; ++a, ++ray) {
-                                            const Vec2 sq{
-                                                (ref.square % K +
-                                                 (a + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_U)) / counts.l_d) /
-                                                    K,
-                                                (ref.square / K +
-                                                 (b + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_V)) / counts.l_d) /
-                                                    K};
-                                            lines_total += 1;
-                                            follower.follow_enter(o.cell, pc.face, stratum_point(st, fan, stream, ray),
-                                                                  face_square_direction(frame, sq, false),
-                                                                  {each, each, each}, mix64(stream ^ ray));
+                                // A column with an explicit D and first_rays R whose D is empty and whose R is
+                                // zero in every channel sends no line: the cell's own response holds all of
+                                // what it does not pass on, so no continuation can start from it (that the
+                                // lines of a pilot hit no target is not a reason to drop them; this is).
+                                const Colour tail = split ? ops.parts[cell_id]->first_rays->at(o.local) : Colour{};
+                                const bool empty =
+                                    split && exits[o.local].empty() && tail.x == 0 && tail.y == 0 && tail.z == 0;
+                                Colour sample{};
+                                if (!pilot && split && !survey.entries.empty() && survey.entries[o.global]) {
+                                    auto saved = std::move(survey.entries[o.global]);
+                                    home.swap(saved->pass);
+                                    first_packets.swap(saved->first);
+                                    sample = saved->through;
+                                } else if (!empty) {
+                                    const UnifiedCell& cell = carrier.cell(o.cell);
+                                    const CellEntries& e = scene.cell_entries[static_cast<std::size_t>(o.cell)];
+                                    const int K = cell.geometry.K;
+                                    const EntryRef ref = e.in_ref[static_cast<std::size_t>(o.local)];
+                                    const EntryPiece& pc = e.pieces[static_cast<std::size_t>(ref.piece)];
+                                    const FaceGeometry& face = cell.geometry.faces[static_cast<std::size_t>(pc.face)];
+                                    const Frame frame = face.frame();
+                                    std::vector<FanTriangle> fan;
+                                    const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
+                                    Real total = 0.0;
+                                    for (const Stratum& st : strata) {
+                                        total += st.weight;
+                                    }
+                                    const std::uint64_t stream = mix64(mix64(KEPT_STREAM ^ counts.stream) ^
+                                                                       static_cast<std::uint64_t>(o.global));
+                                    std::uint64_t ray = 0;
+                                    for (const Stratum& st : strata) {
+                                        const Real each = st.weight / (total * counts.l_d * counts.l_d);
+                                        for (int b = 0; b < counts.l_d; ++b) {
+                                            for (int a = 0; a < counts.l_d; ++a, ++ray) {
+                                                const Vec2 sq{(ref.square % K +
+                                                               (a + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_U)) /
+                                                                   counts.l_d) /
+                                                                  K,
+                                                              (ref.square / K +
+                                                               (b + keyed_uniform(stream, ray, 0, PURPOSE_SQUARE_V)) /
+                                                                   counts.l_d) /
+                                                                  K};
+                                                lines_total += 1;
+                                                follower.follow_enter(o.cell, pc.face,
+                                                                      stratum_point(st, fan, stream, ray),
+                                                                      face_square_direction(frame, sq, false),
+                                                                      {each, each, each}, mix64(stream ^ ray));
+                                            }
                                         }
                                     }
+                                    sample = follower.take_kept_exit();
+                                    if (pilot && split) {
+                                        survey.save(o.global, home, first_packets, sample);
+                                    }
                                 }
-                                const Colour sample = follower.take_kept_exit();
                                 kept_of[w] = sample;
                                 dropped[w] = follower.take_dropped();
                                 follower.collect_home(nullptr);
@@ -879,6 +935,15 @@ namespace bolt {
             if (!error.empty()) {
                 throw std::invalid_argument(error);
             }
+            if (pilot) {
+                // The survey is consumed for its event records and its counts only: no matrix is
+                // made from it and it publishes no ledger.
+                EntryRelation probe;
+                probe.made.lines = lines_total;
+                probe.made.answers = probe.made.segments = answers_total;
+                probe.made.dispatched = dispatches + pilots;
+                return probe;
+            }
             std::vector<RelationValue> values, incident_values;
             std::vector<Colour> kept(n_unknowns), lost(n_unknowns);
             KeptLedger local;
@@ -999,7 +1064,8 @@ namespace bolt {
         }
         const Channels* channels = given_channels ? given_channels : own_channels.get();
         lamp_detail::EventShares table;
-        long long pilot_dispatches = 0;
+        KeptSurvey survey;
+        RelationMaking probe{};
         if (counts.event_share >= 0.0) {
             table.forced = counts.event_share;
         } else if (counts.share == ShareSetting::NEEDED) {
@@ -1007,9 +1073,10 @@ namespace bolt {
             // one for each unknown: the pilot is indexed by that number.
             std::vector<std::vector<lamp_detail::EventRecord>> by_origin(
                 static_cast<std::size_t>(scene.numbering.unknown_count) + 1);
-            pilot_dispatches =
-                exit_relation_pass(carrier, scene, ops, by_lines, counts, nullptr, channels, nullptr, &by_origin)
-                    .made.dispatched;
+            survey.entries.resize(scene.numbering.entry_count);
+            probe = exit_relation_pass(carrier, scene, ops, by_lines, counts, nullptr, channels, nullptr, &by_origin,
+                                       survey)
+                        .made;
             std::vector<lamp_detail::EventRecord> pooled;
             for (std::vector<lamp_detail::EventRecord>& v : by_origin) {
                 for (lamp_detail::EventRecord& r : v) {
@@ -1024,9 +1091,12 @@ namespace bolt {
             table = lamp_detail::make_event_shares(carrier, scene, {}, counts.share, none, nullptr);
         }
         EntryRelation result =
-            exit_relation_pass(carrier, scene, ops, by_lines, counts, ledger, channels, &table, nullptr);
-        result.made.dispatched += pilot_dispatches;
-        result.made.pilot_dispatches += pilot_dispatches;
+            exit_relation_pass(carrier, scene, ops, by_lines, counts, ledger, channels, &table, nullptr, survey);
+        result.made.dispatched += probe.dispatched;
+        result.made.pilot_dispatches += probe.dispatched;
+        result.made.lines += probe.lines;
+        result.made.segments += probe.segments;
+        result.made.answers += probe.answers;
         return result;
     }
 

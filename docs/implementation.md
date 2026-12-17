@@ -2376,6 +2376,23 @@ arrival is that flux's INCIDENT twin, recorded where the relation lands it, over
   `lost_by_lines`: the ledger moves light between the two lines and closes. A chosen builder cell
   is booked by its own sum in `taken`; the difference from the builder's own losses is
   `builder_gap` (the noise between two estimates).
+- **Two passes, one first split.** With the share by need (`ShareSetting::NEEDED`) the relation is made by
+  two passes over the same lines: the survey, which records the events with a row that the shares are made from,
+  and the assembly, which makes the matrix with those shares. For a column of an in-entry of an express cell
+  that has an explicit `D` and `first_rays`, both passes follow the same lines (the same strata, keys and local
+  response), and what comes out of the cell by the first split does not depend on the shares: the lines' first
+  exits (`HomeExit`), the packets of the first split of the response and the weight that left unmixed. The survey
+  keeps them and the assembly takes them instead of following the lines again; what happens after the split
+  (the downstream hits, with their shares) is made again by the assembly, so each of the two passes keeps its own
+  events. The keeping is bounded (64 MiB of records for one call of the relation, nothing kept across calls, scenes
+  or sample families): a column the survey could not keep is followed again by the same keyed lines, so what is
+  kept changes the work and never a number, and which columns were kept can differ with the order of the threads
+  without the result differing. A column whose `D` is empty and whose `first_rays` is zero in every channel sends
+  no line in either pass: the cell's own response holds everything it does not pass on, no continuation can start
+  from it, and its home exits would resume with weight 0, so its lines write no row and no event record (that a
+  pilot of the survey hit no target is not a reason to leave a column out; this is). The survey makes no second
+  matrix: it returns its counts, and the relation's `made` (lines, segments, answers, dispatches) is the sum of
+  the two passes; the physical ledger is the assembly's alone.
 - **The rulers of the realisation** (checks, not paths of the solve): `relation_from_kept_blocks`
   holds exactly the chosen cells' own KEPT blocks (`lost` 0), and `kept_relation` with the line
   stopped and binned at its first exit from the cell it entered (`cut_at_exit`) holds them to
