@@ -1444,8 +1444,8 @@ owned pieces that lie in a face).
 - **The points of a certified source at a line that goes on** (the key `gs`, default 1): a line that goes on from an event
   takes each source that has the certificate by one point of `toward`, drawn by the line's key and weighted by its density, with
   the line's own share of that light taken away. With `gs` > 1 the point is the first of a lattice of
-  `gs x gs` points, shifted by the keyed draw on the torus, each point uniform and the mean of their terms unbiased; with 1 it is
-  the keyed draw itself.
+  `gs x gs` points, the lattice of the connections' points (`lattice_point`) turned by the keyed draw on the torus, each point
+  uniform and the mean of their terms unbiased; with 1 it is the keyed draw itself.
 - **The event's state** (`TriangleRegion::Parts::event`): every entry of the kind that takes a handle (`line`, `kernel`,
   `line_kernel`, `line_density_bound`, the lobe's budget, the event's place, the lobe's kernel and bound) reads the surface that
   `met_surface` builds from the handle (the texture reads, the base colour, the coverage, the coat, the shading normal, the frames)
@@ -2833,7 +2833,11 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    and the map's SEEN or HIDDEN at the event's point (`visible_exact`: a point the map is not sure of is resolved by one line of
    the general path, so the answer is exact); no line. Every other source that has `toward` is taken by connections (a lattice of
    `gd x gd` points a source at the camera's event, one point at a reader's event, by a keyed offset, the event's kernel, the
-   segment's `transmit`); `connect` takes every source so. A source with no `toward` is taken by the lines: its emission is
+   segment's `transmit`); `connect` takes every source so. The lattice of the points of a source is the Kronecker lattice of the pair
+   `(1/rho, 1/rho^2)`, `rho` the plastic number (`lattice_point`): its steps are irrational, so that no run of points repeats one
+   phase of the order a source lists its triangles in (equal steps of one quarter pick four turned copies of one triangle of a
+   mesh with a four-fold symmetric list, and the 16 points of `gd` 4 were four triangles), and the first points are evenly spread
+   for every count; point 0 is the shift itself, so one point is the keyed draw as before. A source with no `toward` is taken by the lines: its emission is
    counted where a line meets it (`Reader::counted`: not when the line left an event that took the sources and has not been
    turned since; a turning pass clears that, with `mapped_taken`). The light the relation landed on a side of squares is leaving
    light, read as a row item on the kind's product `leaving_landed` (5.5): ONE VALUE A SQUARE; the read evaluates it as any named

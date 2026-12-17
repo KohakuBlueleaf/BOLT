@@ -57,6 +57,20 @@ namespace bolt {
             return x - std::floor(x);
         }
 
+        // The j-th point of a lattice of the unit square turned by `shift` on the torus: j steps of the pair (1/rho,
+        // 1/rho^2), rho the plastic number. The steps are irrational, so no run of points repeats one phase of a
+        // periodic order (the first coordinate of a connection picks a triangle of a source's list, and a mesh lists
+        // its triangles in a symmetric order: equal steps of 1/4 pick four turned copies of one triangle), and the
+        // first n points are spread evenly for every n. With a uniform shift each point is uniform and the mean of n is
+        // unbiased; point 0 is the shift itself. The steps are exact (whole numbers modulo 2^32).
+        Vec2 lattice_point(int j, Vec2 shift) {
+            constexpr std::uint32_t A = 3242174889u, B = 2447445414u;  // 2^32 / rho and 2^32 / rho^2
+            const Real scale = Real(1) / Real(4294967296);
+            const std::uint32_t n = static_cast<std::uint32_t>(j);
+            const Real x = static_cast<Real>(n * A) * scale + shift.x, y = static_cast<Real>(n * B) * scale + shift.y;
+            return {x - std::floor(x), y - std::floor(y)};
+        }
+
         // At the common budgets use good short-dual rules. Otherwise g+1 is coprime
         // to g^2 and avoids every fixed nonzero dual frequency as g grows.
         int rank_stride(int g) {
@@ -1217,7 +1231,7 @@ namespace bolt {
                     // gs x gs points a surface source: one is the keyed draw itself, more are a lattice shifted by
                     // it on the torus, each point uniform and the mean unbiased.
                     for (int k = 0; k < gs * gs; ++k) {
-                        const Vec2 point = gs == 1 ? u : Vec2{shifted(k % gs, gs, u.x), shifted(k / gs, gs, u.y)};
+                        const Vec2 point = lattice_point(k, u);
                         const auto t = src.source.toward(src.placement.to_local(x), point);
                         if (!t.reachable || !(t.density > 0) || !(largest(t.radiance) > 0)) {
                             continue;
@@ -1551,7 +1565,7 @@ namespace bolt {
                     Colour sum{};
                     for (int b = 0; b < gd; ++b) {
                         for (int aa = 0; aa < gd; ++aa) {
-                            const Vec2 u{shifted(aa, gd, ou), shifted(b, gd, ov)};
+                            const Vec2 u = lattice_point(b * gd + aa, Vec2{ou + Real(0.5), ov + Real(0.5)});
                             sum =
                                 sum + connector_.connection(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, k, u, &st, skip);
                         }
