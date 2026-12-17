@@ -556,6 +556,29 @@ namespace bolt::device_walk {
             return (S.pieces[piece].flags & FINE) ? 1 : 0;
         }
 
+        // The positions k of the face's in_face list that a point's pieces lie among, in the list's order
+        // (in_face_grid.hpp): those of the point's cell of the face's grid, or the whole list for a point far off it.
+        struct InFaceRun {
+            const int* at;
+            int first, last;
+        };
+        __device__ __forceinline__ int grid_cell(Real x, Real lo, Real scale, int n) {
+            const Real c = floorf((x - lo) * scale);
+            if (!(c > Real(0))) {
+                return 0;
+            }
+            return c > static_cast<Real>(n - 1) ? n - 1 : static_cast<int>(c);
+        }
+        __device__ InFaceRun in_face_run(const Cell& S, int face, V2 q) {
+            const InGrid& g = S.in_grids[face];
+            if (!(q.x >= g.near_lo.x && q.x <= g.near_hi.x && q.y >= g.near_lo.y && q.y <= g.near_hi.y)) {
+                return {nullptr, S.in_face_start[face], S.in_face_start[face + 1]};
+            }
+            const int c =
+                g.first + grid_cell(q.x, g.lo.x, g.scale.x, g.nu) + g.nu * grid_cell(q.y, g.lo.y, g.scale.y, g.nv);
+            return {S.in_grid, S.in_grid_start[c], S.in_grid_start[c + 1]};
+        }
+
         __device__ Meeting march(const Run& R, const Cell& S, V3 o, V3 d, int skip_plane) {
             RayExit ex;
             if (!ray_exit(S, o, d, ex)) {
@@ -590,8 +613,9 @@ namespace bolt::device_walk {
                 return m;
             }
             // At the exit, a surface lying in that face is met from behind.
-            for (int k = S.in_face_start[ex.face]; k < S.in_face_start[ex.face + 1]; ++k) {
-                const int i = S.in_face[k];
+            const InFaceRun run = in_face_run(S, ex.face, ex.st);
+            for (int j = run.first; j < run.last; ++j) {
+                const int i = S.in_face[run.at ? run.at[j] : j];
                 const Piece& pc = S.pieces[i];
                 if (pc.flags & BACK_ACROSS) {
                     continue;
@@ -631,8 +655,9 @@ namespace bolt::device_walk {
         __device__ Meeting enter(const Run& R, const Cell& S, int face, V2 st, V3 d) {
             const V3 q = face_point(S.faces[face], st);
             int holes = 0;
-            for (int k = S.in_face_start[face]; k < S.in_face_start[face + 1]; ++k) {
-                const int i = S.in_face[k];
+            const InFaceRun run = in_face_run(S, face, st);
+            for (int j = run.first; j < run.last; ++j) {
+                const int i = S.in_face[run.at ? run.at[j] : j];
                 const Piece& pc = S.pieces[i];
                 if (point_in_triangle_2d(st, pc.s0, pc.s1, pc.s2)) {
                     if (!there(R, S, i, q)) {

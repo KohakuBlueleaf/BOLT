@@ -19,6 +19,7 @@
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/texture.hpp"
 #include "device_memory.hpp"
+#include "in_face_grid.hpp"
 #include "walk_arrays.hpp"
 #include "walked_run.hpp"
 
@@ -42,13 +43,16 @@ namespace bolt {
             return {a.x, a.y};
         }
 
-        // The thirteen arrays of a cell, in the order they lie in the input block.
+        // The sixteen arrays of a cell, in the order they lie in the input block.
         enum : int {
             FACES,
             PIECES,
             PARENTS,
             IN_FACE_START,
             IN_FACE,
+            IN_GRIDS,
+            IN_GRID_START,
+            IN_GRID,
             NODES,
             MEMBERS,
             MATERIALS,
@@ -78,7 +82,7 @@ namespace bolt {
                    m.normal.present();
         }
 
-        CellPlace cell_counts(const DeviceWalkCell& job) {
+        CellPlace cell_counts(const DeviceWalkCell& job, const dw::InFaceGrids& grids) {
             const RegionArrays& region = *job.region;
             const CellGeometry& geometry = *job.geometry;
             const CellEntries& entries = *job.entries;
@@ -105,6 +109,9 @@ namespace bolt {
             a.count[PARENTS] = parents;
             a.count[IN_FACE_START] = region.in_face.size() + 1;
             a.count[IN_FACE] = in_face;
+            a.count[IN_GRIDS] = grids.grids.size();
+            a.count[IN_GRID_START] = grids.start.size();
+            a.count[IN_GRID] = grids.at.size();
             a.count[NODES] = region.nodes.size();
             a.count[MEMBERS] = region.members.size();
             a.count[MATERIALS] = region.scene->materials.size();
@@ -187,7 +194,7 @@ namespace bolt {
         }
 
         // Writes one cell's arrays into the host's block at their places (indices the cell's own).
-        void write_cell(const DeviceWalkCell& job, const CellPlace& a, char* block) {
+        void write_cell(const DeviceWalkCell& job, const dw::InFaceGrids& grids, const CellPlace& a, char* block) {
             const RegionArrays& region = *job.region;
             const CellGeometry& geometry = *job.geometry;
             const CellEntries& entries = *job.entries;
@@ -272,6 +279,9 @@ namespace bolt {
                 }
                 in_face_start[f + 1] = k;
             }
+            std::copy(grids.grids.begin(), grids.grids.end(), at_in<dw::InGrid>(block, a, IN_GRIDS));
+            std::copy(grids.start.begin(), grids.start.end(), at_in<int>(block, a, IN_GRID_START));
+            std::copy(grids.at.begin(), grids.at.end(), at_in<int>(block, a, IN_GRID));
             dw::Node* nodes = at_in<dw::Node>(block, a, NODES);
             for (std::size_t i = 0; i < region.nodes.size(); ++i) {
                 const PieceTree::Node& n = region.nodes[i];
@@ -408,11 +418,15 @@ namespace bolt {
             const RoughTableData tables =
                 tabled ? rough_table_data() : RoughTableData{0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
             const std::size_t table_nodes = static_cast<std::size_t>(tables.nodes);
-            // Each cell's arrays' lengths, in parallel (the arrays themselves are written once, into the block).
+            // Each cell's grids of its in-face pieces and its arrays' lengths, in parallel (the arrays themselves are
+            // written once, into the block).
             std::vector<CellPlace> places(static_cast<std::size_t>(n_cells));
+            std::vector<dw::InFaceGrids> grids(static_cast<std::size_t>(n_cells));
 #pragma omp parallel for schedule(dynamic, 1)
             for (long c = 0; c < n_cells; ++c) {
-                places[static_cast<std::size_t>(c)] = cell_counts(jobs[static_cast<std::size_t>(c)]);
+                const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
+                grids[static_cast<std::size_t>(c)] = dw::in_face_grids(job.region->pieces, job.region->in_face);
+                places[static_cast<std::size_t>(c)] = cell_counts(job, grids[static_cast<std::size_t>(c)]);
             }
             // The input block: the run's arrays, then each cell's.
             Layout in;
@@ -441,6 +455,9 @@ namespace bolt {
                 a.at[PARENTS] = in.place<dw::Parent>(a.count[PARENTS]);
                 a.at[IN_FACE_START] = in.place<int>(a.count[IN_FACE_START]);
                 a.at[IN_FACE] = in.place<int>(a.count[IN_FACE]);
+                a.at[IN_GRIDS] = in.place<dw::InGrid>(a.count[IN_GRIDS]);
+                a.at[IN_GRID_START] = in.place<int>(a.count[IN_GRID_START]);
+                a.at[IN_GRID] = in.place<int>(a.count[IN_GRID]);
                 a.at[NODES] = in.place<dw::Node>(a.count[NODES]);
                 a.at[MEMBERS] = in.place<int>(a.count[MEMBERS]);
                 a.at[MATERIALS] = in.place<dw::Material>(a.count[MATERIALS]);
@@ -509,7 +526,7 @@ namespace bolt {
             for (long c = 0; c < n_cells; ++c) {
                 const CellPlace& a = places[static_cast<std::size_t>(c)];
                 const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
-                write_cell(job, a, host_in.data);
+                write_cell(job, grids[static_cast<std::size_t>(c)], a, host_in.data);
                 dw::Cell& d = cells[c];
                 d.faces = on_device<dw::Face>(dev_in.data, a.at[FACES]);
                 d.face_count = static_cast<int>(a.count[FACES]);
@@ -524,6 +541,9 @@ namespace bolt {
                 d.albedo = v3(job.region->medium_albedo);
                 d.in_face_start = on_device<int>(dev_in.data, a.at[IN_FACE_START]);
                 d.in_face = on_device<int>(dev_in.data, a.at[IN_FACE]);
+                d.in_grids = on_device<dw::InGrid>(dev_in.data, a.at[IN_GRIDS]);
+                d.in_grid_start = on_device<int>(dev_in.data, a.at[IN_GRID_START]);
+                d.in_grid = on_device<int>(dev_in.data, a.at[IN_GRID]);
                 d.nodes = on_device<dw::Node>(dev_in.data, a.at[NODES]);
                 d.node_count = static_cast<int>(a.count[NODES]);
                 d.members = on_device<int>(dev_in.data, a.at[MEMBERS]);

@@ -24,6 +24,15 @@ namespace bolt::device_walk {
         int cell_first;
     };
 
+    // The grid of a face's in-face pieces (in_face_grid.hpp): `nu` x `nv` cells of `scale` cells a unit from `lo`;
+    // cell (iu, iv) lists from in_grid_start[first + iu + nu iv] the positions in in_face of the pieces a point of the
+    // cell can lie in, in the list's order. A point outside `near_lo`..`near_hi`, or not a number, reads the whole
+    // list.
+    struct InGrid {
+        V2 lo, scale, near_lo, near_hi;
+        int nu, nv, first;
+    };
+
     // Piece flags: the piece is met from both sides, its side in a face is the neighbour's, its triangle is
     // two-sided; its surface is partly covered (13.5), and alpha-tested (MASK: fine content).
     constexpr int TWO_SIDED = 1, BACK_ACROSS = 2, TRIANGLE_TWO_SIDED = 4, PARTIAL = 8, FINE = 16;
@@ -132,6 +141,10 @@ namespace bolt::device_walk {
         const Piece* pieces;
         const int* in_face_start;  // face_count + 1
         const int* in_face;
+        // By face, the grid of its in-face pieces; by grid cell, where its positions start (cells + 1); the positions.
+        const InGrid* in_grids;
+        const int* in_grid_start;
+        const int* in_grid;
         const Node* nodes;
         int node_count;
         const int* members;
