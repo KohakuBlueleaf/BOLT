@@ -45,9 +45,8 @@ namespace bolt::device_walk {
     // The most lines an event draws: the base's ray lines, a coat's lobe, a partly covered surface's straight line
     // and the field-law line (a metallic-roughness or a smooth dielectric's surface with a coat or a coverage: 4).
     constexpr int MAX_CHILDREN = 4;
-    // The room of the first walk's stack of pending lines, a thread's own (tier 0): an in-entry whose walk
-    // outgrows it is walked again from the start with a deeper stack (device_walks).
-    constexpr int LOCAL_PENDING = 4;
+    // The room of a thread's own stack of pending lines: a line that finds it full waits in the run's queue instead.
+    constexpr int LOCAL_PENDING = 8;
 
     // A piece of the region in the cell's frame (frontend/triangles/ownership.hpp, Piece).
     struct Piece {
@@ -109,14 +108,14 @@ namespace bolt::device_walk {
         std::uint64_t key;
     };
 
-    // An exit as the device writes it: the entry's own order is `seq`.
+    // An exit as the device writes it: its starting line (run-wide); the entry's own order is `seq` (by starting
+    // line, then key: order_exits).
     struct Exit {
         V3 direction, weight;
         V2 st;
         Real start, reach;
         std::uint64_t key;
-        // `launch`: the launch that wrote it (an in-entry walked again keeps its last whole walk's only).
-        int entry, seq, out, face, field_law, launch;
+        int entry, seq, out, face, field_law, line;
     };
 
     // The ledgers of an in-entry.
@@ -166,7 +165,28 @@ namespace bolt::device_walk {
         int enter, back, mixed, one_line, scatter;
     };
 
-    // One launch: every in-entry of every cell (numbered run-wide), its lines, and what the walks write.
+    // A line waiting in the run's queue for a thread: its pending state, its in-entry and starting line (run-wide);
+    // `fresh` >= 0: instead the starting lines start .. start + fresh - 1, none begun (the pending state unwritten).
+    struct alignas(16) Item {
+        Pending line;
+        int entry, start, fresh, unused;
+    };
+
+    // The state the threads of a launch share, each counter on its own line of the cache: the queue's positions taken
+    // and put (a ring of queue_capacity, slot p's turn in queue_turn: p + 1 once put, p + capacity once taken), the
+    // next in-entry not begun, and why the launch stopped (STOP_*) with the lines it parked
+    // and the most lines queued at once.
+    constexpr int STOP_EXITS = 1, STOP_QUEUE = 2;
+    struct WalkState {
+        alignas(128) unsigned long long head;
+        alignas(128) unsigned long long tail;
+        alignas(128) int next_entry;
+        alignas(128) int stop;
+        unsigned int parked;
+        unsigned long long peak;
+    };
+
+    // One run: every in-entry of every cell (numbered run-wide), its lines, and what the walks write.
     struct Run {
         const Cell* cells;
         const int* cell_of_entry;
@@ -182,19 +202,15 @@ namespace bolt::device_walk {
         const unsigned char* texels;
         const Real* srgb;
         const Real *a1, *a5, *mean1, *mean5, *cumulative, *total;
-        // The walk: `tier` 0 walks the `walked` in-entries (all of them, or those of `list`) with a thread's own
-        // stack (LOCAL_PENDING); a later tier walks the `walked` in-entries of `list` again, each with `room`
-        // pending lines of `stacks`. An in-entry whose walk outgrows its stack stops and is put on `overflow`
-        // (`overflowed` of them). An in-entry whose walk ends with exits past the exits' room is put on `short_list`
-        // (`shorted` of them, `short_need` exits in all). `launch` marks the exits the launch writes.
-        int tier, walked, room, launch;
-        const int* list;
-        Pending* stacks;
-        int* overflow;
-        unsigned int* overflowed;
-        int* short_list;
-        unsigned int* shorted;
-        unsigned long long* short_need;
+        // The walk: every thread of the launch takes its work from its own stack, its in-entry's next starting
+        // line, the queue, the next in-entry not begun, until it finds none (walk_lines). Lines past the room
+        // of the queue or the exits stop the launch: its threads park what they hold (at most PARK_ROOM lines
+        // each) and the host grows the room and launches again.
+        WalkState* state;
+        Item* queue;
+        unsigned long long* queue_turn;
+        unsigned long long queue_capacity;
+        Item* parked;
         const StartLine* lines;
         const int* line_start;  // entries + 1, run-wide line numbers
         Exit* exits;
@@ -202,11 +218,16 @@ namespace bolt::device_walk {
         unsigned long long exit_capacity;
         int* exits_after;
         V3* landed_after;
-        // By line, the alpha-tested surfaces looked past and met so far in its in-entry (Answer::Fine).
+        // By line, the alpha-tested surfaces looked past and met so far in its in-entry (Answer::Fine). The walk adds
+        // each line's own exits, passes and blocks; order_exits makes them running sums and the landed weight.
         int* passes_after;
         int* blocks_after;
         Ledger* ledgers;
     };
+
+    // The most lines a thread parks when its launch stops: its stack, an event's lines, the line it met, its
+    // in-entry's starting lines not begun.
+    constexpr int PARK_ROOM = LOCAL_PENDING + MAX_CHILDREN + 2;
 
     // What a launch of the walks' OptiX programs reads (walk_programs.cu): the cells' acceleration structures
     // (OptiX's traversable handles, 0 for a cell without pieces) and the run.

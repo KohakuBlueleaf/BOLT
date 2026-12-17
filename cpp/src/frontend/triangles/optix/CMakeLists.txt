@@ -25,6 +25,7 @@ target_compile_options(bolt_optix_walk_programs PRIVATE
 add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_structures.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/in_face_grid.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_order.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/piece_grids.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_host.cpp)

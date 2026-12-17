@@ -1,5 +1,5 @@
-// The device programs of the walks on OptiX (walk_structures.hpp, launch_walks): a launch index an in-entry, walked by
-// walk_device.cuh's walk in the run's tier, the nearest piece found by OptiX's trace against the cell's acceleration
+// The device programs of the walks on OptiX (walk_structures.hpp, launch_walks): the launch's threads walk the run's
+// in-entries by walk_device.cuh's walk_lines, the nearest piece found by OptiX's trace against the cell's acceleration
 // structure (optix_trace.cuh).
 #include <type_traits>
 
@@ -32,22 +32,9 @@ namespace {
 
 }  // namespace
 
-// Tier 0 walks with the thread's own stack of LOCAL_PENDING lines, a later tier with `room` lines of the run's
-// stacks; an in-entry whose walk outgrows its stack is listed for the next tier (walk_host.cpp's tiers).
+// Every launch index a persistent thread of the walks (walk_lines): the module holds one copy of the walk.
 extern "C" __global__ void __raygen__walk() {
-    const Run& R = params.run;
-    const int k = static_cast<int>(optixGetLaunchIndex().x);
-    if (k >= R.walked) {
-        return;
-    }
-    // One call of the walk (the module holds one copy of it): the tier's stack chosen.
-    Pending local[LOCAL_PENDING];
-    const int e = R.list ? R.list[k] : k;
-    Pending* stack = R.tier == 0 ? local : R.stacks + static_cast<std::size_t>(k) * static_cast<std::size_t>(R.room);
-    const bool walked = walk_entry(R, e, stack, R.tier == 0 ? LOCAL_PENDING : R.room, TracedNearest{});
-    if (!walked) {
-        R.overflow[atomicAdd(R.overflowed, 1U)] = e;
-    }
+    walk_lines(params.run, TracedNearest{});
 }
 
 extern "C" __global__ void __anyhit__skip_planes() {

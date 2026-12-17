@@ -39,6 +39,10 @@ namespace bolt {
             return s.str();
         }
 
+        // The registers a thread of the walks' programs holds at most (fixed, so the threads an SM holds at once are
+        // known: walk_threads).
+        constexpr int WALK_REGISTERS = 128;
+
         struct Record {
             alignas(OPTIX_SBT_RECORD_ALIGNMENT) char header[OPTIX_SBT_RECORD_HEADER_SIZE];
         };
@@ -112,6 +116,7 @@ namespace bolt {
             OptixModuleCompileOptions module_options{};
             module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
             module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
+            module_options.maxRegisterCount = WALK_REGISTERS;
             OptixPipelineCompileOptions pipeline_options{};
             pipeline_options.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
             pipeline_options.numPayloadValues = 5;
@@ -353,10 +358,18 @@ namespace bolt {
         return impl_->walk->continuation_stack;
     }
 
-    void WalkStructures::launch_walks(const dw::Run& run, void* stream_in) const {
-        if (run.walked <= 0) {
-            return;
-        }
+    int WalkStructures::walk_threads() const {
+        int device = 0, sms = 0, threads = 0, registers = 0;
+        check(cudaGetDevice(&device), "cudaGetDevice");
+        check(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device), "cudaDeviceGetAttribute");
+        check(cudaDeviceGetAttribute(&threads, cudaDevAttrMaxThreadsPerMultiProcessor, device),
+              "cudaDeviceGetAttribute");
+        check(cudaDeviceGetAttribute(&registers, cudaDevAttrMaxRegistersPerMultiprocessor, device),
+              "cudaDeviceGetAttribute");
+        return sms * std::min(threads, registers / WALK_REGISTERS);
+    }
+
+    void WalkStructures::launch_walks(const dw::Run& run, int threads, void* stream_in) const {
         const Impl& im = *impl_;
         const cudaStream_t stream = static_cast<cudaStream_t>(stream_in);
         const Program& pr = *im.walk;
@@ -365,7 +378,7 @@ namespace bolt {
         check(cudaMemcpyAsync(pr.params.data, &params, sizeof params, cudaMemcpyHostToDevice, stream),
               "copy to the device");
         check_optix(optixLaunch(pr.pipeline, stream, reinterpret_cast<CUdeviceptr>(pr.params.data),
-                                sizeof(dw::WalkParams), &pr.sbt, static_cast<unsigned>(run.walked), 1, 1),
+                                sizeof(dw::WalkParams), &pr.sbt, static_cast<unsigned>(threads), 1, 1),
                     "optixLaunch");
     }
 

@@ -16,13 +16,12 @@ namespace bolt::device_walk {
     struct WalkedRun {
         const std::vector<DeviceWalkCell>* jobs = nullptr;
         cudaStream_t stream = nullptr;
-        // The run's numbering: cell c's in-entries from entry_first[c], their lines from line_start (run-wide), and
-        // by in-entry the launch whose exits are its last whole walk's.
-        std::vector<int> entry_first, line_start, cell_of_entry, launch_of;
+        // The run's numbering: cell c's in-entries from entry_first[c], their lines from line_start (run-wide).
+        std::vector<int> entry_first, line_start, cell_of_entry;
         int entries = 0;
         std::size_t lines = 0;
         // The device's arrays: the run as launched (its cells, lines, lines' counts and ledgers), the exits made
-        // (`made` of them, unordered).
+        // (`made` of them, unordered; each knows its place in its in-entry, `seq`).
         Run run{};
         const Exit* exits = nullptr;
         // The block of the lines' counts and the ledgers (run.exits_after to run.ledgers lie in it).
@@ -34,13 +33,18 @@ namespace bolt::device_walk {
         std::size_t* peak = nullptr;
     };
 
-    // Walks the cells against `structures` (device_walks' checks and tiers) and calls `then` with the walks on the
+    // Walks the cells against `structures` (device_walks' checks) and calls `then` with the walks on the
     // device.
     void walk_cells(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
                     const FieldBuildCounts& counts, DeviceWalkTimes* times,
                     const std::function<void(WalkedRun&)>& then);
 
-    // The walks by cell (build_field_part's FieldWalks), each in-entry's exits in the order its thread made them.
+    // The walks by cell (build_field_part's FieldWalks), each in-entry's exits in their order (`seq`).
     std::vector<FieldWalks> download_walks(WalkedRun& run, DeviceWalkTimes* times);
+
+    // After the walks of `run` (`made` exits, `lines` starting lines): each in-entry's exits numbered (`seq`) by
+    // starting line, then key; the lines' exits, passes and blocks made running sums, the landed weight summed in
+    // that order, each ledger's exits counted. Gives the device's memory it held, in bytes.
+    std::size_t order_exits(const Run& run, std::size_t lines, unsigned long long made, cudaStream_t stream);
 
 }  // namespace bolt::device_walk

@@ -167,16 +167,13 @@ namespace bolt::device_walk {
             }
         }
 
-        // Each exit of an in-entry's last whole walk to its place.
+        // Each exit to its place.
         __global__ void place_exits(Post p) {
             const long long k = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
             if (k >= p.made_count) {
                 return;
             }
             const Exit x = p.made[k];
-            if (x.launch != p.launch_of[x.entry]) {
-                return;
-            }
             p.order[p.exit_start[x.entry] + x.seq] = static_cast<int>(k);
         }
 

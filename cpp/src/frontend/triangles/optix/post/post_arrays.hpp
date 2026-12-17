@@ -71,7 +71,7 @@ namespace bolt::device_walk {
 
     struct Post {
         // The walks (walk_arrays.hpp, Run): the cells, the in-entries' cells, the lines, their counts, the ledgers,
-        // the exits made unordered and by in-entry the launch of its last whole walk.
+        // the exits made unordered (each knowing its place in its in-entry).
         const Cell* cells;
         const int* cell_of_entry;
         int entries;
@@ -85,7 +85,6 @@ namespace bolt::device_walk {
         const Ledger* ledgers;
         const Exit* made;
         long long made_count;
-        const int* launch_of;
         // The run's cells and pieces (their medians and quarters made on the device, post_pieces), by in-entry and by
         // out-entry (run-wide) its piece (run-wide) and square, the start grids' cuts (start_cut_count, made on the
         // device), and the hand-on factor's setting (HandOn).

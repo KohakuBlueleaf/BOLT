@@ -159,7 +159,6 @@ namespace bolt {
             const std::size_t at_out_piece = in.place<int>(h.out_piece.size()),
                               at_out_square = in.place<int>(h.out_square.size());
             const std::size_t at_cuts = in.place<Real>(static_cast<std::size_t>(h.start_cuts));
-            const std::size_t at_launch = in.place<int>(n_e);
             const std::size_t made = static_cast<std::size_t>(w.made);
             Layout work;
             const std::size_t at_exit_start = work.place<int>(n_e + 1);
@@ -185,7 +184,6 @@ namespace bolt {
             put(host_in.data, at_in_square, h.in_square);
             put(host_in.data, at_out_piece, h.out_piece);
             put(host_in.data, at_out_square, h.out_square);
-            put(host_in.data, at_launch, w.launch_of);
             DeviceBlock dev_in, dev_work;
             dev_in.allocate(in.size);
             dev_work.allocate(work.size);
@@ -208,7 +206,6 @@ namespace bolt {
             p.ledgers = w.run.ledgers;
             p.made = w.exits;
             p.made_count = static_cast<long long>(w.made);
-            p.launch_of = in_block<int>(iw, at_launch);
             p.post_cells = in_block<dw::PostCell>(iw, at_cells);
             p.cell_count = static_cast<int>(h.cells.size());
             p.pieces = in_block<dw::PostPiece>(iw, at_pieces);
