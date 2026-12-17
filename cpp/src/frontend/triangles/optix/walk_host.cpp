@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +21,9 @@
 #include "bolt/scene/texture.hpp"
 #include "device_memory.hpp"
 #include "in_face_grid.hpp"
+#ifdef BOLT_OPTIX_WALKER
+#include "optix_nearest.hpp"
+#endif
 #include "walk_arrays.hpp"
 #include "walked_run.hpp"
 
@@ -357,7 +361,12 @@ namespace bolt {
 
         // device_walk::walk_cells.
         void walk_run(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts, DeviceWalkTimes* times,
-                      const std::function<void(dw::WalkedRun&)>& then) {
+                      const std::function<void(dw::WalkedRun&)>& then, DeviceWalker walker) {
+#ifndef BOLT_OPTIX_WALKER
+            if (walker == DeviceWalker::OPTIX) {
+                throw std::invalid_argument("device_walks: built without OptiX (OptiX_INSTALL_DIR), no OptiX walker");
+            }
+#endif
             nvtxRangePushA("prepare the arrays");
             const auto t_prepare = Clock::now();
             const long n_cells = static_cast<long>(jobs.size());
@@ -675,6 +684,26 @@ namespace bolt {
             };
             grow(2 * n_lines + 1024);
             held(0);
+            // walker=optix: the cells' acceleration structures and the walks' pipeline, made before the walks' clock.
+#ifdef BOLT_OPTIX_WALKER
+            std::unique_ptr<dw::OptixNearest> optix;
+            if (walker == DeviceWalker::OPTIX) {
+                const auto t_structures = Clock::now();
+                std::vector<int> piece_counts(jobs.size());
+                for (std::size_t c = 0; c < jobs.size(); ++c) {
+                    piece_counts[c] = static_cast<int>(jobs[c].region->pieces.size());
+                }
+                optix = std::make_unique<dw::OptixNearest>(run.cells, piece_counts, stream);
+                optix->load_walks();
+                if (times) {
+                    const dw::OptixNearest::StackSizes st = optix->walk_stack();
+                    times->structures += ms_since(t_structures);
+                    times->structure_bytes = static_cast<long long>(optix->bytes());
+                    times->raygen_stack = st.raygen;
+                    times->continuation_stack = st.continuation;
+                }
+            }
+#endif
             check(cudaMemsetAsync(run.exit_count, 0, sizeof(unsigned long long), stream), "cudaMemset");
             check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
             // One launch of the run as it stands: the exits made, the in-entries listed for the next tier and those
@@ -693,7 +722,15 @@ namespace bolt {
                 if (fresh_overflow) {
                     check(cudaMemsetAsync(overflowed, 0, sizeof(unsigned int), stream), "cudaMemset");
                 }
+#ifdef BOLT_OPTIX_WALKER
+                if (optix) {
+                    optix->launch_walks(run, stream);
+                } else {
+                    device_walk::launch_walks(run, stream);
+                }
+#else
                 device_walk::launch_walks(run, stream);
+#endif
                 check(cudaGetLastError(), "the walks' launch");
                 Counts k{};
                 check(cudaMemcpyAsync(&tier_made, run.exit_count, sizeof tier_made, cudaMemcpyDeviceToHost, stream),
@@ -934,16 +971,16 @@ namespace bolt {
         }
 
         void walk_cells(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts, DeviceWalkTimes* times,
-                        const std::function<void(WalkedRun&)>& then) {
-            walk_run(jobs, counts, times, then);
+                        const std::function<void(WalkedRun&)>& then, DeviceWalker walker) {
+            walk_run(jobs, counts, times, then, walker);
         }
 
     }  // namespace device_walk
 
     std::vector<FieldWalks> device_walks(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts,
-                                         DeviceWalkTimes* times) {
+                                         DeviceWalkTimes* times, DeviceWalker walker) {
         std::vector<FieldWalks> walks;
-        dw::walk_cells(jobs, counts, times, [&](dw::WalkedRun& w) { walks = dw::download_walks(w, times); });
+        dw::walk_cells(jobs, counts, times, [&](dw::WalkedRun& w) { walks = dw::download_walks(w, times); }, walker);
         return walks;
     }
 

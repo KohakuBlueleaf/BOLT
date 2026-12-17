@@ -32,6 +32,7 @@ namespace bolt {
     // they were made from (device_walks'). Throws as device_walks does.
     std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& cells, const FieldBuildCounts& counts,
                                               DeviceWalkTimes* times = nullptr, DeviceFieldTimes* field_times = nullptr,
-                                              std::vector<FieldWalks>* walks = nullptr);
+                                              std::vector<FieldWalks>* walks = nullptr,
+                                              DeviceWalker walker = DeviceWalker::CUDA);
 
 }  // namespace bolt

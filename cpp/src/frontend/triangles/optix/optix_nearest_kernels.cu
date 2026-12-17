@@ -1,4 +1,4 @@
-// The two small kernels of the OptiX nearest-hit batch's host side (optix_nearest_params.hpp).
+// The small kernels of the OptiX nearest-hit batch's host side (optix_nearest_params.hpp).
 #include "device_memory.hpp"
 #include "optix_nearest_params.hpp"
 
@@ -31,7 +31,7 @@ namespace bolt::device_walk {
             corners[3 * g + 2] = pc.face >= 0 ? out : pc.p2;
         }
 
-        __global__ void put_kernel(OptixNearestParams* at, OptixNearestParams value) {
+        template <class Params> __global__ void put_kernel(Params* at, Params value) {
             *at = value;
         }
 
@@ -44,6 +44,11 @@ namespace bolt::device_walk {
     }
 
     void put_params(OptixNearestParams* at, const OptixNearestParams& value, cudaStream_t stream) {
+        put_kernel<<<1, 1, 0, stream>>>(at, value);
+        check(cudaGetLastError(), "put_params");
+    }
+
+    void put_params(OptixWalkParams* at, const OptixWalkParams& value, cudaStream_t stream) {
         put_kernel<<<1, 1, 0, stream>>>(at, value);
         check(cudaGetLastError(), "put_params");
     }

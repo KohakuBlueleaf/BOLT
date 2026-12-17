@@ -173,7 +173,8 @@ namespace bolt::device_walk {
         // ENTER: the face; LEAVE: the piece left and its side (or a scattering in the medium), and the chain of a
         // transmitting body's events it has had.
         int face, piece, events, chain;
-        bool enter, back, mixed, one_line, scatter;
+        // Ints, not bools: OptiX's compiler restored a bool of a line live across a trace wrongly (walk_device.cuh).
+        int enter, back, mixed, one_line, scatter;
     };
 
     // One launch: every in-entry of every cell (numbered run-wide), its lines, and what the walks write.

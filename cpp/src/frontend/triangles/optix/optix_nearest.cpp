@@ -48,16 +48,136 @@ namespace bolt::device_walk {
 
     }  // namespace
 
-    struct OptixNearest::Impl {
-        OptixDeviceContext context = nullptr;
+    // A pipeline of one module's programs: its raygen, the miss, the hit group of the closest hit and the skipped
+    // planes' any-hit (optix_trace.cuh), and the device's block of its launch's parameters.
+    struct OptixNearest::Program {
         OptixModule module = nullptr;
         OptixProgramGroup raygen = nullptr, miss = nullptr, hit = nullptr;
         OptixPipeline pipeline = nullptr;
         OptixShaderBindingTable sbt{};
-        DeviceBlock gas, handles, records, params;
+        DeviceBlock records, params;
+        StackSizes stack;
+
+        Program() = default;
+        Program(const Program&) = delete;
+        Program& operator=(const Program&) = delete;
+        ~Program() {
+            if (pipeline) {
+                optixPipelineDestroy(pipeline);
+            }
+            for (OptixProgramGroup g : {raygen, miss, hit}) {
+                if (g) {
+                    optixProgramGroupDestroy(g);
+                }
+            }
+            if (module) {
+                optixModuleDestroy(module);
+            }
+        }
+    };
+
+    struct OptixNearest::Impl {
+        OptixDeviceContext context = nullptr;
+        DeviceBlock gas, handles;
         const Cell* cells = nullptr;
         Real ms = 0;
+        // The batch's pipeline, and the walks' (made at their first launch).
+        std::unique_ptr<Program> nearest, walk;
+        ~Impl() {
+            nearest.reset();
+            walk.reset();
+            if (context) {
+                optixDeviceContextDestroy(context);
+            }
+        }
     };
+
+    namespace {
+
+        // The pipeline of the module at `ptx` (its raygen `raygen`, launch parameters of `params_bytes`), its stack
+        // sizes those of one level of trace.
+        std::unique_ptr<OptixNearest::Program> make_program(OptixDeviceContext context, const char* ptx_path,
+                                                            const char* raygen, std::size_t params_bytes) {
+            auto pr = std::make_unique<OptixNearest::Program>();
+            OptixNearest::Program& p = *pr;
+            OptixModuleCompileOptions module_options{};
+            module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
+            module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
+            OptixPipelineCompileOptions pipeline_options{};
+            pipeline_options.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
+            pipeline_options.numPayloadValues = 5;
+            pipeline_options.numAttributeValues = 2;
+            pipeline_options.exceptionFlags = OPTIX_EXCEPTION_FLAG_NONE;
+            pipeline_options.pipelineLaunchParamsVariableName = "params";
+            pipeline_options.usesPrimitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
+            const std::string ptx = read_file(ptx_path);
+            char log[4096];
+            std::size_t log_size = sizeof log;
+            check_optix(optixModuleCreate(context, &module_options, &pipeline_options, ptx.c_str(), ptx.size(), log,
+                                          &log_size, &p.module),
+                        std::string("optixModuleCreate: ") + log);
+            OptixProgramGroupOptions group_options{};
+            const auto make_group = [&](const OptixProgramGroupDesc& desc, OptixProgramGroup* out) {
+                log_size = sizeof log;
+                check_optix(optixProgramGroupCreate(context, &desc, 1, &group_options, log, &log_size, out),
+                            std::string("optixProgramGroupCreate: ") + log);
+            };
+            OptixProgramGroupDesc desc{};
+            desc.kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
+            desc.raygen.module = p.module;
+            desc.raygen.entryFunctionName = raygen;
+            make_group(desc, &p.raygen);
+            desc = {};
+            desc.kind = OPTIX_PROGRAM_GROUP_KIND_MISS;
+            desc.miss.module = p.module;
+            desc.miss.entryFunctionName = "__miss__none";
+            make_group(desc, &p.miss);
+            desc = {};
+            desc.kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
+            desc.hitgroup.moduleCH = p.module;
+            desc.hitgroup.entryFunctionNameCH = "__closesthit__nearest";
+            desc.hitgroup.moduleAH = p.module;
+            desc.hitgroup.entryFunctionNameAH = "__anyhit__skip_planes";
+            make_group(desc, &p.hit);
+            OptixProgramGroup groups[3] = {p.raygen, p.miss, p.hit};
+            OptixPipelineLinkOptions link{};
+            link.maxTraceDepth = 1;
+            log_size = sizeof log;
+            check_optix(optixPipelineCreate(context, &pipeline_options, &link, groups, 3, log, &log_size, &p.pipeline),
+                        std::string("optixPipelineCreate: ") + log);
+            // The stacks: the raygen's continuation stack (its values live across a trace, its local arrays) and
+            // the hit programs' of one trace; no direct or continuation callables.
+            OptixStackSizes stack{};
+            for (OptixProgramGroup g : groups) {
+                check_optix(optixUtilAccumulateStackSizes(g, &stack, p.pipeline), "optixUtilAccumulateStackSizes");
+            }
+            unsigned dc_traversal = 0, dc_state = 0, continuation = 0;
+            check_optix(optixUtilComputeStackSizes(&stack, 1, 0, 0, &dc_traversal, &dc_state, &continuation),
+                        "optixUtilComputeStackSizes");
+            check_optix(optixPipelineSetStackSize(p.pipeline, dc_traversal, dc_state, continuation, 1),
+                        "optixPipelineSetStackSize");
+            p.stack = {stack.cssRG, stack.cssCH, stack.cssAH, stack.cssMS, continuation};
+            Record rg, ms, hg;
+            check_optix(optixSbtRecordPackHeader(p.raygen, &rg), "pack raygen");
+            check_optix(optixSbtRecordPackHeader(p.miss, &ms), "pack miss");
+            check_optix(optixSbtRecordPackHeader(p.hit, &hg), "pack hit");
+            const std::size_t record = sizeof(Record);
+            p.records.allocate(3 * record);
+            check(cudaMemcpy(p.records.data, &rg, record, cudaMemcpyHostToDevice), "copy to the device");
+            check(cudaMemcpy(p.records.data + record, &ms, record, cudaMemcpyHostToDevice), "copy to the device");
+            check(cudaMemcpy(p.records.data + 2 * record, &hg, record, cudaMemcpyHostToDevice), "copy to the device");
+            p.sbt.raygenRecord = reinterpret_cast<CUdeviceptr>(p.records.data);
+            p.sbt.missRecordBase = reinterpret_cast<CUdeviceptr>(p.records.data + record);
+            p.sbt.missRecordStrideInBytes = static_cast<unsigned>(record);
+            p.sbt.missRecordCount = 1;
+            p.sbt.hitgroupRecordBase = reinterpret_cast<CUdeviceptr>(p.records.data + 2 * record);
+            p.sbt.hitgroupRecordStrideInBytes = static_cast<unsigned>(record);
+            p.sbt.hitgroupRecordCount = 1;
+            p.params.allocate(params_bytes);
+            return pr;
+        }
+
+    }  // namespace
 
     OptixNearest::OptixNearest(const Cell* cells, const std::vector<int>& piece_counts, void* stream_in)
         : impl_(std::make_unique<Impl>()) {
@@ -169,98 +289,11 @@ namespace bolt::device_walk {
               "copy to the device");
         check(cudaStreamSynchronize(stream), "the structures' compaction");
 
-        // The pipeline.
-        OptixModuleCompileOptions module_options{};
-        module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
-        module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
-        OptixPipelineCompileOptions pipeline_options{};
-        pipeline_options.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_GAS;
-        pipeline_options.numPayloadValues = 5;
-        pipeline_options.numAttributeValues = 2;
-        pipeline_options.exceptionFlags = OPTIX_EXCEPTION_FLAG_NONE;
-        pipeline_options.pipelineLaunchParamsVariableName = "params";
-        pipeline_options.usesPrimitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
-        const std::string ptx = read_file(BOLT_OPTIX_NEAREST_PTX);
-        char log[4096];
-        std::size_t log_size = sizeof log;
-        check_optix(optixModuleCreate(im.context, &module_options, &pipeline_options, ptx.c_str(), ptx.size(), log,
-                                      &log_size, &im.module),
-                    std::string("optixModuleCreate: ") + log);
-        OptixProgramGroupOptions group_options{};
-        const auto make_group = [&](const OptixProgramGroupDesc& desc, OptixProgramGroup* out) {
-            log_size = sizeof log;
-            check_optix(optixProgramGroupCreate(im.context, &desc, 1, &group_options, log, &log_size, out),
-                        std::string("optixProgramGroupCreate: ") + log);
-        };
-        OptixProgramGroupDesc desc{};
-        desc.kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
-        desc.raygen.module = im.module;
-        desc.raygen.entryFunctionName = "__raygen__nearest";
-        make_group(desc, &im.raygen);
-        desc = {};
-        desc.kind = OPTIX_PROGRAM_GROUP_KIND_MISS;
-        desc.miss.module = im.module;
-        desc.miss.entryFunctionName = "__miss__none";
-        make_group(desc, &im.miss);
-        desc = {};
-        desc.kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
-        desc.hitgroup.moduleCH = im.module;
-        desc.hitgroup.entryFunctionNameCH = "__closesthit__nearest";
-        desc.hitgroup.moduleAH = im.module;
-        desc.hitgroup.entryFunctionNameAH = "__anyhit__skip_planes";
-        make_group(desc, &im.hit);
-        OptixProgramGroup groups[3] = {im.raygen, im.miss, im.hit};
-        OptixPipelineLinkOptions link{};
-        link.maxTraceDepth = 1;
-        log_size = sizeof log;
-        check_optix(optixPipelineCreate(im.context, &pipeline_options, &link, groups, 3, log, &log_size, &im.pipeline),
-                    std::string("optixPipelineCreate: ") + log);
-        OptixStackSizes stack{};
-        for (OptixProgramGroup g : groups) {
-            check_optix(optixUtilAccumulateStackSizes(g, &stack, im.pipeline), "optixUtilAccumulateStackSizes");
-        }
-        unsigned dc_traversal = 0, dc_state = 0, continuation = 0;
-        check_optix(optixUtilComputeStackSizes(&stack, 1, 0, 0, &dc_traversal, &dc_state, &continuation),
-                    "optixUtilComputeStackSizes");
-        check_optix(optixPipelineSetStackSize(im.pipeline, dc_traversal, dc_state, continuation, 1),
-                    "optixPipelineSetStackSize");
-        Record rg, ms, hg;
-        check_optix(optixSbtRecordPackHeader(im.raygen, &rg), "pack raygen");
-        check_optix(optixSbtRecordPackHeader(im.miss, &ms), "pack miss");
-        check_optix(optixSbtRecordPackHeader(im.hit, &hg), "pack hit");
-        const std::size_t record = sizeof(Record);
-        im.records.allocate(3 * record);
-        check(cudaMemcpy(im.records.data, &rg, record, cudaMemcpyHostToDevice), "copy to the device");
-        check(cudaMemcpy(im.records.data + record, &ms, record, cudaMemcpyHostToDevice), "copy to the device");
-        check(cudaMemcpy(im.records.data + 2 * record, &hg, record, cudaMemcpyHostToDevice), "copy to the device");
-        im.sbt.raygenRecord = reinterpret_cast<CUdeviceptr>(im.records.data);
-        im.sbt.missRecordBase = reinterpret_cast<CUdeviceptr>(im.records.data + record);
-        im.sbt.missRecordStrideInBytes = static_cast<unsigned>(record);
-        im.sbt.missRecordCount = 1;
-        im.sbt.hitgroupRecordBase = reinterpret_cast<CUdeviceptr>(im.records.data + 2 * record);
-        im.sbt.hitgroupRecordStrideInBytes = static_cast<unsigned>(record);
-        im.sbt.hitgroupRecordCount = 1;
-        im.params.allocate(sizeof(OptixNearestParams));
+        im.nearest = make_program(im.context, BOLT_OPTIX_NEAREST_PTX, "__raygen__nearest", sizeof(OptixNearestParams));
         im.ms = ms_since(t0);
     }
 
-    OptixNearest::~OptixNearest() {
-        Impl& im = *impl_;
-        if (im.pipeline) {
-            optixPipelineDestroy(im.pipeline);
-        }
-        for (OptixProgramGroup g : {im.raygen, im.miss, im.hit}) {
-            if (g) {
-                optixProgramGroupDestroy(g);
-            }
-        }
-        if (im.module) {
-            optixModuleDestroy(im.module);
-        }
-        if (im.context) {
-            optixDeviceContextDestroy(im.context);
-        }
-    }
+    OptixNearest::~OptixNearest() = default;
 
     void OptixNearest::launch(const NearestQuery* queries, NearestHit* hits, const int* count, int capacity,
                               void* stream_in) const {
@@ -272,11 +305,38 @@ namespace bolt::device_walk {
         // The parameters written on the stream by a kernel (its argument is taken by value, also into a graph).
         const OptixNearestParams p{reinterpret_cast<const OptixTraversableHandle*>(im.handles.data), im.cells, queries,
                                    hits, count};
-        OptixNearestParams* at = reinterpret_cast<OptixNearestParams*>(im.params.data);
+        const Program& pr = *im.nearest;
+        OptixNearestParams* at = reinterpret_cast<OptixNearestParams*>(pr.params.data);
         put_params(at, p, stream);
-        check_optix(optixLaunch(im.pipeline, stream, reinterpret_cast<CUdeviceptr>(at), sizeof(OptixNearestParams),
-                                &im.sbt, static_cast<unsigned>(capacity), 1, 1),
+        check_optix(optixLaunch(pr.pipeline, stream, reinterpret_cast<CUdeviceptr>(at), sizeof(OptixNearestParams),
+                                &pr.sbt, static_cast<unsigned>(capacity), 1, 1),
                     "optixLaunch");
+    }
+
+    void OptixNearest::load_walks() {
+        Impl& im = *impl_;
+        if (!im.walk) {
+            im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk", sizeof(OptixWalkParams));
+        }
+    }
+
+    void OptixNearest::launch_walks(const Run& run, void* stream_in) {
+        load_walks();
+        if (run.walked <= 0) {
+            return;
+        }
+        const Impl& im = *impl_;
+        const cudaStream_t stream = static_cast<cudaStream_t>(stream_in);
+        const Program& pr = *im.walk;
+        OptixWalkParams* at = reinterpret_cast<OptixWalkParams*>(pr.params.data);
+        put_params(at, OptixWalkParams{reinterpret_cast<const OptixTraversableHandle*>(im.handles.data), run}, stream);
+        check_optix(optixLaunch(pr.pipeline, stream, reinterpret_cast<CUdeviceptr>(at), sizeof(OptixWalkParams),
+                                &pr.sbt, static_cast<unsigned>(run.walked), 1, 1),
+                    "optixLaunch");
+    }
+
+    OptixNearest::StackSizes OptixNearest::walk_stack() const {
+        return impl_->walk ? impl_->walk->stack : StackSizes{};
     }
 
     std::size_t OptixNearest::bytes() const {

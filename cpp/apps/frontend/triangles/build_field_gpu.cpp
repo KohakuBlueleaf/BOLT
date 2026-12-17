@@ -11,7 +11,9 @@
 // over the scene's own triangles and cells); post_check=1: the walks downloaded as well, and the host's
 // build_field_part of the same walks compared with the device's product field by field (integers: the entries that
 // differ; reals: the largest differences); repeat=N: the timed builders (the start lines and the device's, and the
-// host's with cpu=1) made N times on the same setup, each run's times printed (the products are the last run's).
+// host's with cpu=1) made N times on the same setup, each run's times printed (the products are the last run's);
+// walker=cuda|optix: the walks' search for the nearest piece by the CUDA kernel's trees (the default) or by OptiX's
+// traversal (built with OptiX_INSTALL_DIR), a temporary choice for comparing the two.
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -238,7 +240,7 @@ namespace {
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
                                     {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device", "post_check", "repeat"}},
+                                     "cpu", "materials", "device", "post_check", "repeat", "walker"}},
                                    &taken)) {
             return 2;
         }
@@ -270,6 +272,12 @@ namespace {
             std::fprintf(stderr, "build_field_gpu: repeat= is a count of at least 1\n");
             return 2;
         }
+        const std::string walker_name = word("walker", "cuda");
+        if (walker_name != "cuda" && walker_name != "optix") {
+            std::fprintf(stderr, "build_field_gpu: walker= is cuda or optix\n");
+            return 2;
+        }
+        const DeviceWalker walker = walker_name == "optix" ? DeviceWalker::OPTIX : DeviceWalker::CUDA;
         // The hand-over's lattice and the empty space's table: read_scene's (hm=8, TABLE_S = 8).
         constexpr int HANDOVER_M = 8, TABLE_S = 8;
 
@@ -431,7 +439,8 @@ namespace {
             walks.clear();
             t0 = Clock::now();
             nvtxRangePushA("device fields");
-            made = device_fields(jobs, counts, &times, &field_times, post_check && run == repeat ? &walks : nullptr);
+            made = device_fields(jobs, counts, &times, &field_times, post_check && run == repeat ? &walks : nullptr,
+                                 walker);
             walks_ms = milliseconds_since(t0);
             nvtxRangePop();
             if (run < repeat) {
@@ -549,6 +558,12 @@ namespace {
                     walked_cells, entries_total, lines_total, times.exits, times.tiers, times.walked_again,
                     static_cast<double>(times.device_bytes) / 1048576.0);
         print_times(repeat > 1 ? repeat : 0, lines_ms, walks_ms, times, field_times);
+        if (walker == DeviceWalker::OPTIX) {
+            std::printf("walker optix: structures and pipeline %.2f ms, structures %.1f MB, stack a thread: raygen %u "
+                        "B, pipeline continuation %u B\n",
+                        times.structures, static_cast<double>(times.structure_bytes) / 1048576.0, times.raygen_stack,
+                        times.continuation_stack);
+        }
         std::printf("device memory: the walks %.1f MB; walks and post %.1f MB, of which the post %.1f MB\n",
                     static_cast<double>(field_times.walk_device_bytes) / 1048576.0,
                     static_cast<double>(times.device_bytes) / 1048576.0,

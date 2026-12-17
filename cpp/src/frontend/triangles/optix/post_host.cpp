@@ -134,7 +134,7 @@ namespace bolt {
 
     std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts,
                                               DeviceWalkTimes* times, DeviceFieldTimes* field_times,
-                                              std::vector<FieldWalks>* walks) {
+                                              std::vector<FieldWalks>* walks, DeviceWalker walker) {
         DeviceFieldTimes ft;
         nvtxRangePushA("post: host arrays");
         auto t0 = Clock::now();
@@ -143,7 +143,7 @@ namespace bolt {
         nvtxRangePop();
         const int n_pieces = static_cast<int>(h.pieces.size());
         std::vector<BuiltFieldPart> built(jobs.size());
-        dw::walk_cells(jobs, counts, times, [&](dw::WalkedRun& w) {
+        const auto post = [&](dw::WalkedRun& w) {
             const cudaStream_t stream = w.stream;
             ft.walk_device_bytes = static_cast<long long>(*w.peak);
             const int n_entries = w.entries;
@@ -465,7 +465,8 @@ namespace bolt {
             if (times && !walks) {
                 times->exits += exit_count;
             }
-        });
+        };
+        dw::walk_cells(jobs, counts, times, post, walker);
         if (field_times) {
             *field_times = ft;
         }

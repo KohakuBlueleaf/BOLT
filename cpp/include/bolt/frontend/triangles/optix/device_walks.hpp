@@ -29,7 +29,17 @@ namespace bolt {
         // The most memory of the device a call held at once (its input and output, the exits, the tiers' lists and
         // stacks), in bytes.
         long long device_bytes = 0;
+        // walker=optix: the cells' acceleration structures and the walks' pipeline made (host's clock, ms), the
+        // structures' bytes, the raygen's and the pipeline's continuation stack (bytes a thread).
+        Real structures = 0.0;
+        long long structure_bytes = 0;
+        unsigned raygen_stack = 0, continuation_stack = 0;
     };
+
+    // The realisation of the walks' search for the nearest piece: the CUDA kernel over the cells' own trees, or OptiX
+    // programs tracing the cells' triangles on the ray-tracing hardware (built with OptiX_INSTALL_DIR). A temporary
+    // choice for the comparison of the two: one of them is kept.
+    enum class DeviceWalker { CUDA, OPTIX };
 
     // Makes the device ready (its context and the walks' kernel loaded: the cost of the first call) and gives the
     // time taken, in
@@ -62,6 +72,6 @@ namespace bolt {
     // std::invalid_argument for a region device_walk_refusal refuses and std::runtime_error for a device
     // error.
     std::vector<FieldWalks> device_walks(const std::vector<DeviceWalkCell>& cells, const FieldBuildCounts& counts,
-                                         DeviceWalkTimes* times = nullptr);
+                                         DeviceWalkTimes* times = nullptr, DeviceWalker walker = DeviceWalker::CUDA);
 
 }  // namespace bolt
