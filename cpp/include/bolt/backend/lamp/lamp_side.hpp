@@ -130,6 +130,10 @@ namespace bolt {
         Real event_share = -1.0;
         int event_depth = 1;
         std::uint64_t stream = 0;
+        // The frame stage's (never lamp_side's own) choice for a frame with one finite source that has both forms:
+        // launch it by its lines, position and direction drawn together, with the count the stage sets from the
+        // entries, instead of laying its field form. Only the programs that build the standard frame set it.
+        bool area_first_flight = false;
     };
 
     // Where the emitted power went, a channel each. emitted = sink + absorbed + cut +

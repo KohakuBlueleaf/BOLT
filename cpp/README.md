@@ -267,6 +267,16 @@ path of a glTF file (`.gltf` or `.glb`, with a `.regions` file of the same name 
 carries every key that changed the result. Small scenes to start with: `room`, `small_lamp` and
 `open_sky`.
 
+**A finite lamp launched by its lines.** A frame with one finite lamp that has both its field form and its lines,
+and where a mirror or glass part can receive its light, launches the lamp by its lines (position and direction
+drawn together) instead of laying its field form; the lamp's light still enters the solve once. The count is the
+largest balanced lattice of `p x p` positions and `lampd x lampd` directions, with `p` at most `lampd`, that has no
+more lines than the scene has entries. It is a budget for the lines, not a bound on the error. The frame keeps the
+usual way (the field form) when it has a sky or another source, when `lamp`, `sources=rays`, `share` or `kind=lines`
+is given, when `reader=direct` is among the readers, or when no such part can receive the lamp's light. The lamp end's
+line in the stage table says when the lamp was launched by its lines; the read's maps are made as before. Compare
+readers on one frame only: a frame launched by lines and a frame that is not are different frames.
+
 **Four observations of one solution** (`read=lookup`, [implementation, READ2](../docs/implementation.md)).
 `reader=ray` expands the camera event once. `reader=field` reads its unexpanded row, including
 emission, and keeps discrete continuations. It applies a spatial fit on eligible surfaces;

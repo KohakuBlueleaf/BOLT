@@ -215,6 +215,11 @@ namespace bolt::setup {
             fc.solve.compressed = word("solve") == "compressed";
             fc.order = static_cast<int>(key("order"));
             fc.retain_paths = retain_paths || word("reader") == "direct";
+            // The lamp end may launch a finite source by its lines, except where the light must stay a
+            // right-hand side (the paths kept for the direct read, the comparison setting, a hand-written
+            // arrangement, the lines kind, an explicit share).
+            lamp.area_first_flight = lookup && !fc.retain_paths && !arrangement && !rays && word("kind") == "formula" &&
+                                     share == ShareSetting::NEEDED;
             fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
             fc.emitter.max_points = static_cast<int>(key("emax"));
             fc.emitter.pilot = rays;
