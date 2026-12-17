@@ -287,6 +287,21 @@ namespace bolt {
                 make_bins(cell, bins_[i]);
             }
         }
+        // Is the direct light fixed for an event (`fixed_direct`)? A finite emitter may draw another point whatever
+        // the first draw gave, so this is decided by the declarations, never by what was observed.
+        for (int i = 0; i < carrier.count(); ++i) {
+            const UnifiedCell& cell = carrier.cell(i);
+            if (!(cell.abilities.has(Ability::EMPTY) || cell.abilities.has(Ability::FIXED_TRANSMISSION))) {
+                fixed_direct_ = false;
+            }
+            if (mapped(i)) {
+                for (const SourcePencil& sp : cell.source.pencils) {
+                    if (sp.shape != SourcePencil::Shape::PARALLEL) {
+                        fixed_direct_ = false;
+                    }
+                }
+            }
+        }
         // The sky's beams that the bulk proofs are made for (7.3): a PARALLEL pencil with a width, in the field,
         // whose edge ramp is made.
         sky_index_.resize(static_cast<std::size_t>(carrier.count()));

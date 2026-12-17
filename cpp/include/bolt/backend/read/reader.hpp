@@ -223,11 +223,26 @@ namespace bolt {
         SkyFirstEvents certify_first_events(int lines, const std::function<FirstMeeting(int)>& meeting,
                                             ReadStats* stats) const;
 
+        // What a Flight read of one camera line keeps of its first repetition for the later ones: the
+        // line's first event and the arrival read at it, and the light of the sources' maps there where that is
+        // fixed too. All of it is a function of the solved field and of where the line starts, none of a draw. The
+        // caller owns one for each fine camera line of a picture (176 bytes each, none when there is one
+        // repetition); the first repetition fills it, the later ones read it, the one thread that reads the line
+        // each time; it lives as long as the picture's read.
+        struct FlightPrefix {
+            RepeatedEvent event;
+            Colour field{}, fixed{};
+            int cell = -1;
+            bool mapped = false;
+        };
+
         // One line of the read by look-up (7.1): the camera's line of key `line` (replicate
         // `rep`: the keys of the parts made by lines) from its first meeting; what its row
-        // events predict of their own error is added to *tally. Counts go to *stats.
+        // events predict of their own error is added to *tally. Counts go to *stats. `prefix`: the line's
+        // slot of a repeated Flight read, if the read is one.
         Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                              LookupTally* tally, SiteBatch* batch = nullptr, SpatialSample* sample = nullptr) const;
+                              LookupTally* tally, SiteBatch* batch = nullptr, SpatialSample* sample = nullptr,
+                              FlightPrefix* prefix = nullptr) const;
         bool spatial() const {
             return options_.strategy == ReadStrategy::HYBRID ||
                    (options_.strategy == ReadStrategy::FIELD && options_.spatial);
@@ -277,7 +292,7 @@ namespace bolt {
         struct Packet;
         struct Run;
         Colour trace_meeting(const FirstMeeting&, std::uint64_t line, int rep, ReadStats*, LookupTally*, SiteBatch*,
-                             SpatialSample*, std::uint64_t stream) const;
+                             SpatialSample*, std::uint64_t stream, FlightPrefix* = nullptr) const;
         Packet meeting_packet(const FirstMeeting&, Run&, ReadStats*) const;
         class RowSum;
         class LookupRow;

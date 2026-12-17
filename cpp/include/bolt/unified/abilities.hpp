@@ -61,6 +61,9 @@ namespace bolt {
         // scattered_arrival, scattered_slopes, and flight_exit_delta if tagged.
         FLIGHT_PARTITION,
         SURFACE_CUBATURE,
+        // The transmittance of a straight segment between fixed ends does not depend on the key of the line that asks
+        // (no draw decides whether a surface in the cell stops it): the same answer at every repetition.
+        FIXED_TRANSMISSION,
     };
 
     // A triangle lent for visibility, in the cell's frame.

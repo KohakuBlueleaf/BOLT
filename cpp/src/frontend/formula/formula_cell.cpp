@@ -805,6 +805,9 @@ namespace bolt {
         UnifiedCell cell = std::move(lines);
         cell.abilities.set(Ability::PRIVATE_UNKNOWNS);
         cell.abilities.set(Ability::FLIGHT_PARTITION);
+        if (!medium && cell.abilities.has(Ability::PASSES_UNCHANGED)) {
+            cell.abilities.set(Ability::FIXED_TRANSMISSION);
+        }
         // The base kind's certificate of its source (`Source::toward_complete`) is proved for the base's own answer.
         // This cell changes that answer on the path of an emission in ONE way: the medium's passage (below, a walk
         // that uses the rows scales an event's value and an EMIT's radiance by e^(-sigma L); a walk by lines alone
@@ -1209,6 +1212,7 @@ namespace bolt {
                 } else {
                     a.flight_diffuse_row = !a.segment_row_items && !a.value && !st.patches->sigma();
                     a.flight_chart = patches.patch(p).chart;
+                    a.repeatable_event = a.flight_diffuse_row && !a.lines && !a.handle.narrow;
                     // The LINEAR reconstruction (5.5): the weights phi_r on `arrival_field` and
                     // phi_r (x - c_r) on `slopes`, so that a linear field is read exactly. It is the
                     // read's own post-process of the patches' means, not the transpose of the deposit.
@@ -1249,6 +1253,7 @@ namespace bolt {
             a.flight_directional_row =
                 !light && !a.lines && !a.segment_row_items && !a.value && !patches.sigma() && !response.density.empty();
             a.flight_chart = patches.patch(p).chart;
+            a.repeatable_event = a.flight_directional_row && !a.handle.narrow;
             if (a.flight_directional_row && patches.patch(p).chart >= 0 &&
                 std::all_of(response.density.begin(), response.density.end(),
                             [&](const auto& d) { return (dot(d.direction, pc.frame.m) >= 0 ? 1 : -1) == side; }) &&

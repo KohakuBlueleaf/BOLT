@@ -1607,6 +1607,27 @@ number of samples. `D` and `T` are not touched. Each repetition is calibrated by
 node-scale mean moves towards the answer of one more expansion, and the shape within a node stays the
 field's. The work is one row read a receiver and the node sums; no line is added.
 
+**Repetitions of a Flight read.** `reps = R` is the same estimator made R times, each with its own draws (each its
+own sample number, so its own keys); the pictures are averaged and their spread is the error's measure. `g` is a
+different count: it sets the `g x g` directions each group of continuations expands, in every repetition. Not all of an
+estimator is drawn. For a camera line the first event, the arrival read at it from the solved field and, where nothing
+between the event and the sources depends on a draw, the light the sources' maps give there are fixed by the solved
+field and the line's start alone; R repetitions would compute the same numbers R times. A read with `R > 1` computes
+them in the first repetition and keeps them for the line (`FlightPrefix`), which is read again by each later repetition
+from the line's own packet and key, never from those of the first. A first event is kept only where its cell says that
+the event, its handle and its row do not depend on the key (`repeatable_event`: a surface event with a diffuse or a
+directional row, no medium, no value, no line, no lattice of narrow lobes, whose lattice a key would shift); an event the
+cell does not say so of is answered again each time, as before. The light of the maps is kept only where every cell's
+transmittance between fixed ends is declared key-free (`FIXED_TRANSMISSION`, or the cell is empty) and every mapped
+pencil is parallel (the points and the edge choices of an area lamp's bins are keyed); it is decided from these
+declarations and never from what one draw happened to give. What each repetition still draws: the connections to the
+sources that have no map and the broad part of a source, the continuations and the turned light, the shifts of the
+directions, the samples of the calibration, and everything after the first event. Each repetition is still calibrated
+by itself and the calibrations are not combined: the calibration is not linear (it holds a quotient and a test of sign),
+so the mean of the calibrated pictures is not the calibration of their mean, and the spread of the repetitions is the
+spread of the whole estimator only if each one is a whole estimate. With `R = 1` nothing is kept and the numbers are
+those of a read that keeps nothing.
+
 **Construction geometry.** `BOLT_RASTER_CONSTRUCTION` is a CMake option, off by default.
 Off uses scalar first-face searches, one entry walk per position and independent lamp entry queries.
 On enables the direction tiles, parallel or paired entry layers and lamp-centre reuse below. The

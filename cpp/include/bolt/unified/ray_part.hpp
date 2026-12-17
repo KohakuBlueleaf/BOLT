@@ -194,6 +194,11 @@ namespace bolt {
         // A complete directional row: arriving field times the local kernel
         // plus projected landed radiance (already responded). No sharp slots.
         bool flight_directional_row = false;
+        // This clean first event (its handle, its visibility and its row) does not depend on the line's key: asked
+        // again from the same start with another key the cell gives the same event and the same row. Set only by a
+        // cell that has shown it, for an event with no value, no line, no lattice of narrow lobes and no medium;
+        // never implied by a PASS.
+        bool repeatable_event = false;
 
         // EMIT (met an emitter): the radiance toward the line (already times the line's
         // weight), the point on the emitter (in `point`), the cosine of the emitter's
@@ -221,6 +226,44 @@ namespace bolt {
             int passes = 0;
             bool blocked = false;
         } fine;
+    };
+
+    // The fields of a repeatable EVENT answer that a read uses, kept in the size they need (an answer is 248 bytes)
+    // for a read that asks the same event again. An event answer has every other field at its default: no face,
+    // direction or weight (PASS), no value, no line, no row items, no radiance, no unresolved weight.
+    struct RepeatedEvent {
+        Real distance = 0.0;
+        Vec3 point{};
+        Handle handle;
+        Visibility visibility;
+        int flight_chart = -1;
+        bool diffuse_row = false, directional_row = false;
+        Answer::Fine fine;
+
+        static RepeatedEvent of(const Answer& a) {
+            return {a.distance,
+                    a.point,
+                    a.handle,
+                    a.visibility,
+                    a.flight_chart,
+                    a.flight_diffuse_row,
+                    a.flight_directional_row,
+                    a.fine};
+        }
+        Answer answer() const {
+            Answer a;
+            a.kind = Answer::Kind::EVENT;
+            a.distance = distance;
+            a.point = point;
+            a.handle = handle;
+            a.visibility = visibility;
+            a.flight_chart = flight_chart;
+            a.flight_diffuse_row = diffuse_row;
+            a.flight_directional_row = directional_row;
+            a.repeatable_event = true;
+            a.fine = fine;
+            return a;
+        }
     };
 
     // The i-th line from an event: its direction, its weight and the density with which

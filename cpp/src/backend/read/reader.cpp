@@ -162,6 +162,8 @@ namespace bolt {
     struct Reader::Run {
         SiteBatch* batch = nullptr;
         SpatialSample* receiver = nullptr;
+        // The slot of this camera line in a repeated Flight read (reader.hpp, FlightPrefix), or none.
+        FlightPrefix* prefix = nullptr;
         bool probe = false;
         int site_depth = -1;
         Vec3 site_point{};
@@ -953,7 +955,17 @@ namespace bolt {
                                  : row_mode ? static_cast<Receiver&>(row_sum)
                                             : discard;
             line.rows = r.lookup || row_mode;
-            const Answer a = c.rays.answer(line, receiver);
+            // The first answer of a clean camera line may be one an earlier repetition kept. The packet and its key
+            // are made as ever above, and every draw that follows has its own key.
+            FlightPrefix* const prefix = p.steps == 1 && !bare && !p.reader && !p.events ? r.prefix : nullptr;
+            const bool reused = prefix != nullptr && prefix->cell == cell;
+            const Answer a = reused ? prefix->event.answer() : c.rays.answer(line, receiver);
+            if (reused) {
+                // The answer the cell was not asked: its row is the arrival kept, and it is not a step.
+                lookup_row.projected = true;
+                lookup_row.combined = prefix->field;
+                --st.steps;
+            }
             if (r.probe && p.reader && !bare && a.kind == Answer::Kind::EVENT && a.lines > 0) {
                 r.receiver->branched = true;
             }
@@ -1451,8 +1463,15 @@ namespace bolt {
                         ++st.flight_hits;
                     else
                         ++st.flight_chain;
-                    record_row();
+                    if (!reused) {
+                        record_row();
+                    }
                     remainder = p.share * e;
+                    if (!reused && primary && prefix != nullptr && a.repeatable_event) {
+                        prefix->event = RepeatedEvent::of(a);
+                        prefix->field = e;
+                        prefix->cell = cell;
+                    }
                     if (r.receiver && primary && split_flight() && !flight_no_turns_ && a.flight_chart >= 0) {
                         auto& s = *r.receiver;
                         s.cell = cell;
@@ -1523,7 +1542,16 @@ namespace bolt {
                     }
                 }
                 if (maps) {
-                    Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st, certified);
+                    if (reused && prefix->mapped) {
+                        Dp = Dp + prefix->fixed;
+                    } else {
+                        const Colour mapped = lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st, certified);
+                        Dp = Dp + mapped;
+                        if (prefix != nullptr && prefix->cell == cell && lights_.fixed_direct()) {
+                            prefix->mapped = true;
+                            prefix->fixed = mapped;
+                        }
+                    }
                 }
                 if (ready) {
                     if (!split_flight() || flight_no_turns_) {
@@ -3309,11 +3337,12 @@ namespace bolt {
     }
 
     Colour Reader::sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                                  LookupTally* tally, SiteBatch* batch, SpatialSample* sample) const {
+                                  LookupTally* tally, SiteBatch* batch, SpatialSample* sample,
+                                  FlightPrefix* prefix) const {
         if (sample) {
             *sample = {};
         }
-        const Colour result = trace_meeting(meeting, line, rep, stats, tally, batch, sample, options_.stream);
+        const Colour result = trace_meeting(meeting, line, rep, stats, tally, batch, sample, options_.stream, prefix);
         if (sample && hybrid() && !chart_read() && sample->cell >= 0 &&
             (mix64(line ^ 0x8d50479fe139211dULL) & 31) == 0) {
             SpatialSample pilot;
@@ -3358,9 +3387,13 @@ namespace bolt {
     }
 
     Colour Reader::trace_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                                 LookupTally* tally, SiteBatch* batch, SpatialSample* sample,
-                                 std::uint64_t stream) const {
+                                 LookupTally* tally, SiteBatch* batch, SpatialSample* sample, std::uint64_t stream,
+                                 FlightPrefix* prefix) const {
         Run r;
+        // Only a repeated Flight read keeps a line's first event, and only where the line is read for a receiver.
+        if (split_flight() && sample != nullptr && batch == nullptr) {
+            r.prefix = prefix;
+        }
         r.receiver = sample;
         r.stats = stats;
         r.lookup = true;

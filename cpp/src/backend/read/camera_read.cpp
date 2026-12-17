@@ -119,6 +119,11 @@ namespace bolt {
             const int n = out.width * out.height, lat = out.lattice;
             const Real inv = Real(1) / (lat * lat), weight = inv / out.reps;
             std::vector<SpatialSample> samples(static_cast<std::size_t>(fine.width) * fine.height);
+            // What a repeated read keeps of each camera line from its first repetition (none for one repetition).
+            std::vector<Reader::FlightPrefix> kept;
+            if (reader.split_flight() && out.reps > 1) {
+                kept.resize(samples.size());
+            }
             // The pitch and the barriers of the broad correction, made once for all repetitions.
             std::optional<BroadLayout> layout;
             if (reader.split_flight()) {
@@ -148,8 +153,8 @@ namespace bolt {
                                 if (u == 0 && v == 0) {
                                     out.cell[p] = m.cell;
                                 }
-                                sample.result =
-                                    reader.sample_meeting(m, q, rep, &local, &sample.tally, nullptr, &sample);
+                                sample.result = reader.sample_meeting(m, q, rep, &local, &sample.tally, nullptr,
+                                                                      &sample, kept.empty() ? nullptr : &kept[q]);
                             }
                         }
                         bits |= local.lookup_events > lookups ? LookupPicture::LOOKUP : 0;

@@ -101,6 +101,11 @@ namespace bolt {
             return static_cast<std::size_t>(cell) < mapped_.size() && mapped_[static_cast<std::size_t>(cell)];
         }
         const std::vector<int>& mapped_cells() const { return cells_; }
+        // Whether `direct` gives the same light at an event whatever the key it is asked with: every cell's
+        // transmission is key-free (a cell is empty or declares FIXED_TRANSMISSION) and every mapped pencil is
+        // parallel (the points and edge choices of an area lamp's bins are keyed). Decided from the cells' declarations
+        // when the maps are made, never from what a draw happened to give.
+        bool fixed_direct() const { return fixed_direct_; }
 
         // The light of every mapped cell's pencils at the event `a` of cell `e` (world point
         // xw), for a line of weight `weight`: weight x kernel x seen x strength (and the
@@ -121,6 +126,7 @@ namespace bolt {
 
     private:
         const Carrier& carrier_;
+        bool fixed_direct_ = true;
         // By cell: its maps (in the order of its pencils), and whether it is mapped.
         std::vector<std::vector<const PencilMap*>> maps_;
         // By cell and pencil: the edge field of its map (empty: the hard map).
