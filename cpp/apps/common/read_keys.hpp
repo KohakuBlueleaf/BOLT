@@ -126,6 +126,9 @@ namespace bolt::setup {
              "(read=lookup)"},
             {"dm", 'i', text_of(DirectOptions{}.lines),
              "the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms)"},
+            {"dq", 'i', text_of(DirectOptions{}.queries),
+             "the draws of a bin of an area lamp that a near blocker clips and no certificate holds, each one pair of "
+             "points and one visibility query (their mean is the bin's term; 1: one)"},
             {"gk", 'i', text_of(reader.gather_k),
              "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
@@ -276,7 +279,7 @@ namespace bolt::setup {
     // The keys that have no effect with read=lines, and the one with read=lookup.
     inline const char* const DEAD_WITH_LINES[] = {"push",    "arrival", "recon", "lat",     "reps", "cammap",
                                                   "compare", "gather",  "gform", "gdetect", "gm",   "dform",
-                                                  "dm",      "gk",      "gr",    "nodes"};
+                                                  "dm",      "dq",      "gk",    "gr",      "nodes"};
     inline const char* const DEAD_WITH_LOOKUP[] = {"samples"};
 
     // (the scene by name is bolt::load_scene, scene/named_scenes.hpp: one function for every program)
@@ -511,7 +514,8 @@ namespace bolt::setup {
                                        {"steps", 0, 100000000}, {"edepth", 0, 1000},    {"ejoin", 0, 10000},
                                        {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1},
                                        {"shell", 1, 16},        {"spacing", 1, 1000},   {"lobes", 0, 1000000},
-                                       {"exchange", 0, 1},      {"spatial", 0, 1},      {"chart", 0, 2}};
+                                       {"exchange", 0, 1},      {"spatial", 0, 1},      {"chart", 0, 2},
+                                       {"dq", 1, 1000}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {

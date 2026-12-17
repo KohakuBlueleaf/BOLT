@@ -380,6 +380,7 @@ namespace bolt::setup {
         options.gather_m = static_cast<int>(rk.key("gm"));
         direct_form_from_name(rk.word("dform"), &options.direct.form);
         options.direct.lines = static_cast<int>(rk.key("dm"));
+        options.direct.queries = static_cast<int>(rk.key("dq"));
         options.gather_cells = static_cast<int>(rk.key("gr"));
         options.nodes = static_cast<int>(rk.key("nodes"));
         options.max_events = rf.events;

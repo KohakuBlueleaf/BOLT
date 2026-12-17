@@ -65,6 +65,9 @@ namespace bolt {
         // The key `dm`: the lines a side of a bin's m x m regular lines (LINES, and the other forms'
         // undecided bins).
         int lines = 2;
+        // The key `dq`: the draws a bin of an area lamp takes where a near blocker clips it and no certificate
+        // holds (each draw one pair of points and one visibility query): their mean is the bin's term. 1: one.
+        int queries = 1;
     };
 
     // What the forms counted, in all events: bins summed (every bin of an area lamp whose term was

@@ -118,6 +118,7 @@ namespace bolt {
           pencil_base_(static_cast<std::size_t>(carrier.count()), 0), bins_(static_cast<std::size_t>(carrier.count())),
           direct_(direct) {
         direct_.lines = std::max(1, direct_.lines);
+        direct_.queries = std::max(1, direct_.queries);
         // SHARE and MARCH read the edge of the pencil's map: its field is made for them too.
         const bool probes = direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH;
         std::size_t support_budget = 0;
@@ -2391,6 +2392,15 @@ namespace bolt {
         const bool formed =
             direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH || direct_.form == DirectForm::LINES;
         BinTally tally;
+        // The mean of the draws of a clipped bin's term (the key `dq`): the first with the event's key, each other
+        // with a key of its own, so that the draws are independent; one draw is the term as it always was.
+        const auto averaged = [&](const auto& draw) -> Colour {
+            Colour sum = draw(key);
+            for (int j = 1; j < direct_.queries; ++j) {
+                sum = sum + draw(mix64(key ^ (0x445241570000ULL + static_cast<std::uint64_t>(j))));
+            }
+            return direct_.queries == 1 ? sum : (Real(1) / static_cast<Real>(direct_.queries)) * sum;
+        };
         // What the beams of this event share of the receiver's opaque triangles (7.2, local shadows).
         EventShadows shadows;
         for (const int s : cells_) {
@@ -2606,59 +2616,61 @@ namespace bolt {
                     if (stats) {
                         ++stats->area_draws;
                     }
-                    // This certificate and the default cosine pencil are both required:
-                    // an arbitrary BSDF or angular emission law need not have this moment.
-                    if (clipped && excluded_.size() == 1 && !sp.law &&
-                        E.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && E.abilities.diffuse_point) {
-                        const auto diffuse = E.abilities.diffuse_point(a.handle);
-                        const Vec3 axis = S.placement.to_world_direction(sp.axis);
-                        const auto& v = bin.vertex;
-                        if (diffuse && wholly_positive(v, xw, -1 * axis)) {
-                            const Vec3 n = E.placement.to_world_direction(diffuse->law_normal);
-                            const auto& ball = excluded_.front();
-                            const Vec3 d = ball.centre - xw;
-                            const Real scale =
-                                std::max({length(d), length(v[0] - xw), length(v[1] - xw), length(v[2] - xw)});
-                            const Real slack = numerics().gather_in_face * (scale + length(xw));
-                            const Vec3 face = cross(v[1] - v[0], v[2] - v[0]);
-                            const Real full = length(face);
-                            const Real span = std::max({length(v[1] - v[0]), length(v[2] - v[0]), length(v[2] - v[1])});
-                            const Real precision = std::sqrt(std::numeric_limits<Real>::epsilon());
-                            const bool stable = std::isnormal(dot(face, face)) && span > 0 &&
-                                                full / span > precision * std::max(scale, length(xw)) &&
-                                                std::abs(dot(face, v[0] - xw)) > full * slack;
-                            std::optional<ProjectedDraw> draw;
-                            if (stable) {
-                                const auto planes = cone_planes(d, ball.radius, slack, axis);
-                                const Vec3 geometric = E.placement.to_world_direction(diffuse->geometric_normal);
-                                draw = projected_draw(pieces, xw, n, geometric, axis, key, s, k, budget, stats, planes);
-                            }
-                            if (draw) {
-                                const auto& map = *maps_[static_cast<std::size_t>(s)][k];
-                                const int target = map.origin_cell.empty() ? -1 : map.origin_cell.front();
-                                ++tally.lines;
-                                const auto trans = general_transmittance(carrier_, e, xw, draw->point, target, key);
-                                const Colour flux = draw->clear * Colour{1, 1, 1} + draw->measure * trans;
-                                total =
-                                    total + weight * ((2 / (PI * full)) * sp.strength * diffuse->reflectance * flux);
-                                continue;
+                    const auto clipped_draw = [&](std::uint64_t key) -> Colour {
+                        // This certificate and the default cosine pencil are both required:
+                        // an arbitrary BSDF or angular emission law need not have this moment.
+                        if (clipped && excluded_.size() == 1 && !sp.law &&
+                            E.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && E.abilities.diffuse_point) {
+                            const auto diffuse = E.abilities.diffuse_point(a.handle);
+                            const Vec3 axis = S.placement.to_world_direction(sp.axis);
+                            const auto& v = bin.vertex;
+                            if (diffuse && wholly_positive(v, xw, -1 * axis)) {
+                                const Vec3 n = E.placement.to_world_direction(diffuse->law_normal);
+                                const auto& ball = excluded_.front();
+                                const Vec3 d = ball.centre - xw;
+                                const Real scale =
+                                    std::max({length(d), length(v[0] - xw), length(v[1] - xw), length(v[2] - xw)});
+                                const Real slack = numerics().gather_in_face * (scale + length(xw));
+                                const Vec3 face = cross(v[1] - v[0], v[2] - v[0]);
+                                const Real full = length(face);
+                                const Real span =
+                                    std::max({length(v[1] - v[0]), length(v[2] - v[0]), length(v[2] - v[1])});
+                                const Real precision = std::sqrt(std::numeric_limits<Real>::epsilon());
+                                const bool stable = std::isnormal(dot(face, face)) && span > 0 &&
+                                                    full / span > precision * std::max(scale, length(xw)) &&
+                                                    std::abs(dot(face, v[0] - xw)) > full * slack;
+                                std::optional<ProjectedDraw> draw;
+                                if (stable) {
+                                    const auto planes = cone_planes(d, ball.radius, slack, axis);
+                                    const Vec3 geometric = E.placement.to_world_direction(diffuse->geometric_normal);
+                                    draw = projected_draw(pieces, xw, n, geometric, axis, key, s, k, budget, stats,
+                                                          planes);
+                                }
+                                if (draw) {
+                                    const auto& map = *maps_[static_cast<std::size_t>(s)][k];
+                                    const int target = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                                    ++tally.lines;
+                                    const auto trans = general_transmittance(carrier_, e, xw, draw->point, target, key);
+                                    const Colour flux = draw->clear * Colour{1, 1, 1} + draw->measure * trans;
+                                    return (2 / (PI * full)) * sp.strength * diffuse->reflectance * flux;
+                                }
                             }
                         }
-                    }
-                    AreaPartition clear, rest;
-                    if (clipped && excluded_.size() == 1 &&
-                        split_support(bin.vertex, xw, excluded_[0].centre, excluded_[0].radius, pieces, budget, clear,
-                                      rest, stats)) {
-                        const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
-                        const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
-                        const auto lit = sample(p, {}, clear.area, mix64(key ^ 0x434c454152ULL), false);
-                        total = total + weight * (lit + sample(q, {}, rest.area, key, true));
-                        if (stats) {
-                            ++stats->area_splits;
+                        AreaPartition clear, rest;
+                        if (clipped && excluded_.size() == 1 &&
+                            split_support(bin.vertex, xw, excluded_[0].centre, excluded_[0].radius, pieces, budget,
+                                          clear, rest, stats)) {
+                            const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
+                            const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
+                            const auto lit = sample(p, {}, clear.area, mix64(key ^ 0x434c454152ULL), false);
+                            if (stats) {
+                                ++stats->area_splits;
+                            }
+                            return lit + sample(q, {}, rest.area, key, true);
                         }
-                    } else {
-                        total = total + weight * sample(bin.vertex, xw, 1, key, true);
-                    }
+                        return sample(bin.vertex, xw, 1, key, true);
+                    };
+                    total = total + weight * averaged(clipped_draw);
                     continue;
                 }
                 // Dark before the material (7.3): a sky beam is not a finite light and has no draw to make, so
@@ -2675,7 +2687,7 @@ namespace bolt {
                 }
                 Colour term = finite ? integrate(bin.vertex.data(), 3)
                                      : E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)}).value * radiance;
-                const auto residual = [&]() -> Colour {
+                const auto residual = [&](std::uint64_t key) -> Colour {
                     if (!needs_draw) {
                         return {};
                     }
@@ -2718,7 +2730,7 @@ namespace bolt {
                 if (term.x <= 0.0 && term.y <= 0.0 && term.z <= 0.0) {
                     if (needs_draw) {
                         ++tally.summed;
-                        total = total + weight * residual();
+                        total = total + weight * averaged(residual);
                     }
                     continue;
                 }
@@ -2728,7 +2740,7 @@ namespace bolt {
                     ++tally.summed;
                 }
                 if (resolved) {
-                    total = total + weight * (term + residual());
+                    total = total + weight * (term + averaged(residual));
                     continue;
                 }
                 Colour transmittance;
@@ -2739,7 +2751,7 @@ namespace bolt {
                     transmittance = {1.0, 1.0, 1.0};
                 } else if (state == PatchState::SHADOW) {
                     ++stats->patch_shadow;
-                    total = total + weight * residual();
+                    total = total + weight * averaged(residual);
                     continue;
                 } else {
                     if (patch_split_ > 0) {
@@ -2768,7 +2780,7 @@ namespace bolt {
                     }
                 }
                 if (needs_draw) {
-                    total = total + weight * residual();
+                    total = total + weight * averaged(residual);
                 }
                 if (transmittance.x <= 0.0 && transmittance.y <= 0.0 && transmittance.z <= 0.0) {
                     continue;

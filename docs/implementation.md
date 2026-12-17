@@ -2937,6 +2937,10 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    sent, counted alike in every form: a bin resolved by lines (the form `lines`, or the undecided bin of another) is
    undecided, its lines are sent, and it is cut when the share that arrives is fractional; a bin resolved by the form's
    geometry is cut when its share is fractional. Only the pencils of an emitter group are bins: a sky's node, a point and a spot are read as before.
+   A bin that a near blocker clips, where no certificate of its visible part holds, is taken by draws: each is a pair of
+   points of the bin's visible part and one visibility query that chooses one of the pair, and the term is the mean of
+   `dq` draws (the key `dq`, default 1), each with a key of its own, so that the mean is unbiased whatever `dq`. The
+   queries made are counted with the lines of the other forms.
    - `point`: `v_k` is the centre's map, 0 or 1 (a point the map is not sure of is resolved by one line, 7.2). The sum
      is `K` hard shadows, order one in the bins' pitch: the penumbra is a staircase of `K` steps of the lamp's share
      `a_k / A`, the bins' outline.

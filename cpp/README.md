@@ -373,6 +373,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `gm` | `2` | the form lines: gm x gm regular lines inside a cut node |
 | `dform` | `ramp` | point \| ramp \| share \| march \| lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup) |
 | `dm` | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
+| `dq` | `1` | the draws of a bin of an area lamp that a near blocker clips and no certificate holds, each one pair of points and one visibility query (their mean is the bin's term; 1: one) |
 | `gk` | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
 | `gr` | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
 | `leaves` | `0` | split or angular: projected support budget, 0 disables projection |
