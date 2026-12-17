@@ -348,6 +348,7 @@ namespace bolt::setup {
         options.e = static_cast<Real>(rk.real("e"));
         options.g = static_cast<int>(rk.key("g"));
         options.g_direct = static_cast<int>(rk.key("gd"));
+        options.sky_draws = static_cast<int>(rk.key("skyn"));
         options.push = static_cast<int>(rk.key("push"));
         const std::string gather = rk.word("gather");
         options.gather = gather == "split"     ? GatherMode::SPLIT

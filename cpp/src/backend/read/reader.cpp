@@ -371,6 +371,10 @@ namespace bolt {
                 "read: g, g_direct, max_events and max_steps are counts of 1 or more (the last two are the scene's: "
                 "the cut of its largest albedo, not a default of the reader)");
         }
+        if (options.sky_draws < 4 || options.sky_draws > 256 || (options.sky_draws & (options.sky_draws - 1)) != 0) {
+            throw std::invalid_argument(
+                "read: skyn, the draws of the broad part of a source, is a power of two from 4 to 256");
+        }
         if (options.gather == GatherMode::ANGULAR &&
             (!inputs.angular || inputs.angular->carrier != &carrier || !inputs.solution ||
              inputs.angular->solution != inputs.solution || options.push < 1 ||
@@ -1513,7 +1517,7 @@ namespace bolt {
                     const Source& source = carrier_.cell(connector_.sources()[k]).source;
                     if (source.toward_broad && (skip || !source.toward_rays)) {
                         sum_all = sum_all + connector_.broad(cell, a, xw, Colour{1, 1, 1}, p.key, k, Vec2{ou, ov},
-                                                             options_.g, &st);
+                                                             options_.sky_draws, &st);
                         if (r.tally != nullptr && !bare) {
                             r.tally->random = true;
                         }
@@ -1603,7 +1607,7 @@ namespace bolt {
                     const std::uint64_t purpose = PURPOSE_CONNECTION + 2 * k;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
                     if (broad) {
-                        L = L + p.share * connector_.broad(cell, a, xw, p.weight, p.key, k, u, options_.g, &st);
+                        L = L + p.share * connector_.broad(cell, a, xw, p.weight, p.key, k, u, options_.sky_draws, &st);
                         if (r.tally != nullptr && !bare) {
                             r.tally->random = true;
                         }

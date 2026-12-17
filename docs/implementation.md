@@ -658,10 +658,15 @@ value of the empty space, in both forms of the same light:
   `((i + 1/2) / n, ((i s mod n) + 1/2) / n)` for the stride `s`, in the unit square, shifted on the torus by a pair of
   numbers the event's key gives (a draw made again by each repetition of a read): each point is then uniform in the source's
   broad part and the mean is unbiased whatever `n`; the lattice only spreads the points, using each stratum of each axis
-  once. `n = 16 g^2`, `g` the read's own count: 16 draws at `g = 1`, 64 at `g = 2`. The count is the one this estimator is
-  tried with, not a derived constant: the count that balances the error of the broad part against the time of its draws
-  is a measurement still to come (the error of the picture against `n` for each `g`, with the time of the draws), and no
-  other key sets it. With `skyd = 8`, the default, the sky is the 128 pencils and their maps, and none of this is used.
+  once. `n` is the key `skyn` of the programs (default 16; a power of two from 4 to 256; any other value is refused by name),
+  the one number of draws, independent of `g`, and the only place that knows it is the read's option. The stride `s` is
+  the odd number that makes the lattice most even: of the odd strides, the one whose shortest vector of the lattice on
+  the torus is longest (the points are then as far apart as the lattice allows), the smallest of those that tie (not 1, which ties at 4 points and puts every point on the diagonal).
+  The table is: n = 4: 3; 8: 3; 16: 3; 32: 7; 64: 27; 128: 23; 256: 27. For 4, 8, 32 and 128 it is that rule; for 16
+  and 64 the rule gives the same shortest vector as 3 and 27; at 256 the stride 27 has 0.955 of the longest shortest
+  vector (71, 119, 137 and 185 have it), kept as it was first chosen. The same table serves every program that draws this lattice. The count 16 is the one this estimator
+  is tried with, not a derived constant: the count that balances the error of the broad part against the time of its
+  draws is a measurement still to come (the error of the picture against `skyn`, with the time of the draws). With `skyd = 8`, the default, the sky is the 128 pencils and their maps, and none of this is used.
 - **Its field form**, the cheap option (the declaration `SourceAsks::FIELD`; there is no program key for it: `sources=split` is the default and `sources=rays` the comparison),
   the empty table's (section 4): the environment declares it as
   `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the

@@ -166,6 +166,8 @@ namespace bolt::setup {
             {"cam", 'w', "",
              "ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, "
              "horizontal or with v vertical)"},
+            {"skyn", 'i', text_of(reader.sky_draws),
+             "the draws of the sky's broad part at an event (skyd=0): a power of two from 4 to 256, independent of g"},
             {"skyd", 'i', text_of(kind.sky_d),
              "the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines)"},
             {"lp", 'i', text_of(build.l_p), "the builder's and the formula kind's regular lines a side"},
@@ -516,6 +518,10 @@ namespace bolt::setup {
                 std::fprintf(err, "the key %s is from %ld to %ld: %ld is not\n", r.name, r.least, r.most, v);
                 return false;
             }
+        }
+        if (rk.key("skyn") < 4 || rk.key("skyn") > 256 || (rk.key("skyn") & (rk.key("skyn") - 1)) != 0) {
+            std::fprintf(err, "the key skyn is a power of two from 4 to 256: %ld is not\n", rk.key("skyn"));
+            return false;
         }
         if (rk.word("sources") == "rays" && rk.key("arrangement") != 0) {
             std::fprintf(err, "sources=rays is the comparison setting of the cut scenes: it does not apply to a "

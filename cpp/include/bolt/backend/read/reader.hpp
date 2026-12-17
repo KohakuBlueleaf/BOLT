@@ -105,6 +105,9 @@ namespace bolt {
         // The lattice of lines at a camera event is g x g; the lattice of points a
         // source at a camera event is g_direct x g_direct.
         int g = 4, g_direct = 4;
+        // The draws of the broad part of a source at an event (`Source::toward_broad`, used where the sky has no
+        // pencils): a power of two from 4 to 256, independent of g. The key `skyn` of the programs.
+        int sky_draws = 16;
         // A path is cut after this many events and this many answers.
         int max_events = 0, max_steps = 0;
         // The expansion of the read by look-up (7.1): how many integrating events the pixel's

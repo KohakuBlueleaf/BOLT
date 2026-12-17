@@ -15,19 +15,30 @@ namespace bolt {
             return std::max({c.x, c.y, c.z});
         }
 
-        // The stride of the rank-one lattice of side^2 points: the second coordinate of point i is i * stride mod
-        // side^2. It is coprime to the count, so that the points use each stratum of each axis once; beyond that it
-        // sets how evenly the points lie, which the length of the shortest vector of the lattice on the torus
-        // measures. For side 4 and side 8 (3 and 27) it is the longest any stride gives, for side 16 (27) 0.955 of the
-        // longest. Any other side takes side + 1, coprime to it, with no claim of being among the best.
-        long long rank_stride(long long side) {
-            if (side == 4) {
-                return 3;
+        // The stride of the rank-one lattice of n points (i / n, (i * stride mod n) / n): n is a power of two, the
+        // stride odd (coprime to n), so that the points use each stratum of each axis once. Among the odd strides
+        // the lattice is the more even the longer its shortest vector on the torus is; the table is the stride of
+        // the largest shortest vector, the smallest of those that tie, for 4, 8, 32 and 128 points (stride 1 ties at
+        // 4 points and is not taken: it puts every point on the diagonal). For 16, 64 and 256 it is 3, 27 and 27: 3
+        // and 27 are among the best strides at 16 and 64 points, and 27 has 0.955 of the best shortest vector at 256
+        // (the best is 71, 119, 137 or 185). The same table serves every program that draws this lattice.
+        long long rank_stride(long long n) {
+            switch (n) {
+                case 4:
+                    return 3;
+                case 8:
+                    return 3;
+                case 16:
+                    return 3;
+                case 32:
+                    return 7;
+                case 64:
+                    return 27;
+                case 128:
+                    return 23;
+                default:
+                    return 27;  // 256
             }
-            if (side == 8 || side == 16) {
-                return 27;
-            }
-            return side + 1;
         }
 
     }  // namespace
@@ -99,20 +110,20 @@ namespace bolt {
     }
 
     Colour Connector::broad(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k,
-                            Vec2 shift, int g, ReadStats* stats) const {
+                            Vec2 shift, int n_draws, ReadStats* stats) const {
         if (!carrier_.cell(e).rays.kernel) {
             return {};
         }
         const int s = sources_[k];
         const UnifiedCell& S = carrier_.cell(s);
         const Vec3 x = S.placement.to_local(xw);
-        // n = 16 g^2 draws, point i of the rank-one lattice (i, i * stride mod n) of the unit square, each at the
-        // middle of its stratum and the whole shifted by `shift` on the torus. The shift is uniform, so each draw is
-        // uniform on the source's broad part and the mean is unbiased. The strata are integers, made exactly: the
-        // numerator 2i + 1 and the denominator 2n are below 2^24 (exact in single precision) while 32 g^2 is, which
-        // holds up to g = 724; the largest g used is 16 (n = 4096, 2n = 8192). The division is then the only
-        // rounding (at most half an ulp, 3e-8 below 1) and the shift's sum one more, against a stratum 2.4e-4 wide.
-        const long long side = 4LL * g, n = side * side, stride = rank_stride(side);
+        // n draws, point i of the rank-one lattice (i, i * stride mod n) of the unit square, each at the middle of its
+        // stratum and the whole shifted by `shift` on the torus. The shift is uniform, so each draw is uniform on the
+        // source's broad part and the mean is unbiased. The strata are integers, made exactly: the numerator 2i + 1
+        // and the denominator 2n are below 2^24, exact in single precision (n is at most 256: 2n = 512), so the
+        // division is the only rounding (half an ulp, 3e-8 below 1) and the shift's sum one more, against a stratum
+        // 3.9e-3 wide at the most.
+        const long long n = n_draws, stride = rank_stride(n);
         const auto place = [n](long long i, Real offset) {
             const Real at = Real(2 * i + 1) / Real(2 * n) + offset;
             return at - std::floor(at);

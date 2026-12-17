@@ -32,10 +32,10 @@ namespace bolt {
                           ReadStats* stats, bool skip_unreachable = false) const;
 
         // The light of the source's BROAD part (`Source::toward_broad`) at the event, per unit weight: the mean of
-        // `16 g^2` connections toward points of a rank-one lattice shifted by `shift` (a keyed pair in [0,1)^2).
-        // Counts go to *stats (`broad_draws`, `broad_walks`, `broad_blocked`).
+        // `n` connections toward points of a rank-one lattice shifted by `shift` (a keyed pair in [0,1)^2); n is a
+        // power of two from 4 to 256. Counts go to *stats (`broad_draws`, `broad_walks`, `broad_blocked`).
         Colour broad(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k, Vec2 shift,
-                     int g, ReadStats* stats) const;
+                     int n, ReadStats* stats) const;
 
         // The continuous ray slots' direct response to a source no continuation can hit.
         // Per unit event weight. The field kernel is owned by the row, map or connection.
