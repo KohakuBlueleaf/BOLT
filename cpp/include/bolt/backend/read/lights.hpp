@@ -74,6 +74,8 @@ namespace bolt {
         long summed = 0, cut = 0, undecided = 0, lines = 0;
     };
 
+    struct EventShadows;
+
     class LightMaps {
     public:
         // `maps` are the lamp end's light maps in the order it made them (the k-th of a cell
@@ -134,7 +136,7 @@ namespace bolt {
         // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
         // whose map answered `t` (1 or 0): t where no change is within the ramp.
         Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw, Real t,
-                  int receiver, const Answer& event, bool classify_only, ReadStats* stats) const;
+                  int receiver, const Answer& event, bool classify_only, ReadStats* stats, EventShadows* shadows) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
         bool edge_ramp_ = true;
@@ -145,7 +147,7 @@ namespace bolt {
         // would give the centre's value (the ramp is not made).
         Colour visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
                           PencilLookupCounts* counts, ReadStats* stats, bool classify_only = false,
-                          SkyVerdict sky = SkyVerdict{}) const;
+                          SkyVerdict sky = SkyVerdict{}, EventShadows* shadows = nullptr) const;
         // By cell and pencil: the place of a sky beam in `sky_beams_` (-1: not one).
         std::vector<std::vector<int>> sky_index_;
         std::vector<SkyBeam> sky_beams_;

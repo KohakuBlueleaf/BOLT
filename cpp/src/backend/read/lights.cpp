@@ -14,6 +14,19 @@
 
 namespace bolt {
 
+    // The receiver's opaque triangles about one event, as the local shadows of its beams need them (7.2): made
+    // once for the event and read by all its beams. A plain value owned by the call that asks (the direct term).
+    struct EventShadows {
+        // A triangle relative to the event's point, the unnormalised normals of its three edges and whether the
+        // point lies on the side its winding faces.
+        struct Triangle {
+            Vec3 a, b, c, ab, bc, ca;
+            bool positive;
+        };
+        bool made = false;
+        std::vector<Triangle> triangles;
+    };
+
     namespace {
         // Overflow means the list is incomplete, not that a fully covering opaque
         // plane ceased to block the segment. Only make a one-sided shadow proof.
@@ -497,10 +510,11 @@ namespace bolt {
         // in the receiving cell. Project that layer from the receiver itself. In
         // coordinates (u,v,1) a direction is L + u*U + v*V; a triangle subtends
         // three linear half spaces in these coordinates, at any positive depth.
+        // What does not depend on the beam (the triangles relative to the point, the normals of their edges)
+        // is made once for the event, by the first beam that asks.
         using SkyCone = std::array<Vec3, 4>;
         void local_shadows(const UnifiedCell& cell, const PencilView& pv, const Answer& event, Real width,
-                           std::vector<SkyCone>& cones) {
-            const Vec3 x = event.point;
+                           EventShadows& shadows, std::vector<SkyCone>& cones) {
             const Vec3 L = cell.placement.to_local_direction(-1 * pv.forward);
             const Vec3 U = width * cell.placement.to_local_direction(normalize(pv.ax));
             const Vec3 V = width * cell.placement.to_local_direction(normalize(pv.ay));
@@ -511,30 +525,47 @@ namespace bolt {
             if (!(horizon.z > 0)) {
                 return;
             }
-            for (const LentTriangle& t : cell.abilities.triangles) {
-                // Opaque backs absorb too. Exclude the actual receiving triangle
-                // by identity even when round-off moves x off its plane.
-                if (t.key == event.visibility.key || t.cover_varies || t.cover != 1) {
-                    continue;
+            if (!shadows.made) {
+                shadows.made = true;
+                const Vec3 x = event.point;
+                for (const LentTriangle& t : cell.abilities.triangles) {
+                    // Opaque backs absorb too. Exclude the actual receiving triangle
+                    // by identity even when round-off moves x off its plane.
+                    if (t.key == event.visibility.key || t.cover_varies || t.cover != 1) {
+                        continue;
+                    }
+                    const Vec3 a = t.p[0] - x, b = t.p[1] - x, c = t.p[2] - x;
+                    const Vec3 n = cross(b - a, c - a);
+                    const Real h = dot(a, n);
+                    const Real slack =
+                        numerics().gather_in_face * length(n) * (length(a) + length(b - a) + length(c - a));
+                    if (std::abs(h) <= slack) {
+                        continue;
+                    }
+                    shadows.triangles.push_back({a, b, c, cross(a, b), cross(b, c), cross(c, a), h > 0});
                 }
-                const Vec3 a = t.p[0] - x, b = t.p[1] - x, c = t.p[2] - x;
-                if (std::max({dot(a, L), dot(b, L), dot(c, L)}) <= 0) {
-                    continue;
-                }
-                const Vec3 n = cross(b - a, c - a);
-                const Real h = dot(a, n);
-                const Real slack = numerics().gather_in_face * length(n) * (length(a) + length(b - a) + length(c - a));
-                if (std::abs(h) <= slack) {
+            }
+            const auto excluded = [](Vec3 p) { return p.z + Real(0.5) * (std::abs(p.x) + std::abs(p.y)) <= 0; };
+            for (const EventShadows::Triangle& t : shadows.triangles) {
+                if (std::max({dot(t.a, L), dot(t.b, L), dot(t.c, L)}) <= 0) {
                     continue;
                 }
                 const auto plane = [&](Vec3 edge) {
                     const Vec3 p{dot(U, edge), dot(V, edge), dot(L, edge)};
-                    return h > 0 ? p : -1 * p;
+                    return t.positive ? p : -1 * p;
                 };
-                const SkyCone cone{plane(cross(a, b)), plane(cross(b, c)), plane(cross(c, a)), horizon};
-                if (std::none_of(cone.begin(), cone.end(),
-                                 [](Vec3 p) { return p.z + Real(0.5) * (std::abs(p.x) + std::abs(p.y)) <= 0; })) {
-                    cones.push_back(cone);
+                // The cone goes at the first edge that excludes it.
+                const Vec3 first = plane(t.ab);
+                if (excluded(first)) {
+                    continue;
+                }
+                const Vec3 second = plane(t.bc);
+                if (excluded(second)) {
+                    continue;
+                }
+                const Vec3 third = plane(t.ca);
+                if (!excluded(third)) {
+                    cones.push_back({first, second, third, horizon});
                 }
             }
         }
@@ -614,7 +645,7 @@ namespace bolt {
         Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth, Real cell_size,
                           Real width, Real nearest, bool point_lit, int w, int h, Vec3 xw, Vec3 normal,
                           const UnifiedCell& receiver, int receiver_id, const Answer& event, bool classify_only,
-                          ReadStats* stats) {
+                          ReadStats* stats, EventShadows* shadows) {
             EdgeReads reads{stats};
             const PencilView& pv = map.pencil.views[vw];
             // The distance along the line of cell (x, y) to the receiver's PLANE (through the point,
@@ -742,7 +773,8 @@ namespace bolt {
                 return share;
             }
             std::vector<SkyCone> cones;
-            local_shadows(receiver, pv, event, width, cones);
+            EventShadows own;
+            local_shadows(receiver, pv, event, width, shadows != nullptr ? *shadows : own, cones);
             if (cones.empty()) {
                 return share;
             }
@@ -783,7 +815,8 @@ namespace bolt {
     // constructor), and its depth. Where no change is within the ramp, or the nearest change is not a
     // blocker of this point, the map's own answer.
     Real LightMaps::ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw,
-                         Real t, int receiver, const Answer& event, bool classify_only, ReadStats* stats) const {
+                         Real t, int receiver, const Answer& event, bool classify_only, ReadStats* stats,
+                         EventShadows* shadows) const {
         // The view that holds the point, its lattice cell, the point's distance along its line and
         // the length of one lattice cell in the units the width is given in: PARALLEL across the
         // lines (the width an angle, the blocker's depth multiplies it); a point's cube in angle at
@@ -842,7 +875,7 @@ namespace bolt {
             const UnifiedCell& cell = carrier_.cell(receiver);
             const Vec3 normal = cell.placement.to_world_direction(event.visibility.geometric_normal);
             const Real share = ramp_by_edge(map, vw, fi, fj, depth, cell_size, sp.width, nearest, t > 0.5, f.width,
-                                            f.height, xw, normal, cell, receiver, event, classify_only, stats);
+                                            f.height, xw, normal, cell, receiver, event, classify_only, stats, shadows);
             return share < 0.0 ? t : share;
         }
         const std::size_t at = static_cast<std::size_t>(j) * f.width + i;
@@ -891,8 +924,8 @@ namespace bolt {
     }
 
     Colour LightMaps::visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                                 PencilLookupCounts* counts, ReadStats* stats, bool classify_only,
-                                 SkyVerdict sky) const {
+                                 PencilLookupCounts* counts, ReadStats* stats, bool classify_only, SkyVerdict sky,
+                                 EventShadows* shadows) const {
         const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
         const auto& pencil = *maps_[static_cast<std::size_t>(s)][k];
         Colour transmittance{};
@@ -938,7 +971,7 @@ namespace bolt {
             transmittance.x == transmittance.y && transmittance.y == transmittance.z &&
             (transmittance.x == 0.0 || transmittance.x == 1.0)) {
             const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x, e, a,
-                                    classify_only, stats);
+                                    classify_only, stats, shadows);
             transmittance = {share, share, share};
         }
         return transmittance;
@@ -2278,6 +2311,8 @@ namespace bolt {
         const bool formed =
             direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH || direct_.form == DirectForm::LINES;
         BinTally tally;
+        // What the beams of this event share of the receiver's opaque triangles (7.2, local shadows).
+        EventShadows shadows;
         for (const int s : cells_) {
             const UnifiedCell& S = carrier_.cell(s);
             BinWork work;
@@ -2636,7 +2671,7 @@ namespace bolt {
                             }
                         }
                         PencilLookupCounts counts;
-                        transmittance = visibility(s, k, e, a, xw, key, &counts, stats, false, verdict);
+                        transmittance = visibility(s, k, e, a, xw, key, &counts, stats, false, verdict, &shadows);
                         add_lookup(stats, counts);
                     }
                 }
