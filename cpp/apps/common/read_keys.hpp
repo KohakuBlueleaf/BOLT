@@ -208,6 +208,10 @@ namespace bolt::setup {
              "by their pilot)"},
             {"n", 'i', "8", "position bins: the cut's lattice of the regions' faces, n along the longest side"},
             {"K", 'i', "4", "direction bins: K x K directions at every position bin"},
+            {"nk", 'i', "0",
+             "1: the position and direction counts of each box region from the geometry, with n and K as ceilings "
+             "(read=lookup, a scene, n above 8 and K above 4; it changes the discrete solve and is not a bound on the "
+             "picture's error)"},
             {"hm", 'i', text_of(8), "the hand-over's lattice m"},
             {"tc", 'r', text_of_real(EMPTY_TABLE_C_DEFAULT),
              "the empty space's table's tolerance c: a node is divided until its landing moves by at most c of a "
@@ -319,7 +323,7 @@ namespace bolt::setup {
             for (const KeyInfo& k : table) {
                 const bool shared_only =
                     k.name == "spacing" || (k.name == "lobes" && word("gather") != "split") || k.name == "exchange";
-                if ((k.name == "spatial" && word("reader") != "field") ||
+                if ((k.name == "nk" && !key("nk")) || (k.name == "spatial" && word("reader") != "field") ||
                     (k.name == "gather" && word("reader") == "field") ||
                     (k.name == "shell" && word("gather") != "split") || result_free(k.name) ||
                     (shared_only && word("gather") != "shared")) {
@@ -366,11 +370,11 @@ namespace bolt::setup {
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
         static const char* const names[] = {
-            "out",         "tag",    "ref",     "cam",    "kind",    "skyd",    "lp",      "ld",
-            "lu",          "ep",     "sources", "handon", "deposit", "breport", "bsweeps", "bfine",
-            "certify",     "order",  "tent",    "n",      "K",       "hm",      "lamp",    "lampd",
-            "rounds",      "events", "steps",   "stream", "eshare",  "edepth",  "ejoin",   "emax",
-            "arrangement", "share",  "batch",   "diag",   "cost",    "compare", "solve",   "tc"};
+            "out",    "tag",     "ref",    "cam",     "kind",    "skyd",        "lp",     "ld",      "lu",
+            "ep",     "sources", "handon", "deposit", "breport", "bsweeps",     "bfine",  "certify", "order",
+            "tent",   "n",       "K",      "hm",      "lamp",    "lampd",       "rounds", "events",  "steps",
+            "stream", "eshare",  "edepth", "ejoin",   "emax",    "arrangement", "share",  "batch",   "diag",
+            "cost",   "compare", "solve",  "tc",      "nk"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
     }
 
@@ -498,6 +502,14 @@ namespace bolt::setup {
         if ((rk.word("handon") != "none" && rk.word("handon") != "bound" && rk.word("handon") != "point") ||
             (rk.word("deposit") != "footprint" && rk.word("deposit") != "hit" && rk.word("deposit") != "weights")) {
             std::fprintf(err, "handon is none, bound or point; deposit footprint, hit or weights\n");
+            return false;
+        }
+        if (rk.key("nk") < 0 || rk.key("nk") > 1) {
+            std::fprintf(err, "the key nk is 0 or 1: %ld is not\n", rk.key("nk"));
+            return false;
+        }
+        if (rk.key("nk") == 1 && (rk.key("arrangement") || rk.word("read") != "lookup")) {
+            std::fprintf(err, "nk=1 requires a scene and read=lookup\n");
             return false;
         }
         // The integer keys that divide or size something have their range: a key below its least is refused.

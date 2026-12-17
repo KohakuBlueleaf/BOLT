@@ -413,6 +413,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `sources` | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky as drawn lines, which leave low-frequency blotches, or with `skyd=8` as its lattice of pencils, the emitter points refined by their pilot) |
 | `n` | `8` | position bins: the cut's lattice of the regions' faces, n along the longest side |
 | `K` | `4` | direction bins: K x K directions at every position bin |
+| `nk` | `0` | 1: the position and direction counts of each box region from the geometry, with n and K as ceilings (read=lookup, a scene, n above 8 and K above 4; it changes the discrete solve and is not a bound on the picture's error) |
 | `hm` | `8` | the hand-over's lattice m |
 | `tc` | `0.5` | the empty space's table's tolerance c: a node is divided until its landing moves by at most c of a receiving piece (smaller: finer nodes) |
 | `lamp` | `0` | lines of the lamp end (0: its own rule) |

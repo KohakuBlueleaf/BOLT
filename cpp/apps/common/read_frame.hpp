@@ -39,6 +39,7 @@
 #include "camera_key.hpp"
 #include "progress.hpp"
 #include "read_keys.hpp"
+#include "region_resolution.hpp"
 #include "toy_expected.hpp"
 
 namespace bolt::setup {
@@ -157,7 +158,8 @@ namespace bolt::setup {
                                                           : DepositSetting::FOOTPRINT;
             kind.lattice.order = static_cast<int>(key("order"));
             kind.lattice.direction_tent = key("tent") != 0;
-            UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
+            const auto grid = key("nk") ? balanced_counts(*scene, n, K) : std::vector<CellCounts>{};
+            UnifiedScene unified = unified_scene(scene, n, K, grid, kind);
             std::string kinds;
             for (const std::string& k : unified.kinds) {
                 kinds += (kinds.empty() ? "" : ", ") + k;

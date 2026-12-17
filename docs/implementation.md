@@ -405,6 +405,19 @@ direction of the sending cell's rule that falls on an interior boundary of the r
 squares (within 1e-12) is shared equally by the two or four squares that meet there: rounding
 decides nothing.
 
+**The key `nk`: the counts from the geometry (off by default).** With `nk` = 1, for `read=lookup` on a scene and with `n`
+above 8 and `K` above 4, the programs give each box region that carries no counts of its own a pair `(n, K)` from its geometry,
+the run's `n` and `K` being ceilings. From the centre of each face of the region, 4 x 4 directions equal in projected solid angle
+are followed to the first receiving plane of another convex region (a sizing probe, not a visibility test: 96 for a box, not
+counted in the cost table); the linearised landing there gives two sums, `A`, how far the landing moves with the position
+inside a face, and `B`, how far it moves with the direction inside a square. Each count is then halved, while it stays even and
+not below its floor (for `n` the larger of 8 and the run's `n` times the region's size over the longest box's; for `K` 4), as long
+as its own term (`A / n^2` or `B / K^2`) stays at most the larger of the two terms at the ceilings. A region that is not a box, that
+carries counts, or whose probes find no positive gap keeps the run's counts; with `n` at most 8 or `K` at most 4 nothing changes (a
+refinement of one axis is an explicit choice, not a joint budget). The read uses the same discrete solve as the cells'. This changes
+the discrete solve: it is not a bound on the picture's error and not an optimum, and it is `nk` = 0 unless asked for. The key is
+refused with `read=lines` and with a hand-written arrangement.
+
 ### What stays each cell's own
 
 Its counts `n` and `K`, its grid on every face (on the exposed parts nothing but A1 and M1, M2
