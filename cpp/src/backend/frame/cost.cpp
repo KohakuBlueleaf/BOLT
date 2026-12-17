@@ -265,6 +265,26 @@ namespace bolt {
     void print_spatial_work(std::FILE* out, const ReadStats& s) {
         if (s.edge_search_reads || s.edge_area_reads)
             std::fprintf(out, "EDGE search_reads=%lld area_reads=%lld\n", s.edge_search_reads, s.edge_area_reads);
+        if (s.sky.events) {
+            const SkyCounts& k = s.sky;
+            std::fprintf(out,
+                         "SKY events=%lld entered=%lld both=%lld centre_only=%lld clear_only=%lld undecided=%lld "
+                         "centre=%lld clear=%lld\n",
+                         k.events, k.entered, k.both, k.centre_only, k.clear_only,
+                         k.entered - k.both - k.centre_only - k.clear_only, k.centre, k.clear);
+            std::fprintf(out, "SKY_GROUPS proven=%lld small=%lld refused=%lld pairs_left_out=%lld\n", k.groups,
+                         k.groups_small, k.groups_refused, k.pairs_left_out);
+            std::fprintf(out,
+                         "SKY_WORK depth_reads=%lld edges=%lld rectangles=%lld prefix_cells=%lld buckets=%lld "
+                         "planes=%lld\n",
+                         k.depth_reads, k.edges, k.rectangles, k.prefix_cells, k.buckets, k.planes);
+            std::fprintf(out, "SKY_TIME walk_s=%.3f stage_s=%.3f\n", Real(k.walk_nanoseconds) * Real(1e-9),
+                         Real(k.stage_nanoseconds) * Real(1e-9));
+        }
+        if (s.sky.asked) {
+            std::fprintf(out, "SKY_READ asked=%lld covered=%lld centre=%lld clear=%lld both=%lld\n", s.sky.asked,
+                         s.sky.asked_covered, s.sky.asked_centre, s.sky.asked_clear, s.sky.asked_both);
+        }
         if (s.projected)
             std::fprintf(out, "PROJECT query=%lld mac=%lld response=%lld\n", (long long)s.projected,
                          (long long)s.projection_mac, (long long)s.projection_response);

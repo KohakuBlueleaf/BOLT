@@ -9,7 +9,9 @@
 #include "bolt/geometry/triangle_coordinates.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -222,6 +224,18 @@ namespace bolt {
         // tally of what the look-ups predict of their own error.
         bool lookup = false;
         const FirstMeeting* meeting = nullptr;
+        // What the stage proved for the event this line first meets (7.3), used where the read reaches the
+        // very same event.
+        const SkyEvent* sky = nullptr;
+        // The walk to the camera's first event (7.3): the run ends there and notes the event in `walk`.
+        struct FirstEvent {
+            bool found = false;
+            int cell = -1;
+            Vec3 point{}, normal{};
+            std::uint64_t key = 0;
+            std::uint64_t* entered = nullptr;
+        };
+        FirstEvent* walk = nullptr;
         std::optional<std::uint64_t> entry_hint;
         bool predicted = false;
         LookupTally* tally = nullptr;
@@ -1334,6 +1348,25 @@ namespace bolt {
                                                  : pushing  ? (p.pushes >= options_.push || (r.batch && camera_event))
                                                             : camera_event);
             const bool lookup_event = reads_here && !lookup_row.items.empty();
+            if (r.walk != nullptr) {
+                // The walk to the camera's first event (7.3) ends here. The event is kept where the read will
+                // take the sources' light by the maps, with the sky beams entered for it.
+                const Vec3 normal = c.placement.to_world_direction(a.visibility.geometric_normal);
+                if (camera_event && !bare && !lookup_event && options_.arrival == ArrivalMode::MAP &&
+                    !lights_.sky_beams().empty() && sky_on_axis(normal)) {
+                    r.walk->found = true;
+                    r.walk->cell = cell;
+                    r.walk->point = xw;
+                    r.walk->normal = normal;
+                    r.walk->key = a.visibility.key;
+                    lights_.sky_enter(cell, a, xw, p.key, r.stats, r.walk->entered);
+                }
+                return L;
+            }
+            // What the stage proved for this event, where it is the camera line's first (7.3).
+            const SkyEvent* certified =
+                r.sky != nullptr && camera_event && p.events == 1 && r.sky->same(cell, xw, a.visibility.key) ? r.sky
+                                                                                                             : nullptr;
             RowRead rr;
             if (lookup_event) {
                 rr = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, !r.fragment);
@@ -1490,7 +1523,7 @@ namespace bolt {
                     }
                 }
                 if (maps) {
-                    Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st);
+                    Dp = Dp + lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st, certified);
                 }
                 if (ready) {
                     if (!split_flight() || flight_no_turns_) {
@@ -1585,8 +1618,8 @@ namespace bolt {
                                       c.rays.kernel(a.handle, Toward{false, a.visibility.geometric_normal}).value};
                     const bool maps = options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
                     const Colour unit{1, 1, 1};
-                    const Colour direct =
-                        connect_lattice(maps) + (maps ? lights_.direct(cell, a, xw, unit, p.key, &st) : Colour{});
+                    const Colour direct = connect_lattice(maps) +
+                                          (maps ? lights_.direct(cell, a, xw, unit, p.key, &st, certified) : Colour{});
                     const Colour weight = p.share * p.weight;
                     r.batch->pixel.requests.push_back({key, weight, weight * direct, p.share * rr.field, secondary});
                     if (sample) {
@@ -3291,19 +3324,8 @@ namespace bolt {
         return result;
     }
 
-    Colour Reader::trace_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                                 LookupTally* tally, SiteBatch* batch, SpatialSample* sample,
-                                 std::uint64_t stream) const {
-        Run r;
-        r.receiver = sample;
-        r.stats = stats;
-        r.lookup = true;
-        r.batch = batch;
-        r.meeting = &meeting;
-        r.tally = tally;
-        r.stream = mix64(line ^ mix64(stream));
-        r.sample = static_cast<std::uint64_t>(rep);
-        const auto draws_before = stats->area_draws;
+    // The packet of a camera line that starts at its first meeting, and the run's entry hint.
+    Reader::Packet Reader::meeting_packet(const FirstMeeting& meeting, Run& r, ReadStats* stats) const {
         Packet p;
         p.point = meeting.origin;
         p.direction = meeting.direction;
@@ -3332,7 +3354,24 @@ namespace bolt {
                 p.cell = meeting.inside;
             }
         }
-        r.stack.push_back(p);
+        return p;
+    }
+
+    Colour Reader::trace_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
+                                 LookupTally* tally, SiteBatch* batch, SpatialSample* sample,
+                                 std::uint64_t stream) const {
+        Run r;
+        r.receiver = sample;
+        r.stats = stats;
+        r.lookup = true;
+        r.batch = batch;
+        r.meeting = &meeting;
+        r.sky = meeting.sky.present() ? &meeting.sky : nullptr;
+        r.tally = tally;
+        r.stream = mix64(line ^ mix64(stream));
+        r.sample = static_cast<std::uint64_t>(rep);
+        const auto draws_before = stats->area_draws;
+        r.stack.push_back(meeting_packet(meeting, r, stats));
         Colour L{};
         while (!r.stack.empty()) {
             Packet next = r.stack.back();
@@ -3350,6 +3389,111 @@ namespace bolt {
             tally->random = true;
         }
         return L;
+    }
+
+    Reader::SkyFirstEvents Reader::certify_first_events(int lines, const std::function<FirstMeeting(int)>& meeting,
+                                                        ReadStats* stats) const {
+        SkyFirstEvents out;
+        const std::vector<SkyBeam>& beams = lights_.sky_beams();
+        if (beams.empty() || options_.arrival != ArrivalMode::MAP || lines <= 0) {
+            return out;
+        }
+        const auto clock = [] { return std::chrono::steady_clock::now(); };
+        const auto nanoseconds = [](auto from, auto to) {
+            return static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count());
+        };
+        const auto start = clock();
+        const std::size_t words = (beams.size() + 63) / 64, count = static_cast<std::size_t>(lines);
+        std::vector<std::uint64_t> entered(count * words, 0);
+        std::vector<Run::FirstEvent> found(count);
+        ReadStats walked;
+#pragma omp parallel
+        {
+            ReadStats local;
+#pragma omp for schedule(dynamic, 16)
+            for (int q = 0; q < lines; ++q) {
+                const FirstMeeting m = meeting(q);
+                if (m.cell < 0) {
+                    continue;
+                }
+                // The run the read makes of this line (the keys of replicate 0), to the first event.
+                Run r;
+                r.lookup = true;
+                r.stats = &local;
+                r.stream = mix64(static_cast<std::uint64_t>(q) ^ mix64(options_.stream));
+                r.sample = 0;
+                r.walk = &found[static_cast<std::size_t>(q)];
+                r.walk->entered = &entered[static_cast<std::size_t>(q) * words];
+                run(meeting_packet(m, r, &local), r, false);
+            }
+#pragma omp critical
+            {
+                // What the walk did for the read at large (the per-patch list's probes and their look-ups, the
+                // edge ramp's reads) is the read's; the walk's own steps are the stage's.
+                walked.map_asked += local.map_asked;
+                walked.map_seen += local.map_seen;
+                walked.map_hidden += local.map_hidden;
+                walked.map_unsure += local.map_unsure;
+                walked.patch_probes += local.patch_probes;
+                walked.patch_unsure += local.patch_unsure;
+                walked.edge_search_reads += local.edge_search_reads;
+                walked.edge_area_reads += local.edge_area_reads;
+                if (walked.map_reasons.size() < local.map_reasons.size()) {
+                    walked.map_reasons.resize(local.map_reasons.size(), 0);
+                }
+                for (std::size_t k = 0; k < local.map_reasons.size(); ++k) {
+                    walked.map_reasons[k] += local.map_reasons[k];
+                }
+            }
+        }
+        // The events that have a beam entered, in the order of the lines.
+        std::vector<SkyEventIn> events;
+        std::vector<std::uint64_t> kept;
+        out.of_line.assign(count, -1);
+        for (std::size_t q = 0; q < count; ++q) {
+            const Run::FirstEvent& f = found[q];
+            bool any = false;
+            for (std::size_t w = 0; w < words && f.found; ++w) {
+                any = any || entered[q * words + w] != 0;
+            }
+            if (!any) {
+                continue;
+            }
+            out.of_line[q] = static_cast<int>(events.size());
+            events.push_back({f.cell, f.point, f.normal});
+            out.cell.push_back(f.cell);
+            out.point.push_back(f.point);
+            out.key.push_back(f.key);
+            kept.insert(kept.end(), entered.begin() + static_cast<std::ptrdiff_t>(q * words),
+                        entered.begin() + static_cast<std::ptrdiff_t>((q + 1) * words));
+        }
+        const auto walk_end = clock();
+        SkyCounts counts;
+        out.bits = certify_sky(beams, events, kept, &counts);
+        counts.walk_nanoseconds = nanoseconds(start, walk_end);
+        counts.stage_nanoseconds = nanoseconds(walk_end, clock());
+        if (stats != nullptr) {
+            stats->add(walked);
+            stats->sky.add(counts);
+        }
+        return out;
+    }
+
+    SkyEvent Reader::SkyFirstEvents::event(int line) const {
+        SkyEvent e;
+        if (line < 0 || static_cast<std::size_t>(line) >= of_line.size() ||
+            of_line[static_cast<std::size_t>(line)] < 0) {
+            return e;
+        }
+        const std::size_t k = static_cast<std::size_t>(of_line[static_cast<std::size_t>(line)]),
+                          at = k * static_cast<std::size_t>(bits.words);
+        e.cell = cell[k];
+        e.point = point[k];
+        e.key = key[k];
+        e.lit = &bits.lit[at];
+        e.dark = &bits.dark[at];
+        e.clear = &bits.clear[at];
+        return e;
     }
 
     ReadPicture read_render(const Reader& reader, const CarryCamera& camera, int samples) {

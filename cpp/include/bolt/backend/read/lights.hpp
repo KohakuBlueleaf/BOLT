@@ -18,6 +18,7 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/pencil/lookup.hpp"
 #include "bolt/backend/read/inputs.hpp"
+#include "bolt/backend/read/sky_certificate.hpp"
 #include "bolt/backend/read/stats.hpp"
 
 namespace bolt {
@@ -103,7 +104,18 @@ namespace bolt {
         // xw), for a line of weight `weight`: weight x kernel x seen x strength (and the
         // law, and 1 / r^2). `key` keys a choice at an edge. The counts of the look-ups are
         // added to *stats.
-        Colour direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, ReadStats* stats) const;
+        // `sky`: what the stage proved for this event (7.3), if anything: it is used only where the
+        // per-patch list leaves a sky beam to the look-up, and never changes the value.
+        Colour direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, ReadStats* stats,
+                      const SkyEvent* sky = nullptr) const;
+
+        // The sky's beams the bulk proofs are made for, in the order of the bits of their sets (7.3), and, for
+        // an event, the beams entered for it: those that face its surface and that the per-patch list leaves
+        // to the look-up (as bits of `entered`, `ceil(beams / 64)` words, which the call adds to). The
+        // per-patch list is asked here, as the direct term asks it.
+        const std::vector<SkyBeam>& sky_beams() const { return sky_beams_; }
+        void sky_enter(int e, const Answer& a, Vec3 xw, std::uint64_t key, ReadStats* stats,
+                       std::uint64_t* entered) const;
 
     private:
         const Carrier& carrier_;
@@ -129,8 +141,14 @@ namespace bolt {
 
         // The transmittance of pencil k of cell s at the point of the event `a` of cell e: the
         // map's look-up (counted into *counts) and the penumbra ramp.
+        // `sky`: what is proven for the point (7.3): the centre (the look-up is not made) and that the ramp
+        // would give the centre's value (the ramp is not made).
         Colour visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                          PencilLookupCounts* counts, ReadStats* stats, bool classify_only = false) const;
+                          PencilLookupCounts* counts, ReadStats* stats, bool classify_only = false,
+                          SkyVerdict sky = SkyVerdict{}) const;
+        // By cell and pencil: the place of a sky beam in `sky_beams_` (-1: not one).
+        std::vector<std::vector<int>> sky_index_;
+        std::vector<SkyBeam> sky_beams_;
 
         // THE PER-PATCH LIST (7.2). The receiver's triangle is cut into split x split patches (a
         // regular subdivision, the triangle's own barycentric lattice). For a patch and a pencil,

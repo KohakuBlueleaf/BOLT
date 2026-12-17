@@ -6,6 +6,7 @@
 
 #include "bolt/core/colour.hpp"
 #include "bolt/backend/read/observation_cost.hpp"
+#include "bolt/backend/read/sky_counts.hpp"
 #include "bolt/core/real.hpp"
 
 namespace bolt {
@@ -108,6 +109,8 @@ namespace bolt {
         // The edge ramp's reads of the map (7.2): the lattice cells read by its ring search of the nearest
         // change and by its integral over the footprint (the probes of the per-patch list included).
         long long edge_search_reads = 0, edge_area_reads = 0;
+        // The sky's certificates (7.3): the stage's work and the pairs of the read they answered.
+        SkyCounts sky;
         // The not sure look-ups by reason (the order of Unsure in pencil/lookup.hpp).
         std::vector<long> map_reasons;
         // The gather (7.1): raster cells made (nodes x cells), fragments kept, fragment answers
@@ -244,6 +247,7 @@ namespace bolt {
             patch_unsure += o.patch_unsure;
             edge_search_reads += o.edge_search_reads;
             edge_area_reads += o.edge_area_reads;
+            sky.add(o.sky);
             map_seen += o.map_seen;
             map_hidden += o.map_hidden;
             map_unsure += o.map_unsure;

@@ -269,6 +269,23 @@ namespace bolt {
                 make_bins(cell, bins_[i]);
             }
         }
+        // The sky's beams that the bulk proofs are made for (7.3): a PARALLEL pencil with a width, in the field,
+        // whose edge ramp is made.
+        sky_index_.resize(static_cast<std::size_t>(carrier.count()));
+        for (const int c : cells_) {
+            const UnifiedCell& cell = carrier.cell(c);
+            auto& index = sky_index_[static_cast<std::size_t>(c)];
+            index.assign(cell.source.pencils.size(), -1);
+            for (std::size_t k = 0; k < index.size(); ++k) {
+                const SourcePencil& sp = cell.source.pencils[k];
+                if (edge_ramp_ && sp.shape == SourcePencil::Shape::PARALLEL && sp.width > 0.0 && sp.in_field &&
+                    !edges_[static_cast<std::size_t>(c)][k].empty()) {
+                    index[k] = static_cast<int>(sky_beams_.size());
+                    sky_beams_.push_back({maps_[static_cast<std::size_t>(c)][k], sp.width,
+                                          cell.placement.to_world(sp.centre), sp.radius});
+                }
+            }
+        }
         if (complete_support_ && edge_ramp_ && direct_.form == DirectForm::RAMP && opaque_support_.size() >= RUN) {
             const auto reachable = [&](int c) {
                 const auto i = static_cast<std::size_t>(c);
@@ -874,46 +891,89 @@ namespace bolt {
     }
 
     Colour LightMaps::visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                                 PencilLookupCounts* counts, ReadStats* stats, bool classify_only) const {
+                                 PencilLookupCounts* counts, ReadStats* stats, bool classify_only,
+                                 SkyVerdict sky) const {
         const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
         const auto& pencil = *maps_[static_cast<std::size_t>(s)][k];
         Colour transmittance{};
-        const PencilTriangleId own{e, a.visibility.key};
-        const LookupResult hit = visible(pencil, carrier_, xw, &own);
-        ++counts->asked;
-        if (hit.sight == Sight::SEEN) {
-            ++counts->seen;
-            transmittance = {hit.factor, hit.factor, hit.factor};
-        } else if (hit.sight == Sight::HIDDEN) {
-            ++counts->hidden;
-        } else if (classify_only) {
-            // A centre test must not certify a whole patch.
-            ++counts->unsure;
-            return {};
+        if (sky.centre != 0) {
+            // Proven for the point (7.3): what the look-up gives, SEEN with no factor or HIDDEN.
+            if (sky.centre > 0) {
+                transmittance = {1.0, 1.0, 1.0};
+            }
         } else {
-            const auto view = hit.covered ? hit.view : 0;
-            const auto& v = pencil.pencil.views[view];
-            const Vec3 target = pencil_target(v, xw);
-            if (opaque_crossing(pencil, hit, xw, target, carrier_.cell(s).placement.to_world(sp.centre), sp.radius)) {
+            const PencilTriangleId own{e, a.visibility.key};
+            const LookupResult hit = visible(pencil, carrier_, xw, &own);
+            ++counts->asked;
+            if (hit.sight == Sight::SEEN) {
+                ++counts->seen;
+                transmittance = {hit.factor, hit.factor, hit.factor};
+            } else if (hit.sight == Sight::HIDDEN) {
                 ++counts->hidden;
-            } else {
+            } else if (classify_only) {
+                // A centre test must not certify a whole patch.
                 ++counts->unsure;
-                ++counts->by_reason[static_cast<int>(hit.why)];
-                const int target_cell =
-                    v.kind == PencilKind::PERSPECTIVE ? pencil.origin_cell[view] : carrier_.inside(target);
-                transmittance = general_transmittance(carrier_, e, xw, target, target_cell, key);
+                return {};
+            } else {
+                const auto view = hit.covered ? hit.view : 0;
+                const auto& v = pencil.pencil.views[view];
+                const Vec3 target = pencil_target(v, xw);
+                if (opaque_crossing(pencil, hit, xw, target, carrier_.cell(s).placement.to_world(sp.centre),
+                                    sp.radius)) {
+                    ++counts->hidden;
+                } else {
+                    ++counts->unsure;
+                    ++counts->by_reason[static_cast<int>(hit.why)];
+                    const int target_cell =
+                        v.kind == PencilKind::PERSPECTIVE ? pencil.origin_cell[view] : carrier_.inside(target);
+                    transmittance = general_transmittance(carrier_, e, xw, target, target_cell, key);
+                }
             }
         }
         const auto& field = edges_[static_cast<std::size_t>(s)];
         const auto& bins = bins_[static_cast<std::size_t>(s)];
         const bool ramped = direct_.form == DirectForm::RAMP || k >= bins.size() || bins[k].group < 0;
-        if (edge_ramp_ && ramped && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
-            transmittance.y == transmittance.z && (transmittance.x == 0.0 || transmittance.x == 1.0)) {
+        // No change of what the lines meet is within the ramp's reach of the point (7.3): the ramp gives t.
+        if (!sky.clear && edge_ramp_ && ramped && k < field.size() && !field[k].empty() &&
+            transmittance.x == transmittance.y && transmittance.y == transmittance.z &&
+            (transmittance.x == 0.0 || transmittance.x == 1.0)) {
             const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x, e, a,
                                     classify_only, stats);
             transmittance = {share, share, share};
         }
         return transmittance;
+    }
+
+    // The beams entered for the event: those that face the surface (the direction toward the light is on the
+    // side of the geometric normal), carry light, and that the per-patch list leaves to the look-up.
+    void LightMaps::sky_enter(int e, const Answer& a, Vec3 xw, std::uint64_t key, ReadStats* stats,
+                              std::uint64_t* entered) const {
+        const UnifiedCell& E = carrier_.cell(e);
+        if (!E.rays.kernel) {
+            return;
+        }
+        const Vec3 normal = E.placement.to_world_direction(a.visibility.geometric_normal);
+        const int axis = normal.x != 0 ? 0 : (normal.y != 0 ? 1 : 2);
+        for (const int s : cells_) {
+            const UnifiedCell& S = carrier_.cell(s);
+            for (std::size_t k = 0; k < S.source.pencils.size(); ++k) {
+                const int beam = sky_index_[static_cast<std::size_t>(s)][k];
+                if (beam < 0) {
+                    continue;
+                }
+                const SourcePencil& sp = S.source.pencils[k];
+                const Vec3 toward = S.placement.to_world_direction(-1.0 * sp.axis);
+                const bool dark = sp.strength.x <= 0 && sp.strength.y <= 0 && sp.strength.z <= 0;
+                if (dark || !(toward[axis] * normal[axis] > 0)) {
+                    continue;
+                }
+                const PatchState state =
+                    patch_split_ > 0 ? patch_state(s, k, e, a, xw, key, stats) : PatchState::UNKNOWN;
+                if (state != PatchState::LIT && state != PatchState::SHADOW) {
+                    entered[static_cast<std::size_t>(beam / 64)] |= std::uint64_t(1) << (beam % 64);
+                }
+            }
+        }
     }
 
     LightMaps::PatchState LightMaps::patch_state(int s, std::size_t k, int e, const Answer& a, Vec3 xw,
@@ -2203,8 +2263,8 @@ namespace bolt {
         return true;
     }
 
-    Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key,
-                             ReadStats* stats) const {
+    Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, ReadStats* stats,
+                             const SkyEvent* sky) const {
         const UnifiedCell& E = carrier_.cell(e);
         Colour total{};
         if (!E.rays.kernel) {
@@ -2561,8 +2621,22 @@ namespace bolt {
                     if (formed && is_bin) {
                         transmittance = bin_transmittance(s, k, e, a, xw, key, stats, work, tally);
                     } else {
+                        SkyVerdict verdict;
+                        const int beam = sky_index_[static_cast<std::size_t>(s)][k];
+                        if (beam >= 0) {
+                            if (sky != nullptr && sky->present()) {
+                                verdict = sky_verdict(*sky, beam);
+                            }
+                            if (stats != nullptr) {
+                                ++stats->sky.asked;
+                                stats->sky.asked_covered += sky != nullptr && sky->present();
+                                stats->sky.asked_centre += verdict.centre != 0;
+                                stats->sky.asked_clear += verdict.clear;
+                                stats->sky.asked_both += verdict.centre != 0 && verdict.clear;
+                            }
+                        }
                         PencilLookupCounts counts;
-                        transmittance = visibility(s, k, e, a, xw, key, &counts, stats);
+                        transmittance = visibility(s, k, e, a, xw, key, &counts, stats, false, verdict);
                         add_lookup(stats, counts);
                     }
                 }

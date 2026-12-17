@@ -114,7 +114,7 @@ namespace bolt {
         // updating the variance; a second repetition must never contribute to the first fit.
         void spatial_pass(const Reader& reader, const Carrier& carrier, const CarryCamera& fine,
                           const std::vector<int>& field_only, const std::vector<RegionEntry>& entries,
-                          LookupPicture& out) {
+                          const Reader::SkyFirstEvents& sky, LookupPicture& out) {
             const int n = out.width * out.height, lat = out.lattice;
             const Real inv = Real(1) / (lat * lat), weight = inv / out.reps;
             std::vector<SpatialSample> samples(static_cast<std::size_t>(fine.width) * fine.height);
@@ -135,9 +135,10 @@ namespace bolt {
                             for (int u = 0; u < lat; ++u) {
                                 const int q = index(p, u, v);
                                 auto& sample = samples[q];
-                                const FirstMeeting m =
+                                FirstMeeting m =
                                     meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position,
                                                fine.direction(q % fine.width, q / fine.width));
+                                m.sky = sky.event(q);
                                 if (u == 0 && v == 0) {
                                     out.cell[p] = m.cell;
                                 }
@@ -175,8 +176,9 @@ namespace bolt {
                             if (!sample.retry) {
                                 continue;
                             }
-                            const auto m = meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position,
-                                                      fine.direction(q % fine.width, q / fine.width));
+                            FirstMeeting m = meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position,
+                                                        fine.direction(q % fine.width, q / fine.width));
+                            m.sky = sky.event(q);
                             sample.tally = {};
                             sample.result = reader.sample_meeting(m, q, rep, &local, &sample.tally);
                         }
@@ -224,7 +226,7 @@ namespace bolt {
         // updating the pixel's statistics; averaging sites across repetitions biases the SE.
         void shared_pass(const Reader& reader, const Carrier& carrier, const CarryCamera& fine,
                          const std::vector<int>& field_only, const std::vector<RegionEntry>& entries,
-                         LookupPicture& out) {
+                         const Reader::SkyFirstEvents& sky, LookupPicture& out) {
             const int n = out.width * out.height, lat = out.lattice;
             const Real inv = Real(1) / (lat * lat);
             const int spacing = reader.spacing();
@@ -250,8 +252,9 @@ namespace bolt {
                             for (int a = 0; a < lat; ++a) {
                                 const int i = (p % out.width) * lat + a, j = (p / out.width) * lat + b,
                                           q = j * fine.width + i;
-                                const auto hit = meeting_of(reader, carrier, out.map, field_only, entries, q,
-                                                            fine.position, fine.direction(i, j));
+                                FirstMeeting hit = meeting_of(reader, carrier, out.map, field_only, entries, q,
+                                                              fine.position, fine.direction(i, j));
+                                hit.sky = sky.event(q);
                                 if (!a && !b) {
                                     out.cell[p] = hit.cell;
                                 }
@@ -391,12 +394,20 @@ namespace bolt {
         out.value.assign(cells, 0.0);
         out.carried.assign(cells, 0.0);
         out.row_sum.assign(cells, 0.0);
+        // The sky's beams are proven in bulk for the lines' first events, before the lines are read (7.3).
+        const Reader::SkyFirstEvents sky = reader.certify_first_events(
+            fine.width * fine.height,
+            [&](int q) {
+                return meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position,
+                                  fine.direction(q % fine.width, q / fine.width));
+            },
+            &out.stats);
         if (reader.split_flight() || (reader.spatial() && (!reader.chart_read() || reader.hybrid()))) {
-            spatial_pass(reader, carrier, fine, field_only, entries, out);
+            spatial_pass(reader, carrier, fine, field_only, entries, sky, out);
             return out;
         }
         if (reader.shared()) {
-            shared_pass(reader, carrier, fine, field_only, entries, out);
+            shared_pass(reader, carrier, fine, field_only, entries, sky, out);
             return out;
         }
         const int sub = lattice * lattice;
@@ -418,8 +429,8 @@ namespace bolt {
                         const int I = i * lattice + a, J = j * lattice + b;
                         const int q = J * fine.width + I;
                         const Vec3 d = fine.direction(I, J);
-                        const FirstMeeting m =
-                            meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position, d);
+                        FirstMeeting m = meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position, d);
+                        m.sky = sky.event(q);
                         LookupTally t0;
                         const Colour v0 = reader.sample_meeting(m, static_cast<std::uint64_t>(q), 0, &local, &t0);
                         lines += 1;

@@ -175,6 +175,8 @@ namespace bolt {
         // The camera's cell (the line starts inside it), or -1.
         int inside = -1;
         std::optional<std::uint64_t> visibility_hint = std::nullopt;
+        // What the stage proved for the event the line first meets (7.3); absent where nothing was.
+        SkyEvent sky{};
     };
 
     // Bound to the same carrier, assembly and retained solution as the reader.
@@ -199,6 +201,27 @@ namespace bolt {
         // `tally` (if given) gets the field's term (c) of the reads of the field by the rule.
         Colour sample(const CarryCamera& camera, int i, int j, int s, ReadStats* stats,
                       LookupTally* tally = nullptr) const;
+
+        // THE SKY'S CERTIFICATES AT THE CAMERA'S FIRST EVENTS (7.3). The first events of the camera's lines
+        // 0 .. lines - 1 (`meeting(q)` the first meeting of line q, as the picture gives it to the read) are
+        // walked to once, with the keys the read uses; for each that takes the sources' light by the maps the
+        // sky beams entered for it are proven in bulk. What is proven for line q is `event(q)`, to be put in
+        // its FirstMeeting; the counts and the time go to *stats.
+        class SkyFirstEvents {
+        public:
+            SkyEvent event(int line) const;
+
+        private:
+            friend class Reader;
+            // By line, the place of its event (-1: none), and by event its identity and its bits.
+            std::vector<int> of_line;
+            std::vector<int> cell;
+            std::vector<Vec3> point;
+            std::vector<std::uint64_t> key;
+            SkyCertificates bits;
+        };
+        SkyFirstEvents certify_first_events(int lines, const std::function<FirstMeeting(int)>& meeting,
+                                            ReadStats* stats) const;
 
         // One line of the read by look-up (7.1): the camera's line of key `line` (replicate
         // `rep`: the keys of the parts made by lines) from its first meeting; what its row
@@ -255,6 +278,7 @@ namespace bolt {
         struct Run;
         Colour trace_meeting(const FirstMeeting&, std::uint64_t line, int rep, ReadStats*, LookupTally*, SiteBatch*,
                              SpatialSample*, std::uint64_t stream) const;
+        Packet meeting_packet(const FirstMeeting&, Run&, ReadStats*) const;
         class RowSum;
         class LookupRow;
         // What a row read gave: the arrival read from the solved field, and its predicted size.
