@@ -666,9 +666,11 @@ value of the empty space, in both forms of the same light:
   the torus is longest (the points are then as far apart as the lattice allows), the smallest of those that tie (not 1, which ties at 4 points and puts every point on the diagonal).
   The table is: n = 4: 3; 8: 3; 16: 3; 32: 7; 64: 27; 128: 23; 256: 27. For 4, 8, 32 and 128 it is that rule; for 16
   and 64 the rule gives the same shortest vector as 3 and 27; at 256 the stride 27 has 0.955 of the longest shortest
-  vector (71, 119, 137 and 185 have it), kept as it was first chosen. The same table serves every program that draws this lattice. The count 16 is the one this estimator
-  is tried with, not a derived constant: the count that balances the error of the broad part against the time of its
-  draws is a measurement still to come (the error of the picture against `skyn`, with the time of the draws). With `skyd = 8` the sky is the 128 pencils and their maps, and none of this is used.
+  vector (71, 119, 137 and 185 have it), kept as it was first chosen. The same table serves every program that draws this lattice. The count 16 is a
+  choice between noise and time, not a derived constant. The time of the draws grows with `skyn`, and only the grain of the picture falls
+  with it: at 480 x 270 the mean absolute error of one picture goes from .0465 at 16 draws to .0426 at 256 in the arcade (.0429 with the
+  128 pencils) and from .0071 to .0052 in the reading room (.0052), while over blocks of 32 x 32 pixels 16 draws are already nearer the
+  reference than the pencils, whose shadows keep their edges. With `skyd = 8` the sky is the 128 pencils and their maps, and none of this is used.
 - **Its field form**, the cheap option (the declaration `SourceAsks::FIELD`; there is no program key for it: `sources=split` is the default and `sources=rays` the comparison),
   the empty table's (section 4): the environment declares it as
   `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the

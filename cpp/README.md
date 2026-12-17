@@ -398,7 +398,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `tent` | `1` | 1: the direction tent of the formula kind |
 | `handon` | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
 | `deposit` | `footprint` | footprint \| hit \| weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison) |
-| `sources` | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot) |
+| `sources` | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky as drawn lines, which leave low-frequency blotches, or with `skyd=8` as its lattice of pencils, the emitter points refined by their pilot) |
 | `n` | `8` | position bins: the cut's lattice of the regions' faces, n along the longest side |
 | `K` | `4` | direction bins: K x K directions at every position bin |
 | `hm` | `8` | the hand-over's lattice m |
