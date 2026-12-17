@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -25,6 +27,9 @@ namespace bolt {
         };
         bool made = false;
         std::vector<Triangle> triangles;
+        // Whether no triangle that makes a cone rises above the plane of the point (7.2), and whether that is
+        // known yet: made once for the event, by the first of its beams that needs it.
+        bool support_tested = false, support_clear = false;
     };
 
     namespace {
@@ -504,8 +509,6 @@ namespace bolt {
 
     namespace {
 
-        int clip_bin(const Vec3* vertices, int count, Vec3 origin, Vec3 normal, Real offset, Vec3* out);
-
         // The first recorded surface from the sky can hide an entire second layer
         // in the receiving cell. Project that layer from the receiver itself. In
         // coordinates (u,v,1) a direction is L + u*U + v*V; a triangle subtends
@@ -513,8 +516,110 @@ namespace bolt {
         // What does not depend on the beam (the triangles relative to the point, the normals of their edges)
         // is made once for the event, by the first beam that asks.
         using SkyCone = std::array<Vec3, 4>;
+
+        // The side of the mask of the footprint's directions (7.2): a row is one word of 16 bits, so that a
+        // cone's interval in a row is made by two shifts and the mask is 16 words, 32 bytes.
+        constexpr int MASK_SIDE = 16;
+
+        // The footprint's directions as MASK_SIDE x MASK_SIDE samples at the centres of the squares, and the
+        // samples that the cones put into it have taken: a cone is put in as it is made, none is kept.
+        struct ShadowMask {
+            std::array<std::uint16_t, MASK_SIDE> rows{};
+            long long cones = 0;
+
+            // The cone's half spaces `p.x u + p.y v + p.z > 0` leave one interval of columns in the row of
+            // height v; the cone's samples are the intervals' union over the rows.
+            void add(const SkyCone& cone, OwnShadowCounts& counts) {
+                ++cones;
+                for (int row = 0; row < MASK_SIDE; ++row) {
+                    if (rows[static_cast<std::size_t>(row)] == std::numeric_limits<std::uint16_t>::max()) {
+                        continue;
+                    }
+                    ++counts.mask_rows;
+                    const Real v = sample_at(row);
+                    int lo = 0, hi = MASK_SIDE;
+                    for (const Vec3 p : cone) {
+                        const Real q = p.z + v * p.y;
+                        if (p.x == 0) {
+                            if (q <= 0) {
+                                hi = 0;
+                            }
+                        } else {
+                            // The column at which the half space begins (p.x > 0) or ends (p.x < 0).
+                            const Real cut =
+                                std::clamp((-q / p.x + Real(0.5)) * MASK_SIDE - Real(0.5), Real(-1), Real(MASK_SIDE));
+                            if (p.x > 0) {
+                                lo = std::max(lo, static_cast<int>(std::floor(cut)) + 1);
+                            } else {
+                                hi = std::min(hi, static_cast<int>(std::ceil(cut)));
+                            }
+                        }
+                        if (lo >= hi) {
+                            break;
+                        }
+                    }
+                    if (hi > lo) {
+                        rows[static_cast<std::size_t>(row)] |= static_cast<std::uint16_t>((1u << hi) - (1u << lo));
+                    }
+                }
+            }
+
+            // The coordinate in [-1/2, 1/2] of the centre of row or column i.
+            static Real sample_at(int i) { return (Real(i) + Real(0.5)) / MASK_SIDE - Real(0.5); }
+        };
+
+        // A triangle that a cone may be made of: opaque with one constant cover, and not the receiving
+        // triangle (by identity, even when round-off moves the point off its plane).
+        bool may_shadow(const LentTriangle& t, const Answer& event) {
+            return !(t.key == event.visibility.key || t.cover_varies || t.cover != 1);
+        }
+
+        // The point (the origin) lies in the plane of the triangle a, b, c to within the rounding of its position:
+        // the triangle subtends no area. `side` is the offset of the plane's normal from the point, positive when
+        // the point lies on the side the winding faces.
+        bool in_plane(Vec3 a, Vec3 b, Vec3 c, Real& side) {
+            const Vec3 n = cross(b - a, c - a);
+            side = dot(a, n);
+            const Real slack = numerics().gather_in_face * length(n) * (length(a) + length(b - a) + length(c - a));
+            return std::abs(side) <= slack;
+        }
+
+        // The support plane (7.2): whether every vertex v of every triangle that a cone may be made of lies on
+        // or below the plane of the point x, n . (v - x) <= -support_round sum |(v - x)_i n_i|. A triangle
+        // through the point's plane that local_shadows skips does not count against it. Made once for the event.
+        bool support_below(const UnifiedCell& cell, const Answer& event, EventShadows& shadows,
+                           OwnShadowCounts& counts) {
+            if (shadows.support_tested) {
+                return shadows.support_clear;
+            }
+            shadows.support_tested = shadows.support_clear = true;
+            ++counts.support_events;
+            const Vec3 x = event.point;
+            const Vec3 n = event.visibility.geometric_normal;
+            for (const LentTriangle& t : cell.abilities.triangles) {
+                if (!may_shadow(t, event)) {
+                    continue;
+                }
+                ++counts.support_triangles;
+                bool below = true;
+                for (const Vec3 v : t.p) {
+                    const Vec3 d = v - x;
+                    const Real size = std::abs(d.x * n.x) + std::abs(d.y * n.y) + std::abs(d.z * n.z);
+                    below = below && dot(d, n) <= -numerics().support_round * size;
+                }
+                Real side = 0;
+                if (!below && !in_plane(t.p[0] - x, t.p[1] - x, t.p[2] - x, side)) {
+                    shadows.support_clear = false;
+                    break;
+                }
+            }
+            counts.support_events_clear += shadows.support_clear;
+            return shadows.support_clear;
+        }
+
+        // The cones of the receiver's triangles for the beam of the footprint L + u U + v V, put into the mask.
         void local_shadows(const UnifiedCell& cell, const PencilView& pv, const Answer& event, Real width,
-                           EventShadows& shadows, std::vector<SkyCone>& cones) {
+                           EventShadows& shadows, ShadowMask& mask, OwnShadowCounts& counts) {
             const Vec3 L = cell.placement.to_local_direction(-1 * pv.forward);
             const Vec3 U = width * cell.placement.to_local_direction(normalize(pv.ax));
             const Vec3 V = width * cell.placement.to_local_direction(normalize(pv.ay));
@@ -523,23 +628,23 @@ namespace bolt {
             const Vec3 normal = event.visibility.geometric_normal;
             const Vec3 horizon{dot(U, normal), dot(V, normal), dot(L, normal)};
             if (!(horizon.z > 0)) {
+                ++counts.away;
+                return;
+            }
+            if (support_below(cell, event, shadows, counts)) {
+                ++counts.support_clear;
                 return;
             }
             if (!shadows.made) {
                 shadows.made = true;
                 const Vec3 x = event.point;
                 for (const LentTriangle& t : cell.abilities.triangles) {
-                    // Opaque backs absorb too. Exclude the actual receiving triangle
-                    // by identity even when round-off moves x off its plane.
-                    if (t.key == event.visibility.key || t.cover_varies || t.cover != 1) {
+                    if (!may_shadow(t, event)) {
                         continue;
                     }
                     const Vec3 a = t.p[0] - x, b = t.p[1] - x, c = t.p[2] - x;
-                    const Vec3 n = cross(b - a, c - a);
-                    const Real h = dot(a, n);
-                    const Real slack =
-                        numerics().gather_in_face * length(n) * (length(a) + length(b - a) + length(c - a));
-                    if (std::abs(h) <= slack) {
+                    Real h = 0;
+                    if (in_plane(a, b, c, h)) {
                         continue;
                     }
                     shadows.triangles.push_back({a, b, c, cross(a, b), cross(b, c), cross(c, a), h > 0});
@@ -565,63 +670,9 @@ namespace bolt {
                 }
                 const Vec3 third = plane(t.ca);
                 if (!excluded(third)) {
-                    cones.push_back({first, second, third, horizon});
+                    mask.add({first, second, third, horizon}, counts);
                 }
             }
-        }
-
-        // Subtract the union from an already visible strip. Intersecting masks in
-        // direction space avoids counting the same shadow twice. On exhaustion
-        // the caller retains the original map integral for the entire node.
-        bool open_strip(Real left, Real right, Real bottom, Real top, const std::vector<SkyCone>& cones,
-                        std::size_t& work, Real& area) {
-            using Polygon = std::vector<Vec3>;
-            std::vector<Polygon> live{{{left, bottom, 1}, {right, bottom, 1}, {right, top, 1}, {left, top, 1}}};
-            for (const auto& cone : cones) {
-                if (live.empty()) {
-                    break;
-                }
-                std::vector<Polygon> next;
-                for (auto& poly : live) {
-                    for (Vec3 p : cone) {
-                        if (poly.size() > work) {
-                            return false;
-                        }
-                        work -= poly.size();
-                        const int count = static_cast<int>(poly.size());
-                        bool negative = false, positive = false;
-                        for (Vec3 v : poly) {
-                            const Real d = dot(v, p);
-                            negative = negative || d < 0;
-                            positive = positive || d > 0;
-                        }
-                        if (!positive) {
-                            next.push_back(std::move(poly));
-                            break;
-                        }
-                        if (!negative) {
-                            continue;
-                        }
-                        Polygon outside(2 * count), inside(2 * count);
-                        outside.resize(clip_bin(poly.data(), count, {}, -1 * p, 0, outside.data()));
-                        if (outside.size() >= 3) {
-                            next.push_back(std::move(outside));
-                        }
-                        inside.resize(clip_bin(poly.data(), count, {}, p, 0, inside.data()));
-                        if (inside.size() < 3) {
-                            break;
-                        }
-                        poly.swap(inside);
-                    }
-                }
-                live.swap(next);
-            }
-            for (const auto& poly : live) {
-                for (std::size_t j = 2; j < poly.size(); ++j) {
-                    area += Real(0.5) * std::abs(cross(poly[j - 1] - poly[0], poly[j] - poly[0]).z);
-                }
-            }
-            return true;
         }
 
         // Linearized parallel pencil: a square footprint at the nearest shadow edge's
@@ -764,44 +815,58 @@ namespace bolt {
             }
             const Real share = area > 0 ? lit / area : Real(-1);
             const auto& abilities = receiver.abilities;
-            std::size_t work = static_cast<std::size_t>(w) * h;
             // A classification probe uses the patch centre, not event.point.
             // Leave it fractional so that the actual event is evaluated.
             if (classify_only || point_lit || map.at(vw, i, j).cell < 0 || !(share > 0 && share < 1) ||
                 event.kind != Answer::Kind::EVENT || !abilities.has(Ability::LENDS_TRIANGLES) ||
-                !abilities.has(Ability::PASSES_UNCHANGED) || abilities.triangles.size() > work) {
+                !abilities.has(Ability::PASSES_UNCHANGED) ||
+                abilities.triangles.size() > static_cast<std::size_t>(w) * h) {
                 return share;
             }
-            std::vector<SkyCone> cones;
+            OwnShadowCounts spare;
+            OwnShadowCounts& counts = stats != nullptr ? stats->own_shadow : spare;
+            ++counts.requests;
+            ShadowMask mask;
             EventShadows own;
-            local_shadows(receiver, pv, event, width, shadows != nullptr ? *shadows : own, cones);
-            if (cones.empty()) {
+            local_shadows(receiver, pv, event, width, shadows != nullptr ? *shadows : own, mask, counts);
+            if (mask.cones == 0) {
                 return share;
             }
-            if (map.at(vw, i, j).cell == receiver_id) {
-                // The map already shadows this layer, but its sampled footprint
-                // can open directions that no local ray can reach. Bound the
-                // share by the whole square left open by the local geometry;
-                // intersecting displaced masks here would count a shadow twice.
-                Real available = 0;
-                return open_strip(-0.5, 0.5, -0.5, 0.5, cones, work, available) ? std::min(share, available) : share;
-            }
-            const auto edge = [half](Real offset) { return std::clamp(offset, -half, half) / (2 * half); };
-            Real open = 0;
-            for (int y = y0; y < y1; ++y) {
-                int start = x0;
-                for (int x = x0; x <= x1; ++x) {
-                    if (x == x1 || !lit_for(x, y)) {
-                        if (start < x &&
-                            !open_strip(edge(start - fi - Real(0.5)), edge(x - fi - Real(0.5)),
-                                        edge(y - fj - Real(0.5)), edge(y - fj + Real(0.5)), cones, work, open)) {
-                            return share;
-                        }
-                        start = x + 1;
-                    }
+            ++counts.with_cones;
+            counts.cones += mask.cones;
+            // The mask's samples are the footprint's directions that the receiver's own triangles block. When
+            // the map's first meeting is the receiver itself, the map has that layer in its share already: the
+            // share is bounded by the part left open. Else the lit part of the blocked samples, the only ones
+            // read in the map, is taken from the share.
+            const bool same = map.at(vw, i, j).cell == receiver_id;
+            int blocked = 0;
+            for (int row = 0; row < MASK_SIDE; ++row) {
+                const std::uint16_t bits = mask.rows[static_cast<std::size_t>(row)];
+                if (same) {
+                    blocked += std::popcount(bits);
+                    continue;
+                }
+                const int y = std::clamp(
+                    static_cast<int>(std::floor(fj + 2 * half * ShadowMask::sample_at(row) + Real(0.5))), 0, h - 1);
+                for (std::uint16_t rest = bits; rest != 0; rest &= static_cast<std::uint16_t>(rest - 1)) {
+                    const Real u = ShadowMask::sample_at(std::countr_zero(rest));
+                    const int x = std::clamp(static_cast<int>(std::floor(fi + 2 * half * u + Real(0.5))), 0, w - 1);
+                    ++counts.mask_reads;
+                    blocked += lit_for(x, y);
                 }
             }
-            return std::min(share, open);
+            const Real taken = Real(blocked) / (MASK_SIDE * MASK_SIDE);
+            if (same) {
+                return std::min(share, 1 - taken);
+            }
+            // An area is not negative: the share is the exact integral over the map's squares and the part
+            // taken is sampled at MASK_SIDE^2 places, so it can exceed the share (docs/implementation.md 7.2).
+            if (taken > share) {
+                ++counts.floored;
+                counts.floor_excess.add(taken - share);
+                return 0;
+            }
+            return share - taken;
         }
 
     }  // namespace
@@ -2580,6 +2645,18 @@ namespace bolt {
                         total = total + weight * sample(bin.vertex, xw, 1, key, true);
                     }
                     continue;
+                }
+                // Dark before the material (7.3): a sky beam is not a finite light and has no draw to make, so
+                // where its centre is proven dark and no penumbra reaches it, its transmittance is 0.
+                const int sky_beam = sky_index_[static_cast<std::size_t>(s)][k];
+                if (sky_beam >= 0 && sky != nullptr && sky->present()) {
+                    const SkyVerdict dark_verdict = sky_verdict(*sky, sky_beam);
+                    if (dark_verdict.clear && dark_verdict.centre < 0) {
+                        if (stats != nullptr) {
+                            ++stats->own_shadow.dark_skipped;
+                        }
+                        continue;
+                    }
                 }
                 Colour term = finite ? integrate(bin.vertex.data(), 3)
                                      : E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)}).value * radiance;

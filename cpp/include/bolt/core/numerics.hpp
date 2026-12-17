@@ -470,6 +470,11 @@ namespace bolt {
         // when the determinant is below this share of the trace squared (the fit then keeps the
         // least-norm slope).
         Real march_singular;
+        // The receiver's own shadows of a parallel beam (read, 7.2): a triangle lies on or below the plane
+        // of the event's point when the dot product of its vertex's offset with the normal is below minus
+        // this share of the sum of the absolute products (the computed dot product is within 2 eps of the
+        // exact one, relative to that sum; this is four times it).
+        Real support_round;
     };
 
     // The defaults for Real.

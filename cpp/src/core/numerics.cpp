@@ -342,6 +342,8 @@ namespace bolt {
             {"edge_fit_spread", &Numerics::edge_fit_spread, 0.5, Single::same},
             {"edge_fit_agree", &Numerics::edge_fit_agree, 0.3, Single::same},
             {"march_singular", &Numerics::march_singular, 1e-9, Single::same},
+            // 8 eps, four times the 2 eps of a dot product's rounding: 2^-49 under double precision (multiple).
+            {"support_round", &Numerics::support_round, 0x1p-49, Single::multiple},
         };
 
         Numerics& in_force() {

@@ -6,6 +6,7 @@
 
 #include "bolt/core/colour.hpp"
 #include "bolt/backend/read/observation_cost.hpp"
+#include "bolt/backend/read/own_shadow_counts.hpp"
 #include "bolt/backend/read/sky_counts.hpp"
 #include "bolt/core/real.hpp"
 
@@ -111,6 +112,8 @@ namespace bolt {
         long long edge_search_reads = 0, edge_area_reads = 0;
         // The sky's certificates (7.3): the stage's work and the pairs of the read they answered.
         SkyCounts sky;
+        // The receiver's own shadows of a parallel beam (7.2).
+        OwnShadowCounts own_shadow;
         // The not sure look-ups by reason (the order of Unsure in pencil/lookup.hpp).
         std::vector<long> map_reasons;
         // The gather (7.1): raster cells made (nodes x cells), fragments kept, fragment answers
@@ -248,6 +251,7 @@ namespace bolt {
             edge_search_reads += o.edge_search_reads;
             edge_area_reads += o.edge_area_reads;
             sky.add(o.sky);
+            own_shadow.add(o.own_shadow);
             map_seen += o.map_seen;
             map_hidden += o.map_hidden;
             map_unsure += o.map_unsure;

@@ -285,6 +285,19 @@ namespace bolt {
             std::fprintf(out, "SKY_READ asked=%lld covered=%lld centre=%lld clear=%lld both=%lld\n", s.sky.asked,
                          s.sky.asked_covered, s.sky.asked_centre, s.sky.asked_clear, s.sky.asked_both);
         }
+        if (s.own_shadow.requests || s.own_shadow.dark_skipped) {
+            const OwnShadowCounts& o = s.own_shadow;
+            std::fprintf(out,
+                         "OWN requests=%lld away=%lld support_clear=%lld no_cone=%lld with_cones=%lld cones=%lld "
+                         "dark_skipped=%lld\n",
+                         o.requests, o.away, o.support_clear, o.requests - o.away - o.support_clear - o.with_cones,
+                         o.with_cones, o.cones, o.dark_skipped);
+            std::fprintf(out,
+                         "OWN_WORK support_triangles=%lld support_events=%lld support_events_clear=%lld "
+                         "mask_rows=%lld mask_reads=%lld floored=%lld floor_excess=%s\n",
+                         o.support_triangles, o.support_events, o.support_events_clear, o.mask_rows, o.mask_reads,
+                         o.floored, std::to_string(o.floor_excess.value()).c_str());
+        }
         if (s.projected)
             std::fprintf(out, "PROJECT query=%lld mac=%lld response=%lld\n", (long long)s.projected,
                          (long long)s.projection_mac, (long long)s.projection_response);
