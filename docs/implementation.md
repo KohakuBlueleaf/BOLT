@@ -643,6 +643,25 @@ value of the empty space, in both forms of the same light:
   each walked to its first surface event and on through that cell to its out-entry, where it joins
   `S`; a drawn line leaves a deviation at the resolution of the patches it is deposited on
   (low-frequency blotches over every surface the sky lights).
+- **Its broad part, sampled at the receiver (`skyd = 0`, no sky pencils).** The part of a source that no pencil of
+  the cell represents is its BROAD part: with `skyd = 0` the environments, with the pencils of a sun or a lamp beside
+  them the complement of those. The cell declares it as `Source::toward_broad`: for `u` it chooses one environment of its
+  list by `u.x` with equal probability (`u.x` rescaled inside it) and gives that environment's point toward the event,
+  with the environment's density divided by their number. Where the read takes a source's direct light by connection
+  (the camera's event, with the sources that have a map taken by the map, and an event of a reader's line) it draws the
+  broad part like any connection, `k T L / p` for the event's kernel `k`, the transmittance `T` of the straight segment,
+  the radiance `L` and the density `p` of the point in the source's measure, in these cases: the source has a map (the
+  map holds its narrow part, and the broad part is the rest of the measure, so the two are disjoint parts of one source
+  and add, and nothing of the measure is counted twice), or the source has no narrow part (the broad part is the whole
+  source). A source with a narrow part and no map keeps the connection to the whole source, and the broad estimator is
+  not added to it. The estimator is the mean of `n` such connections at the points `u_i` of a rank-one lattice,
+  `((i + 1/2) / n, ((i s mod n) + 1/2) / n)` for the stride `s`, in the unit square, shifted on the torus by a pair of
+  numbers the event's key gives (a draw made again by each repetition of a read): each point is then uniform in the source's
+  broad part and the mean is unbiased whatever `n`; the lattice only spreads the points, using each stratum of each axis
+  once. `n = 16 g^2`, `g` the read's own count: 16 draws at `g = 1`, 64 at `g = 2`. The count is the one this estimator is
+  tried with, not a derived constant: the count that balances the error of the broad part against the time of its draws
+  is a measurement still to come (the error of the picture against `n` for each `g`, with the time of the draws), and no
+  other key sets it. With `skyd = 8`, the default, the sky is the 128 pencils and their maps, and none of this is used.
 - **Its field form**, the cheap option (the declaration `SourceAsks::FIELD`; there is no program key for it: `sources=split` is the default and `sources=rays` the comparison),
   the empty table's (section 4): the environment declares it as
   `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the

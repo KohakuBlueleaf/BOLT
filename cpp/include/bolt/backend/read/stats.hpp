@@ -40,6 +40,9 @@ namespace bolt {
         long row_reads = 0;
         // Connections made and those blocked (transmittance 0).
         long connections = 0, blocked = 0;
+        // The broad part of a source sampled at an event: the draws, those that made a connection (walks of the
+        // segment) and those of them blocked. Walks and blocks are counted in `connections` and `blocked` too.
+        long broad_draws = 0, broad_walks = 0, broad_blocked = 0;
         // Answers asked in all, and by the lines that find the reader's own light.
         long steps = 0, bare_steps = 0;
         // The stretches of a line through the empty space between regions (each a segment of the line
@@ -188,6 +191,9 @@ namespace bolt {
             row_reads += o.row_reads;
             connections += o.connections;
             blocked += o.blocked;
+            broad_draws += o.broad_draws;
+            broad_walks += o.broad_walks;
+            broad_blocked += o.broad_blocked;
             steps += o.steps;
             bare_steps += o.bare_steps;
             empty_stretches += o.empty_stretches;

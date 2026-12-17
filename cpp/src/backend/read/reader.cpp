@@ -1506,8 +1506,21 @@ namespace bolt {
                 for (std::size_t k = 0; k < n_sources; ++k) {
                     const Real ou = uniform(p, PURPOSE_POINTS + 2 * k), ov = uniform(p, PURPOSE_POINTS + 2 * k + 1);
                     const bool skip = skip_mapped && lights_.mapped(connector_.sources()[k]);
+                    // A source with a broad part that no pencil represents gives that part by its own connection:
+                    // beside the map of its narrow part (a source that has a map), or whole where it has no narrow
+                    // part. A source with a narrow part and no map keeps the connection to the whole source: the two
+                    // never add.
+                    const Source& source = carrier_.cell(connector_.sources()[k]).source;
+                    if (source.toward_broad && (skip || !source.toward_rays)) {
+                        sum_all = sum_all + connector_.broad(cell, a, xw, Colour{1, 1, 1}, p.key, k, Vec2{ou, ov},
+                                                             options_.g, &st);
+                        if (r.tally != nullptr && !bare) {
+                            r.tally->random = true;
+                        }
+                        continue;
+                    }
                     if (skip) {
-                        continue;  // a source that has a map: its light is the map's, whole
+                        continue;  // No broad part: the maps hold the source's whole light.
                     }
                     Colour sum{};
                     for (int b = 0; b < gd; ++b) {
@@ -1580,12 +1593,23 @@ namespace bolt {
                     L = L + p.share * lights_.direct(cell, a, xw, p.weight, p.key, &st);
                 }
                 for (std::size_t k = 0; k < n_sources; ++k) {
-                    if (maps && lights_.mapped(connector_.sources()[k])) {
+                    const bool mapped = maps && lights_.mapped(connector_.sources()[k]);
+                    const Source& source = carrier_.cell(connector_.sources()[k]).source;
+                    // The same rule as at the camera's event, above.
+                    const bool broad = source.toward_broad && (mapped || !source.toward_rays);
+                    if (mapped && !broad) {
                         continue;
                     }
                     const std::uint64_t purpose = PURPOSE_CONNECTION + 2 * k;
                     const Vec2 u{uniform(p, purpose), uniform(p, purpose + 1)};
-                    L = L + p.share * connector_.connection(cell, a, xw, p.weight, p.key, k, u, &st);
+                    if (broad) {
+                        L = L + p.share * connector_.broad(cell, a, xw, p.weight, p.key, k, u, options_.g, &st);
+                        if (r.tally != nullptr && !bare) {
+                            r.tally->random = true;
+                        }
+                    } else {
+                        L = L + p.share * connector_.connection(cell, a, xw, p.weight, p.key, k, u, &st);
+                    }
                 }
             }
             // A marked fragment has already returned. A bare reference takes

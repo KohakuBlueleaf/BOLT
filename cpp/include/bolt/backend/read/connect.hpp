@@ -31,12 +31,22 @@ namespace bolt {
         Colour connection(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k, Vec2 u,
                           ReadStats* stats, bool skip_unreachable = false) const;
 
+        // The light of the source's BROAD part (`Source::toward_broad`) at the event, per unit weight: the mean of
+        // `16 g^2` connections toward points of a rank-one lattice shifted by `shift` (a keyed pair in [0,1)^2).
+        // Counts go to *stats (`broad_draws`, `broad_walks`, `broad_blocked`).
+        Colour broad(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, std::size_t k, Vec2 shift,
+                     int g, ReadStats* stats) const;
+
         // The continuous ray slots' direct response to a source no continuation can hit.
         // Per unit event weight. The field kernel is owned by the row, map or connection.
         Colour discrete_slots(int e, const Answer& a, Vec3 xw, std::uint64_t key, std::size_t k, Vec2 u,
                               ReadStats* stats) const;
 
     private:
+        // The connection to the point `t` that a source's `toward` or `toward_broad` gave (density, point, radiance).
+        Colour connect_to(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, int s,
+                          const SourceToward& t, ReadStats* stats) const;
+
         const Carrier& carrier_;
         std::vector<int> sources_;
     };

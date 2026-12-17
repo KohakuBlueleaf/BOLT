@@ -285,6 +285,9 @@ namespace bolt {
             std::fprintf(out, "SKY_READ asked=%lld covered=%lld centre=%lld clear=%lld both=%lld\n", s.sky.asked,
                          s.sky.asked_covered, s.sky.asked_centre, s.sky.asked_clear, s.sky.asked_both);
         }
+        if (s.broad_draws) {
+            std::fprintf(out, "BROAD draws=%ld walks=%ld blocked=%ld\n", s.broad_draws, s.broad_walks, s.broad_blocked);
+        }
         if (s.own_shadow.requests || s.own_shadow.dark_skipped) {
             const OwnShadowCounts& o = s.own_shadow;
             std::fprintf(out,

@@ -112,6 +112,12 @@ namespace bolt {
         // PARTS: the sky is the field part, the lamps the ray part); empty otherwise (`toward` is
         // then the whole source's).
         std::function<SourceToward(Vec3 x, Vec2 u)> toward_rays;
+        // The connection toward the BROAD part alone, the part that no pencil of the cell represents (the sky when
+        // it is not laid as pencils): the point and the density, in the measure of the source, with which the
+        // part is sampled, the choice among its items included. With no narrow source it is the whole source; with
+        // one it is the complement of the narrow part, to be taken only beside a complete map of that part. Empty
+        // where the cell has no such part.
+        std::function<SourceToward(Vec3 x, Vec2 u)> toward_broad;
         // The lines of the RAY part alone of a cell of two parts, and its power: what the lamp end draws
         // for such a cell when it does not draw the narrow sources as pencils (`emit` and `bounds.power`
         // are the whole source, the field part included; the lamp end never draws that). Empty
