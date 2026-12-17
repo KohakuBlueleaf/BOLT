@@ -573,7 +573,13 @@ directions by which a direction square is covered.
   receiving piece by an amount that depends only on the part's size and the square: the same
   on every such pair of faces, so it does not average out. The rule errs only at the lookup
   cells that a boundary cuts, by at most their weight. Between parallel faces the part maps onto
-  squares and `s` changes nothing.
+  squares and `s` changes nothing. When `n` is above 8 or `K` above 4 in the sending cell, the
+  sub-directions of a node's rectangles and the weights they give on a receiving face are shared
+  between positions: a worker keeps at most 4096 templates, each fixed by the sending face, the
+  direction square and the ordered rectangles with their shares (so every sample and weight is
+  the same as if made again), and a collision replaces a template. No landing, occlusion or clip
+  is shared. The count of sub-directions looked up then depends on which worker meets a template
+  first, so it varies with the schedule from run to run; the values of the table do not.
 
 **What the table also gives: the sky's field form.** The share of an out-entry whose lines leave
 to infinity is its `sink`. The flux a sky of radiance `L` sends into the in-entry `i` (a piece

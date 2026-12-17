@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <functional>
 #include <map>
 #include <stdexcept>
 
@@ -1356,6 +1358,43 @@ namespace bolt {
             }
         };
 
+        // One bounded table per worker and build. A collision only evicts a template:
+        // the sending face and square fix the frame, K and centre; the ordered rectangles
+        // (including their shares) determine every sample and weight. No landing is cached.
+        struct Projection {
+            int face = -1, square = -1;
+            std::vector<Rect> rects;
+            std::vector<SubDirection> dirs;
+            Vec2 moment{};
+            FaceWeights weights;
+        };
+
+        struct Projections {
+            std::vector<Projection> slots;
+            Projection& get(int face, int k, const std::vector<Rect>& rects) {
+                if (slots.empty()) {
+                    slots.resize(4096);
+                }
+                std::size_t h = k;
+                for (const auto& r : rects) {
+                    for (Real x : {r.x0, r.x1, r.y0, r.y1, r.share}) {
+                        h = h * 31 + std::hash<Real>{}(x);
+                    }
+                }
+                Projection& t = slots[h % slots.size()];
+                if (t.face != face || t.square != k || t.rects.size() != rects.size() ||
+                    (!rects.empty() && std::memcmp(t.rects.data(), rects.data(), rects.size() * sizeof(Rect)) != 0)) {
+                    t.face = face;
+                    t.square = k;
+                    t.rects = rects;
+                    t.dirs.clear();
+                    t.moment = {};
+                    t.weights.by_face.clear();
+                }
+                return t;
+            }
+        };
+
     }  // namespace
 
     EmptyTable empty_table(const Interface& itf, int s, Real c, bool retain_cover) {
@@ -1390,7 +1429,8 @@ namespace bolt {
         const ReceiverIndex index(itf);
         const BundleReach reach(itf);
         const auto clock1 = std::chrono::steady_clock::now();
-#pragma omp parallel for schedule(dynamic)
+        Projections templates;
+#pragma omp parallel for schedule(dynamic) private(templates)
         for (int p = 0; p < P; ++p) {
             const PositionPiece& piece = itf.pieces[p];
             if (itf.parts[piece.part].shared) {
@@ -1398,6 +1438,7 @@ namespace bolt {
             }
             const Frame frame = itf.regions[piece.cell].frame(piece.face);
             const int K = itf.K_of(piece.cell);
+            const bool reuse = K > 4 || itf.n_of(piece.cell) > 8;
             const BundleReach::OfPiece of_piece = reach.of(p);
             std::vector<FaceRef> faces, node_faces;
             std::vector<Leaf> leaves;
@@ -1445,23 +1486,29 @@ namespace bolt {
                     // square's two sides takes ceil(s a) x ceil(s b) of them, at least one (a
                     // ratio within strata_count_tie of an integer above it counts as that
                     // integer); at s 1 the rectangle's centre.
-                    std::vector<SubDirection> dirs;
-                    Vec2 dir_moment{0.0, 0.0};
-                    const Real keep = 1.0 - numerics().strata_count_tie;
-                    for (const Rect& rc : leaf.rects) {
-                        const int nx = std::max(1, static_cast<int>(std::ceil(s * (rc.x1 - rc.x0) * K * keep)));
-                        const int ny = std::max(1, static_cast<int>(std::ceil(s * (rc.y1 - rc.y0) * K * keep)));
-                        for (int j = 0; j < ny; ++j) {
-                            for (int i = 0; i < nx; ++i) {
-                                const Vec2 u{Real(rc.x0 + (rc.x1 - rc.x0) * (i + 0.5) / nx),
-                                             Real(rc.y0 + (rc.y1 - rc.y0) * (j + 0.5) / ny)};
-                                const Real w = rc.share / static_cast<Real>(nx * ny);
-                                dirs.push_back({face_square_direction(frame, u, true), w, u - centre});
-                                dir_moment = dir_moment + w * (u - centre);
+                    Projection local;
+                    Projection& projection =
+                        reuse ? templates.get(itf.face_index(piece.cell, piece.face), k, leaf.rects) : local;
+                    auto& dirs = projection.dirs;
+                    auto& dir_moment = projection.moment;
+                    if (dirs.empty()) {
+                        const Real keep = 1.0 - numerics().strata_count_tie;
+                        for (const Rect& rc : leaf.rects) {
+                            const int nx = std::max(1, static_cast<int>(std::ceil(s * (rc.x1 - rc.x0) * K * keep)));
+                            const int ny = std::max(1, static_cast<int>(std::ceil(s * (rc.y1 - rc.y0) * K * keep)));
+                            for (int j = 0; j < ny; ++j) {
+                                for (int i = 0; i < nx; ++i) {
+                                    const Vec2 u{Real(rc.x0 + (rc.x1 - rc.x0) * (i + 0.5) / nx),
+                                                 Real(rc.y0 + (rc.y1 - rc.y0) * (j + 0.5) / ny)};
+                                    const Real w = rc.share / static_cast<Real>(nx * ny);
+                                    dirs.push_back({face_square_direction(frame, u, true), w, u - centre});
+                                    dir_moment = dir_moment + w * (u - centre);
+                                }
                             }
                         }
                     }
-                    FaceWeights weights;
+                    FaceWeights& weights = projection.weights;
+                    weights.lookups = 0;
                     for (size_t i = 0; i < l.entries.size(); ++i) {
                         const int rp = itf.entry_piece(l.entries[i]);
                         const PositionPiece& r = itf.pieces[rp];
@@ -1476,7 +1523,6 @@ namespace bolt {
                                         leaf.weight * l.shares[i] * sw[2]});
                         }
                     }
-                    n.sub_directions += weights.lookups;
                     if (retain_cover) {
                         auto& cv = t.cover[p];
                         for (const auto& patch : l.overlaps) {
@@ -1493,6 +1539,7 @@ namespace bolt {
                             }
                         }
                     }
+                    n.sub_directions += weights.lookups;
                     sink += leaf.weight * l.sink;
                     lost += leaf.weight * l.lost;
                     sink_m[0] += leaf.weight * l.sink_pos[0];
