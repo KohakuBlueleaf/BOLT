@@ -11,9 +11,6 @@ namespace bolt::device_walk {
 
     // The most outcome classes of a line (2 + a cell's faces) the device's tables hold.
     constexpr int MAX_CLASSES = 32;
-    // The most vertices a piece's polygon has once clipped (it has at most four fewer before: a convex polygon gains
-    // one a clip, and a grid's cell is clipped four times).
-    constexpr int MAX_POLYGON_VERTICES = 64;
     // The sums of an own beam: its 16 sub-cells, its sum and its square.
     constexpr int OWN_SUMS = 18;
 
@@ -100,10 +97,6 @@ namespace bolt::device_walk {
         const Real* start_cuts;
         int start_cut_count;
         int hand_on;
-        // The pieces' geometry: the polygons' vertex merge (numerics' polygon_vertex_merge), and a flag raised when a
-        // clipped polygon outgrows MAX_POLYGON_VERTICES.
-        Real vertex_merge;
-        int* overflow;
         // The exits by in-entry in each one's own order (exit_start: entries + 1), as places in `made`.
         int* exit_start;
         int* order;

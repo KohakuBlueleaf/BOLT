@@ -1,8 +1,10 @@
 // The entry pieces' geometry on the device: ray_share.cpp's piece_medians, quarter_area, SubCells (the medians and
-// the quarters' shares), quantile and SubCells::grid (the cuts at the quantiles i / side and the cells' measures), on
-// geometry/polygon.cpp's clip, tidy and area, for the start grids before the post and the pooled grids at the grids'
-// sync. One thread a piece, a cut or a key, each in the host's operations in the host's order (the literals keep their
-// type), on the pieces' polygons the walk holds (walk_arrays.hpp, Cell: entry_pieces, polygon_start, vertices).
+// the quarters' shares), quantile and SubCells::grid (the cuts at the quantiles i / side and the cells' measures), for
+// the start grids before the post and the pooled grids at the grids' sync. One warp a piece: the area of the piece's
+// part in a box is the sum over its polygons' edges of the integral of (clamp(x, x0, x1) - x0) dy along the edge's
+// part in the band of y (Green's theorem, the polygons counter-clockwise), the edges shared among the lanes; the
+// bisections run in step on the warp. On the pieces' polygons the walk holds (walk_arrays.hpp, Cell: entry_pieces,
+// polygon_start, vertices).
 #include <cuda_runtime.h>
 
 #include <cub/device/device_scan.cuh>
@@ -16,6 +18,12 @@ namespace bolt::device_walk {
     namespace {
 
         constexpr int THREADS = 256;
+        constexpr int WARP = 32;
+        // The warps of a block of the pieces' kernels, and the edges a warp keeps in shared memory (a piece with
+        // more reads its edges from its cell's arrays at each use).
+        constexpr int WARPS = 4;
+        constexpr int EDGE_ROOM = 192;
+        constexpr unsigned int ALL = 0xffffffffU;
 
         __device__ __forceinline__ Real real_min(Real a, Real b) {
             return b < a ? b : a;
@@ -24,266 +32,205 @@ namespace bolt::device_walk {
             return a < b ? b : a;
         }
 
-        // A polygon of at most MAX_POLYGON_VERTICES vertices.
-        struct Poly {
-            V2 v[MAX_POLYGON_VERTICES];
-            int n;
-        };
-
-        // The half-plane n . (p - q) >= 0 (geometry/polygon.hpp's HalfPlane).
-        struct Half {
-            V2 n, q;
-            __device__ Real value(V2 p) const { return n.x * (p.x - q.x) + n.y * (p.y - q.y); }
-        };
-
-        // The half-plane sign * (p[axis] - at) >= 0, sign 1 or -1 (built by assignment: cicc 13.0 crashes on a
-        // conditional of braced vectors inside a braced half-plane).
-        __device__ Half axis_half(int axis, Real sign, Real at) {
-            Half h;
-            h.n.x = axis == 0 ? sign : Real(0.0);
-            h.n.y = axis == 0 ? Real(0.0) : sign;
-            h.q.x = axis == 0 ? at : Real(0.0);
-            h.q.y = axis == 0 ? Real(0.0) : at;
-            return h;
-        }
-
-        __device__ void bounds(const Poly& p, V2& lo, V2& hi) {
-            lo.x = hi.x = p.n == 0 ? Real(0.0) : p.v[0].x;
-            lo.y = hi.y = p.n == 0 ? Real(0.0) : p.v[0].y;
-            for (int i = 0; i < p.n; ++i) {
-                const V2 v = p.v[i];
-                lo = {real_min(lo.x, v.x), real_min(lo.y, v.y)};
-                hi = {real_max(hi.x, v.x), real_max(hi.y, v.y)};
+        // The warp's sum, the same on every lane (lane 0's).
+        __device__ __forceinline__ Real warp_sum(Real v) {
+            for (int d = WARP / 2; d > 0; d /= 2) {
+                v += __shfl_down_sync(ALL, v, d);
             }
+            return __shfl_sync(ALL, v, 0);
+        }
+        __device__ __forceinline__ Real warp_min(Real v) {
+            for (int d = WARP / 2; d > 0; d /= 2) {
+                v = real_min(v, __shfl_xor_sync(ALL, v, d));
+            }
+            return v;
+        }
+        __device__ __forceinline__ Real warp_max(Real v) {
+            for (int d = WARP / 2; d > 0; d /= 2) {
+                v = real_max(v, __shfl_xor_sync(ALL, v, d));
+            }
+            return v;
         }
 
-        __device__ Real area(const Poly& p) {
-            if (p.n < 3) {
+        // An edge of a polygon, from a vertex to the next, and the polygon's bounds, less the piece's centre.
+        struct Edge {
+            V2 a, b, lo, hi;
+        };
+
+        // The integral of (clamp(x, lo.x, hi.x) - lo.x) dy along the edge's part where lo.y <= y <= hi.y.
+        __device__ Real edge_box(const Edge& e, V2 lo, V2 hi) {
+            // A polygon off the box adds nothing (skipped whole, its rounding left out).
+            if (e.hi.x <= lo.x || e.lo.x >= hi.x || e.hi.y <= lo.y || e.lo.y >= hi.y) {
                 return 0.0;
             }
-            Real s = 0.0;
-            const V2 o = p.v[0];
-            for (int i = 1; i + 1 < p.n; ++i) {
-                const V2 a{p.v[i].x - o.x, p.v[i].y - o.y}, b{p.v[i + 1].x - o.x, p.v[i + 1].y - o.y};
-                s += a.x * b.y - a.y * b.x;
+            const Real dy = e.b.y - e.a.y;
+            if (dy == Real(0.0)) {
+                return 0.0;
             }
-            return fabsf(0.5 * s);
-        }
-
-        __device__ __forceinline__ bool close(V2 a, V2 b, Real tol) {
-            return fabsf(a.x - b.x) <= tol && fabsf(a.y - b.y) <= tol;
-        }
-
-        // tidy: runs of vertices closer than `merge` of the polygon's extent merged into their first; empty if under
-        // 3 remain (in place).
-        __device__ void tidy(Poly& p, Real merge) {
-            if (p.n < 3) {
-                p.n = 0;
-                return;
+            const Real dx = e.b.x - e.a.x;
+            const Real u0 = (lo.y - e.a.y) / dy, u1 = (hi.y - e.a.y) / dy;
+            const Real ta = real_max(Real(0.0), real_min(u0, u1)), tb = real_min(Real(1.0), real_max(u0, u1));
+            if (!(ta < tb)) {
+                return 0.0;
             }
-            V2 lo, hi;
-            bounds(p, lo, hi);
-            const Real tol = merge * real_max(hi.x - lo.x, hi.y - lo.y);
-            int out = 0;
-            for (int i = 0; i < p.n; ++i) {
-                const V2 v = p.v[i];
-                if (out == 0 || !close(p.v[out - 1], v, tol)) {
-                    p.v[out++] = v;
+            // The places where x crosses lo.x and hi.x, inside (ta, tb), in order.
+            Real c0 = tb, c1 = tb;
+            if (dx != Real(0.0)) {
+                const Real w0 = (lo.x - e.a.x) / dx, w1 = (hi.x - e.a.x) / dx;
+                const Real v0 = real_min(w0, w1), v1 = real_max(w0, w1);
+                c0 = v0 > ta && v0 < tb ? v0 : tb;
+                c1 = v1 > ta && v1 < tb ? v1 : tb;
+                if (c1 < c0) {
+                    const Real t = c0;
+                    c0 = c1;
+                    c1 = t;
                 }
             }
-            while (out > 1 && close(p.v[out - 1], p.v[0], tol)) {
-                --out;
-            }
-            p.n = out < 3 ? 0 : out;
+            const auto g = [&](Real t) { return real_min(real_max(e.a.x + t * dx, lo.x), hi.x) - lo.x; };
+            const Real ga = g(ta), g0 = g(c0), g1 = g(c1), gb = g(tb);
+            return Real(0.5) * dy * ((ga + g0) * (c0 - ta) + (g0 + g1) * (c1 - c0) + (g1 + gb) * (tb - c1));
         }
 
-        // clip: the polygon clipped to the half-plane (Sutherland-Hodgman), tidied, into `out`; a vertex past the
-        // room raises `overflow`.
-        __device__ void clip(const Poly& p, const Half& h, Real merge, Poly& out, int* overflow) {
-            out.n = 0;
-            const int n = p.n;
-            for (int i = 0; i < n; ++i) {
-                const V2 a = p.v[i], b = p.v[(i + 1) % n];
-                const Real fa = h.value(a), fb = h.value(b);
-                if (fa >= 0.0) {
-                    if (out.n == MAX_POLYGON_VERTICES) {
-                        *overflow = 1;
-                        out.n = 0;
-                        return;
-                    }
-                    out.v[out.n++] = a;
-                }
-                if ((fa >= 0.0) != (fb >= 0.0)) {
-                    if (out.n == MAX_POLYGON_VERTICES) {
-                        *overflow = 1;
-                        out.n = 0;
-                        return;
-                    }
-                    const Real t = fa / (fa - fb);
-                    const V2 d{b.x - a.x, b.y - a.y};
-                    const V2 s{t * d.x, t * d.y};
-                    out.v[out.n++] = {a.x + s.x, a.y + s.y};
-                }
-            }
-            tidy(out, merge);
-        }
-
-        // A piece's polygons: in its cell's arrays from `first`, `count` of them.
-        struct Shape {
+        // A piece on a warp: its cell's vertices from v0, its polygons from `first`, `count` of them, its edges
+        // (one a vertex), its bounds and centre; its edges in `room` when they fit.
+        struct Piece {
             const Cell* cell;
-            int first, count;
-            __device__ void get(int k, Poly& p) const {
-                const int v0 = cell->polygon_start[first + k], v1 = cell->polygon_start[first + k + 1];
-                p.n = v1 - v0;
-                for (int i = 0; i < p.n; ++i) {
-                    p.v[i] = cell->vertices[v0 + i];
+            int v0, edges, first, count;
+            V2 lo, hi, o;
+            const Edge* room;
+
+            // The edge of the vertex v0 + j.
+            __device__ Edge read(int j) const {
+                const int v = v0 + j;
+                int l = first, h = first + count;
+                while (h - l > 1) {
+                    const int m = (l + h) / 2;
+                    (cell->polygon_start[m] <= v ? l : h) = m;
                 }
+                const int p0 = cell->polygon_start[l], p1 = cell->polygon_start[l + 1];
+                const int next = v + 1 < p1 ? v + 1 : p0;
+                const V2 a = cell->vertices[v], b = cell->vertices[next];
+                V2 pl = a, ph = a;
+                for (int i = p0; i < p1; ++i) {
+                    const V2 w = cell->vertices[i];
+                    pl = {real_min(pl.x, w.x), real_min(pl.y, w.y)};
+                    ph = {real_max(ph.x, w.x), real_max(ph.y, w.y)};
+                }
+                Edge e;
+                e.a = {a.x - o.x, a.y - o.y};
+                e.b = {b.x - o.x, b.y - o.y};
+                e.lo = {pl.x - o.x, pl.y - o.y};
+                e.hi = {ph.x - o.x, ph.y - o.y};
+                return e;
+            }
+            __device__ Edge edge(int j) const { return edges <= EDGE_ROOM ? room[j] : read(j); }
+
+            // The area of the piece's part in the box [lo, hi] (absolute), on every lane.
+            __device__ Real box(V2 bl, V2 bh) const {
+                const V2 l{bl.x - o.x, bl.y - o.y}, h{bh.x - o.x, bh.y - o.y};
+                Real s = 0.0;
+                for (int j = static_cast<int>(threadIdx.x % WARP); j < edges; j += WARP) {
+                    s += edge_box(edge(j), l, h);
+                }
+                return warp_sum(s);
+            }
+
+            // The area of the piece's part where the coordinate `axis` is at most x (area_below).
+            __device__ Real below(int axis, Real x) const {
+                return box(lo, {axis == 0 ? x : hi.x, axis == 0 ? hi.y : x});
+            }
+
+            // quantile: the coordinate below which `fraction` of the area lies along `axis`, by bisection until the
+            // interval no longer shrinks.
+            __device__ Real quantile(int axis, Real fraction, Real total) const {
+                Real l = axis == 0 ? lo.x : lo.y, h = axis == 0 ? hi.x : hi.y;
+                const Real half = fraction * total;
+                Real mid = Real(0.5) * (l + h);
+                while (mid > l && mid < h) {
+                    if (below(axis, mid) < half) {
+                        l = mid;
+                    } else {
+                        h = mid;
+                    }
+                    mid = Real(0.5) * (l + h);
+                }
+                return mid;
             }
         };
 
-        __device__ Shape shape_of(const Post& p, int piece) {
+        // The run-wide piece `piece` on the warp, its edges in `room` (EDGE_ROOM) when they fit.
+        __device__ Piece take_piece(const Post& p, int piece, Edge* room) {
             const PostPiece& d = p.pieces[piece];
             const Cell* cell = p.cells + d.cell;
             const EntryPiece& e = cell->entry_pieces[piece - p.post_cells[d.cell].piece_first];
-            return {cell, e.polygon_first, e.polygon_count};
-        }
-
-        // area_below: the area of the polygons where the coordinate `axis` is at most x.
-        __device__ Real area_below(const Shape& s, int axis, Real x, Real merge, int* overflow) {
-            const Half h = axis_half(axis, Real(-1.0), x);
-            Real a = 0.0;
-            Poly p, c;
-            for (int k = 0; k < s.count; ++k) {
-                s.get(k, p);
-                clip(p, h, merge, c, overflow);
-                a += area(c);
+            Piece s;
+            s.cell = cell;
+            s.first = e.polygon_first;
+            s.count = e.polygon_count;
+            s.v0 = cell->polygon_start[s.first];
+            s.edges = cell->polygon_start[s.first + s.count] - s.v0;
+            s.room = room;
+            const int lane = static_cast<int>(threadIdx.x % WARP);
+            const V2 v = s.edges > 0 ? cell->vertices[s.v0] : V2{0.0, 0.0};
+            V2 lo = v, hi = v;
+            for (int j = lane; j < s.edges; j += WARP) {
+                const V2 w = cell->vertices[s.v0 + j];
+                lo = {real_min(lo.x, w.x), real_min(lo.y, w.y)};
+                hi = {real_max(hi.x, w.x), real_max(hi.y, w.y)};
             }
-            return a;
-        }
-
-        // quantile: bisection until the interval no longer shrinks.
-        __device__ Real quantile(const Shape& s, int axis, Real fraction, Real merge, int* overflow) {
-            V2 lo{0.0, 0.0}, hi{0.0, 0.0};
-            bool first = true;
-            Real total = 0.0;
-            Poly p;
-            for (int k = 0; k < s.count; ++k) {
-                s.get(k, p);
-                V2 a, b;
-                bounds(p, a, b);
-                lo.x = first ? a.x : real_min(lo.x, a.x);
-                lo.y = first ? a.y : real_min(lo.y, a.y);
-                hi.x = first ? b.x : real_max(hi.x, b.x);
-                hi.y = first ? b.y : real_max(hi.y, b.y);
-                first = false;
-            }
-            for (int k = 0; k < s.count; ++k) {
-                s.get(k, p);
-                total += area(p);
-            }
-            Real l = axis == 0 ? lo.x : lo.y, h = axis == 0 ? hi.x : hi.y;
-            const Real half = fraction * total;
-            Real mid = 0.5 * (l + h);
-            while (mid > l && mid < h) {
-                if (area_below(s, axis, mid, merge, overflow) < half) {
-                    l = mid;
-                } else {
-                    h = mid;
+            s.lo = {warp_min(lo.x), warp_min(lo.y)};
+            s.hi = {warp_max(hi.x), warp_max(hi.y)};
+            s.o = {Real(0.5) * (s.lo.x + s.hi.x), Real(0.5) * (s.lo.y + s.hi.y)};
+            if (s.edges <= EDGE_ROOM) {
+                for (int j = lane; j < s.edges; j += WARP) {
+                    room[j] = s.read(j);
                 }
-                mid = 0.5 * (l + h);
+                __syncwarp();
             }
-            return mid;
+            return s;
         }
 
-        // quarter_area: the area of the polygon in the position quarter `quarter` of the medians m.
-        __device__ Real quarter_area(const Poly& polygon, V2 median, int quarter, Real merge, int* overflow) {
-            const bool upper_s = (quarter & 1) != 0, upper_t = (quarter & 2) != 0;
-            V2 lo, hi;
-            bounds(polygon, lo, hi);
-            if ((upper_s ? hi.x <= median.x : lo.x >= median.x) || (upper_t ? hi.y <= median.y : lo.y >= median.y)) {
-                return 0.0;
+        // The cuts of a grid of `side` cells a side (side - 1 in s, then side - 1 in t) into `cut` (lane 0 writes).
+        __device__ void grid_cuts(const Piece& s, int side, Real total, Real* cut) {
+            for (int k = 0; k < 2 * (side - 1); ++k) {
+                const int axis = k / (side - 1), i = k % (side - 1) + 1;
+                const Real c = s.quantile(axis, static_cast<Real>(i) / static_cast<Real>(side), total);
+                if (threadIdx.x % WARP == 0) {
+                    cut[k] = c;
+                }
             }
-            if ((upper_s ? lo.x >= median.x : hi.x <= median.x) && (upper_t ? lo.y >= median.y : hi.y <= median.y)) {
-                return area(polygon);
-            }
-            Poly p = polygon, c;
-            if (!(upper_s ? lo.x >= median.x : hi.x <= median.x)) {
-                clip(p, axis_half(0, upper_s ? Real(1.0) : Real(-1.0), median.x), merge, c, overflow);
-                p = c;
-            }
-            if (p.n == 0) {
-                return 0.0;
-            }
-            if (!(upper_t ? lo.y >= median.y : hi.y <= median.y)) {
-                clip(p, axis_half(1, upper_t ? Real(1.0) : Real(-1.0), median.y), merge, c, overflow);
-                p = c;
-            }
-            return p.n == 0 ? 0.0 : area(p);
         }
 
-        // SubCells: a piece's medians and its four quarters' shares.
-        __global__ void piece_shapes(Post p, PostPiece* pieces) {
-            const int q = blockIdx.x * blockDim.x + threadIdx.x;
+        // SubCells: a piece's medians and its four quarters' shares; and its start grid's cuts.
+        __global__ void __launch_bounds__(WARPS* WARP) piece_shapes(Post p, PostPiece* pieces, Real* cuts) {
+            __shared__ Edge rooms[WARPS][EDGE_ROOM];
+            const int w = static_cast<int>(threadIdx.x / WARP);
+            const int q = static_cast<int>(blockIdx.x) * WARPS + w;
             if (q >= p.piece_count) {
                 return;
             }
-            const Shape s = shape_of(p, q);
-            const V2 m{quantile(s, 0, 0.5, p.vertex_merge, p.overflow),
-                       quantile(s, 1, 0.5, p.vertex_merge, p.overflow)};
-            Real share[4] = {0.0, 0.0, 0.0, 0.0};
-            Real total = 0.0;
-            Poly poly;
+            const Piece s = take_piece(p, q, rooms[w]);
+            const Real total = s.box(s.lo, s.hi);
+            const V2 m{s.quantile(0, 0.5, total), s.quantile(1, 0.5, total)};
+            Real share[4];
+            Real sum = 0.0;
             for (int k = 0; k < 4; ++k) {
-                for (int j = 0; j < s.count; ++j) {
-                    s.get(j, poly);
-                    share[k] += quarter_area(poly, m, k, p.vertex_merge, p.overflow);
-                }
-                total += share[k];
+                const bool upper_s = (k & 1) != 0, upper_t = (k & 2) != 0;
+                share[k] = s.box({upper_s ? m.x : s.lo.x, upper_t ? m.y : s.lo.y},
+                                 {upper_s ? s.hi.x : m.x, upper_t ? s.hi.y : m.y});
+                sum += share[k];
             }
-            PostPiece& d = pieces[q];
-            d.median = m;
-            for (int k = 0; k < 4; ++k) {
-                d.quarter[k] = total > 0.0 ? share[k] / total : 0.25;
-            }
-        }
-
-        // The cut `i` (1 to side - 1) of `axis` of a piece's grid of `side` cells a side.
-        __device__ Real grid_cut(const Post& p, int piece, int side, int index) {
-            const int axis = index / (side - 1), i = index % (side - 1) + 1;
-            return quantile(shape_of(p, piece), axis, static_cast<Real>(i) / static_cast<Real>(side), p.vertex_merge,
-                            p.overflow);
-        }
-
-        // The piece whose start grid's cuts hold the run-wide cut k.
-        __device__ int last_piece_at_most(const Post& p, int k) {
-            int lo = 0, hi = p.piece_count;
-            while (hi - lo > 1) {
-                const int mid = (lo + hi) / 2;
-                (p.pieces[mid].start_cut <= k ? lo : hi) = mid;
-            }
-            return lo;
-        }
-
-        // A cut of a start grid.
-        __global__ void start_cuts(Post p, Real* cuts) {
-            const int k = blockIdx.x * blockDim.x + threadIdx.x;
-            if (k >= p.start_cut_count) {
-                return;
-            }
-            const int q = last_piece_at_most(p, k);
             const PostPiece& d = p.pieces[q];
-            cuts[k] = grid_cut(p, q, d.start_side, k - d.start_cut);
-        }
-
-        // The run-wide piece of a pooled key.
-        __device__ int piece_of_key(const Post& p, long long key) {
-            int lo = 0, hi = p.cell_count;
-            while (hi - lo > 1) {
-                const int mid = (lo + hi) / 2;
-                (static_cast<long long>(p.post_cells[mid].pooled_first) <= key ? lo : hi) = mid;
+            if (d.start_side > 1) {
+                grid_cuts(s, d.start_side, total, cuts + d.start_cut);
             }
-            const PostCell& pc = p.post_cells[lo];
-            return pc.piece_first + static_cast<int>((key - pc.pooled_first) / pc.slots);
+            if (threadIdx.x % WARP == 0) {
+                PostPiece& out = pieces[q];
+                out.median = m;
+                for (int k = 0; k < 4; ++k) {
+                    out.quarter[k] = sum > 0.0 ? share[k] / sum : 0.25;
+                }
+            }
         }
 
         // A pooled grid's numbers of cuts and cells (none without a side).
@@ -297,79 +244,81 @@ namespace bolt::device_walk {
             cells[key] = side > 0 ? static_cast<long long>(side) * side : 0;
         }
 
-        // A cut of a pooled grid.
-        __global__ void pooled_cuts(Post p) {
-            const long long k = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
-            if (k >= p.pooled_cut_count) {
+        // SubCells::grid for a piece's pooled keys (one a slot): each side once, its cuts and its cells' shares of
+        // the piece, given to every slot of that side.
+        __global__ void __launch_bounds__(WARPS* WARP) pooled_grids(Post p) {
+            __shared__ Edge rooms[WARPS][EDGE_ROOM];
+            const int w = static_cast<int>(threadIdx.x / WARP);
+            const int q = static_cast<int>(blockIdx.x) * WARPS + w;
+            if (q >= p.piece_count) {
                 return;
             }
-            int lo = 0, hi = p.pooled_count;
-            while (hi - lo > 1) {
-                const int mid = (lo + hi) / 2;
-                (p.cut_first[mid] <= k ? lo : hi) = mid;
-            }
-            p.cuts[k] = grid_cut(p, piece_of_key(p, lo), p.side[lo], static_cast<int>(k - p.cut_first[lo]));
-        }
-
-        // The polygon between the lines `axis` = lo (if has_lo) and `axis` = hi (if has_hi) (SubCells::grid).
-        __device__ void between(const Poly& in, int axis, bool has_lo, Real lo, bool has_hi, Real hi, Real merge,
-                                Poly& out, int* overflow) {
-            Poly t;
-            out = in;
-            if (has_lo && out.n != 0) {
-                clip(out, axis_half(axis, Real(1.0), lo), merge, t, overflow);
-                out = t;
-            }
-            if (has_hi && out.n != 0) {
-                clip(out, axis_half(axis, Real(-1.0), hi), merge, t, overflow);
-                out = t;
-            }
-        }
-
-        // SubCells::grid's measure: each polygon cut into the strips of s and then into the cells of t, the cells'
-        // shares of the piece.
-        __global__ void pooled_measures(Post p) {
-            const int key = blockIdx.x * blockDim.x + threadIdx.x;
-            if (key >= p.pooled_count) {
-                return;
-            }
-            const int side = p.side[key];
-            if (side < 1) {
-                return;
-            }
-            const Shape s = shape_of(p, piece_of_key(p, key));
-            const Real* cut = p.cuts + p.cut_first[key];
-            Real* measure = p.measure + p.bin_first[key];
-            for (int c = 0; c < side * side; ++c) {
-                measure[c] = 0.0;
-            }
+            const PostCell& pc = p.post_cells[p.pieces[q].cell];
+            const int slots = pc.slots;
+            const long long key0 = pc.pooled_first + static_cast<long long>(q - pc.piece_first) * slots;
+            const int lane = static_cast<int>(threadIdx.x % WARP);
+            bool taken = false;
+            Piece s;
             Real total = 0.0;
-            const Real merge = p.vertex_merge;
-            Poly poly, strip, cell;
-            for (int k = 0; k < s.count; ++k) {
-                s.get(k, poly);
-                for (int si = 0; si < side; ++si) {
-                    between(poly, 0, si > 0, si > 0 ? cut[si - 1] : 0.0, si + 1 < side, si + 1 < side ? cut[si] : 0.0,
-                            merge, strip, p.overflow);
-                    if (strip.n == 0) {
-                        continue;
-                    }
-                    for (int ti = 0; ti < side; ++ti) {
-                        between(strip, 1, ti > 0, ti > 0 ? cut[side - 1 + ti - 1] : 0.0, ti + 1 < side,
-                                ti + 1 < side ? cut[side - 1 + ti] : 0.0, merge, cell, p.overflow);
-                        const Real a = cell.n == 0 ? 0.0 : area(cell);
-                        measure[si + side * ti] += a;
-                        total += a;
+            for (int j = 0; j < slots; ++j) {
+                const int side = p.side[key0 + j];
+                bool seen = side < 1;
+                for (int i = 0; i < j && !seen; ++i) {
+                    seen = p.side[key0 + i] == side;
+                }
+                if (seen) {
+                    continue;
+                }
+                if (!taken) {
+                    s = take_piece(p, q, rooms[w]);
+                    total = s.box(s.lo, s.hi);
+                    taken = true;
+                }
+                Real* cut = p.cuts + p.cut_first[key0 + j];
+                Real* measure = p.measure + p.bin_first[key0 + j];
+                grid_cuts(s, side, total, cut);
+                __syncwarp();
+                Real sum = 0.0;
+                for (int ti = 0; ti < side; ++ti) {
+                    const Real y0 = ti > 0 ? cut[side - 1 + ti - 1] : s.lo.y,
+                               y1 = ti + 1 < side ? cut[side - 1 + ti] : s.hi.y;
+                    for (int si = 0; si < side; ++si) {
+                        const Real x0 = si > 0 ? cut[si - 1] : s.lo.x, x1 = si + 1 < side ? cut[si] : s.hi.x;
+                        const Real a = s.box({x0, y0}, {x1, y1});
+                        if (lane == 0) {
+                            measure[si + side * ti] = a;
+                        }
+                        sum += a;
                     }
                 }
-            }
-            for (int c = 0; c < side * side; ++c) {
-                measure[c] = total > 0.0 ? measure[c] / total : 1.0 / static_cast<Real>(side * side);
+                __syncwarp();
+                const int cells = side * side;
+                for (int c = lane; c < cells; c += WARP) {
+                    measure[c] = sum > 0.0 ? measure[c] / sum : 1.0 / static_cast<Real>(cells);
+                }
+                __syncwarp();
+                // The later slots of the same side.
+                for (int k = j + 1; k < slots; ++k) {
+                    if (p.side[key0 + k] != side) {
+                        continue;
+                    }
+                    Real* to_cut = p.cuts + p.cut_first[key0 + k];
+                    Real* to_measure = p.measure + p.bin_first[key0 + k];
+                    for (int c = lane; c < 2 * (side - 1); c += WARP) {
+                        to_cut[c] = cut[c];
+                    }
+                    for (int c = lane; c < cells; c += WARP) {
+                        to_measure[c] = measure[c];
+                    }
+                }
             }
         }
 
         unsigned int blocks_of(long long n) {
             return static_cast<unsigned int>((n + THREADS - 1) / THREADS);
+        }
+        unsigned int warp_blocks(int n) {
+            return static_cast<unsigned int>((n + WARPS - 1) / WARPS);
         }
 
     }  // namespace
@@ -377,10 +326,7 @@ namespace bolt::device_walk {
     void post_pieces(const Post& post, PostPiece* pieces, Real* cuts, void* stream) {
         const cudaStream_t s = static_cast<cudaStream_t>(stream);
         if (post.piece_count > 0) {
-            piece_shapes<<<blocks_of(post.piece_count), THREADS, 0, s>>>(post, pieces);
-        }
-        if (post.start_cut_count > 0) {
-            start_cuts<<<blocks_of(post.start_cut_count), THREADS, 0, s>>>(post, cuts);
+            piece_shapes<<<warp_blocks(post.piece_count), WARPS * WARP, 0, s>>>(post, pieces, cuts);
         }
     }
 
@@ -407,11 +353,8 @@ namespace bolt::device_walk {
 
     void post_grids(const Post& post, void* stream) {
         const cudaStream_t s = static_cast<cudaStream_t>(stream);
-        if (post.pooled_cut_count > 0) {
-            pooled_cuts<<<blocks_of(post.pooled_cut_count), THREADS, 0, s>>>(post);
-        }
-        if (post.pooled_count > 0) {
-            pooled_measures<<<blocks_of(post.pooled_count), THREADS, 0, s>>>(post);
+        if (post.pooled_count > 0 && post.piece_count > 0) {
+            pooled_grids<<<warp_blocks(post.piece_count), WARPS * WARP, 0, s>>>(post);
         }
     }
 

@@ -17,7 +17,6 @@
 #include <thread>
 #include <vector>
 
-#include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/device_fields.hpp"
 #include "bolt/unified/ray_share.hpp"
 #include "device_memory.hpp"
@@ -73,13 +72,6 @@ namespace bolt {
                 const int K = job.geometry->K;
                 for (int p = 0; p < n_pieces; ++p) {
                     const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
-                    for (const Polygon& poly : pc.polygons) {
-                        if (poly.size() + 4 > static_cast<std::size_t>(dw::MAX_POLYGON_VERTICES)) {
-                            throw std::invalid_argument("device_fields: a piece's polygon has " +
-                                                        std::to_string(poly.size()) +
-                                                        " vertices, more than the device's clips hold");
-                        }
-                    }
                     const int first = entries.in_group[static_cast<std::size_t>(p)].first;
                     // The piece's strata: its in-entries' lines over l_d^2 (entry_lines).
                     const std::size_t strata = (*job.lines)[static_cast<std::size_t>(first)].size() /
@@ -181,7 +173,6 @@ namespace bolt {
             const std::size_t at_side = work.place<int>(n_pooled);
             const std::size_t at_cut_first = work.place<long long>(n_pooled + 1),
                               at_bin_first = work.place<long long>(n_pooled + 1);
-            const std::size_t at_overflow = work.place<int>(1);
             const std::size_t at_own_has = work.place<int>(n_own + 1), at_own_slot = work.place<int>(n_own + 1);
             const std::size_t scratch_bytes =
                 std::max(dw::post_scan_bytes(std::max(n_entries, h.own)), dw::pooled_scan_bytes(h.pooled));
@@ -228,8 +219,6 @@ namespace bolt {
             p.out_square = in_block<int>(iw, at_out_square);
             p.start_cuts = in_block<Real>(iw, at_cuts);
             p.start_cut_count = h.start_cuts;
-            p.vertex_merge = numerics().polygon_vertex_merge;
-            p.overflow = in_block<int>(ww, at_overflow);
             p.hand_on = counts.hand_on == HandOn::NONE ? 0 : counts.hand_on == HandOn::BOUND ? 1 : 2;
             p.exit_start = in_block<int>(ww, at_exit_start);
             p.order = in_block<int>(ww, at_order);
@@ -380,11 +369,6 @@ namespace bolt {
             down(exit_start.data(), p.exit_start, exit_start.size() * sizeof(int));
             down(hand_start.data(), p.hand_start, hand_start.size() * sizeof(int));
             down(totals.data(), pd.totals, totals.size() * sizeof(unsigned long long));
-            int overflow = 0;
-            down(&overflow, p.overflow, sizeof(int));
-            if (overflow != 0) {
-                throw std::runtime_error("device_fields: a clipped polygon outgrew the device's room");
-            }
             ft.product_download = ms_since(t0);
             nvtxRangePop();
             nvtxRangePushA("post: by cell");
