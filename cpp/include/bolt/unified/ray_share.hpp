@@ -236,6 +236,9 @@ namespace bolt {
         // The grid of `piece` with `side` cells a side, made on first use and kept: a piece's
         // grids are asked by one thread at a time (the thread that has the piece).
         const PieceGrid& grid(int piece, int side) const;
+        // The piece's medians (the s and the t that halve its measure) and its four position quarters' shares.
+        Vec2 median(int piece) const { return median_[static_cast<std::size_t>(piece)]; }
+        const std::array<Real, 4>& quarters(int piece) const { return quarter_[static_cast<std::size_t>(piece)]; }
 
     private:
         const CellGeometry* geometry_;

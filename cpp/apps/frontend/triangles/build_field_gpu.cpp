@@ -1,15 +1,18 @@
-// The builder's product of a scene's line-built cells with the walks on an NVIDIA GPU
-// (frontend/triangles/optix/device_walks.hpp): the scene cut into cells of the line-built kind (kind=lines),
-// assembled, and each cell's field part built from its walks made on the device (cells of equal content once,
-// as the framework's cache does). It writes the product as read_scene field=DIR does (write_built_fields, the
-// exits and losses; no blocks: they are the framework's, made with the neighbours' shares), for compare_field
-// against the host's, and prints the time of each stage. cpu=1 builds every cell on the host as well, prints its
-// time and where the two products first differ, and writes the host's product to DIR_host.
-// Usage: build_field_gpu [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...]
-// Keys (read_scene's, the same defaults): n, K, lp, ld, events, stream, batch, share, handon; field=DIR; cpu=0|1;
-// materials=lambert: a proxy of the scene's geometry, every surface made a flat opaque Lambert one of its albedo
-// (for the host and the device alike: the time of the walks over the scene's own triangles and cells).
+// The builder's product of a scene's line-built cells made on an NVIDIA GPU
+// (frontend/triangles/optix/device_fields.hpp): the scene cut into cells of the line-built kind (kind=lines),
+// assembled, and each cell's field part made on the device, its walks and what build_field_part makes of them (cells
+// of equal content once, as the framework's cache does). It writes the product as read_scene field=DIR does
+// (write_built_fields, the exits and losses; no blocks: they are the framework's, made with the neighbours' shares),
+// for compare_field against the host's, and prints the time of each stage. cpu=1 builds every cell on the host as well,
+// prints its time and where the two products first differ, and writes the host's product to DIR_host. Usage:
+// build_field_gpu [--numerics=FILE] SCENE WIDTH HEIGHT [key=value ...] Keys (read_scene's, the same defaults): n, K,
+// lp, ld, events, stream, batch, share, handon; field=DIR; cpu=0|1; materials=lambert: a proxy of the scene's geometry,
+// every surface made a flat opaque Lambert one of its albedo (for the host and the device alike: the time of the walks
+// over the scene's own triangles and cells); post_check=1: the walks downloaded as well, and the host's
+// build_field_part of the same walks compared with the device's product field by field (integers: the entries that
+// differ; reals: the largest differences).
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <climits>
 #include <cstdio>
@@ -25,7 +28,7 @@
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
-#include "bolt/frontend/triangles/optix/device_walks.hpp"
+#include "bolt/frontend/triangles/optix/device_fields.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/named_scenes.hpp"
 #include "bolt/scene/scenes.hpp"
@@ -110,6 +113,108 @@ namespace {
         return "";
     }
 
+    // The host's post against the device's of the same walks: by field, the entries that differ (integers) or the
+    // largest absolute and relative differences (reals).
+    struct FieldDifference {
+        long compared = 0, differ = 0;
+        Real absolute = 0.0, relative = 0.0;
+    };
+    struct PostComparison {
+        std::map<std::string, FieldDifference> fields;
+    };
+
+    void compare_integer(PostComparison& out, const std::string& name, long a, long b) {
+        FieldDifference& d = out.fields[name];
+        ++d.compared;
+        d.differ += a != b ? 1 : 0;
+    }
+
+    void compare_real(PostComparison& out, const std::string& name, Real a, Real b) {
+        FieldDifference& d = out.fields[name];
+        ++d.compared;
+        const Real gap = std::fabs(a - b), size = std::max(std::fabs(a), std::fabs(b));
+        d.differ += a != b ? 1 : 0;
+        d.absolute = std::max(d.absolute, gap);
+        if (size > 0.0) {
+            d.relative = std::max(d.relative, gap / size);
+        }
+    }
+
+    void compare_colour(PostComparison& out, const std::string& name, Colour a, Colour b) {
+        compare_real(out, name, a.x, b.x);
+        compare_real(out, name, a.y, b.y);
+        compare_real(out, name, a.z, b.z);
+    }
+
+    void compare_post(const BuiltFieldPart& a, const BuiltFieldPart& b, PostComparison& out) {
+        const auto integers = [&](const std::string& name, const auto& x, const auto& y) {
+            compare_integer(out, name + " (length)", static_cast<long>(x.size()), static_cast<long>(y.size()));
+            for (std::size_t i = 0; i < std::min(x.size(), y.size()); ++i) {
+                compare_integer(out, name, static_cast<long>(x[i]), static_cast<long>(y[i]));
+            }
+        };
+        const auto reals = [&](const std::string& name, const std::vector<Real>& x, const std::vector<Real>& y) {
+            compare_integer(out, name + " (length)", static_cast<long>(x.size()), static_cast<long>(y.size()));
+            for (std::size_t i = 0; i < std::min(x.size(), y.size()); ++i) {
+                compare_real(out, name, x[i], y[i]);
+            }
+        };
+        const auto colours = [&](const std::string& name, const std::vector<Colour>& x, const std::vector<Colour>& y) {
+            compare_integer(out, name + " (length)", static_cast<long>(x.size()), static_cast<long>(y.size()));
+            for (std::size_t i = 0; i < std::min(x.size(), y.size()); ++i) {
+                compare_colour(out, name, x[i], y[i]);
+            }
+        };
+        integers("exit_start", a.exit_start, b.exit_start);
+        integers("hand_start", a.hand_start, b.hand_start);
+        integers("hand_out", a.hand_out, b.hand_out);
+        integers("rays", a.rays, b.rays);
+        integers("answers", a.answers, b.answers);
+        integers("beam_side", a.beam_side, b.beam_side);
+        integers("in_side", a.in_side, b.in_side);
+        compare_integer(out, "slots", a.slots, b.slots);
+        compare_integer(out, "totals", a.total_rays, b.total_rays);
+        compare_integer(out, "totals", a.total_answers, b.total_answers);
+        compare_integer(out, "totals", a.total_events, b.total_events);
+        compare_integer(out, "totals", a.total_line_draws, b.total_line_draws);
+        compare_integer(out, "exits (length)", static_cast<long>(a.exits.size()), static_cast<long>(b.exits.size()));
+        for (std::size_t k = 0; k < std::min(a.exits.size(), b.exits.size()); ++k) {
+            const BuiltExit& x = a.exits[k];
+            const BuiltExit& y = b.exits[k];
+            compare_integer(out, "exits order (key, out, face, field law)",
+                            x.key == y.key && x.out == y.out && x.face == y.face && x.field_law == y.field_law ? 0 : 1,
+                            0);
+            compare_real(out, "exits st", x.st.x, y.st.x);
+            compare_real(out, "exits st", x.st.y, y.st.y);
+            compare_colour(out, "exits direction", x.direction, y.direction);
+            compare_colour(out, "exits weight", x.weight, y.weight);
+            compare_real(out, "exits start", x.start, y.start);
+        }
+        reals("hand_value", a.hand_value, b.hand_value);
+        reals("in_spread", a.in_spread, b.in_spread);
+        reals("in_spread_noise", a.in_spread_noise, b.in_spread_noise);
+        reals("in_fine", a.in_fine, b.in_fine);
+        reals("in_fine_noise", a.in_fine_noise, b.in_fine_noise);
+        reals("in_holes", a.in_holes, b.in_holes);
+        colours("column_se", a.column_se, b.column_se);
+        colours("losses.absorbed", a.losses.absorbed, b.losses.absorbed);
+        colours("losses.cut", a.losses.cut, b.losses.cut);
+        colours("losses.lost", a.losses.lost, b.losses.lost);
+        colours("losses.unresolved", a.losses.unresolved, b.losses.unresolved);
+        compare_integer(out, "beam (length)", static_cast<long>(a.beam.size()), static_cast<long>(b.beam.size()));
+        for (std::size_t k = 0; k < std::min(a.beam.size(), b.beam.size()); ++k) {
+            compare_real(out, "beam.n_eff", a.beam[k].n_eff, b.beam[k].n_eff);
+            compare_real(out, "beam.spread", a.beam[k].spread, b.beam[k].spread);
+        }
+    }
+
+    void print_comparison(const PostComparison& c) {
+        for (const auto& [name, d] : c.fields) {
+            std::printf("  %-44s compared %10ld, differ %8ld, max abs %.3g, max rel %.3g\n", name.c_str(), d.compared,
+                        d.differ, d.absolute, d.relative);
+        }
+    }
+
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
@@ -117,7 +222,7 @@ namespace {
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
                                     {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device"}},
+                                     "cpu", "materials", "device", "post_check"}},
                                    &taken)) {
             return 2;
         }
@@ -284,30 +389,48 @@ namespace {
             jobs.push_back({&regions[i], &unified.cells[c].geometry, &assembled.cell_entries[c], &lines[i]});
         }
         DeviceWalkTimes times;
+        DeviceFieldTimes field_times;
+        // post_check=1: the walks downloaded as well, and the host's post of the same walks compared with the
+        // device's, field by field.
+        const bool post_check = integer("post_check", 0) != 0;
+        std::vector<FieldWalks> walks;
         t0 = Clock::now();
-        nvtxRangePushA("device walks");
-        const std::vector<FieldWalks> walks = device_walks(jobs, counts, &times);
+        nvtxRangePushA("device fields");
+        std::vector<BuiltFieldPart> made =
+            device_fields(jobs, counts, &times, &field_times, post_check ? &walks : nullptr);
         const Real walks_ms = milliseconds_since(t0);
         nvtxRangePop();
-        // The products from the walks, cell after cell (each in parallel inside).
         std::vector<std::shared_ptr<const BuiltFieldPart>> built(unified.cells.size()),
             host_built(unified.cells.size());
-        nvtxRangePushA("post");
-        t0 = Clock::now();
         for (std::size_t i = 0; i < walked.size(); ++i) {
-            const std::size_t c = walked[i];
-            built[c] = std::make_shared<const BuiltFieldPart>(
-                build_field_part(unified.cells[c], assembled.cell_entries[c], counts, false, walks[i]));
+            built[walked[i]] = std::make_shared<const BuiltFieldPart>(std::move(made[i]));
         }
-        const Real post_ms = milliseconds_since(t0);
-        nvtxRangePop();
+        if (post_check) {
+            nvtxRangePushA("host post");
+            t0 = Clock::now();
+            std::vector<std::shared_ptr<const BuiltFieldPart>> host_post(walked.size());
+            for (std::size_t i = 0; i < walked.size(); ++i) {
+                const std::size_t c = walked[i];
+                host_post[i] = std::make_shared<const BuiltFieldPart>(
+                    build_field_part(unified.cells[c], assembled.cell_entries[c], counts, false, walks[i]));
+            }
+            const Real host_post_ms = milliseconds_since(t0);
+            nvtxRangePop();
+            PostComparison comparison;
+            for (std::size_t i = 0; i < walked.size(); ++i) {
+                compare_post(*host_post[i], *built[walked[i]], comparison);
+            }
+            std::printf("post check (the host's post of the same walks, %.2f ms, against the device's):\n",
+                        host_post_ms);
+            print_comparison(comparison);
+        }
         // The work of the threads: answers (segments) by in-entry, in the launch's order (cell after cell), and by
         // warp the share of its threads' time that is work (mean over its threads / the longest of them).
         {
             const DeviceFacts f = device_facts();
             std::vector<long> answers;
-            for (const FieldWalks& w : walks) {
-                answers.insert(answers.end(), w.answers.begin(), w.answers.end());
+            for (const std::size_t c : walked) {
+                answers.insert(answers.end(), built[c].get()->answers.begin(), built[c].get()->answers.end());
             }
             std::vector<long> sorted = answers;
             std::sort(sorted.begin(), sorted.end());
@@ -374,7 +497,7 @@ namespace {
             }
         }
         for (std::size_t i = 0; i < walked.size(); ++i) {
-            lines_total += static_cast<long>(walks[i].exits_after.size());
+            lines_total += built[walked[i]]->total_rays;
             entries_total += assembled.cell_entries[walked[i]].in_count();
         }
         const long walked_cells = n_walked;
@@ -382,11 +505,19 @@ namespace {
                     "%ld; device memory %.1f MB\n",
                     walked_cells, entries_total, lines_total, times.exits, times.tiers, times.walked_again,
                     static_cast<double>(times.device_bytes) / 1048576.0);
-        std::printf("time (ms): start lines %.2f | device walks %.2f (prepare %.2f, device %.2f [allocate %.2f, upload "
-                    "%.2f, kernel "
-                    "%.2f, download %.2f], unpack %.2f) | post %.2f | total %.2f\n",
-                    lines_ms, walks_ms, times.prepare, times.device, times.allocate, times.upload, times.walk,
-                    times.download, times.unpack, post_ms, lines_ms + walks_ms + post_ms);
+        const DeviceFieldTimes& ft = field_times;
+        std::printf(
+            "time (ms): start lines %.2f | device fields %.2f (prepare %.2f, post arrays %.2f, device %.2f "
+            "[allocate %.2f, upload %.2f, kernel %.2f], post upload %.2f, sort %.2f, post kernels 1 %.2f, sync F "
+            "%.2f [side down %.2f, grids %.2f, up %.2f], post kernels 2 %.2f, product down %.2f, by cell %.2f) "
+            "| total %.2f\n",
+            lines_ms, walks_ms, times.prepare, ft.host_arrays, times.device, times.allocate, times.upload, times.walk,
+            ft.upload, ft.sort, ft.before_grids, ft.grids_download + ft.grids_host + ft.grids_upload, ft.grids_download,
+            ft.grids_host, ft.grids_upload, ft.after_grids, ft.product_download, ft.assemble, lines_ms + walks_ms);
+        std::printf("device memory: the walks %.1f MB; walks and post %.1f MB, of which the post %.1f MB\n",
+                    static_cast<double>(field_times.walk_device_bytes) / 1048576.0,
+                    static_cast<double>(times.device_bytes) / 1048576.0,
+                    static_cast<double>(ft.device_bytes) / 1048576.0);
         if (cpu) {
             std::printf("host builder %.2f ms; cells whose product differs from the host's: %ld of %ld\n", cpu_ms,
                         differ, walked_cells);
