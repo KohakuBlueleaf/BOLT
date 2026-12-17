@@ -5,6 +5,7 @@
 #include <map>
 
 #include "bolt/core/keyed.hpp"
+#include "bolt/core/query_counts.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
 #include "bolt/geometry/polygon.hpp"
@@ -323,13 +324,18 @@ namespace bolt {
                         }
                     }
                 }
-                std::vector<std::pair<int, int>>& list =
-                    lists[static_cast<std::size_t>(faces.entry(static_cast<int>(pi), SIDE_OUT, k))];
+                const auto entry = static_cast<std::size_t>(faces.entry(static_cast<int>(pi), SIDE_OUT, k));
+                std::vector<std::pair<int, int>>& list = lists[entry];
                 for (std::size_t a = 0; a < C.size(); ++a) {
                     if (!hidden[a]) {
                         const FaceInfo& F = all[cands[C[a]].index];
                         list.push_back({F.cell, F.face});
                     }
+                }
+                // Existing next() honours blocker pruning. The reader additionally
+                // needs live keyed ties, including contenders hidden by that rule.
+                if (list.size() != C.size()) {
+                    kind_[entry] = Kind::PRUNED;
                 }
                 std::sort(list.begin(), list.end());
             }
@@ -363,6 +369,100 @@ namespace bolt {
             return -1;
         }
         return scene_->numbering.out_global[c][static_cast<std::size_t>(e)];
+    }
+
+    bool Channels::exposed_hit(const Leaving& line, CarrierHit& hit) const {
+        auto* q = query_counts();
+        if (q) {
+            ++q->pass_bundles;
+        }
+        const auto fallback = [q]() {
+            if (q) {
+                ++q->pass_fallback;
+            }
+            return false;
+        };
+        const int out = bundle(line.cell, line.face, line.st, line.direction);
+        if (out < 0 || kind_[out] != Kind::EXPOSED) {
+            return fallback();
+        }
+        // EntryLocator may settle a rounding gap. Require the actual exit to
+        // project strictly inside this same piece rather than trusting that choice.
+        const auto& source = carrier_->cell(line.cell);
+        const auto& face_out = source.geometry.faces[line.face];
+        const auto& pieces = scene_->faces;
+        const auto& polygons = pieces.pieces[pieces.entry_piece(out)].polygons;
+        const Vec3 local = source.placement.to_local(line.point);
+        const Vec2 actual = face_out.coords(local);
+        const auto& plane_out = plane(line.cell, line.face);
+        const Real depth = dot(line.point - plane_out.point, plane_out.normal);
+        if (!(std::abs(depth) <= numerics().channel_pad * (length(line.point) + length(plane_out.point)))) {
+            return fallback();
+        }
+        const Real guard = numerics().entry_settle / std::max(face_out.grid.nu, face_out.grid.nv);
+        bool held = false;
+        for (const auto& polygon : polygons) {
+            if (q) {
+                q->pass_edges += polygon.size();
+            }
+            if (inside_margin(polygon, actual) > guard) {
+                held = true;
+                break;
+            }
+        }
+        if (!held) {
+            return fallback();
+        }
+        // The list is sorted by (cell,face). Test a candidate region once,
+        // with the same positive chord and face tie rules as first_region.
+        int previous = -1;
+        Real best = INF;
+        hit = {};
+        for (std::size_t i = first_[out]; i < first_[out + 1]; ++i) {
+            if (q) {
+                ++q->pass_list;
+            }
+            const int c = faces_[i].first;
+            if (c == previous || c == line.cell) {
+                continue;
+            }
+            previous = c;
+            if (q) {
+                ++q->pass_cells;
+            }
+            Real distance = 0;
+            int face = -1;
+            if (!carrier_->enter_candidate(c, line.point, line.direction, best, &distance, &face) || distance > best) {
+                continue;
+            }
+            if (distance == best || !(distance > 0)) {
+                return fallback();  // Preserve the carrier's keyed tie and contact rule.
+            }
+            best = distance;
+            hit.cell = c;
+            hit.face = face;
+        }
+        if (hit.cell < 0) {
+            if (q) {
+                ++q->pass_sinks;
+            }
+            return true;
+        }
+        hit.distance = best;
+        hit.point = line.point + best * line.direction;
+        const auto& cell = carrier_->cell(hit.cell);
+        const auto& face = cell.geometry.faces[hit.face];
+        hit.st = face.coords(cell.placement.to_local(hit.point));
+        if (q) {
+            q->pass_edges += face.polygon.size();
+        }
+        if (!(inside_margin(face.polygon, hit.st) > numerics().entry_settle)) {
+            return fallback();
+        }
+        if (q) {
+            ++q->pass_hits;
+        }
+        return true;
     }
 
     NextCell Channels::live(const Leaving& line, ChannelCounts* counts) const {

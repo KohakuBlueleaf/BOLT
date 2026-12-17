@@ -18,6 +18,7 @@ namespace bolt {
         const PencilMap* map = nullptr;
     };
 
+    class Channels;
     struct AngularField;
     struct AngularProjection;
     struct SplitProjection;
@@ -55,6 +56,8 @@ namespace bolt {
         const AngularField* angular = nullptr;
         const AngularProjection* projection = nullptr;
         const SplitProjection* split = nullptr;
+        // Optional borrowed channels of this same frame, with the same lifetime as scene.
+        const Channels* channels = nullptr;
     };
 
 }  // namespace bolt

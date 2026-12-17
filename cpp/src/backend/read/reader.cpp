@@ -1,4 +1,5 @@
 #include "bolt/backend/read/reader.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "angular/split_domain.hpp"
 #include "bolt/core/query_counts.hpp"
 #include "bolt/backend/read/angular.hpp"
@@ -697,6 +698,8 @@ namespace bolt {
     Colour Reader::run(Packet p, Run& r, bool bare) const {
         Colour L{};
         int view_index = std::exchange(p.direction_sample, -1);
+        int pass_face = -1;
+        Vec2 pass_st{};
         Discard discard;
         // The read by look-up expanded `push` times (7.1): the pixel's weight goes through `push`
         // integrating events exactly, by lines, before the solved values are read by their rows;
@@ -815,8 +818,16 @@ namespace bolt {
                 if (projected) {
                     h = *projected;
                 }
+                // A line that left a cell by a face into the empty space asks the frame's channels for the
+                // region it enters next; they answer as the live search would, or ask it (exposed_hit).
+                const int left_by = std::exchange(pass_face, -1);
+                const bool listed =
+                    !projected && !p.leaves && left_by >= 0 && in_.channels &&
+                    in_.channels->bound_to(carrier_, in_.scene) &&
+                    in_.channels->exposed_hit({p.cell, left_by, pass_st, p.point, p.direction, p.key}, h);
                 if (p.leaves ||
-                    (projected ? h.cell < 0 : !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h))) {
+                    (projected || listed ? h.cell < 0
+                                         : !carrier_.first_region(p.point, p.direction, p.cell, p.key, &h))) {
                     // A line that has left every region is the empty space's: its ray
                     // part is asked (start INSIDE); with no empty space the line ends.
                     if (p.slots_only) {
@@ -1091,6 +1102,8 @@ namespace bolt {
                         p.st = x.st;
                     } else {
                         p.at = Packet::At::EMPTY;
+                        pass_face = a.face;
+                        pass_st = a.st;
                     }
                     continue;
                 }

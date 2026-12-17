@@ -21,6 +21,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/read/angular.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
@@ -286,6 +287,9 @@ namespace bolt::setup {
         inputs.edge = rk.key("edge") != 0;
         inputs.patch_split = static_cast<int>(rk.key("patch"));
         inputs.solution = solved ? &rf.frame->solution() : &rf.empty_solution;
+        if (solved && rf.frame->products.has(product::CHANNELS)) {
+            inputs.channels = &rf.frame->products.get<Channels>(product::CHANNELS);
+        }
         if (solved && rk.word("reader") == "flight" && rk.real("eshare") == 0 &&
             rf.frame->products.has(product::KEPT_RELATION)) {
             inputs.flight_relation = &rf.frame->products.get<EntryRelation>(product::KEPT_RELATION);

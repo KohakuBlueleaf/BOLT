@@ -2447,12 +2447,35 @@ lines (`product::CHANNELS`, module `backend/channels`). A line finds its bundle 
 (its piece and its square, by the cell's entry locator) and intersects only the listed faces,
 the nearest wins (a tie by the keyed rank the carrier uses). `Channels::next` is the ONE
 function by which a line finds its next cell: the lamp side's carry, the entry relation's lines
-and the particle tally's lines (all the follower's) use it, and the read's ray part will use the
-same. The carrier's live search (the tree over the regions, the faces across a point) is private
+and the particle tally's lines (all the follower's) use it. The read's lines use the same stored list for
+one step only, the one that leaves a cell into the empty space (below). The carrier's live search (the tree over the regions, the faces across a point) is private
 to it: it serves a line that has no bundle (it starts in the empty space, or no piece holds its
 point) and the fall-back above. The cost table has two rows for them: the making (bundles, listed faces, seconds, in the
 frame's own rows) and, under the rows of the stages that carry lines, the faces tested a line
 over the steps, with how many steps were shared, listed, sink, without a bundle, fell back.
+
+**The read's use of the channels.** A line of the read that leaves a cell by a face where no other cell shares the
+face, into the empty space, must find the first region it enters beyond: the carrier's live search over the tree
+of the regions. The frame's own channels hold the answer for it as they do for the solve's lines, since a read line
+leaves a cell through the same exposed bundles. The read borrows them (`ReadInputs::channels`, the frame's
+`product::CHANNELS`, with the lifetime of the frame's scene; the read makes none, and a read given none, or
+channels made for another carrier or scene, keeps the live search), and `Channels::exposed_hit` answers: the
+region entered, or none (the sink), or "ask the live search". It asks the live search whenever the list may not
+hold what the live search would find or the live search's own choice could differ: the line's bundle is shared
+or absent; the bundle's list was shortened by a blocker (`Kind::PRUNED`: the solve's `next` honours the
+pruning, because a blocked face is never first for the lines of the bundle, but the read is also asked for ties
+the pruning removed and wants every contender); the exit point does not lie strictly inside its piece (the entry
+locator can settle a rounding gap by a choice the read does not trust) or off the face's plane; a listed region
+touches the line at zero distance or two listed regions are equally near (the keyed choice between them is the
+live search's); or the point entered lies at the edge of its face. Otherwise each listed region (the list is
+sorted by cell, one test for each cell) is tested as the live search tests it, with the same padded box, the same
+positive chord and the same arithmetic, so the region, the face, the distance and the point are the live search's
+bit for bit, and no sample changes: the read's segments and rays are not shortened, only the search for the next
+region is. `Channels::next` itself is unchanged by this (a pruned list is what it was). The counts of this step
+(`PASS_CHANNELS`: bundles looked up, list records visited, regions tested, polygon edges tested, regions entered,
+lines that enter none, requests for the live search) are separate from the tree's (`region.traces`, `nodes`,
+`tests`), which now count only the live searches that remain; they are not summed into one cost. Where the lists
+are long the records visited, not the traces, are the cost.
 
 **Measured** (1,000,000 lines in random bundles against the live search, `room_glass`,
 `room_fog` (a box on the floor) and two rooms with a door, hand-written cells, n 6, K 4): 0

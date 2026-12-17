@@ -22,6 +22,11 @@ namespace bolt {
         long long merged_lines = 0, merged_answers = 0;
         long long probes = 0, bounds = 0, winners = 0, restarts = 0;
         long long lamp_entry_reuse = 0;
+        // The read's lines that leave a cell into the empty space through the channels (Channels::exposed_hit):
+        // bundles looked up, list records visited, regions tested, polygon edges tested, regions entered, lines
+        // that enter none, and requests for the live search.
+        long long pass_bundles = 0, pass_list = 0, pass_cells = 0, pass_edges = 0, pass_hits = 0, pass_sinks = 0,
+                  pass_fallback = 0;
         long long region_tiles = 0, region_bounds = 0, region_covered = 0, region_reconstructed = 0,
                   region_fallback = 0;
         long long leaf_tests = 0, entry_capacity = 0;
