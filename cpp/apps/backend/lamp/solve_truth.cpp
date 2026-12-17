@@ -639,7 +639,7 @@ static int run(int argc, char** argv) {
         // to the regions whose content it accepts); its regular lines are the builder's lp, ld.
         KindChoice choice;
         choice.formula = !(keys.count("kind") && keys.at("kind") == "lines");
-        choice.sky_d = static_cast<int>(key("skyd", 8));
+        choice.sky_d = static_cast<int>(key("skyd", choice.sky_d));
         // sources=rays is the COMPARISON setting (sources=split, the default: the area lamps and the sky in the field
         // form): every source moved to its pencils and lines (the emitter points refined by their pilot, the hemisphere
         // pencils, the sky's lattice drawn by the lamp end, a lattice doubled by its boundary share). Never the

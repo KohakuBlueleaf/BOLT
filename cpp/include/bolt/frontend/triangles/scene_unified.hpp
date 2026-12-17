@@ -25,8 +25,10 @@ namespace bolt {
         // The lattice of the formula kind's regular lines.
         FormulaCounts lattice;
         // The lattice of the environment's parallel pencils in the empty space: 2 d^2 directions
-        // over the sphere (EmptySpace::sky_pencils); 0: the environment's lines.
-        int sky_d = 8;
+        // over the sphere (EmptySpace::sky_pencils); 0: no pencils, the read samples the sky at the
+        // receiver (Source::toward_broad). 8 is the pencils to compare with. The one place the
+        // programs' default of the sky is defined.
+        int sky_d = 0;
         // The COMPARISON setting: every source in its ray form alone (the sky as a lattice of
         // pencils the lamp end draws, the emitters as points with their refinement): never the
         // default. By default the area lamps and the sky are the field form (6.6).

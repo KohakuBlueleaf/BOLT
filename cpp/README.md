@@ -384,8 +384,8 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `batch` | `0` | the run's keyed shifts are batch B's (the picture is written with its sample count and per-pixel sums of squares for read_combine, read=lines) |
 | `ref` | (empty) | a reference picture BASE.npy and BASE_error.npy of the same size |
 | `cam` | (empty) | ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical) |
-| `skyd` | `8` | the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines) |
-| `skyn` | `16` | the draws of the sky's broad part at an event, used with `skyd=0`: a power of two from 4 to 256, independent of `g` (the draws are a rank-one lattice, `docs/implementation.md` 4, "broad part") |
+| `skyd` | `0` | the sky's lattice of parallel pencils: 2 D^2 directions (8: 128 pencils, to compare with; 0: no pencils, the sky is sampled at the receiver, `skyn` draws an event) |
+| `skyn` | `16` | the draws of the sky's broad part at an event, used with `skyd=0` (the default): a power of two from 4 to 256, independent of `g` (the draws are a rank-one lattice, `docs/implementation.md` 4, "broad part") |
 | `lp` | `1` | the builder's and the formula kind's regular lines a side |
 | `ld` | `1` | the builder's and the formula kind's directions a side |
 | `lu` | `4` | the formula kind's law's lattice |

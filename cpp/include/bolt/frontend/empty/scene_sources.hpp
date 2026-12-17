@@ -18,7 +18,7 @@ namespace bolt {
     // `sky_d` is the lattice of the environment's parallel pencils (EmptySpace::sky_pencils).
     //
     // `sources_as_rays` is the comparison setting (EmptySpace::sources_as_rays).
-    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d = 8,
+    UnifiedCell scene_empty_space(const Scene& scene, Vec3 centre, Real radius, int sky_d,
                                   bool sources_as_rays = false);
 
 }  // namespace bolt

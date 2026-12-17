@@ -618,12 +618,12 @@ value of the empty space, in both forms of the same light:
 - **Ray form.** A line that goes to the sink brings `L_env` back along itself. A path of the
   control or of the traced estimator that reaches the sink adds its weight times `L_env`, in
   both forms of the direct light (the environment is found by the walk, never sampled).
-- **Its lamp end, by default a regular lattice of parallel pencils.** Direct light goes by
+- **Its lamp end, a regular lattice of parallel pencils (`skyd` above 0, to compare with; the default is `skyd = 0`).** Direct light goes by
   lines, and a regular set of lines along one direction is a raster (7.2), not lines followed one
   by one. The sky is the sphere of directions cut into `d` slabs equal in `z` by `2 d` equal
   azimuths: `2 d^2` nodes, each of the solid angle `2 pi / d^2` (a lattice uniform in solid angle;
-  `d` is the quality parameter of the sky's shadows, default 8: 128 pencils, that many hard
-  shadows laid over one another; `skyd` in the programs, `EmptySpace::sky_pencils`; 0: lines).
+  `d` is the quality parameter of the sky's shadows, `skyd=8` in the programs: 128 pencils, that many hard
+  shadows laid over one another; `EmptySpace::sky_pencils`; the default 0: no pencils, the sky sampled at the receiver, below).
   Each node is ONE PARALLEL pencil (`SourcePencil`, the lines along the reverse of the node's
   direction of the node's domain, `m / |m|`, across the disc that holds the scene) whose strength, the
   irradiance across its lines, is the sky's radiance averaged over the node (a 4 x 4 lattice of
@@ -639,11 +639,13 @@ value of the empty space, in both forms of the same light:
   row event (`arrival=map`): the direct shadow of each direction is exact by point; what is
   quadrature is the sky's directions (a node's exact moment stands for its directions: the visibility is
   taken at the node's mean direction and the sky's radiance by its 4 x 4 mean). Each node declares its width (`sqrt(2 pi / d^2)`) for the penumbra's ramp (7.2), and the node's weight is its exact moment `|m|` (above), no number made to sum to a total. A sky with a sun or a lamp beside it keeps its own pencils or
-  lines per source part. With lines (`d = 0`) the lamp end draws random lines from the environment,
-  each walked to its first surface event and on through that cell to its out-entry, where it joins
-  `S`; a drawn line leaves a deviation at the resolution of the patches it is deposited on
-  (low-frequency blotches over every surface the sky lights).
-- **Its broad part, sampled at the receiver (`skyd = 0`, no sky pencils).** The part of a source that no pencil of
+  lines per source part. The light the sky brings into the solve is the same for every `skyd`: in the form of the
+  default (`sources=split`) it is the sky's field form, laid on the exposed in-entries by a fixed lattice of
+  directions (6.6), and no line is drawn for it, so no deviation of drawn lines. Only the comparison
+  setting (`sources=rays`) draws the environment's random lines when it has no pencils, each walked to its first surface
+  event and on through that cell to its out-entry, where it joins `S`; a drawn line leaves a deviation at the
+  resolution of the patches it is deposited on (low-frequency blotches over every surface the sky lights).
+- **Its broad part, sampled at the receiver (`skyd = 0`, the default: no sky pencils).** The part of a source that no pencil of
   the cell represents is its BROAD part: with `skyd = 0` the environments, with the pencils of a sun or a lamp beside
   them the complement of those. The cell declares it as `Source::toward_broad`: for `u` it chooses one environment of its
   list by `u.x` with equal probability (`u.x` rescaled inside it) and gives that environment's point toward the event,
@@ -666,7 +668,7 @@ value of the empty space, in both forms of the same light:
   and 64 the rule gives the same shortest vector as 3 and 27; at 256 the stride 27 has 0.955 of the longest shortest
   vector (71, 119, 137 and 185 have it), kept as it was first chosen. The same table serves every program that draws this lattice. The count 16 is the one this estimator
   is tried with, not a derived constant: the count that balances the error of the broad part against the time of its
-  draws is a measurement still to come (the error of the picture against `skyn`, with the time of the draws). With `skyd = 8`, the default, the sky is the 128 pencils and their maps, and none of this is used.
+  draws is a measurement still to come (the error of the picture against `skyn`, with the time of the draws). With `skyd = 8` the sky is the 128 pencils and their maps, and none of this is used.
 - **Its field form**, the cheap option (the declaration `SourceAsks::FIELD`; there is no program key for it: `sources=split` is the default and `sources=rays` the comparison),
   the empty table's (section 4): the environment declares it as
   `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the
