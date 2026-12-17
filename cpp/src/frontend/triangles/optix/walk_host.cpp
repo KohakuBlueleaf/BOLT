@@ -656,20 +656,28 @@ namespace bolt {
         // the stack at each of the d levels below it (C the most lines of weight above 0 an event makes), and its
         // own C children have d + 1 < max_events events (a line of max_events is cut, never pushed), so the stack
         // holds at most (C - 1) (max_events - 1) + 1 lines. A walk again writes all its in-entry's exits anew
-        // (marked with its tier) and its ledger and lines' counts over the earlier ones; the exits of an earlier
-        // tier of an in-entry walked again are left out at the unpack.
+        // (marked with its launch) and its ledger and lines' counts over the earlier ones; the exits of an earlier
+        // launch of an in-entry walked again are left out at the unpack.
         const int most_lines = weighted_lines(jobs);
         const int bound = (most_lines - 1) * (std::max(counts.max_events, 1) - 1) + 1;
         DeviceBlock dev_tiers, dev_stacks;
-        dev_tiers.allocate(2 * static_cast<std::size_t>(n_entries) * sizeof(int) + sizeof(unsigned int));
-        int* overflow_lists[2] = {reinterpret_cast<int*>(dev_tiers.data),
-                                  reinterpret_cast<int*>(dev_tiers.data) + n_entries};
-        unsigned int* overflowed =
-            reinterpret_cast<unsigned int*>(dev_tiers.data + 2 * static_cast<std::size_t>(n_entries) * sizeof(int));
-        std::vector<int> tier_of(static_cast<std::size_t>(n_entries), 0), listed;
+        const std::size_t n_e = static_cast<std::size_t>(n_entries);
+        dev_tiers.allocate(sizeof(unsigned long long) + 2 * sizeof(unsigned int) + 4 * n_e * sizeof(int));
+        unsigned long long* short_need = reinterpret_cast<unsigned long long*>(dev_tiers.data);
+        unsigned int* overflowed = reinterpret_cast<unsigned int*>(dev_tiers.data + sizeof(unsigned long long));
+        unsigned int* shorted = overflowed + 1;
+        int* lists = reinterpret_cast<int*>(dev_tiers.data + sizeof(unsigned long long) + 2 * sizeof(unsigned int));
+        int* overflow_lists[2] = {lists, lists + n_e};
+        int* short_list = lists + 2 * n_e;
+        int* again_list = lists + 3 * n_e;
+        std::vector<int> launch_of(n_e, 0), listed;
         std::size_t walked_again = 0;
         run.overflowed = overflowed;
+        run.shorted = shorted;
+        run.short_need = short_need;
+        run.short_list = short_list;
         run.tier = 0;
+        run.launch = 0;
         run.walked = n_entries;
         run.room = dw::LOCAL_PENDING;
         run.list = nullptr;
@@ -681,54 +689,91 @@ namespace bolt {
             peak = std::max(peak,
                             dev_in.size + dev_out.size + dev_exits.size + dev_tiers.size + dev_stacks.size + besides);
         };
-        // The exits' room: a guess, and a tier walked again with the room it took when it was short (the exits of
-        // the earlier tiers kept).
-        std::size_t capacity = 2 * n_lines + 1024;
-        unsigned long long made = 0, before = 0;
+        // The exits' room: `made` of `capacity` written. Tier 0 starts with two exits a line, a later tier adds one
+        // a line its stacks hold; an in-entry whose exits did not all fit is walked again, alone, once the room
+        // holds the exits it needs (the in-entries that fitted keep theirs).
+        unsigned long long made = 0;
+        std::size_t capacity = 0;
         Real alloc_ms = 0.0;
-        {
+        const auto grow = [&](std::size_t want) {
+            if (want <= capacity) {
+                return;
+            }
             const auto t_alloc = Clock::now();
-            dev_exits.allocate(capacity * sizeof(dw::Exit));
-            alloc_ms += ms_since(t_alloc);
-            held(0);
-        }
-        check(cudaMemsetAsync(run.exit_count, 0, sizeof(unsigned long long), stream), "cudaMemset");
-        check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
-        for (;;) {
-            unsigned int overflow_count = 0;
-            for (;;) {
-                run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
-                run.exit_capacity = capacity;
-                check(cudaMemsetAsync(overflowed, 0, sizeof(unsigned int), stream), "cudaMemset");
-                device_walk::launch_walks(run, stream);
-                check(cudaGetLastError(), "the walks' launch");
-                check(cudaMemcpyAsync(&made, run.exit_count, sizeof made, cudaMemcpyDeviceToHost, stream),
-                      "copy from the device");
-                check(
-                    cudaMemcpyAsync(&overflow_count, overflowed, sizeof overflow_count, cudaMemcpyDeviceToHost, stream),
-                    "copy from the device");
-                check(cudaStreamSynchronize(stream), "the walks");
-                if (made <= capacity) {
-                    break;
-                }
-                // Short of room: a larger block holding the earlier tiers' exits, and this tier again.
-                const auto t_alloc = Clock::now();
-                DeviceBlock larger;
-                larger.allocate(static_cast<std::size_t>(made) * sizeof(dw::Exit));
-                held(larger.size);
-                check(cudaMemcpyAsync(larger.data, dev_exits.data, static_cast<std::size_t>(before) * sizeof(dw::Exit),
+            DeviceBlock larger;
+            larger.allocate(want * sizeof(dw::Exit));
+            held(larger.size);
+            if (made > 0) {
+                check(cudaMemcpyAsync(larger.data, dev_exits.data, static_cast<std::size_t>(made) * sizeof(dw::Exit),
                                       cudaMemcpyDeviceToDevice, stream),
                       "copy on the device");
-                check(cudaMemcpyAsync(run.exit_count, &before, sizeof before, cudaMemcpyHostToDevice, stream),
-                      "copy to the device");
                 check(cudaStreamSynchronize(stream), "the exits' room");
-                std::swap(larger.data, dev_exits.data);
-                std::swap(larger.size, dev_exits.size);
-                capacity = static_cast<std::size_t>(made);
-                alloc_ms += ms_since(t_alloc);
             }
-            before = made;
-            if (overflow_count == 0) {
+            std::swap(larger.data, dev_exits.data);
+            std::swap(larger.size, dev_exits.size);
+            capacity = want;
+            alloc_ms += ms_since(t_alloc);
+        };
+        grow(2 * n_lines + 1024);
+        held(0);
+        check(cudaMemsetAsync(run.exit_count, 0, sizeof(unsigned long long), stream), "cudaMemset");
+        check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
+        // One launch of the run as it stands: the exits made, the in-entries listed for the next tier and those
+        // short of room.
+        struct Counts {
+            unsigned long long need;
+            unsigned int overflowed, shorted;
+        };
+        unsigned long long tier_made = 0;
+        const auto walk_once = [&](bool fresh_overflow) {
+            run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
+            run.exit_capacity = capacity;
+            // The short in-entries counted anew; the tier's overflowing ones kept over its launches again.
+            check(cudaMemsetAsync(short_need, 0, sizeof(unsigned long long), stream), "cudaMemset");
+            check(cudaMemsetAsync(shorted, 0, sizeof(unsigned int), stream), "cudaMemset");
+            if (fresh_overflow) {
+                check(cudaMemsetAsync(overflowed, 0, sizeof(unsigned int), stream), "cudaMemset");
+            }
+            device_walk::launch_walks(run, stream);
+            check(cudaGetLastError(), "the walks' launch");
+            Counts k{};
+            check(cudaMemcpyAsync(&tier_made, run.exit_count, sizeof tier_made, cudaMemcpyDeviceToHost, stream),
+                  "copy from the device");
+            check(cudaMemcpyAsync(&k, dev_tiers.data, sizeof k, cudaMemcpyDeviceToHost, stream),
+                  "copy from the device");
+            check(cudaStreamSynchronize(stream), "the walks");
+            return k;
+        };
+        for (;;) {
+            Counts k = walk_once(true);
+            while (k.shorted > 0) {
+                // Short of room: every place up to the capacity written; the short in-entries again, alone, past them.
+                made = capacity;
+                listed.resize(k.shorted);
+                check(
+                    cudaMemcpyAsync(listed.data(), short_list, k.shorted * sizeof(int), cudaMemcpyDeviceToHost, stream),
+                    "copy from the device");
+                check(cudaStreamSynchronize(stream), "the short in-entries");
+                grow(capacity + static_cast<std::size_t>(k.need));
+                run.launch += 1;
+                for (const int e : listed) {
+                    launch_of[static_cast<std::size_t>(e)] = run.launch;
+                }
+                check(
+                    cudaMemcpyAsync(again_list, listed.data(), k.shorted * sizeof(int), cudaMemcpyHostToDevice, stream),
+                    "copy to the device");
+                check(cudaMemcpyAsync(run.exit_count, &made, sizeof made, cudaMemcpyHostToDevice, stream),
+                      "copy to the device");
+                const int walked = run.walked;
+                const int* list = run.list;
+                run.walked = static_cast<int>(k.shorted);
+                run.list = again_list;
+                k = walk_once(false);
+                run.walked = walked;
+                run.list = list;
+            }
+            made = tier_made;
+            if (k.overflowed == 0) {
                 break;
             }
             if (run.room >= bound) {
@@ -736,18 +781,24 @@ namespace bolt {
                                          "lines");
             }
             // The next tier: the listed in-entries, a deeper stack.
-            listed.resize(overflow_count);
-            check(cudaMemcpyAsync(listed.data(), run.overflow, overflow_count * sizeof(int), cudaMemcpyDeviceToHost,
+            listed.resize(k.overflowed);
+            check(cudaMemcpyAsync(listed.data(), run.overflow, k.overflowed * sizeof(int), cudaMemcpyDeviceToHost,
                                   stream),
                   "copy from the device");
             check(cudaStreamSynchronize(stream), "the listed in-entries");
+            // In the in-entries' order: neighbours, whose walks are alike, share a warp.
+            std::sort(listed.begin(), listed.end());
+            check(cudaMemcpyAsync(run.overflow, listed.data(), k.overflowed * sizeof(int), cudaMemcpyHostToDevice,
+                                  stream),
+                  "copy to the device");
             run.tier += 1;
+            run.launch += 1;
             walked_again += listed.size();
             for (const int e : listed) {
-                tier_of[static_cast<std::size_t>(e)] = run.tier;
+                launch_of[static_cast<std::size_t>(e)] = run.launch;
             }
             run.room = std::min(8 * run.room, bound);
-            run.walked = static_cast<int>(overflow_count);
+            run.walked = static_cast<int>(k.overflowed);
             run.list = run.overflow;
             run.overflow = overflow_lists[run.tier % 2];
             const auto t_alloc = Clock::now();
@@ -756,6 +807,9 @@ namespace bolt {
             alloc_ms += ms_since(t_alloc);
             held(0);
             run.stacks = reinterpret_cast<dw::Pending*>(dev_stacks.data);
+            // The tier's exits: room for as many as its stacks hold lines.
+            grow(static_cast<std::size_t>(made) +
+                 static_cast<std::size_t>(run.walked) * static_cast<std::size_t>(run.room));
         }
         check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
         const auto t_host_alloc = Clock::now();
@@ -826,12 +880,12 @@ namespace bolt {
             }
         }
         // The exits to their places (a counting sort by entry and order: every place of an in-entry's last walk is
-        // written once; an earlier tier's exits of an in-entry walked again are left out).
+        // written once; an earlier launch's exits of an in-entry walked again are left out).
         const long n_made = static_cast<long>(made);
 #pragma omp parallel for schedule(static)
         for (long k = 0; k < n_made; ++k) {
             const dw::Exit& x = exits[k];
-            if (x.tier != tier_of[static_cast<std::size_t>(x.entry)]) {
+            if (x.launch != launch_of[static_cast<std::size_t>(x.entry)]) {
                 continue;
             }
             const std::size_t c = static_cast<std::size_t>(cell_of_entry[static_cast<std::size_t>(x.entry)]);

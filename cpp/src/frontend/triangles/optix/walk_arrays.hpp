@@ -114,8 +114,8 @@ namespace bolt::device_walk {
         V2 st;
         Real start, reach;
         std::uint64_t key;
-        // `tier`: the walk that wrote it (0 the first; an in-entry walked again keeps its last walk's only).
-        int entry, seq, out, face, field_law, tier;
+        // `launch`: the launch that wrote it (an in-entry walked again keeps its last whole walk's only).
+        int entry, seq, out, face, field_law, launch;
     };
 
     // The ledgers of an in-entry.
@@ -179,14 +179,19 @@ namespace bolt::device_walk {
         const unsigned char* texels;
         const Real* srgb;
         const Real *a1, *a5, *mean1, *mean5, *cumulative, *total;
-        // The walk: `tier` 0 walks every in-entry with a thread's own stack (LOCAL_PENDING); a later tier walks
-        // the `walked` in-entries of `list` again, each with `room` pending lines of `stacks`. An in-entry whose
-        // walk outgrows its stack stops and is put on `overflow` (`overflowed` of them).
-        int tier, walked, room;
+        // The walk: `tier` 0 walks the `walked` in-entries (all of them, or those of `list`) with a thread's own
+        // stack (LOCAL_PENDING); a later tier walks the `walked` in-entries of `list` again, each with `room`
+        // pending lines of `stacks`. An in-entry whose walk outgrows its stack stops and is put on `overflow`
+        // (`overflowed` of them). An in-entry whose walk ends with exits past the exits' room is put on `short_list`
+        // (`shorted` of them, `short_need` exits in all). `launch` marks the exits the launch writes.
+        int tier, walked, room, launch;
         const int* list;
         Pending* stacks;
         int* overflow;
         unsigned int* overflowed;
+        int* short_list;
+        unsigned int* shorted;
+        unsigned long long* short_need;
         const StartLine* lines;
         const int* line_start;  // entries + 1, run-wide line numbers
         Exit* exits;
@@ -211,8 +216,8 @@ namespace bolt::device_walk {
     // Loads the walks' kernel on the device (the runtime loads a kernel at its first launch otherwise).
     void load_walks();
 
-    // Launches the run's walk (tier 0: every in-entry; a later tier: the listed ones), one thread an in-entry, on
-    // `stream` (a cudaStream_t, or null).
+    // Launches the run's walk (the `walked` in-entries, all or listed, by the tier's kernel), one thread an in-entry,
+    // on `stream` (a cudaStream_t, or null).
     void launch_walks(const Run& run, void* stream);
 
 }  // namespace bolt::device_walk

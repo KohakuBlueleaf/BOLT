@@ -1567,6 +1567,7 @@ namespace bolt::device_walk {
             const Cell& S = R.cells[R.cell_of_entry[e]];
             Ledger L{};
             int exits = 0, passes = 0, blocks = 0;
+            bool dropped = false;
             V3 landed{0.0, 0.0, 0.0};
             Pending children[MAX_CHILDREN];
             for (int li = R.line_start[e]; li < R.line_start[e + 1]; ++li) {
@@ -1633,8 +1634,10 @@ namespace bolt::device_walk {
                                     x.out = out;
                                     x.face = m.face;
                                     x.field_law = cur.mixed ? 1 : 0;
-                                    x.tier = R.tier;
+                                    x.launch = R.launch;
                                     R.exits[slot] = x;
+                                } else {
+                                    dropped = true;
                                 }
                                 ++exits;
                                 landed = add(landed, weight);
@@ -1774,15 +1777,25 @@ namespace bolt::device_walk {
             }
             L.exits = exits;
             R.ledgers[e] = L;
+            if (dropped) {
+                R.short_list[atomicAdd(R.shorted, 1U)] = e;
+                atomicAdd(R.short_need, static_cast<unsigned long long>(exits));
+            }
             return true;
         }
 
-        // The first walk: every in-entry, a thread's own stack.
-        __global__ void walk_entries(Run R) {
-            const int e = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-            if (e >= R.entries) {
+        // The walks' block, and the blocks of the first walk an SM holds at once: its registers are capped to fit
+        // them (the later walks, few in-entries with long walks, keep all theirs).
+        constexpr int BLOCK = 128;
+        constexpr int FIRST_BLOCKS_PER_SM = 5;
+
+        // The first walk: every in-entry (or the listed ones), a thread's own stack.
+        __global__ void __launch_bounds__(BLOCK, FIRST_BLOCKS_PER_SM) walk_entries(Run R) {
+            const int k = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+            if (k >= R.walked) {
                 return;
             }
+            const int e = R.list ? R.list[k] : k;
             Pending stack[LOCAL_PENDING];
             if (!walk_entry(R, e, stack, LOCAL_PENDING)) {
                 R.overflow[atomicAdd(R.overflowed, 1U)] = e;
@@ -1802,8 +1815,6 @@ namespace bolt::device_walk {
         }
 
     }  // namespace
-
-    constexpr int BLOCK = 128;
 
     Facts facts() {
         int device = 0;
@@ -1832,7 +1843,7 @@ namespace bolt::device_walk {
 
     void launch_walks(const Run& run, void* stream) {
         constexpr int threads = BLOCK;
-        const int n = run.tier == 0 ? run.entries : run.walked;
+        const int n = run.walked;
         const int blocks = (n + threads - 1) / threads;
         if (blocks == 0) {
             return;
