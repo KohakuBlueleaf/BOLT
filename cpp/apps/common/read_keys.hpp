@@ -156,6 +156,8 @@ namespace bolt::setup {
                     : text_of(reader.g),
              "the lattice side at an event or a shared site"},
             {"gd", 'i', ray_rule ? "1" : text_of(reader.g_direct), "the lattice of points a source"},
+            {"gs", 'i', text_of(reader.g_direct_surface),
+             "the lattice of points a surface source takes at a line that goes on: gs x gs (1: one point)"},
             {"samples", 'i', "16", "samples a pixel (read=lines)"},
             {"kind", 'w', "formula",
              "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
@@ -515,7 +517,7 @@ namespace bolt::setup {
                                        {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1},
                                        {"shell", 1, 16},        {"spacing", 1, 1000},   {"lobes", 0, 1000000},
                                        {"exchange", 0, 1},      {"spatial", 0, 1},      {"chart", 0, 2},
-                                       {"dq", 1, 1000}};
+                                       {"gs", 1, 1000},         {"dq", 1, 1000}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {

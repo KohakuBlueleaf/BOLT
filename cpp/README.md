@@ -389,6 +389,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `e` | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
 | `g` | `2` (`4` with `read=lines`) | the lattice side at an event or a shared site |
 | `gd` | `1` (`4` with `read=lines`) | the lattice of points a source |
+| `gs` | `1` | the lattice of points a surface source takes at a line that goes on: gs x gs (1: one point) |
 | `samples` | `16` | samples a pixel (read=lines) |
 | `kind` | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |
 | `share` | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |

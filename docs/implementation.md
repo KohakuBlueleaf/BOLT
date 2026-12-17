@@ -1441,6 +1441,11 @@ owned pieces that lie in a face).
   not at all; a mirror that does not emit, a covered surface that does not emit and any number of
   non-emitting surfaces are no reason. It does not say that the connection is visible, nor anything of other
   cells: a cell without an emitting piece has no source and no certificate.
+- **The points of a certified source at a line that goes on** (the key `gs`, default 1): a line that goes on from an event
+  takes each source that has the certificate by one point of `toward`, drawn by the line's key and weighted by its density, with
+  the line's own share of that light taken away. With `gs` > 1 the point is the first of a lattice of
+  `gs x gs` points, shifted by the keyed draw on the torus, each point uniform and the mean of their terms unbiased; with 1 it is
+  the keyed draw itself.
 - **The event's state** (`TriangleRegion::Parts::event`): every entry of the kind that takes a handle (`line`, `kernel`,
   `line_kernel`, `line_density_bound`, the lobe's budget, the event's place, the lobe's kernel and bound) reads the surface that
   `met_surface` builds from the handle (the texture reads, the base colour, the coverage, the coat, the shading normal, the frames)

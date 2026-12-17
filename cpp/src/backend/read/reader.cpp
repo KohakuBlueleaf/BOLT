@@ -367,10 +367,11 @@ namespace bolt {
                                     !options.observation->matches(carrier, inputs))) {
             throw std::invalid_argument("direct read needs rank, push=1 and the matching retained solution");
         }
-        if (options.g < 1 || options.g_direct < 1 || options.max_events < 1 || options.max_steps < 1) {
-            throw std::invalid_argument(
-                "read: g, g_direct, max_events and max_steps are counts of 1 or more (the last two are the scene's: "
-                "the cut of its largest albedo, not a default of the reader)");
+        if (options.g < 1 || options.g_direct < 1 || options.g_direct_surface < 1 || options.max_events < 1 ||
+            options.max_steps < 1) {
+            throw std::invalid_argument("read: g, g_direct, g_direct_surface, max_events and max_steps are counts of 1 "
+                                        "or more (the last two are the scene's: the cut of its largest albedo, not a "
+                                        "default of the reader)");
         }
         if (options.sky_draws < 4 || options.sky_draws > 256 || (options.sky_draws & (options.sky_draws - 1)) != 0) {
             throw std::invalid_argument(
@@ -1206,40 +1207,48 @@ namespace bolt {
                 child.hit_share = pdf >= 0 && pdf < proposal_floor ? (pdf / proposal_floor) / (1 + pdf / proposal_floor)
                                                                    : 1 - lamp_share(pdf);
                 Colour light{};
+                const int gs = options_.g_direct_surface;
+                const Real scale = Real(1) / (static_cast<Real>(gs) * gs);
                 for (const int s : surface_sources_) {
                     const auto& src = carrier_.cell(s);
                     const auto seed = mix64(child.key ^ mix64(static_cast<std::uint64_t>(s)));
                     const Vec2 u{keyed_uniform(r.stream, r.sample, seed, PURPOSE_POINTS),
                                  keyed_uniform(r.stream, r.sample, seed, PURPOSE_POINTS + 1)};
-                    const auto t = src.source.toward(src.placement.to_local(x), u);
-                    if (!t.reachable || !(t.density > 0) || !(largest(t.radiance) > 0)) {
-                        continue;
-                    }
-                    const Vec3 target = src.placement.to_world(t.point);
-                    const Vec3 d = target - x;
-                    const Real r2 = dot(d, d);
-                    if (!(r2 > 0)) {
-                        continue;
-                    }
-                    Real inv_pdf = 1 / t.density;
-                    if (t.measure == DensityMeasure::AREA) {
-                        const Real cosine = -dot(src.placement.to_world_direction(t.normal), d) / std::sqrt(r2);
-                        if (!(cosine > 0)) {
+                    // gs x gs points a surface source: one is the keyed draw itself, more are a lattice shifted by
+                    // it on the torus, each point uniform and the mean unbiased.
+                    for (int k = 0; k < gs * gs; ++k) {
+                        const Vec2 point = gs == 1 ? u : Vec2{shifted(k % gs, gs, u.x), shifted(k / gs, gs, u.y)};
+                        const auto t = src.source.toward(src.placement.to_local(x), point);
+                        if (!t.reachable || !(t.density > 0) || !(largest(t.radiance) > 0)) {
                             continue;
                         }
-                        inv_pdf *= cosine / r2;
+                        const Vec3 target = src.placement.to_world(t.point);
+                        const Vec3 d = target - x;
+                        const Real r2 = dot(d, d);
+                        if (!(r2 > 0)) {
+                            continue;
+                        }
+                        Real inv_pdf = 1 / t.density;
+                        if (t.measure == DensityMeasure::AREA) {
+                            const Real cosine = -dot(src.placement.to_world_direction(t.normal), d) / std::sqrt(r2);
+                            if (!(cosine > 0)) {
+                                continue;
+                            }
+                            inv_pdf *= cosine / r2;
+                        }
+                        const auto kv =
+                            c.rays.line_kernel(a.handle, g.index, Toward{true, c.placement.to_local(target)});
+                        if (!kv || !(largest(kv->value) > 0)) {
+                            continue;
+                        }
+                        ++st.connections;
+                        const Colour T = segment_transmittance(carrier_, cell, kv->leaving, target, s, child.key);
+                        if (!(largest(T) > 0)) {
+                            ++st.blocked;
+                            continue;
+                        }
+                        light = light + (scale * (lamp_share(kv->density) * inv_pdf)) * (kv->value * T * t.radiance);
                     }
-                    const auto kv = c.rays.line_kernel(a.handle, g.index, Toward{true, c.placement.to_local(target)});
-                    if (!kv || !(largest(kv->value) > 0)) {
-                        continue;
-                    }
-                    ++st.connections;
-                    const Colour T = segment_transmittance(carrier_, cell, kv->leaving, target, s, child.key);
-                    if (!(largest(T) > 0)) {
-                        ++st.blocked;
-                        continue;
-                    }
-                    light = light + (lamp_share(kv->density) * inv_pdf) * (kv->value * T * t.radiance);
                 }
                 const Colour direct = g.factor * (p.weight * light);
                 L = L + p.share * direct;
