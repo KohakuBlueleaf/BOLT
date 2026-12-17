@@ -449,6 +449,12 @@ hand-over is the product of a position part and a direction part:
   in each square of `c` (uniform in projected solid angle), each counted in the square of `c'`
   that holds its image, so a column sums to 1 exactly. When `S` is one of the eight symmetries
   of the square the result is a permutation, and it must come out as one exactly.
+The direction part is made once for a part, a square of `c` at a time: the lattice's images are
+gathered by the receiving square, and only the squares that receive a positive share are kept,
+in the order of the receiving index. The two directions are merged by (sending square, receiving
+square) into one pattern, which every position piece and its twin then applies; the weights and
+their order are those of the dense `K^2 x K^2` matrix (`direction_hand_over` still gives that
+matrix), and a position piece takes the positive pairs of the pattern, where it scanned every pair of squares.
 The value for (piece `j`, square `k'`) from (piece `i`, square `k`) is the product of the two
 proportions; the proportions of one out-entry sum to 1. When the two faces' axes agree and
 the two `K` are equal the hand-over is the identity. No light crosses from a shared part to
