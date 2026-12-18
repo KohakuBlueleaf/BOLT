@@ -346,9 +346,21 @@ namespace bolt {
                     }
                 }
             }
-            std::map<int, std::vector<int>> by_plane;
-            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
-                by_plane[plane[i]].push_back(static_cast<int>(i));
+            // The triangles plane after plane, each plane's in their order: those of plane g from first_of[g].
+            const int planes = plane.empty() ? 0 : *std::max_element(plane.begin(), plane.end()) + 1;
+            std::vector<std::size_t> first_of(static_cast<std::size_t>(planes) + 1, 0);
+            for (const int g : plane) {
+                ++first_of[static_cast<std::size_t>(g) + 1];
+            }
+            for (std::size_t g = 0; g < static_cast<std::size_t>(planes); ++g) {
+                first_of[g + 1] += first_of[g];
+            }
+            std::vector<int> members(plane.size());
+            {
+                std::vector<std::size_t> next = first_of;
+                for (std::size_t i = 0; i < plane.size(); ++i) {
+                    members[next[static_cast<std::size_t>(plane[i])]++] = static_cast<int>(i);
+                }
             }
             // The box of every triangle, grown so that two triangles of one plane whose boxes are apart do not overlap
             // in it, whichever of the two normals the plane is taken with.
@@ -392,51 +404,77 @@ namespace bolt {
                 const Polygon pa = flat(ta), pb = flat(tb);
                 return area(intersect_convex(pa, pb)) > numerics().surface_twice_overlap * std::min(area(pa), area(pb));
             };
-            for (auto& [g, members] : by_plane) {
-                // The pairs whose boxes meet, by a sweep along the longest side of the plane's box.
-                Box all = box[static_cast<std::size_t>(members[0])];
-                for (const int i : members) {
-                    const Box& b = box[static_cast<std::size_t>(i)];
-                    for (std::size_t k = 0; k < 3; ++k) {
-                        all.lo[k] = std::min(all.lo[k], b.lo[k]);
-                        all.hi[k] = std::max(all.hi[k], b.hi[k]);
-                    }
-                }
-                std::size_t axis = 0;
-                for (std::size_t k = 1; k < 3; ++k) {
-                    if (all.hi[k] - all.lo[k] > all.hi[axis] - all.lo[axis]) {
-                        axis = k;
-                    }
-                }
-                std::sort(members.begin(), members.end(), [&](int a, int b) {
-                    const Real x = box[static_cast<std::size_t>(a)].lo[axis],
-                               y = box[static_cast<std::size_t>(b)].lo[axis];
-                    return x < y || (x == y && a < b);
-                });
-                std::pair<int, int> first{-1, -1};
-                for (std::size_t a = 0; a < members.size(); ++a) {
-                    const Box& ba = box[static_cast<std::size_t>(members[a])];
-                    for (std::size_t b = a + 1; b < members.size(); ++b) {
-                        const Box& bb = box[static_cast<std::size_t>(members[b])];
-                        if (bb.lo[axis] > ba.hi[axis]) {
-                            break;
+            // The pairs of each plane whose boxes meet, by a sweep along the longest side of the plane's box; of those
+            // that overlap, the first by its plane and then by its triangles. The planes are sorted, and then the
+            // places of the sweeps are swept, by several threads: a plane may hold most of the triangles.
+            std::vector<std::size_t> axis_of(static_cast<std::size_t>(planes), 0);
+            using Twice = std::pair<int, std::pair<int, int>>;
+            const Twice none{planes, {-1, -1}};
+            Twice first = none;
+#pragma omp parallel if (n > 1024)
+            {
+                {
+                    guard::CellScope cell;
+#pragma omp for schedule(dynamic, 64)
+                    for (int g = 0; g < planes; ++g) {
+                        const auto begin = members.begin() + static_cast<std::ptrdiff_t>(first_of[g]),
+                                   end = members.begin() + static_cast<std::ptrdiff_t>(first_of[g + 1]);
+                        Box all = box[static_cast<std::size_t>(*begin)];
+                        for (auto at = begin; at != end; ++at) {
+                            const Box& b = box[static_cast<std::size_t>(*at)];
+                            for (std::size_t k = 0; k < 3; ++k) {
+                                all.lo[k] = std::min(all.lo[k], b.lo[k]);
+                                all.hi[k] = std::max(all.hi[k], b.hi[k]);
+                            }
                         }
-                        bool apart = false;
-                        for (std::size_t k = 0; k < 3; ++k) {
-                            apart = apart || bb.lo[k] > ba.hi[k] || ba.lo[k] > bb.hi[k];
+                        std::size_t axis = 0;
+                        for (std::size_t k = 1; k < 3; ++k) {
+                            if (all.hi[k] - all.lo[k] > all.hi[axis] - all.lo[axis]) {
+                                axis = k;
+                            }
                         }
-                        const std::pair<int, int> pair = std::minmax({members[a], members[b]});
-                        if (!apart && (first.first < 0 || pair < first) && overlap(pair.first, pair.second)) {
-                            first = pair;
+                        axis_of[static_cast<std::size_t>(g)] = axis;
+                        std::sort(begin, end, [&](int a, int b) {
+                            const Real x = box[static_cast<std::size_t>(a)].lo[axis],
+                                       y = box[static_cast<std::size_t>(b)].lo[axis];
+                            return x < y || (x == y && a < b);
+                        });
+                    }
+                    Twice mine = none;
+#pragma omp for schedule(dynamic, 256)
+                    for (std::size_t a = 0; a < n; ++a) {
+                        const int g = plane[static_cast<std::size_t>(members[a])];
+                        if (g > mine.first) {
+                            continue;
+                        }
+                        const std::size_t axis = axis_of[static_cast<std::size_t>(g)],
+                                          end = first_of[static_cast<std::size_t>(g) + 1];
+                        const Box& ba = box[static_cast<std::size_t>(members[a])];
+                        for (std::size_t b = a + 1; b < end; ++b) {
+                            const Box& bb = box[static_cast<std::size_t>(members[b])];
+                            if (bb.lo[axis] > ba.hi[axis]) {
+                                break;
+                            }
+                            bool apart = false;
+                            for (std::size_t k = 0; k < 3; ++k) {
+                                apart = apart || bb.lo[k] > ba.hi[k] || ba.lo[k] > bb.hi[k];
+                            }
+                            const std::pair<int, int> pair = std::minmax({members[a], members[b]});
+                            if (!apart && Twice{g, pair} < mine && overlap(pair.first, pair.second)) {
+                                mine = {g, pair};
+                            }
                         }
                     }
+#pragma omp critical(refuse_invalid_first)
+                    first = std::min(first, mine);
                 }
-                if (first.first >= 0) {
-                    throw std::invalid_argument("scene " + s.name + ": triangles " + std::to_string(first.first) +
-                                                " and " + std::to_string(first.second) +
-                                                " lie in one plane, face the same way and overlap: one "
-                                                "surface given twice");
-                }
+                guard::flush();
+            }
+            if (first.first < planes) {
+                throw std::invalid_argument("scene " + s.name + ": triangles " + std::to_string(first.second.first) +
+                                            " and " + std::to_string(first.second.second) +
+                                            " lie in one plane, face the same way and overlap: one "
+                                            "surface given twice");
             }
         }
 
