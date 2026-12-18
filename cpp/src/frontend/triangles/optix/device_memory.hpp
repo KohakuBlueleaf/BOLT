@@ -1,6 +1,6 @@
 // The device's memory and clock as the host side of the device's work holds them (private to
-// frontend/triangles/optix): a block of the device's or the host's memory freed with its owner, a pair of the
-// device's events, a status checked.
+// frontend/triangles/optix): a block of the device's memory, of its kept pool or of the host's freed with its owner, a
+// pair of the device's events, a status checked.
 #pragma once
 #include <cuda_runtime.h>
 
@@ -72,6 +72,46 @@ namespace bolt::device_walk {
             size = std::max<std::size_t>(bytes, 1);
         }
     };
+    // The device's pool of memory ordered on streams (cudaMallocAsync), set to keep what is given back to it: a block
+    // taken again of what it keeps costs no call to the device's driver (the first block it is given costs the most).
+    inline cudaMemPool_t kept_pool() {
+        int device = 0;
+        cudaMemPool_t pool = nullptr;
+        check(cudaGetDevice(&device), "cudaGetDevice");
+        check(cudaDeviceGetDefaultMemPool(&pool, device), "cudaDeviceGetDefaultMemPool");
+        unsigned long long keep = ~0ULL;
+        check(cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &keep), "cudaMemPoolSetAttribute");
+        return pool;
+    }
+
+    // Memory of the kept pool, taken and given back on `stream` (which outlives the block), given back with its owner.
+    struct PoolBlock {
+        char* data = nullptr;
+        std::size_t size = 0;
+        cudaStream_t stream = nullptr;
+        explicit PoolBlock(cudaStream_t s) : stream(s) {}
+        PoolBlock(const PoolBlock&) = delete;
+        PoolBlock& operator=(const PoolBlock&) = delete;
+        ~PoolBlock() {
+            if (data) {
+                cudaFreeAsync(data, stream);
+            }
+        }
+        void release() {
+            if (data) {
+                check(cudaFreeAsync(data, stream), "cudaFreeAsync");
+                data = nullptr;
+                size = 0;
+            }
+        }
+        void allocate(std::size_t bytes) {
+            release();
+            check(cudaMallocAsync(reinterpret_cast<void**>(&data), std::max<std::size_t>(bytes, 1), stream),
+                  "cudaMallocAsync");
+            size = std::max<std::size_t>(bytes, 1);
+        }
+    };
+
     struct HostBlock {
         char* data = nullptr;
         HostBlock() = default;

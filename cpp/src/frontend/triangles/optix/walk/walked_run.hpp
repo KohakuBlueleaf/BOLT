@@ -44,7 +44,9 @@ namespace bolt::device_walk {
 
     // After the walks of `run` (`made` exits, `lines` starting lines): each in-entry's exits numbered (`seq`) by
     // starting line, then key; the lines' exits, passes and blocks made running sums, the landed weight summed in
-    // that order, each ledger's exits counted. Gives the device's memory it held, in bytes.
+    // that order, each ledger's exits counted. Gives the device's memory it held, in bytes (order_bytes: the same for
+    // `entries` in-entries).
     std::size_t order_exits(const Run& run, std::size_t lines, unsigned long long made, cudaStream_t stream);
+    std::size_t order_bytes(std::size_t entries, std::size_t lines, std::size_t made);
 
 }  // namespace bolt::device_walk

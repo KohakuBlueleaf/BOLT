@@ -5,6 +5,7 @@
 // build_field_part takes (FieldWalks), every cell of a run in one launch. Optional (CMake option
 // BOLT_WITH_GPU_BUILDER), single precision; it refuses by name a region whose content it does not walk.
 #pragma once
+#include <cstddef>
 #include <string>
 #include <vector>
 #include "bolt/frontend/triangles/region_arrays.hpp"
@@ -57,6 +58,17 @@ namespace bolt {
         const CellEntries* entries = nullptr;
         const FieldStarts* starts = nullptr;
     };
+
+    // The device's memory a run of device_walks or device_fields over `cells` takes for its walks (its arrays, the
+    // first room of its exits and queues, the exits' order), taken once from the device's pool and given back to it,
+    // which keeps it: the runs take it again without asking the device's driver. Gives the bytes set aside and the
+    // time taken, in milliseconds of the host's clock.
+    struct WalkRoom {
+        std::size_t bytes = 0;
+        Real ms = 0.0;
+    };
+    WalkRoom reserve_device_walks(const std::vector<DeviceWalkCell>& cells, const WalkStructures& structures,
+                                  const FieldBuildCounts& counts);
 
     // The walks of every cell's lines, by cell, in one launch over all their in-entries, traced against `structures`
     // and reading `inputs` (both made from the same cells, in the same order). Throws

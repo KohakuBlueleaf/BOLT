@@ -32,10 +32,10 @@ namespace bolt {
         namespace dw = device_walk;
         using dw::check;
         using dw::Clock;
-        using dw::DeviceBlock;
         using dw::HostBlock;
         using dw::Layout;
         using dw::ms_since;
+        using dw::PoolBlock;
         using dw::Timer;
 
         dw::V2 v2(Vec2 a) {
@@ -70,6 +70,75 @@ namespace bolt {
     }
 
     namespace {
+
+        // A run's counts: its cells, in-entries, starting lines, entry pieces, lines' strata and fan triangles, and
+        // locator grid cells (one more a cell).
+        struct RunExtent {
+            std::size_t cells = 0, entries = 0, lines = 0, pieces = 0, strata = 0, fan = 0, grid = 0;
+        };
+
+        // The counts of a run over `jobs` (each in-entry l_d^2 lines a stratum of its piece).
+        RunExtent run_extent(const std::vector<DeviceWalkCell>& jobs, int l_d) {
+            RunExtent x;
+            x.cells = jobs.size();
+            for (const DeviceWalkCell& job : jobs) {
+                const FieldStarts& starts = *job.starts;
+                const std::size_t K = static_cast<std::size_t>(job.geometry->K);
+                x.entries += static_cast<std::size_t>(job.entries->in_count());
+                x.pieces += job.entries->pieces.size();
+                x.strata += starts.strata.size();
+                x.fan += starts.fan.size();
+                for (std::size_t p = 0; p + 1 < starts.strata_start.size(); ++p) {
+                    x.lines += static_cast<std::size_t>(starts.strata_start[p + 1] - starts.strata_start[p]) *
+                               static_cast<std::size_t>(l_d * l_d) * K * K;
+                }
+                for (const FaceGeometry& g : job.geometry->faces) {
+                    x.grid += static_cast<std::size_t>(g.grid.nu * g.grid.nv);
+                }
+                x.grid += 1;
+            }
+            return x;
+        }
+
+        // A run's two blocks: the input block (the run's arrays, the cells' locator grids; the lines last, drawn on
+        // the device, not copied), the output block (by line, by entry, the exits' count).
+        struct RunBlocks {
+            Layout in, out;
+            std::size_t at_cells, at_cell_of, at_line_start, at_line_pieces, at_strata, at_fan, at_cell_start,
+                at_cell_pieces, up_size, at_lines;
+            std::size_t at_exits_after, at_landed, at_passes, at_blocks, at_ledgers, at_count;
+            explicit RunBlocks(const RunExtent& x) {
+                at_cells = in.place<dw::Cell>(x.cells);
+                at_cell_of = in.place<int>(x.entries);
+                at_line_start = in.place<int>(x.entries + 1);
+                at_line_pieces = in.place<dw::LinePiece>(x.pieces);
+                at_strata = in.place<dw::LineStratum>(x.strata);
+                at_fan = in.place<dw::LineFan>(x.fan);
+                at_cell_start = in.place<int>(x.grid);
+                at_cell_pieces = in.place<int>(x.pieces);
+                up_size = in.size;
+                at_lines = in.place<dw::StartLine>(x.lines);
+                at_exits_after = out.place<int>(x.lines);
+                at_landed = out.place<dw::V3>(x.lines);
+                at_passes = out.place<int>(x.lines);
+                at_blocks = out.place<int>(x.lines);
+                at_ledgers = out.place<dw::Ledger>(x.entries);
+                at_count = out.place<unsigned long long>(1);
+            }
+        };
+
+        // The first room of a run's queues (lines, a power of two: an eighth of the in-entries, 4096 at least) and of
+        // its exits (two a line).
+        std::size_t first_queue(std::size_t entries) {
+            std::size_t capacity = 1;
+            while (capacity < std::max<std::size_t>(entries / 8, 4096)) {
+                capacity *= 2;
+            }
+            return capacity;
+        }
+        std::size_t first_exits(std::size_t lines) {
+            return 2 * lines + 1024;
+        }
 
         // device_walk::walk_cells.
         void walk_run(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
@@ -146,34 +215,38 @@ namespace bolt {
                 line_start[e + 1] += line_start[e];
             }
             const std::size_t n_lines = static_cast<std::size_t>(line_start.back());
-            // The input block: the run's arrays, the cells' locator grids; the lines last (drawn on the device, not
-            // copied).
             const std::size_t n_pieces = static_cast<std::size_t>(piece_first.back());
-            Layout in;
-            const std::size_t at_cells = in.place<dw::Cell>(nc);
-            const std::size_t at_cell_of = in.place<int>(n_in);
-            const std::size_t at_line_start = in.place<int>(n_in + 1);
-            const std::size_t at_line_pieces = in.place<dw::LinePiece>(n_pieces);
-            const std::size_t at_strata = in.place<dw::LineStratum>(static_cast<std::size_t>(strata_first.back()));
-            const std::size_t at_fan = in.place<dw::LineFan>(static_cast<std::size_t>(fan_first.back()));
-            const std::size_t at_cell_start = in.place<int>(static_cast<std::size_t>(grid_first.back()));
-            const std::size_t at_cell_pieces = in.place<int>(n_pieces);
-            const std::size_t up_size = in.size;
-            const std::size_t at_lines = in.place<dw::StartLine>(n_lines);
-            // The output block: by line, by entry, the exits' count.
-            Layout out;
-            const std::size_t at_exits_after = out.place<int>(n_lines);
-            const std::size_t at_landed = out.place<dw::V3>(n_lines);
-            const std::size_t at_passes = out.place<int>(n_lines);
-            const std::size_t at_blocks = out.place<int>(n_lines);
-            const std::size_t at_ledgers = out.place<dw::Ledger>(n_in);
-            const std::size_t at_count = out.place<unsigned long long>(1);
+            RunExtent extent;
+            extent.cells = nc;
+            extent.entries = n_in;
+            extent.lines = n_lines;
+            extent.pieces = n_pieces;
+            extent.strata = static_cast<std::size_t>(strata_first.back());
+            extent.fan = static_cast<std::size_t>(fan_first.back());
+            extent.grid = static_cast<std::size_t>(grid_first.back());
+            const RunBlocks blocks(extent);
+            const Layout& in = blocks.in;
+            const Layout& out = blocks.out;
+            const std::size_t at_cells = blocks.at_cells, at_cell_of = blocks.at_cell_of,
+                              at_line_start = blocks.at_line_start, at_line_pieces = blocks.at_line_pieces,
+                              at_strata = blocks.at_strata, at_fan = blocks.at_fan,
+                              at_cell_start = blocks.at_cell_start, at_cell_pieces = blocks.at_cell_pieces,
+                              up_size = blocks.up_size, at_lines = blocks.at_lines;
             const Real prepare_arrays_ms = ms_since(t_prepare);
             nvtxRangePop();
 
+            // The run's stream, and its device memory from the kept pool (reserve_device_walks set it aside before
+            // the runs), given back on the stream.
             const auto t_device = Clock::now();
+            cudaStream_t stream = nullptr;
+            check(cudaStreamCreate(&stream), "cudaStreamCreate");
+            struct StreamOwner {
+                cudaStream_t s;
+                ~StreamOwner() { cudaStreamDestroy(s); }
+            } stream_owner{stream};
+            dw::kept_pool();
             HostBlock host_in;
-            DeviceBlock dev_in, dev_out, dev_exits;
+            PoolBlock dev_in(stream), dev_out(stream), dev_exits(stream);
             host_in.allocate(up_size);
             dev_in.allocate(in.size);
             dev_out.allocate(out.size);
@@ -260,12 +333,6 @@ namespace bolt {
             nvtxRangePop();
 
             const auto t_run = Clock::now();
-            cudaStream_t stream = nullptr;
-            check(cudaStreamCreate(&stream), "cudaStreamCreate");
-            struct StreamOwner {
-                cudaStream_t s;
-                ~StreamOwner() { cudaStreamDestroy(s); }
-            } stream_owner{stream};
             Timer upload, walk;
             check(cudaEventRecord(upload.begin, stream), "cudaEventRecord");
             check(cudaMemcpyAsync(dev_in.data, host_in.data, up_size, cudaMemcpyHostToDevice, stream),
@@ -311,12 +378,12 @@ namespace bolt {
             run.total = resident.tables[5];
             run.lines = on_device<dw::StartLine>(dev_in.data, at_lines);
             run.line_start = on_device<int>(dev_in.data, at_line_start);
-            run.exit_count = reinterpret_cast<unsigned long long*>(dev_out.data + at_count);
-            run.exits_after = reinterpret_cast<int*>(dev_out.data + at_exits_after);
-            run.landed_after = reinterpret_cast<dw::V3*>(dev_out.data + at_landed);
-            run.passes_after = reinterpret_cast<int*>(dev_out.data + at_passes);
-            run.blocks_after = reinterpret_cast<int*>(dev_out.data + at_blocks);
-            run.ledgers = reinterpret_cast<dw::Ledger*>(dev_out.data + at_ledgers);
+            run.exit_count = reinterpret_cast<unsigned long long*>(dev_out.data + blocks.at_count);
+            run.exits_after = reinterpret_cast<int*>(dev_out.data + blocks.at_exits_after);
+            run.landed_after = reinterpret_cast<dw::V3*>(dev_out.data + blocks.at_landed);
+            run.passes_after = reinterpret_cast<int*>(dev_out.data + blocks.at_passes);
+            run.blocks_after = reinterpret_cast<int*>(dev_out.data + blocks.at_blocks);
+            run.ledgers = reinterpret_cast<dw::Ledger*>(dev_out.data + blocks.at_ledgers);
             // The walks: the first launch walks every in-entry, a thread each; a line its thread's stack has no room
             // for goes to the next launch's queue, whose threads walk a queued line or starting lines each, and the
             // launches go on while a launch queued lines (two queues, read and written by turns). A launch is full
@@ -327,13 +394,11 @@ namespace bolt {
             // the in-entries; the exits with two a line.
             const int resident_threads = structures.resident_threads();
             const unsigned int park_capacity = static_cast<unsigned int>(resident_threads) * dw::PARK_ROOM;
-            DeviceBlock dev_state, dev_parked, dev_skipped, dev_queue_in, dev_queue_out;
+            PoolBlock dev_state(stream), dev_parked(stream), dev_skipped(stream), dev_queue_in(stream),
+                dev_queue_out(stream);
             dev_state.allocate(sizeof(dw::WalkState));
             dev_parked.allocate(park_capacity * sizeof(dw::Item));
-            std::size_t queue_capacity = 1;
-            while (queue_capacity < std::max<std::size_t>(static_cast<std::size_t>(n_entries) / 8, 4096)) {
-                queue_capacity *= 2;
-            }
+            std::size_t queue_capacity = first_queue(n_in);
             run.state = reinterpret_cast<dw::WalkState*>(dev_state.data);
             run.parked = reinterpret_cast<dw::Item*>(dev_parked.data);
             run.park_capacity = park_capacity;
@@ -352,7 +417,7 @@ namespace bolt {
                     return;
                 }
                 const auto t_alloc = Clock::now();
-                DeviceBlock larger;
+                PoolBlock larger(stream);
                 larger.allocate(want * sizeof(dw::Exit));
                 held(larger.size);
                 if (made > 0) {
@@ -360,7 +425,6 @@ namespace bolt {
                                           static_cast<std::size_t>(made) * sizeof(dw::Exit), cudaMemcpyDeviceToDevice,
                                           stream),
                           "copy on the device");
-                    check(cudaStreamSynchronize(stream), "the exits' room");
                 }
                 std::swap(larger.data, dev_exits.data);
                 std::swap(larger.size, dev_exits.size);
@@ -380,7 +444,7 @@ namespace bolt {
                 run.queue_capacity = queue_capacity;
                 run.skipped = reinterpret_cast<int*>(dev_skipped.data);
             };
-            grow(2 * n_lines + 1024);
+            grow(first_exits(n_lines));
             std::size_t works = static_cast<std::size_t>(n_entries);
             run.queue_in = nullptr;
             {
@@ -474,15 +538,14 @@ namespace bolt {
                 room(works);
                 alloc_ms += ms_since(t_alloc);
             }
-            // Each in-entry's exits put in order, its lines' counts made running sums; then the queues let go (after
-            // the walk's time: cudaFree waits for the whole device).
+            // Each in-entry's exits put in order, its lines' counts made running sums; then the queues let go.
             run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
             held(dw::order_exits(run, n_lines, made, stream));
             check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
-            dev_queue_in.allocate(0);
-            dev_queue_out.allocate(0);
-            dev_parked.allocate(0);
-            dev_skipped.allocate(0);
+            dev_queue_in.release();
+            dev_queue_out.release();
+            dev_parked.release();
+            dev_skipped.release();
             check(cudaStreamSynchronize(stream), "the walks");
             const Real run_ms = ms_since(t_run);
             dw::WalkedRun walked;
@@ -654,6 +717,43 @@ namespace bolt {
         dw::walk_cells(jobs, structures, inputs, counts, times,
                        [&](dw::WalkedRun& w) { walks = dw::download_walks(w, times); });
         return walks;
+    }
+
+    WalkRoom reserve_device_walks(const std::vector<DeviceWalkCell>& cells, const WalkStructures& structures,
+                                  const FieldBuildCounts& counts) {
+        const auto t0 = Clock::now();
+        const RunExtent x = run_extent(cells, counts.l_d);
+        const RunBlocks blocks(x);
+        const std::size_t exits = first_exits(x.lines),
+                          parked = static_cast<std::size_t>(structures.resident_threads()) * dw::PARK_ROOM;
+        // The run's blocks as it takes them, each rounded up to 64 KiB (room for the pool's alignment of a block): its
+        // input and output blocks, its exits' first room, its state, parked lines, skipped works, its two queues and
+        // the exits' order.
+        const std::size_t sizes[] = {blocks.in.size,
+                                     blocks.out.size,
+                                     exits * sizeof(dw::Exit),
+                                     sizeof(dw::WalkState),
+                                     parked * sizeof(dw::Item),
+                                     x.entries * sizeof(int),
+                                     first_queue(x.entries) * sizeof(dw::Item),
+                                     first_queue(x.entries) * sizeof(dw::Item),
+                                     dw::order_bytes(x.entries, x.lines, exits)};
+        constexpr std::size_t GRANULE = std::size_t{64} << 10;
+        WalkRoom room;
+        for (const std::size_t b : sizes) {
+            room.bytes += (b + GRANULE - 1) / GRANULE * GRANULE;
+        }
+        cudaStream_t stream = nullptr;
+        check(cudaStreamCreate(&stream), "cudaStreamCreate");
+        dw::kept_pool();
+        {
+            PoolBlock all(stream);
+            all.allocate(room.bytes);
+        }
+        check(cudaStreamSynchronize(stream), "the walks' room");
+        check(cudaStreamDestroy(stream), "cudaStreamDestroy");
+        room.ms = ms_since(t0);
+        return room;
     }
 
 }  // namespace bolt
