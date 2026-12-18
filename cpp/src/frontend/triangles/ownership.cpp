@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -575,7 +576,13 @@ namespace bolt {
         own.owned_area.assign(n, 0.0);
         own.area.assign(n, 0.0);
         own.dropped_area.assign(n, 0.0);
-        for (std::size_t i = 0; i < n; ++i) {
+        // Runs of triangles, each cut by one thread; the runs are put together in the triangles' order.
+        struct Cut {
+            std::vector<std::pair<std::size_t, Piece>> pieces;  // the region and the piece
+            std::vector<std::pair<std::size_t, Side>> sides;    // the place in `pieces` and the side
+            std::exception_ptr failure;
+        };
+        const auto cut_triangle = [&](std::size_t i, Cut& out) {
             const Triangle& tri = s.triangles[i];
             const Frame front = triangle_frame(tri.p);
             own.area[i] = triangle_area(tri.p);
@@ -659,17 +666,51 @@ namespace bolt {
                         }
                     }
                     own.owned_area[i] += a;
-                    own.cells[ri].push_back(pc);
+                    out.pieces.push_back({ri, pc});
                     if (face >= 0 && tri.two_sided) {
                         // The piece in the triangle's own plane coordinates, for the other side's cover (below).
                         Polygon poly;
                         for (const Vec3& v : part) {
                             poly.push_back({dot(v - tri.p[0], front.t1), dot(v - tri.p[0], front.t2)});
                         }
-                        sides.push_back({i, ri, own.cells[ri].size() - 1, flipped, counter_clockwise(poly)});
+                        out.sides.push_back({out.pieces.size() - 1, {i, ri, 0, flipped, counter_clockwise(poly)}});
                     }
                 }
             }
+        };
+        constexpr std::size_t RUN = 1024;
+        std::vector<Cut> cuts((n + RUN - 1) / RUN);
+#pragma omp parallel if (cuts.size() > 1)
+        {
+            {
+                guard::CellScope cell;
+#pragma omp for schedule(dynamic, 1)
+                for (std::size_t c = 0; c < cuts.size(); ++c) {
+                    try {
+                        for (std::size_t i = c * RUN; i < std::min(n, (c + 1) * RUN); ++i) {
+                            cut_triangle(i, cuts[c]);
+                        }
+                    } catch (...) {
+                        cuts[c].failure = std::current_exception();
+                    }
+                }
+            }
+            guard::flush();
+        }
+        for (Cut& c : cuts) {
+            if (c.failure) {
+                std::rethrow_exception(c.failure);
+            }
+            std::size_t side = 0;
+            for (std::size_t k = 0; k < c.pieces.size(); ++k) {
+                auto& [region, piece] = c.pieces[k];
+                own.cells[region].push_back(std::move(piece));
+                if (side < c.sides.size() && c.sides[side].first == k) {
+                    c.sides[side].second.index = own.cells[region].size() - 1;
+                    sides.push_back(std::move(c.sides[side++].second));
+                }
+            }
+            c = {};
         }
         // The other side of a two-sided surface lying in a face: a piece's side that faces its own cell's interior is
         // the OTHER orientation's piece in the cell across. A piece whose other side is covered (to UNOWNED_SHARE) by
