@@ -1,3 +1,4 @@
+#include <exception>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -166,53 +167,69 @@ namespace bolt::interface_build {
         // a's only, b's only, both. A class below `piece_sliver` of the open support
         // (rounding at a footprint's edge) does not exist and is reported as dropped; when
         // one class is left the open support is one class and `classes` stays empty.
-        for (std::size_t pid = 0; pid < itf.parts.size(); ++pid) {
-            Part& p = itf.parts[pid];
-            const PlaneCoords pc = itf.plane(p.cell_a, p.face_a);
-            const std::vector<ConvexSet>& given = cells[p.cell_a].blocked;
-            p.open = minus(p.region, given.empty() ? ConvexSet{} : given[p.face_a]);
-            p.area = area(p.region) * face_scale(pc);
-            p.open_area = area(p.open) * face_scale(pc);
-            const std::vector<ConvexSet>& own = cells[p.cell_a].footprint;
-            ConvexSet fa = own.empty() ? ConvexSet{} : intersect(own[p.face_a], p.region);
-            ConvexSet fb;
-            if (p.shared) {
-                const std::vector<ConvexSet>& other = cells[p.cell_b].footprint;
-                if (!other.empty()) {
-                    fb = intersect(carry(other[p.face_b], itf.plane(p.cell_b, p.face_b), pc), p.region);
+        // A part needs no other's: a thread a part, what each drops listed in the parts' order.
+        const int part_count = static_cast<int>(itf.parts.size());
+        std::vector<std::vector<DroppedPiece>> dropped(itf.parts.size());
+        std::exception_ptr failure;
+#pragma omp parallel for schedule(dynamic, 1) if (part_count > 1)
+        for (int pid = 0; pid < part_count; ++pid) {
+            try {
+                Part& p = itf.parts[static_cast<std::size_t>(pid)];
+                const PlaneCoords pc = itf.plane(p.cell_a, p.face_a);
+                const std::vector<ConvexSet>& given = cells[p.cell_a].blocked;
+                p.open = minus(p.region, given.empty() ? ConvexSet{} : given[p.face_a]);
+                p.area = area(p.region) * face_scale(pc);
+                p.open_area = area(p.open) * face_scale(pc);
+                const std::vector<ConvexSet>& own = cells[p.cell_a].footprint;
+                ConvexSet fa = own.empty() ? ConvexSet{} : intersect(own[p.face_a], p.region);
+                ConvexSet fb;
+                if (p.shared) {
+                    const std::vector<ConvexSet>& other = cells[p.cell_b].footprint;
+                    if (!other.empty()) {
+                        fb = intersect(carry(other[p.face_b], itf.plane(p.cell_b, p.face_b), pc), p.region);
+                    }
                 }
-            }
-            if (fa.empty() && fb.empty()) {
-                continue;
-            }
-            std::vector<ConvexSet> all;
-            all.push_back(minus(minus(p.open, fa), fb));
-            all.push_back(minus(intersect(p.open, fa), fb));
-            all.push_back(minus(intersect(p.open, fb), fa));
-            all.push_back(intersect(intersect(p.open, fa), fb));
-            const Real open_cells = area(p.open);
-            std::vector<ConvexSet> kept;
-            std::vector<ConvexSet> slivers;
-            for (ConvexSet& c : all) {
-                const Real a = area(c);
-                if (a > numerics().piece_sliver * open_cells) {
-                    kept.push_back(merge_convex(std::move(c)));
-                } else if (a > 0.0) {
-                    slivers.push_back(std::move(c));
+                if (fa.empty() && fb.empty()) {
+                    continue;
                 }
+                std::vector<ConvexSet> all;
+                all.push_back(minus(minus(p.open, fa), fb));
+                all.push_back(minus(intersect(p.open, fa), fb));
+                all.push_back(minus(intersect(p.open, fb), fa));
+                all.push_back(intersect(intersect(p.open, fa), fb));
+                const Real open_cells = area(p.open);
+                std::vector<ConvexSet> kept;
+                std::vector<ConvexSet> slivers;
+                for (ConvexSet& c : all) {
+                    const Real a = area(c);
+                    if (a > numerics().piece_sliver * open_cells) {
+                        kept.push_back(merge_convex(std::move(c)));
+                    } else if (a > 0.0) {
+                        slivers.push_back(std::move(c));
+                    }
+                }
+                if (kept.size() < 2) {
+                    continue;
+                }
+                const int fi = itf.face_index(p.cell_a, p.face_a);
+                for (const ConvexSet& c : slivers) {
+                    Vec2 lo, hi;
+                    set_bounds(c, lo, hi);
+                    dropped[static_cast<std::size_t>(pid)].push_back(
+                        {p.cell_a, p.face_a, pid, interval_of(0.5 * (lo.x + hi.x), itf.face_nu[fi]),
+                         interval_of(0.5 * (lo.y + hi.y), itf.face_nv[fi]), area(c) * face_scale(pc)});
+                }
+                p.classes = std::move(kept);
+            } catch (...) {
+#pragma omp critical(open_supports_failure)
+                failure = std::current_exception();
             }
-            if (kept.size() < 2) {
-                continue;
-            }
-            const int fi = itf.face_index(p.cell_a, p.face_a);
-            for (const ConvexSet& c : slivers) {
-                Vec2 lo, hi;
-                set_bounds(c, lo, hi);
-                itf.dropped.push_back({p.cell_a, p.face_a, static_cast<int>(pid),
-                                       interval_of(0.5 * (lo.x + hi.x), itf.face_nu[fi]),
-                                       interval_of(0.5 * (lo.y + hi.y), itf.face_nv[fi]), area(c) * face_scale(pc)});
-            }
-            p.classes = std::move(kept);
+        }
+        if (failure) {
+            std::rethrow_exception(failure);
+        }
+        for (const std::vector<DroppedPiece>& of_part : dropped) {
+            itf.dropped.insert(itf.dropped.end(), of_part.begin(), of_part.end());
         }
     }
 
