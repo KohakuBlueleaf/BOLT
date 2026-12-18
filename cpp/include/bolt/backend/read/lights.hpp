@@ -18,6 +18,7 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/pencil/lookup.hpp"
 #include "bolt/backend/read/inputs.hpp"
+#include "bolt/backend/read/sky_certificate.hpp"
 #include "bolt/backend/read/stats.hpp"
 
 namespace bolt {
@@ -64,6 +65,9 @@ namespace bolt {
         // The key `dm`: the lines a side of a bin's m x m regular lines (LINES, and the other forms'
         // undecided bins).
         int lines = 2;
+        // The key `dq`: the draws a bin of an area lamp takes where a near blocker clips it and no certificate
+        // holds (each draw one pair of points and one visibility query): their mean is the bin's term. 1: one.
+        int queries = 1;
     };
 
     // What the forms counted, in all events: bins summed (every bin of an area lamp whose term was
@@ -72,6 +76,8 @@ namespace bolt {
     struct DirectCounts {
         long summed = 0, cut = 0, undecided = 0, lines = 0;
     };
+
+    struct EventShadows;
 
     class LightMaps {
     public:
@@ -98,15 +104,32 @@ namespace bolt {
             return static_cast<std::size_t>(cell) < mapped_.size() && mapped_[static_cast<std::size_t>(cell)];
         }
         const std::vector<int>& mapped_cells() const { return cells_; }
+        // Whether `direct` gives the same light at an event whatever the key it is asked with: every cell's
+        // transmission is key-free (a cell is empty or declares FIXED_TRANSMISSION) and every mapped pencil is
+        // parallel (the points and edge choices of an area lamp's bins are keyed). Decided from the cells' declarations
+        // when the maps are made, never from what a draw happened to give.
+        bool fixed_direct() const { return fixed_direct_; }
 
         // The light of every mapped cell's pencils at the event `a` of cell `e` (world point
         // xw), for a line of weight `weight`: weight x kernel x seen x strength (and the
         // law, and 1 / r^2). `key` keys a choice at an edge. The counts of the look-ups are
         // added to *stats.
-        Colour direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, ReadStats* stats) const;
+        // `sky`: what the stage proved for this event (7.3), if anything: it is used only where the
+        // per-patch list leaves a sky beam to the look-up, and never changes the value.
+        Colour direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, ReadStats* stats,
+                      const SkyEvent* sky = nullptr) const;
+
+        // The sky's beams the bulk proofs are made for, in the order of the bits of their sets (7.3), and, for
+        // an event, the beams entered for it: those that face its surface and that the per-patch list leaves
+        // to the look-up (as bits of `entered`, `ceil(beams / 64)` words, which the call adds to). The
+        // per-patch list is asked here, as the direct term asks it.
+        const std::vector<SkyBeam>& sky_beams() const { return sky_beams_; }
+        void sky_enter(int e, const Answer& a, Vec3 xw, std::uint64_t key, ReadStats* stats,
+                       std::uint64_t* entered) const;
 
     private:
         const Carrier& carrier_;
+        bool fixed_direct_ = true;
         // By cell: its maps (in the order of its pencils), and whether it is mapped.
         std::vector<std::vector<const PencilMap*>> maps_;
         // By cell and pencil: the edge field of its map (empty: the hard map).
@@ -122,15 +145,21 @@ namespace bolt {
         // The ramp share (1 lit .. 0 shadow) of the point `xw` for the pencil `k` of cell `s`
         // whose map answered `t` (1 or 0): t where no change is within the ramp.
         Real ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw, Real t,
-                  int receiver, const Answer& event, bool classify_only) const;
+                  int receiver, const Answer& event, bool classify_only, ReadStats* stats, EventShadows* shadows) const;
         std::vector<char> mapped_;
         std::vector<int> cells_;
         bool edge_ramp_ = true;
 
         // The transmittance of pencil k of cell s at the point of the event `a` of cell e: the
         // map's look-up (counted into *counts) and the penumbra ramp.
+        // `sky`: what is proven for the point (7.3): the centre (the look-up is not made) and that the ramp
+        // would give the centre's value (the ramp is not made).
         Colour visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                          PencilLookupCounts* counts, bool classify_only = false) const;
+                          PencilLookupCounts* counts, ReadStats* stats, bool classify_only = false,
+                          SkyVerdict sky = SkyVerdict{}, EventShadows* shadows = nullptr) const;
+        // By cell and pencil: the place of a sky beam in `sky_beams_` (-1: not one).
+        std::vector<std::vector<int>> sky_index_;
+        std::vector<SkyBeam> sky_beams_;
 
         // THE PER-PATCH LIST (7.2). The receiver's triangle is cut into split x split patches (a
         // regular subdivision, the triangle's own barycentric lattice). For a patch and a pencil,

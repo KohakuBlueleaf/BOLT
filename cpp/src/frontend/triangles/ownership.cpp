@@ -479,9 +479,10 @@ namespace bolt {
                     char thickness[48];
                     std::snprintf(thickness, sizeof thickness, "%.3e", static_cast<double>(half_thickness(r)));
                     throw std::invalid_argument(
-                        "scene " + s.name + ": triangle " + std::to_string(i) + " lies within the rounding of its "
-                        "coordinates (" + numbers + std::to_string(ri) + " (" + r.name +
-                        "), whose half-thickness is " + thickness +
+                        "scene " + s.name + ": triangle " + std::to_string(i) +
+                        " lies within the rounding of its "
+                        "coordinates (" +
+                        numbers + std::to_string(ri) + " (" + r.name + "), whose half-thickness is " + thickness +
                         ": the planes of its faces are not told apart at this size of the coordinates");
                 }
                 // A surface in a face's plane belongs to the cell its front looks out of; a
@@ -570,11 +571,11 @@ namespace bolt {
             if (covered >= (1.0 - UNOWNED_SHARE) * mine) {
                 own.cells[a.region][a.index].back_across = true;
             } else if (covered > UNOWNED_SHARE * mine) {
-                throw std::invalid_argument(
-                    "scene " + s.name + ": the other side of the two-sided triangle " + std::to_string(a.triangle) +
-                    " lying in a face of region " + std::to_string(a.region) + " (" + s.regions[a.region].name +
-                    ") is owned by the cell across over " + std::to_string(covered / mine) +
-                    " of the piece only: the rest of that side is in the empty space (A3)");
+                throw std::invalid_argument("scene " + s.name + ": the other side of the two-sided triangle " +
+                                            std::to_string(a.triangle) + " lying in a face of region " +
+                                            std::to_string(a.region) + " (" + s.regions[a.region].name +
+                                            ") is owned by the cell across over " + std::to_string(covered / mine) +
+                                            " of the piece only: the rest of that side is in the empty space (A3)");
             }
         }
         // Every surface point has an owner (A3): a triangle of which a share above
@@ -627,14 +628,14 @@ namespace bolt {
                 const Region* data = nullptr;
                 std::size_t count = 0, triangles = 0;
                 const Triangle* triangle_data = nullptr;
-                double sum = 0.0;
+                Real sum = 0;
                 std::vector<RegionPlanes> planes;
             };
             static thread_local Cache cache;
-            double sum = 0.0;
+            Real sum = 0;
             for (const Region& r : s.regions) {
                 sum += 3.0 * r.centre.x + 5.0 * r.centre.y + 7.0 * r.centre.z + 11.0 * r.half.x + 13.0 * r.half.y +
-                       17.0 * r.half.z + 19.0 * static_cast<double>(r.planes.size());
+                       17.0 * r.half.z + 19.0 * static_cast<Real>(r.planes.size());
             }
             if (!s.triangles.empty()) {
                 const std::size_t n = s.triangles.size();

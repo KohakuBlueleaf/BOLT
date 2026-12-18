@@ -60,13 +60,13 @@ namespace bolt::setup {
         const bool lookup = !given.contains("read") || given.at("read") == "lookup";
         const bool raster = given.contains("gk") || given.contains("gr") || given.contains("gm") ||
                             given.contains("gform") || given.contains("gdetect") || given.contains("nodes");
-        const bool legacy = !lookup || raster || given.contains("push") || given.contains("gather") ||
-                            given.contains("leaves") || given.contains("lobes") || given.contains("shell") ||
-                            given.contains("g") || given.contains("gd");
-        const std::string default_reader = legacy ? "rank" : "hybrid";
+        // Quality controls must not change the observation strategy.
+        const bool legacy =
+            !lookup || raster || given.contains("push") || given.contains("gather") || given.contains("leaves");
+        const std::string default_reader = legacy ? "rank" : "flight";
         const std::string selection = given.contains("reader") ? given.at("reader") : default_reader;
         const bool field = selection == "field";
-        const bool ray_rule = selection == "ray" || selection == "hybrid";
+        const bool ray_rule = selection == "ray" || selection == "hybrid" || selection == "flight";
         const long default_push = lookup && !field ? reader.push : 0;
         const long push = given.contains("push") ? std::atol(given.at("push").c_str()) : default_push;
         std::string default_gather = "raster";
@@ -85,7 +85,10 @@ namespace bolt::setup {
             {"read", 'w', "lookup", "lookup | lines: the read"},
             {"solve", 'w', "standard", "standard | compressed: field iteration"},
             {"reader", 'w', default_reader,
-             "hybrid | ray | field: observations of one solution (read=lookup); rank | direct: legacy readers"},
+             "flight | hybrid | ray | field: observations of one solution (read=lookup); rank | direct: legacy "
+             "readers"},
+            {"chart", 'i', "1",
+             "surface reconstruction: 1 enabled, 0 raw; 2 Flight ablation without separated line tails"},
             {"spatial", 'i', text_of(reader.spatial), "reader=field only: 1 spatial reconstruction, 0 raw event row"},
             {"arrival", 'w', reader.arrival == ArrivalMode::MAP ? "map" : "connect",
              "map | connect: how a pushed event takes the sources (read=lookup)"},
@@ -99,7 +102,10 @@ namespace bolt::setup {
              "sample square; rank: g squared shifted rank-one points carried as lines)"},
             {"spacing", 'i', text_of(reader.spacing), "shared only: site spacing on the camera lattice"},
             {"lobes", 'i', split ? "1" : text_of(reader.lobes), "split or shared: lobe count (0: all)"},
-            {"shell", 'i', ray_rule ? "2" : text_of(reader.shell),
+            {"shell", 'i',
+             selection == "flight" ? "1"
+             : ray_rule            ? "2"
+                                   : text_of(reader.shell),
              "split only: maximum inverse shell survival weight (1: trace all)"},
             {"exchange", 'i', "0", "shared only: conditional exchange of distant indirect contributions"},
             {"gform", 'w', gather_form_name(reader.gather_form),
@@ -120,6 +126,9 @@ namespace bolt::setup {
              "(read=lookup)"},
             {"dm", 'i', text_of(DirectOptions{}.lines),
              "the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms)"},
+            {"dq", 'i', text_of(DirectOptions{}.queries),
+             "the draws of a bin of an area lamp that a near blocker clips and no certificate holds, each one pair of "
+             "points and one visibility query (their mean is the bin's term; 1: one)"},
             {"gk", 'i', text_of(reader.gather_k),
              "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
@@ -147,6 +156,8 @@ namespace bolt::setup {
                     : text_of(reader.g),
              "the lattice side at an event or a shared site"},
             {"gd", 'i', ray_rule ? "1" : text_of(reader.g_direct), "the lattice of points a source"},
+            {"gs", 'i', text_of(reader.g_direct_surface),
+             "the lattice of points a surface source takes at a line that goes on: gs x gs (1: one point)"},
             {"samples", 'i', "16", "samples a pixel (read=lines)"},
             {"kind", 'w', "formula",
              "formula | lines: the kind of the regions' cells (lines: the line-built kind for every region)"},
@@ -163,6 +174,8 @@ namespace bolt::setup {
             {"cam", 'w', "",
              "ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, "
              "horizontal or with v vertical)"},
+            {"skyn", 'i', text_of(reader.sky_draws),
+             "the draws of the sky's broad part at an event (skyd=0): a power of two from 4 to 256, independent of g"},
             {"skyd", 'i', text_of(kind.sky_d),
              "the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines)"},
             {"lp", 'i', text_of(build.l_p), "the builder's and the formula kind's regular lines a side"},
@@ -196,9 +209,16 @@ namespace bolt::setup {
              "split | rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: "
              "the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined "
              "by their pilot)"},
-            {"n", 'i', "8", "the cut's lattice of the regions' faces (as render_scene)"},
-            {"K", 'i', "4", "the bins a face side (as render_scene)"},
+            {"n", 'i', "8", "position bins: the cut's lattice of the regions' faces, n along the longest side"},
+            {"K", 'i', "4", "direction bins: K x K directions at every position bin"},
+            {"nk", 'i', "0",
+             "1: the position and direction counts of each box region from the geometry, with n and K as ceilings "
+             "(read=lookup, a scene; n goes down to 8 at the least, K to 1; it changes the discrete solve and is not a "
+             "bound on the picture's error)"},
             {"hm", 'i', text_of(8), "the hand-over's lattice m"},
+            {"tc", 'r', text_of_real(EMPTY_TABLE_C_DEFAULT),
+             "the empty space's table's tolerance c: a node is divided until its landing moves by at most c of a "
+             "receiving piece (smaller: finer nodes)"},
             {"lamp", 'i', "0", "lines of the lamp end (0: its own rule)"},
             {"lampd", 'i', "16", "the lamp end's direction side"},
             {"rounds", 'i', "2000", "the solve's most rounds"},
@@ -271,7 +291,7 @@ namespace bolt::setup {
     // The keys that have no effect with read=lines, and the one with read=lookup.
     inline const char* const DEAD_WITH_LINES[] = {"push",    "arrival", "recon", "lat",     "reps", "cammap",
                                                   "compare", "gather",  "gform", "gdetect", "gm",   "dform",
-                                                  "dm",      "gk",      "gr",    "nodes"};
+                                                  "dm",      "dq",      "gk",    "gr",      "nodes"};
     inline const char* const DEAD_WITH_LOOKUP[] = {"samples"};
 
     // (the scene by name is bolt::load_scene, scene/named_scenes.hpp: one function for every program)
@@ -306,7 +326,7 @@ namespace bolt::setup {
             for (const KeyInfo& k : table) {
                 const bool shared_only =
                     k.name == "spacing" || (k.name == "lobes" && word("gather") != "split") || k.name == "exchange";
-                if ((k.name == "spatial" && word("reader") != "field") ||
+                if ((k.name == "nk" && !key("nk")) || (k.name == "spatial" && word("reader") != "field") ||
                     (k.name == "gather" && word("reader") == "field") ||
                     (k.name == "shell" && word("gather") != "split") || result_free(k.name) ||
                     (shared_only && word("gather") != "shared")) {
@@ -353,11 +373,11 @@ namespace bolt::setup {
     // later writer adds to the table is a read key unless it is listed here).
     inline bool is_frame_key(const std::string& k) {
         static const char* const names[] = {
-            "out",         "tag",    "ref",     "cam",    "kind",    "skyd",    "lp",      "ld",
-            "lu",          "ep",     "sources", "handon", "deposit", "breport", "bsweeps", "bfine",
-            "certify",     "order",  "tent",    "n",      "K",       "hm",      "lamp",    "lampd",
-            "rounds",      "events", "steps",   "stream", "eshare",  "edepth",  "ejoin",   "emax",
-            "arrangement", "share",  "batch",   "diag",   "cost",    "compare", "solve",   "field"};
+            "out",    "tag",     "ref",    "cam",     "kind",    "skyd",        "lp",     "ld",      "lu",
+            "ep",     "sources", "handon", "deposit", "breport", "bsweeps",     "bfine",  "certify", "order",
+            "tent",   "n",       "K",      "hm",      "lamp",    "lampd",       "rounds", "events",  "steps",
+            "stream", "eshare",  "edepth", "ejoin",   "emax",    "arrangement", "share",  "batch",   "diag",
+            "cost",   "compare", "solve",  "tc",      "nk",      "field"};
         return std::find(std::begin(names), std::end(names), k) != std::end(names);
     }
 
@@ -391,9 +411,9 @@ namespace bolt::setup {
         const std::string read = rk.word("read"), arrival = rk.word("arrival"), cammap = rk.word("cammap"),
                           share = rk.word("share"), gather = rk.word("gather");
         const std::string reader = rk.word("reader");
-        const bool ray_rule = reader == "ray" || reader == "hybrid";
+        const bool ray_rule = reader == "ray" || reader == "hybrid" || reader == "flight";
         if (!ray_rule && reader != "field" && reader != "rank" && reader != "direct") {
-            std::fprintf(err, "reader is hybrid, ray, field, rank or direct\n");
+            std::fprintf(err, "reader is hybrid, flight, ray, field, rank or direct\n");
             return false;
         }
         if (ray_rule && (read != "lookup" || gather != "split" || rk.key("push") != 1 || rk.key("leaves") != 0)) {
@@ -402,6 +422,10 @@ namespace bolt::setup {
         }
         if (reader == "field" && (read != "lookup" || rk.key("push") != 0 || rk.given("gather"))) {
             std::fprintf(err, "reader=field needs read=lookup push=0 and no gather\n");
+            return false;
+        }
+        if (rk.key("chart") == 2 && reader != "flight") {
+            std::fprintf(err, "chart=2 requires reader=flight\n");
             return false;
         }
         if (rk.given("spatial") && reader != "field") {
@@ -483,6 +507,14 @@ namespace bolt::setup {
             std::fprintf(err, "handon is none, bound or point; deposit footprint, hit or weights\n");
             return false;
         }
+        if (rk.key("nk") < 0 || rk.key("nk") > 1) {
+            std::fprintf(err, "the key nk is 0 or 1: %ld is not\n", rk.key("nk"));
+            return false;
+        }
+        if (rk.key("nk") == 1 && (rk.key("arrangement") || rk.word("read") != "lookup")) {
+            std::fprintf(err, "nk=1 requires a scene and read=lookup\n");
+            return false;
+        }
         // The integer keys that divide or size something have their range: a key below its least is refused.
         struct Range {
             const char* name;
@@ -502,13 +534,22 @@ namespace bolt::setup {
                                        {"steps", 0, 100000000}, {"edepth", 0, 1000},    {"ejoin", 0, 10000},
                                        {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1},
                                        {"shell", 1, 16},        {"spacing", 1, 1000},   {"lobes", 0, 1000000},
-                                       {"exchange", 0, 1},      {"spatial", 0, 1}};
+                                       {"exchange", 0, 1},      {"spatial", 0, 1},      {"chart", 0, 2},
+                                       {"gs", 1, 1000},         {"dq", 1, 1000}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {
                 std::fprintf(err, "the key %s is from %ld to %ld: %ld is not\n", r.name, r.least, r.most, v);
                 return false;
             }
+        }
+        if (!(rk.real("tc") > 0)) {
+            std::fprintf(err, "the key tc is a number above 0: %g is not\n", static_cast<double>(rk.real("tc")));
+            return false;
+        }
+        if (rk.key("skyn") < 4 || rk.key("skyn") > 256 || (rk.key("skyn") & (rk.key("skyn") - 1)) != 0) {
+            std::fprintf(err, "the key skyn is a power of two from 4 to 256: %ld is not\n", rk.key("skyn"));
+            return false;
         }
         if (rk.word("sources") == "rays" && rk.key("arrangement") != 0) {
             std::fprintf(err, "sources=rays is the comparison setting of the cut scenes: it does not apply to a "

@@ -75,6 +75,10 @@ namespace bolt {
         // One line of LIGHT in the world.
         struct Packet {
             PathHistory history = PathHistory::UNKNOWN;
+            // Independent of the optional crossing log. A straight transmission may
+            // increment events but still belongs to the lamp's first flight.
+            bool turned = false;
+            bool before_response() const { return !turned && !mixed && !longer && turns.empty(); }
             int preceding = -1;
             // EMPTY: travelling from `point` in the empty space with no bundle (it started
             // there: `cell` is -1); ENTER: entering `cell` through `face` at `st`; INSIDE:
@@ -454,6 +458,9 @@ namespace bolt {
 
             // Adds what this follower holds to `out` (its S, laid_in and ledger) and to
             // `sequences` (and the power landed to `landed`) and empties it.
+            std::vector<std::pair<int, Colour>> straight;
+            bool image_source = false;
+            std::vector<std::pair<std::size_t, Colour>> after;
             void merge_into(LampSide* out, SequenceMap* sequences, Colour* landed);
 
             // The ledger of the lines followed since the last take (the tally's batch).

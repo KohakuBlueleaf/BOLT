@@ -1,8 +1,10 @@
 # Choosing a solver and a reader
 
-Use `solve=standard|compressed` and `reader=rank|direct` independently.
-The default is `standard` with `rank`. `read=lookup|lines` still selects the
-underlying read operation. The examples in `cpp/examples/four.sh` use separate
+Choose `solve=standard|compressed` and the reader independently. The default is
+`standard` with `reader=flight`; `hybrid`, `ray` and `field` read the same solution
+in other ways ([implementation, READ2](implementation.md)). This page is about the
+two solves and the two older readers `reader=rank|direct`. `read=lookup|lines` still
+selects the underlying read operation. The examples in `cpp/examples/four.sh` use separate
 tags so that different settings never overwrite each other.
 
 Use fp32 for rendering. To reproduce the single-precision settings on a build

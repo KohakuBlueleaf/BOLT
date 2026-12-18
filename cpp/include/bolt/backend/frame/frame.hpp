@@ -34,6 +34,7 @@ namespace bolt {
     // entry relation G, relation.hpp), made with the builder's l_p and l_d, its max_events (the
     // walks' events), 64 times that for the segments and its stream plus 2000.
     struct FrameCounts {
+        bool want_flight = false;
         int handover_m = 0, table_s = 0;
         // The empty space's table's tolerance c (relative to the receiving piece; assemble.hpp).
         Real table_c = EMPTY_TABLE_C_DEFAULT;

@@ -6,8 +6,8 @@
    "zh": "從概念到畫面"
   },
   "alt": {
-   "en": "From the idea to the picture: a scene; each kind of cell builds its own cell; the unified cell is the only thing the back end sees; assembly of faces, pieces and entries; before the loop: the builder, the lamp end, the channels and the entry relation; the loop, in which only matrices act; after the loop: what an entry cannot hold and the first-moment correction; the read, a row on the solution for each pixel. Light is the field and the rays together: one light in two discretisations.",
-   "zh": "從概念到畫面:一個場景;每一種 cell 建自己的 cell;統一的 cell 是後端看得到的全部;面、位置格與進出口的組裝;求解之前:建立、燈的一端、通道與進入口關係;迴圈,裡面只有矩陣運算;求解之後:每個進入口裝不下的光與一階矩的校正;讀出,每個像素是對解的一列。光是光場加光線:同一份光的兩種離散。"
+   "en": "From the idea to the picture: a scene; each kind of cell builds its own cell; the unified cell is the only thing the back end sees; assembly of faces, pieces and entries; before the loop: the builder, the lamp end, the channels and the entry relation; the loop, in which only matrices act; after the loop: what an entry cannot hold and the first-moment correction; the read, where the camera observes the solved light. Light is the field and the rays together: one light in two discretisations.",
+   "zh": "從概念到畫面:一個場景;每一種 cell 建自己的 cell;統一的 cell 是後端看得到的全部;面、位置格與進出口的組裝;求解之前:建立、燈的一端、通道與進入口關係;迴圈,裡面只有矩陣運算;求解之後:每個進入口裝不下的光與一階矩的校正;讀出,由相機觀測解好的光。光是光場加光線:同一份光的兩種離散。"
   },
   "files": {
    "en": {
@@ -23,12 +23,12 @@
  {
   "block": "real",
   "label": {
-   "en": "Real scenes, from nothing",
-   "zh": "真實的場景,從頭算"
+   "en": "Scenes rendered from nothing",
+   "zh": "從頭算的場景"
   },
   "alt": {
-   "en": "Real scenes from nothing: the reading room, the workshop and the arcade, each one frame made from nothing by the C++ implementation at 1920 x 1080, no denoising, no post-processing.",
-   "zh": "真實的場景,從頭算:閱讀室、工作室與拱廊,C++ 實作各從頭算的一幀,1920 x 1080,沒有降噪、沒有後處理。"
+   "en": "Three frames made from nothing by the C++ implementation: the reading room, a ball in a box and the arcade.",
+   "zh": "C++ 實作從頭算的三幀：閱讀室、箱中的球與拱廊。"
   },
   "files": {
    "en": {
@@ -42,140 +42,98 @@
   }
  },
  {
-  "block": "same1",
+  "block": "shares",
   "label": {
-   "en": "Same crop, same pixels (1/3)",
-   "zh": "同一個區域、原始像素(1/3)"
+   "en": "A pixel in three shares",
+   "zh": "一個像素的三份光"
   },
   "alt": {
-   "en": "Same crop at native pixels: the C++ frame beside the path-traced reference: a chair on a textured floor and the foot of a column.",
-   "zh": "同一個區域、原始像素:C++ 的畫面與 path tracing 參考並排:有貼圖地板上的椅子、柱腳。"
+   "en": "The picture split into first flight, complementary field and turned light, and their sum.",
+   "zh": "畫面拆成首飛光、互補場與轉向光，以及三者相加。"
   },
   "files": {
    "en": {
-    "light": "cards/teaser-block-same1-light.png",
-    "dark": "cards/teaser-block-same1-dark.png"
+    "light": "cards/teaser-block-shares-light.png",
+    "dark": "cards/teaser-block-shares-dark.png"
    },
    "zh": {
-    "light": "cards/teaser-block-same1-zh-light.png",
-    "dark": "cards/teaser-block-same1-zh-dark.png"
+    "light": "cards/teaser-block-shares-zh-light.png",
+    "dark": "cards/teaser-block-shares-zh-dark.png"
    }
   }
  },
  {
-  "block": "same2",
+  "block": "read4",
   "label": {
-   "en": "Same crop, same pixels (2/3)",
-   "zh": "同一個區域、原始像素(2/3)"
+   "en": "One solution, four ways to read it",
+   "zh": "同一份解，四種讀法"
   },
   "alt": {
-   "en": "Same crop at native pixels: the C++ frame beside the path-traced reference: a gold glossy ball and mirror reflections.",
-   "zh": "同一個區域、原始像素:C++ 的畫面與 path tracing 參考並排:金色光澤球、鏡面的反射。"
+   "en": "One solution read by Ray, Field, Hybrid and Flight, in three scenes.",
+   "zh": "同一份解用 Ray、Field、Hybrid、Flight 四種方式讀出，三個場景。"
   },
   "files": {
    "en": {
-    "light": "cards/teaser-block-same2-light.png",
-    "dark": "cards/teaser-block-same2-dark.png"
+    "light": "cards/teaser-block-read4-light.png",
+    "dark": "cards/teaser-block-read4-dark.png"
    },
    "zh": {
-    "light": "cards/teaser-block-same2-zh-light.png",
-    "dark": "cards/teaser-block-same2-zh-dark.png"
+    "light": "cards/teaser-block-read4-zh-light.png",
+    "dark": "cards/teaser-block-read4-zh-dark.png"
    }
   }
  },
  {
-  "block": "same3",
+  "block": "qual1",
   "label": {
-   "en": "Same crop, same pixels (3/3)",
-   "zh": "同一個區域、原始像素(3/3)"
+   "en": "More work, closer to the reference (1/2)",
+   "zh": "多付工作，靠近參考（1/2）"
   },
   "alt": {
-   "en": "Same crop at native pixels: the C++ frame beside the path-traced reference: a slit of light and a pegboard.",
-   "zh": "同一個區域、原始像素:C++ 的畫面與 path tracing 參考並排:縫隙的光、有孔的牆板。"
+   "en": "Two sampling budgets beside the reference: the arc of light under a glass ball and a penumbra.",
+   "zh": "兩種取樣預算，旁邊是參考：玻璃球下的亮弧與半影。"
   },
   "files": {
    "en": {
-    "light": "cards/teaser-block-same3-light.png",
-    "dark": "cards/teaser-block-same3-dark.png"
+    "light": "cards/teaser-block-qual1-light.png",
+    "dark": "cards/teaser-block-qual1-dark.png"
    },
    "zh": {
-    "light": "cards/teaser-block-same3-zh-light.png",
-    "dark": "cards/teaser-block-same3-zh-dark.png"
+    "light": "cards/teaser-block-qual1-zh-light.png",
+    "dark": "cards/teaser-block-qual1-zh-dark.png"
    }
   }
  },
  {
-  "block": "abl_sky",
+  "block": "qual2",
   "label": {
-   "en": "Without and with: the receiver's own layer",
-   "zh": "有沒有:接收的 cell 自己的那一層"
+   "en": "More work, closer to the reference (2/2)",
+   "zh": "多付工作，靠近參考（2/2）"
   },
   "alt": {
-   "en": "With and without one part of the read: Without and with: the receiver's own layer. The same place, the same exposure, beside the reference.",
-   "zh": "讀出的某一個部分有與沒有:有沒有:接收的 cell 自己的那一層。同一個地方、同一個曝光,旁邊是參考。"
+   "en": "Two sampling budgets beside the reference: mirror balls and a brick wall.",
+   "zh": "兩種取樣預算，旁邊是參考：鏡面球與磚牆。"
   },
   "files": {
    "en": {
-    "light": "cards/teaser-block-abl_sky-light.png",
-    "dark": "cards/teaser-block-abl_sky-dark.png"
+    "light": "cards/teaser-block-qual2-light.png",
+    "dark": "cards/teaser-block-qual2-dark.png"
    },
    "zh": {
-    "light": "cards/teaser-block-abl_sky-zh-light.png",
-    "dark": "cards/teaser-block-abl_sky-zh-dark.png"
-   }
-  }
- },
- {
-  "block": "abl_lamp",
-  "label": {
-   "en": "Without and with: the finite lamp's clear part",
-   "zh": "有沒有:有限大的燈的無遮擋部分"
-  },
-  "alt": {
-   "en": "With and without one part of the read: Without and with: the finite lamp's clear part. The same place, the same exposure, beside the reference.",
-   "zh": "讀出的某一個部分有與沒有:有沒有:有限大的燈的無遮擋部分。同一個地方、同一個曝光,旁邊是參考。"
-  },
-  "files": {
-   "en": {
-    "light": "cards/teaser-block-abl_lamp-light.png",
-    "dark": "cards/teaser-block-abl_lamp-dark.png"
-   },
-   "zh": {
-    "light": "cards/teaser-block-abl_lamp-zh-light.png",
-    "dark": "cards/teaser-block-abl_lamp-zh-dark.png"
-   }
-  }
- },
- {
-  "block": "abl_surface",
-  "label": {
-   "en": "Without and with: the area lamp's share",
-   "zh": "有沒有:面燈的份額"
-  },
-  "alt": {
-   "en": "With and without one part of the read: Without and with: the area lamp's share. The same place, the same exposure, beside the reference.",
-   "zh": "讀出的某一個部分有與沒有:有沒有:面燈的份額。同一個地方、同一個曝光,旁邊是參考。"
-  },
-  "files": {
-   "en": {
-    "light": "cards/teaser-block-abl_surface-light.png",
-    "dark": "cards/teaser-block-abl_surface-dark.png"
-   },
-   "zh": {
-    "light": "cards/teaser-block-abl_surface-zh-light.png",
-    "dark": "cards/teaser-block-abl_surface-zh-dark.png"
+    "light": "cards/teaser-block-qual2-zh-light.png",
+    "dark": "cards/teaser-block-qual2-zh-dark.png"
    }
   }
  },
  {
   "block": "read_pt",
   "label": {
-   "en": "The read beside path tracing",
-   "zh": "讀出與 path tracing 並排"
+   "en": "Beside path tracing at a similar cost",
+   "zh": "成本相近的 path tracing"
   },
   "alt": {
-   "en": "The read beside path tracing: the angular read, path tracing at 1 and at 4 samples a pixel, and the reference, the same crop at native pixels in five scenes; the costs are close.",
-   "zh": "讀出與 path tracing 並排:角域讀出、每像素 1 與 4 個樣本的 path tracing 與參考,五個場景裡同一個區域、原始像素;成本相近。"
+   "en": "The default read beside path tracing at one sample a pixel and the reference; the costs are similar.",
+   "zh": "預設讀出，旁邊是每像素一個樣本的 path tracing 與參考；成本相近。"
   },
   "files": {
    "en": {
@@ -189,44 +147,23 @@
   }
  },
  {
-  "block": "meas_knobs",
+  "block": "meas_curve",
   "label": {
-   "en": "Measured: the read's settings",
-   "zh": "量到的結果:讀出的品質設定"
+   "en": "Cost and quality",
+   "zh": "成本與品質"
   },
   "alt": {
-   "en": "Measured: error against the segments the read traces a pixel, for the read's three quality settings, five scenes, with path tracing's ladder beside.",
-   "zh": "量到的結果:讀出的三個品質設定,誤差對每像素追的線段,五個場景,旁邊是 path tracing 的階梯。"
+   "en": "Error against the segments of the whole frame, six scenes: Flight and Ray at growing sampling budgets beside path tracing at 1 to 256 samples a pixel.",
+   "zh": "六個場景的誤差與整幀線段數：Flight 與 Ray 的取樣由少到多，旁邊是 path tracing 每像素 1 到 256 個樣本。"
   },
   "files": {
    "en": {
-    "light": "cards/teaser-block-meas_knobs-light.png",
-    "dark": "cards/teaser-block-meas_knobs-dark.png"
+    "light": "cards/teaser-block-meas_curve-light.png",
+    "dark": "cards/teaser-block-meas_curve-dark.png"
    },
    "zh": {
-    "light": "cards/teaser-block-meas_knobs-zh-light.png",
-    "dark": "cards/teaser-block-meas_knobs-zh-dark.png"
-   }
-  }
- },
- {
-  "block": "meas_cost",
-  "label": {
-   "en": "Measured: the cost of a frame",
-   "zh": "量到的結果:一幀的運算量"
-  },
-  "alt": {
-   "en": "Measured: the operations of a frame from nothing, by class and by stage, with path tracing at one sample a pixel beside.",
-   "zh": "量到的結果:從頭算一幀的運算量,依類別與階段,旁邊是 path tracing 每像素 1 個樣本。"
-  },
-  "files": {
-   "en": {
-    "light": "cards/teaser-block-meas_cost-light.png",
-    "dark": "cards/teaser-block-meas_cost-dark.png"
-   },
-   "zh": {
-    "light": "cards/teaser-block-meas_cost-zh-light.png",
-    "dark": "cards/teaser-block-meas_cost-zh-dark.png"
+    "light": "cards/teaser-block-meas_curve-zh-light.png",
+    "dark": "cards/teaser-block-meas_curve-zh-dark.png"
    }
   }
  }

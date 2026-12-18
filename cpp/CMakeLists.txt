@@ -33,6 +33,9 @@ endif()
 set(BOLT_REAL_fp64 double)
 set(BOLT_REAL_fp32 float)
 
+# The programs that add up and fit pictures in double by intent (apps/common/accum.hpp).
+set(BOLT_DOUBLE_APPS read_stats read_table read_bench)
+
 set(BOLT_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 include(cmake/bolt.cmake)
 

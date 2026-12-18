@@ -1,7 +1,7 @@
 # Limits
 
 What is not built, what is refused by name, and what is known not to work as it should, as the program of this release
-stands (the pictures were made by the default read, which the optional angular read leaves bit-identical). The aim of the first version is a
+stands. The aim of the first version is a
 clear, workable rendering and its mathematical meaning: this page says plainly where the pictures
 and the code fall short of it. Each item is a plain statement of what is so; a number is from the run named with it, and
 a number marked "from a record" was measured on an earlier version of the program and not run again.
@@ -42,13 +42,11 @@ Each of these is a refusal the code makes where it is met.
 ## What is known not to work as it should
 
 - **Pictures against the reference.** The table of `results.md` (the eighteen at 1920 x 1080 against 4096 samples of
-  path tracing) is the account. The pictures are within a few percent of the reference in the mean and
-  within 0.3 % to 1.5 % in the error of 8 x 8 blocks in the scenes of diffuse content. They are visibly off in three:
-  the slit is 4.7 % too bright (block error 5.2 %), the four spheres are 3.2 % too dark and the row of mirror balls
-  2.1 % too dark; the arcade (3.9 %), the four spheres (3.4 %) and the row of mirror balls (2.6 %) have the largest
-  block errors after the slit. At native pixels the rest is grain: the penumbra of an area lamp's shadow is speckle with
-  a harder edge where the reference is smooth. The slit's and the spheres' mean deviation is the same with either
-  gather of the read; the cause is not in the gather and is not located.
+  path tracing) is the account. Three are visibly off in the mean: the slit is 4.5 % too bright, the four spheres are 3.1 % too dark, and the
+  row of mirror balls is 2.2 % too dark; the three rooms are 2.4 % too dark. The slit, the four spheres and the row of
+  mirror balls also have the largest block errors. At native pixels the rest is grain: the penumbra of an area lamp's shadow is
+  speckle with a harder edge where the reference is smooth. The slit is as bright with Ray and with Field, so its cause is in
+  the field; it is not located.
 - **Glass.** The chain of events inside a glass body has no weight to derive its cut from: a reflection beyond the
   critical angle carries 1, and a line trapped in glass ends by a named work budget with its weight booked as
   unresolved (`implementation.md` 13.2, "The budget of a trapped line"). The camera's walk and the read thin sharp
@@ -69,17 +67,22 @@ Each of these is a refusal the code makes where it is met.
   (interpolated-normal) surface gets none, and neither does a mirror, a glossy or metallic or glass surface, a coat, a
   partial coverage, an emitter, a texture, a normal map or the back of a one-sided surface
   (`cpp/src/frontend/formula/formula_certificate.hpp`, the reasons listed there). The scenes `cert_mixed`, `cert_sheet`,
-  `cert_zero` and `cert_close` hold one class each. The ability `DIFFUSE_SUPPORT`, which the optional angular read uses,
+  `cert_zero` and `cert_close` hold one class each. The ability `DIFFUSE_SUPPORT`, which `gather=angular` uses,
   is given the same way: untextured uniform opaque diffuse surfaces only.
 - **The solved light against particles** (`solve_truth`, the total flux leaving the cells' faces, the model over light
   particles; run for this page). Within 1.1 % in the scenes run for this page (`two_boxes` 1.0001, `slit` 1.0011, `blog_bleed` 0.9896) except `toy_two_sheets` 0.971, `toy_two_sheets_mirror` 0.963, `toy_occluders_small_lamp` 0.984 and `mat_glass_solid` 0.989 (the ratio over the faces' out-flux, the row `TOTAL, field + rays`). `arcade` was 0.973 (from a record; too long to run again here). The ratio is 1 in the total; how it is divided differs: for `slit` the flux-weighted deviation over the faces is 3.1 % while the total agrees to 0.1 %.
-- **The toy scenes against their closed forms** (`results.md`). Every row is within 3.8 % of its closed form (the largest, `toy_occluders_overlap`) and the corner's floor lies between its first bounce and its all-bounces bound in every row, except `toy_two_sheets_mirror` (the lamp's image seen through two sheets twice): the default read gives 0.2037 for the coefficient whose closed form is 0.1486 (37 % high). The few lines that meet the mirrored lamp make one run's value unsteady.
+- **The toy scenes against their closed forms** (`results.md`). At the defaults every row is within 3 % of its closed form, except in two
+  scenes. The floor of `toy_corner_layers` is longer than its bins can follow at `n = 8`, and reads one average where the
+  light falls off; at `n = 16` its red rows lie within their bounds and the others within 5 % of them. In
+  `toy_two_sheets_mirror` the light comes by way of a small mirror that few continuations find at `g = 2`, and the value is far
+  too low; it approaches the closed form as `g` and `reps` grow.
 - **Sources as rays.** `sources=rays` (the comparison setting, every source carried as rays) does not finish on
   `big_lamp` within 2400 s (from a record), and on `slit` it ends out of memory at the lamp end under a
   25 GB limit (from a record).
 - **Single precision.** Single precision is the type of use: a program runs in it with no option and no numerics file, and the
   thresholds that guard rounding are formulas of the type's epsilon (`cpp/src/core/numerics.cpp`; `cpp/configs/numerics_fp32.txt`
-  is them as a file). They are not tuned for a scene: a scene whose cutting or ownership check is refused at single precision
+  is them as a file). Every sum of the algorithm is single too; a long one, or one whose terms differ widely in size, keeps its
+  rounding error beside it (`cpp/include/bolt/core/sum.hpp`), and a difference is taken term by term before it is summed. The thresholds are not tuned for a scene: a scene whose cutting or ownership check is refused at single precision
   is reported as refused, and nothing moves to double precision by itself (double precision is the research type, built only
   with `-DBOLT_RESEARCH_FP64=ON` and run with `--dtype=fp64`). The plane-grouping tolerances (two surfaces in one plane), the tolerance of a surface lying in a region's face and the tolerances of a polygon's vertices (merged, on a line) are the rounding bounds of the quantities they test;
   the other thresholds that guard rounding are a stated convention (the square root of epsilon for the tolerances of
@@ -89,27 +92,22 @@ Each of these is a refusal the code makes where it is met.
 
 ## The read-out
 
-The read of the first version is a baseline that looks acceptable; its research
-continues apart from the first version. The program has two reads, two branches of one derivation of equal standing; their
-maturity is stated apart.
+The read takes one solution and makes a picture of it; what the solution does not hold, no reader adds.
 
-- **The default: the rank gather.** At a camera's event the field part is gathered along `g x g` directions of a rank-1
-  lattice that is shifted for each event (`gather=rank g=8 reps=1`, 64 directions): no direction is the same for two pixels,
-  so the set of directions leaves no outline in the picture. Nothing is filtered across pixels.
-- **The finite angular domain: optional, experimental** (`gather=angular push=2 g=4 leaves=1024`, with `certify=1`). It
-  divides the same integral by visible support. Its quadrature is finite only where the support is certified opaque diffuse
-  (`DIFFUSE_SUPPORT`); where it is not, the whole general integral is taken. Its effect
-  on special geometry rests on the scenes rendered so far; the rank gather is the default (`implementation.md` 7.1.1). It runs on `small_lamp` at 160 x 90.
-- **What the rank gather leaves.** Grain, pixel by pixel, with no low-frequency pattern under it. `g=16` lowers the block error of `blog_mirror` at 480 x 270 from 1.7 % to 1.2 % at 894 line segments a pixel against 236, 3.8 times the read's segments; only that scene was tried at `g=16` for this page.
-- **The earlier gather** (`gather=raster reps=4`, one fixed lattice of directions for the frame) is kept for comparison.
-  On the same build the mean is the same and the block error is higher than the default's in each of the three scenes compared at 480 x 270 (`enclosure` 1.7 % against 0.3 %, `blog_bleed` 2.9 % against 1.9 %, `blog_mirror` 3.9 % against 1.7 %). It shows the outline of its directions: in `enclosure`, shapes of light and dark in the box and over the wall behind it (seen in the run of this page); and, from a record, slanted polygons across the walls of `workshop` and arcs on the back wall of `blog_bleed`.
-- **Its cost.** The table of `results.md` has it: the rank gather traces about 190 to 220 line segments a pixel in the
-  simple scenes (`two_boxes` 193.5, `small_lamp` 197.1), 486 in `workshop`, 1026 in `arcade`, 957 in `blog_spheres` and 2768 in
-  `blog_ladder`, at 1920 x 1080, beside the frame's own segments, which do not depend on the picture's size (`workshop`: 71
-  million, 34 a pixel at that size). The reference path tracer has the roulette from the third event; it traces 2 to 14
-  segments a pixel a sample in these scenes (`workshop` 9.1, `blog_mirror` 10.0). The first version therefore traces many
-  times the segments of path tracing at one sample, and is not held to be cheaper.
-- **What it does not repair.** The scenes that are too bright or too dark in the mean (above) are so with either gather.
+- **The default, Flight.** Its three shares leave three kinds of error. The first flight is grain in a penumbra, since
+  a connection takes few samples of a lamp. The turned light is sparse bright points where a glass or a mirror focuses a lamp,
+  since a continuation has to find that path; `g` and `reps` close both. The complement is smooth and can be too bright or too
+  dark over a whole surface; the calibration by the lines corrects the mean over a node, and a soft shadow narrower than
+  a node stays missing (the wall beside the vases of `arcade`).
+- **Where the calibration is weak.** It uses the receivers the camera sees directly. A narrow surface, or a surface seen
+  only in a mirror, gives few samples or none, and keeps the field's own answer.
+- **Patches of light and dark on small surfaces.** A surface that few of the builder's lines reach carries their scatter in its
+  field (the box of `blog_mirror`). More samples of the read do not remove it; more builder directions do (`ld=2`).
+- **The floor.** With more samples the error of 8 x 8 blocks settles at the precision of the field. Ray ends its lines one
+  expansion later and settles a little lower; path tracing has no such floor.
+- **The direction integrals** (`gather=rank`, `gather=angular`) integrate the whole hemisphere at every event. Neighbouring
+  pixels repeat the same broad integral, so they cost many times Flight's segments for the same smooth light.
+- **What it does not repair.** The scenes that are too bright or too dark in the mean (above) are so with every reader.
   The grain where glass touches a surface, and the unsteady value where few lines meet a small mirrored lamp, remain.
 
 ## The implementation
@@ -127,8 +125,8 @@ maturity is stated apart.
   about 180 local-memory thread operations a ray on it in `blog_spheres`).
 - **Speed.** Every stage has one realisation, the plainest that is exact or converges to the exact value; speed is
   whatever that costs. The first version is judged by its pictures and counts (`results.md`). `read_scene room 160 90`
-  takes about 15 seconds on 16 cores in single precision; the pictures of the gallery take from 8 seconds to 12 minutes on 86
-  threads, almost all of it the frame for the larger scenes (`workshop`: 400 s of 506).
+  takes about a second on 16 cores in single precision; the largest pictures of the gallery take
+  minutes on a machine with many cores.
 - **The repository's own rules, and where the code departs from them.** Every real is a `Real`, and every threshold
   that exists because of rounding is a named member of the numerics table (`../CLAUDE.md`). `double` is still written in the
   printing of counts and times (casts for `printf`, `std::chrono::duration<double>`), in the cost bookkeeping

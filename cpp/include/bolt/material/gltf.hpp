@@ -37,10 +37,10 @@ namespace bolt {
     // either direction is below the side.
     LawResponse rough_response(const Material& m, const Frame& side, Vec3 wo, Vec3 wi);
 
-    // The supremum, over every direction wi, of `rough_response(m, side, wo, wi).pdf` for a viewer at cos_o = side.m . wo:
-    // the sum of the three techniques' own suprema, each weighted by its share as the law draws it: the reflections'
-    // G1(mu_o) / (4 pi alpha^2 mu_o) (D's maximum at h = n), the scatter technique's exact supremum over its tabulated
-    // shape, the cosine technique's 1 / pi. Exact arithmetic: the caller rounds up. 0 where cos_o <= 0.
+    // The supremum, over every direction wi, of `rough_response(m, side, wo, wi).pdf` for a viewer at cos_o = side.m .
+    // wo: the sum of the three techniques' own suprema, each weighted by its share as the law draws it: the
+    // reflections' G1(mu_o) / (4 pi alpha^2 mu_o) (D's maximum at h = n), the scatter technique's exact supremum over
+    // its tabulated shape, the cosine technique's 1 / pi. Exact arithmetic: the caller rounds up. 0 where cos_o <= 0.
     Real rough_density_bound(const Material& m, Real cos_o);
 
     // Draws wi by the mixture of 13.1: u_lobe chooses the technique, u the direction.
@@ -133,22 +133,20 @@ namespace bolt {
         LayerAlbedo ao;
         Colour eo, e_mean;
         // The multiple scattering: 1 - A1(co), pi (1 - A1_avg) (a denominator not above 0 gives k = 0), and the
-        // colour k multiplies. (Held in the type the plain functions' expressions have: 1 - A1 and 4 co and the
-        // diffuse prefix are DOUBLE expressions in single precision too, their literals being double: the same
-        // roundings, so the same bits.)
-        double one_minus_ao = 0.0;
+        // colour k multiplies.
+        Real one_minus_ao = 0.0;
         Real pi_denominator = 0.0;
         bool has_k = false;
         Colour ms_colour;
         // The diffuse base under the layer, per channel: (1 - metallic) c (1 - E(co)), and pi (1 - E_avg) with its
         // positivity.
-        double diffuse_prefix[3] = {0.0, 0.0, 0.0};
+        Real diffuse_prefix[3] = {0.0, 0.0, 0.0};
         Real diffuse_denominator[3] = {0.0, 0.0, 0.0};
         bool has_diffuse[3] = {false, false, false};
         // The techniques' shares at co and the reflections' G1(co) times theirs, 4 co.
         Real share_specular = 1.0, share_scatter = 0.0, share_diffuse = 0.0;
         Real specular_g1 = 0.0;
-        double four_co = 0.0;
+        Real four_co = 0.0;
     };
 
     // The law prepared for the viewer wo above the side (all that `rough_response` and `rough_sample` need of it).

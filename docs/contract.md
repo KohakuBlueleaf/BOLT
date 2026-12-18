@@ -24,7 +24,7 @@ lines, shadow segments, its path tracer. These rays hit the cells' contents dire
 
 1. A stored cell cannot answer "this ray enters; which rays leave".
 2. The global algorithm sees every cell's content.
-3. "With every cell traced, BOLT is path tracing" has no mechanism behind it.
+3. "With every cell traced, Pluma is path tracing" has no mechanism behind it.
 4. A cell without triangles (a formula surface, a medium, a learned operator) is invisible to the camera and to the
    shadow rays. The solve still uses its operator, so the two halves of the renderer describe different scenes.
 

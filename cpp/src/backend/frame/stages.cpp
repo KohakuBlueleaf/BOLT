@@ -1,6 +1,10 @@
 #include "bolt/backend/frame/stage.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
 #include "bolt/backend/solve/differences.hpp"
@@ -16,6 +20,49 @@ namespace bolt {
             return buffer;
         }
 
+        // Whether the frame's one source is launched by its lines (position and direction drawn together) rather
+        // than laid as the right-hand side: a single finite source cell that has both forms and states no
+        // preference, and whose light reaches a part whose first rays are positive (the scan of the two tables
+        // stops at the first such link). The link says where the lines are worth their cost; it does not say that
+        // the light is visible there.
+        bool launches_by_lines(const StageContext& ctx) {
+            int source = -1;
+            for (int i = 0; i < ctx.carrier.count(); ++i) {
+                const UnifiedCell& cell = ctx.carrier.cell(i);
+                const Source& s = cell.source;
+                if (!s.present()) {
+                    continue;
+                }
+                if (source >= 0 || cell.declaration.source != SourceAsks::NO_PREFERENCE || !s.emit || !s.toward ||
+                    !s.toward_complete || s.sky || s.field.empty() || !cell.abilities.has(Ability::SOURCE_FIELD) ||
+                    !cell.abilities.has(Ability::ANALYTIC_SOURCE)) {
+                    return false;
+                }
+                source = i;
+            }
+            if (source < 0) {
+                return false;
+            }
+            const EntryNumbering& num = ctx.scene.numbering;
+            for (const Triplets* table : {&ctx.scene.table.G, &ctx.scene.handover}) {
+                for (std::size_t k = 0; k < table->vals.size(); ++k) {
+                    if (num.cell_of[static_cast<std::size_t>(table->cols[k])] != source || !(table->vals[k] > 0)) {
+                        continue;
+                    }
+                    const std::size_t in = static_cast<std::size_t>(table->rows[k]);
+                    const auto& part = ctx.ops.parts[static_cast<std::size_t>(num.cell_of[in])];
+                    if (!part || !part->first_rays) {
+                        continue;
+                    }
+                    const Colour r = part->first_rays->at(static_cast<std::size_t>(num.local_of[in]));
+                    if (r.x > 0 || r.y > 0 || r.z > 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
     }  // namespace
 
     Stage lamp_end_stage(const LampCounts& counts) {
@@ -26,7 +73,7 @@ namespace bolt {
         Stage stage;
         stage.name = "lamp end";
         stage.when = When::BEFORE_LOOP;
-        stage.needs = {product::CHANNELS};
+        stage.needs = {product::CHANNELS, product::SCENE, product::OPERATORS, product::CARRIER};
         stage.makes = {product::S,
                        product::LAID_IN,
                        product::LAMP_LEDGER,
@@ -34,7 +81,10 @@ namespace bolt {
                        product::SOURCE_CARRIERS,
                        product::LAMP_SHARES,
                        product::LAMP_CROSSINGS,
-                       product::LAMP_INCIDENT};
+                       product::LAMP_INCIDENT,
+                       product::AFTER_FIRST,
+                       product::FIRST_EXIT,
+                       product::FIRST_BOUNDARY};
         const bool maps = counts.pencil_first != PencilFirst::OFF;
         if (maps) {
             stage.makes.push_back(product::LAMP_MAPS);
@@ -44,6 +94,26 @@ namespace bolt {
             LampCounts used = counts;
             if (used.lines == 0 && used.lines_a_entry < 1) {
                 used.lines_a_entry = declared_lines_a_entry(ctx.carrier, ctx.scene, ctx.ops.built);
+            }
+            const bool joint = used.area_first_flight && used.field_sources == SOURCES_AS_DECLARED && pencils.empty() &&
+                               used.direction_side > 0 && used.lines == 0 && launches_by_lines(ctx);
+            if (joint) {
+                // The source's light is carried by its lines alone (its field form is not laid). The lamp end's
+                // pencil maps are off here only: the read's maps are made by the read maps stage.
+                used.field_sources = SOURCES_RAYS;
+                used.pencil_first = PencilFirst::OFF;
+                // A lattice of p x p positions and d x d directions, p at most d and p^2 d^2 at most the
+                // number of entries: a line for each entry at the most, each stratum drawn once.
+                const long d = used.direction_side;
+                const long positions =
+                    std::clamp(static_cast<long>(std::sqrt(static_cast<Real>(ctx.scene.numbering.entry_count)) /
+                                                 static_cast<Real>(d)),
+                               1L, d);
+                constexpr long limit = std::numeric_limits<int>::max();
+                if (d > limit / d || positions > (limit / d / d) / positions) {
+                    throw std::invalid_argument("the finite source's lines do not fit the count of emit()");
+                }
+                used.lines = positions * positions * d * d;
             }
             LampSide side = lamp_side(ctx.carrier, ctx.scene, used, pencils,
                                       &ctx.products.get<Channels>(product::CHANNELS), &ctx.ops.spread, &ctx.ops.fine);
@@ -58,6 +128,10 @@ namespace bolt {
             cost.stored = {
                 {"S", unknowns}, {"laid_in", unknowns}, {"incident light of the rows (parallel to S)", unknowns}};
             cost.note = text("of the segments passes %ld", side.ledger.passes);
+            if (joint) {
+                cost.note += text("; the finite source launched by %ld lines (position and direction drawn together)",
+                                  used.lines);
+            }
             cost.note += text("; event-share pilot: bundles with no record %ld", side.ledger.pilot_unseen_bundles);
             if (side.ledger.asked_lines > 0) {
                 char rule[200];
@@ -106,6 +180,9 @@ namespace bolt {
             if (maps) {
                 ctx.products.make(product::LAMP_MAPS, std::move(side.light_maps), name);
             }
+            ctx.products.make(product::FIRST_BOUNDARY, std::move(side.first_boundary), name);
+            ctx.products.make(product::FIRST_EXIT, std::move(side.first_exit), name);
+            ctx.products.make(product::AFTER_FIRST, std::move(side.after_first), name);
             ctx.products.make(product::LAMP_INCIDENT, std::move(side.incident), name);
             ctx.products.make(product::S, std::move(side.S), name);
             ctx.products.make(product::LAID_IN, std::move(side.laid_in), name);
@@ -186,7 +263,9 @@ namespace bolt {
                 laid = laid + m * ledger.laid_in[e];
             }
             const Real total = emitted.x + emitted.y + emitted.z;
-            const auto share = [total](Colour c) { return total > 0.0 ? 100.0 * (c.x + c.y + c.z) / total : Real(0); };
+            const auto share = [total](Colour c) {
+                return static_cast<double>(total > 0 ? 100 * (c.x + c.y + c.z) / total : Real(0));
+            };
             char buffer[480];
             std::snprintf(buffer, sizeof buffer,
                           "of the segments passes %ld; of a uniform field's flux: retained by home operator "

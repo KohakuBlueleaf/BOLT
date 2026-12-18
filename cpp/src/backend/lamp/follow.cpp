@@ -886,6 +886,7 @@ namespace bolt {
             r.p.cut_at = numerics().walk_cut_weight * largest(draw.weight);
             r.p.mixed = false;
             r.p.history = continues_straight(line, a.direction) ? PathHistory::STRAIGHT : PathHistory::CHANGED;
+            r.p.turned = r.p.history == PathHistory::CHANGED;
             r.face = a.face;
             r.st = a.st;
             r.out_local = out;
@@ -1523,9 +1524,22 @@ namespace bolt {
                             break;
                     }
                     const bool home_visit = kept_ && p.first_visit && p.cell == p.home;
+                    p.turned |= image_source;
                     rows.begin(p.cell);
                     rows.discard = home_visit;
                     const Answer a = c.rays.answer(line, rows);
+                    // Retain arrivals AFTER an optical interaction; only lamp merge_into consumes this lane.
+                    const auto record_incidence = [&](Real multiplier) {
+                        if (!counts_.want_flight || event_records_ || kept_ != p.before_response())
+                            return;
+                        for (const auto& [j, v] : rows.incident_written) {
+                            if (kept_)
+                                straight.emplace_back(j, multiplier * v);
+                            else
+                                after.emplace_back(j, multiplier * v);
+                        }
+                    };
+                    record_incidence(1);
                     switch (a.kind) {
                         case Answer::Kind::ENDED:
                             if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
@@ -1542,8 +1556,10 @@ namespace bolt {
                             break;
                         case Answer::Kind::PASS: {
                             const bool turns = !continues_straight(line, a.direction);
-                            if (turns)
+                            if (turns) {
+                                p.turned = true;
                                 p.history = PathHistory::CHANGED;
+                            }
                             const Vec3 d = turns ? c.placement.to_world_direction(a.direction) : p.direction;
                             ledger_.passes += 1;
                             ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
@@ -1756,6 +1772,7 @@ namespace bolt {
                             Colour event_taken{};
                             if (event_r > 0.0) {
                                 event_taken = rows.give_back(event_r);
+                                record_incidence(-event_r);
                                 ledger_.event_given = ledger_.event_given + event_taken;
                             }
                             bool event_line_made = false;
@@ -1787,12 +1804,13 @@ namespace bolt {
                                         continue;
                                     }
                                     Packet child = p;
-                                    child.history = PathHistory::CHANGED;
                                     // A line after an event has no footprint.
                                     child.beam_u = child.beam_v = child.beam_growth_u = child.beam_growth_v = Vec3{};
                                     child.at = Packet::At::LEAVE;
                                     child.point = c.placement.to_world(d.origin);
                                     const bool straight = i < a.lines && continues_straight(line, d.direction);
+                                    child.history = PathHistory::CHANGED;  // retain the original crossing log
+                                    child.turned |= !straight;
                                     child.direction =
                                         straight ? p.direction : c.placement.to_world_direction(d.direction);
                                     if (!straight && !p.mixed && !tally_ && (i < a.lines || event_r > 0)) {
@@ -1818,6 +1836,7 @@ namespace bolt {
                                     // The event's field-law line was not drawn (no weight): what the rows
                                     // gave back stays the field's, counted, never lost.
                                     rows.restore(event_r);
+                                    record_incidence(event_r);
                                     ledger_.event_restored = ledger_.event_restored + event_taken;
                                     ledger_.s_rows = ledger_.s_rows + event_taken;
                                     // The restored weight is the field's after all: it lands where the
@@ -1915,6 +1934,9 @@ namespace bolt {
                 marked_[t] = 0;
             }
             touched_.clear();
+            for (auto [j, w] : after)
+                out->after_first.at(j) = out->after_first.at(j) + w;
+            after.clear();
             out->ledger.add(ledger_);
             ledger_ = LampLedger{};
             for (const auto& [sequence, entries] : sequences_) {

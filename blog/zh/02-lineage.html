@@ -1,11 +1,13 @@
 <h2 id="s-2">渲染的發展脈絡:從特化走向通用化</h2>
 
-<p>BOLT 的問題從渲染的歷史來:每一次統一得到了什麼,又留下了什麼。早期的渲染依現象設計:環境貼圖處理鏡面反射<cite data-key="blinn1976"></cite>,shadow map 處理陰影<cite data-key="williams1978"></cite>,預先烘焙的 lightmap 處理漫射的間接光。做法之間沒有共同的定義,加起來是不是對的畫面,要靠人逐一確認。Whitted 的 ray tracing<cite data-key="whitted1980"></cite>統一了其中一類:一條 ray 同時得到反射、折射與陰影;distributed ray tracing<cite data-key="cook1984"></cite>把同一個操作分散到時間、鏡頭與面光源上。漫射表面之間的間接光,由 radiosity<cite data-key="goral1984"></cite>從另一邊統一:它是一個達到平衡的場,解一個線性系統,代價是整個場景成為一個 n x n 的矩陣,而且不處理鏡面與折射。</p>
+<p>Pluma 的問題從渲染的歷史來:每一次統一得到了什麼,又留下了什麼。早期的渲染依現象設計:環境貼圖處理鏡面反射<cite data-key="blinn1976"></cite>,shadow map 處理陰影<cite data-key="williams1978"></cite>,預先烘焙的 lightmap 處理漫射的間接光。做法之間沒有共同的定義,加起來是不是對的畫面,要靠人逐一確認。Whitted 的 ray tracing<cite data-key="whitted1980"></cite>統一了其中一類:一條 ray 同時得到反射、折射與陰影;distributed ray tracing<cite data-key="cook1984"></cite>把同一個操作分散到時間、鏡頭與面光源上。漫射表面之間的間接光,由 radiosity<cite data-key="goral1984"></cite>從另一邊統一:它是一個達到平衡的場,解一個線性系統,代價是整個場景成為一個 n x n 的矩陣,而且不處理鏡面與折射。</p>
 
 <figure id="a-fig-lineage" data-fig="bolt6-lineage">
-<figcaption>渲染的脈絡分成四個階段:特化(一種現象一個技巧)、通用化(Whitted 的 ray tracing、radiosity、rendering equation 與 path tracing)、性能驅動的再特化(即時渲染的各種專門化做法,第 <a class="ref" href="#s-3"></a> 節)、統一表達下的有界特化(BOLT,第 <a class="ref" href="#s-8"></a> 節以後);每一欄下方寫它統一了或得到了什麼、留下什麼,左下的圖例把 path tracing 那張圖裡的一條路徑切成 BOLT 分配的三段(光源端、中間段、相機端),這是每個事件都在兩端時的樣子;一般的事件兩份都有(第 <a class="ref" href="#s-11"></a> 節)。</figcaption>
+<figcaption>渲染的脈絡分成四個階段:特化(一種現象一個技巧)、通用化(Whitted 的 ray tracing、radiosity、rendering equation 與 path tracing)、性能驅動的再特化(即時渲染的各種專門化做法,第 <a class="ref" href="#s-3"></a> 節)、統一表達下的有界特化(Pluma,第 <a class="ref" href="#s-8"></a> 節以後);每一欄下方寫它統一了或得到了什麼、留下什麼,左下的圖例把 path tracing 那張圖裡的一條路徑切成 Pluma 分配的三段(光源端、中間段、相機端),這是每個事件都在兩端時的樣子;一般的事件兩份都有(第 <a class="ref" href="#s-11"></a> 節)。</figcaption>
 </figure>
 
 <p>Kajiya 的 rendering equation<cite data-key="kajiya1986"></cite>把這些放進同一條方程,並指出 path tracing 是它一般的數值估計:不再分辨「這是哪一種現象」,沿路徑取樣就是同一個估計式。之後的 bidirectional path tracing<cite data-key="lafortune1993"></cite>、photon mapping<cite data-key="jensen1996"></cite>與 multiple importance sampling<cite data-key="veach1997"></cite>,都在同一條方程之內改進路徑如何建構與組合。統一帶來四個價值:正確性有單一的定義,畫面是同一條方程的解;沒有為每種現象維護的特例;研究與優化累積在同一個對象上;它是 reference,其他方法的誤差以它為準。電影製作已大致以 path tracing 為標準<cite data-key="christensen2016,burley2018"></cite>。Path tracing 因此是這條線上最簡單的正確做法,也是本文所有比較的 reference。</p>
+
+<p id="b-2-twopass"><b>兩條路線曾經接在一起。</b>radiosity 擅長漫射，ray tracing 擅長鏡面，1980 年代末的 two-pass 方法把兩者接成一條管線<cite data-key="wallace1987,sillion1989"></cite>：第一遍與視角無關，解出漫射的平衡，鏡面的影響折算進 form factor；第二遍從相機出發，補上看得見的鏡面反射與折射。這是「光線與場各有所長」的早期答案，分工的界線畫在材質與路徑上。Pluma 從同一個觀察往前走了三步。分工交給每個 cell 自己的算子決定，同一個表面可以一部分用場、一部分用線，任何非負的分法都精確（第 <a class="ref" href="#s-11"></a> 節）。兩種載體在同一組方程裡一起解，線帶來的光可以變成場，場也可以送出線。相機的觀測同樣分成兩份，解好的場逐點判斷哪裡需要線（第 <a class="ref" href="#r-mix"></a> 節）。</p>
 
 <p>這條路線有一個前提:每個樣本的成本付得起。離線渲染接受了這個前提;即時渲染一幀只有幾毫秒,前提不再成立,下一節看接著發生什麼。</p>

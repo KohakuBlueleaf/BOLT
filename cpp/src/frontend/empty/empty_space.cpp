@@ -191,6 +191,18 @@ namespace bolt {
                 }
                 return seen;
             };
+            // With no sky pencils (sky_d 0) the sky is the part of the source that no pencil represents: it is
+            // sampled by its own connection, one environment of the list by u.x with equal probability.
+            if (partition && state_->sky_d == 0) {
+                const Real n = static_cast<Real>(sky_items.size());
+                c.source.toward_broad = [sky_items, n](Vec3 x, Vec2 u) {
+                    const std::size_t s =
+                        std::min<std::size_t>(sky_items.size() - 1, static_cast<std::size_t>(std::floor(u.x * n)));
+                    SourceToward t = sky_items[s]->toward(x, Vec2{Real(u.x * n - static_cast<Real>(s)), u.y});
+                    t.density = t.density / n;
+                    return t;
+                };
+            }
             c.abilities.set(Ability::SOURCE_FIELD);
             // The sky beside a narrow source: two parts of the light, each in its carrier.
             if (partition && narrow_any) {

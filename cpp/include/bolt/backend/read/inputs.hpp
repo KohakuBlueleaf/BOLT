@@ -18,10 +18,13 @@ namespace bolt {
         const PencilMap* map = nullptr;
     };
 
+    class Channels;
     struct AngularField;
     struct AngularProjection;
     struct SplitProjection;
+    struct EntryRelation;
     struct ReadInputs {
+        const EntryRelation* flight_relation = nullptr;
         // The assembly of the cells the carrier holds, in the same order (the global
         // numbering, the entries of each cell), after prepare_operators has bound every
         // cell to it. It must outlive the read.
@@ -53,6 +56,8 @@ namespace bolt {
         const AngularField* angular = nullptr;
         const AngularProjection* projection = nullptr;
         const SplitProjection* split = nullptr;
+        // Optional borrowed channels of this same frame, with the same lifetime as scene.
+        const Channels* channels = nullptr;
     };
 
 }  // namespace bolt

@@ -7,6 +7,7 @@
 
 #include "surface_event.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/core/sum.hpp"
 #include "bolt/material/clearcoat.hpp"
 #include "bolt/material/dielectric.hpp"
 #include "bolt/material/gltf.hpp"
@@ -52,17 +53,17 @@ namespace bolt {
                 };
                 const std::vector<Node> thetas = grade(a_theta, 0.0, half_pi, centre, n);
                 const std::vector<Node> phis = grade(a_phi, 0.0, PI, PI, std::max(1, n / 2));
-                double sum[3] = {0.0, 0.0, 0.0};
+                CompensatedSum sum[3];
 #pragma omp parallel
                 {
-                    double mine[3] = {0.0, 0.0, 0.0};
+                    CompensatedSum mine[3];
 #pragma omp for schedule(dynamic, 4)
                     for (int a = 0; a < static_cast<int>(thetas.size()); ++a) {
                         const Real th = thetas[static_cast<std::size_t>(a)].angle;
                         const Real st = std::sin(th), ct = std::cos(th);
                         for (const Node& ph : phis) {
                             const Colour v = f(Vec3{st * std::cos(ph.angle), st * std::sin(ph.angle), sign * ct});
-                            const double w = thetas[static_cast<std::size_t>(a)].weight * 2.0 * ph.weight * st;
+                            const Real w = thetas[static_cast<std::size_t>(a)].weight * 2 * ph.weight * st;
                             mine[0] += w * v.x;
                             mine[1] += w * v.y;
                             mine[2] += w * v.z;
@@ -70,10 +71,10 @@ namespace bolt {
                     }
 #pragma omp critical
                     for (int k = 0; k < 3; ++k) {
-                        sum[k] += mine[k];
+                        sum[k].add(mine[k]);
                     }
                 }
-                return Colour{static_cast<Real>(sum[0]), static_cast<Real>(sum[1]), static_cast<Real>(sum[2])};
+                return Colour{sum[0].value(), sum[1].value(), sum[2].value()};
             }
 
         }  // namespace

@@ -5,7 +5,7 @@
 <li><b>現象近似</b>:某個現象用 ray 太貴,就改用貼合它的表示:screen-space 反射與 ambient occlusion<cite data-key="mittring2007"></cite>、Light Propagation Volumes<cite data-key="kaplanyan2010"></cite>與 voxel cone tracing<cite data-key="crassin2011"></cite>、precomputed radiance transfer<cite data-key="sloan2002"></cite>。</li>
 <li><b>混合渲染</b>:primary visibility 用 rasterize,ray tracing 只用在 rasterize 做不到的現象(反射、陰影、環境遮蔽)<cite data-key="barre2019"></cite>。</li>
 <li><b>sample reuse</b>:相鄰像素與前後幀的樣本彼此相關,重用它們等於用少量的 ray 得到多得多的有效樣本:ReSTIR<cite data-key="bitterli2020"></cite>、ReSTIR GI<cite data-key="ouyang2021"></cite>、generalized resampled importance sampling<cite data-key="lin2022"></cite>。</li>
-<li><b>radiance caching</b>:把解出來的入射光存在稀疏的位置,查詢時插值,後面的路徑直接查表:irradiance caching<cite data-key="ward1988"></cite>、radiance caching<cite data-key="krivanek2005"></cite>、irradiance probe<cite data-key="majercik2019"></cite>、neural radiance caching<cite data-key="mueller2021"></cite>。radiance caching 的查詢也是一種讀出,是對存好的入射光插值;BOLT 的讀出不同在查詢的對象是 cell 面上的場,而且讀出的式子可以寫出(第 <a class="ref" href="#s-readout"></a> 節)。</li>
+<li><b>radiance caching</b>:把解出來的入射光存在稀疏的位置,查詢時插值,後面的路徑直接查表:irradiance caching<cite data-key="ward1988"></cite>、radiance caching<cite data-key="krivanek2005"></cite>、irradiance probe<cite data-key="majercik2019"></cite>、neural radiance caching<cite data-key="mueller2021"></cite>。radiance caching 的查詢也是一種讀出,是對存好的入射光插值;Pluma 的讀出不同在查詢的對象是 cell 面上的場,而且讀出的式子可以寫出(第 <a class="ref" href="#s-readout"></a> 節)。</li>
 <li><b>denoising 與取樣的改進</b>:以濾波去掉少量樣本的雜訊,用一些偏差換取變異數的下降(SVGF<cite data-key="schied2017"></cite>、kernel-predicting 網路<cite data-key="bako2017"></cite>,綜述見<cite data-key="zwicker2015"></cite>);path guiding<cite data-key="mueller2017"></cite>學習取樣的分佈。</li>
 </ul>
 

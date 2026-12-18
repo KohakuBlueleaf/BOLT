@@ -58,6 +58,7 @@ namespace bolt {
             // The patch's whole response is uniform in direction (a plain Lambert surface or
             // emitter): the leaving light is ONE number and so is the arriving light.
             bool uniform = false;
+            bool diffuse_average = false;
             // The albedo (the area mean of the base colour at the fragments' centroids) and the
             // emitted radiance toward the side.
             Colour rho{}, emitted{};
@@ -82,6 +83,7 @@ namespace bolt {
             // and the patches of the same surface whose supports meet its own, itself first: the
             // support of the reconstruction (9.3).
             int surface = -1;
+            int chart = -1;
             Vec3 centroid{};
             Real radius = 0.0;
             // A surface patch: the vertices of the CONVEX HULL, in the patch's plane, of its fragments' vertices (cell
@@ -271,6 +273,9 @@ namespace bolt {
             // is out; the neighbour of a neighbour is tested the same way). Called once before the solve;
             // `neighbours` (the one list the slopes and the neighbour table read) follows it.
             void fix_support(const std::vector<char>& dark_leaving);
+            void form_charts();
+            const std::vector<int>& edges(int i) const { return shape_->adjacent.at(i); }
+
             // By patch: 1 where fix_support found it dark (empty before it).
             const std::vector<char>& dark_patches() const { return dark_; }
 

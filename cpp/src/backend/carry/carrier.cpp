@@ -192,6 +192,13 @@ namespace bolt {
         }
     }
 
+    bool Carrier::enter_candidate(int cell, Vec3 o, Vec3 d, Real limit, Real* t, int* face) const {
+        const auto& w = world_[static_cast<std::size_t>(cell)];
+        const Real pad = numerics().region_tree_pad * largest_extent(w.lo, w.hi);
+        const Vec3 margin{pad, pad, pad};
+        return ray_meets_box(o, d, w.lo - margin, w.hi + margin, limit) && enter(cell, o, d, t, face);
+    }
+
     bool Carrier::enter(int c, Vec3 o, Vec3 d, Real* t, int* face) const {
         const WorldCell& w = world_[static_cast<std::size_t>(c)];
         Real t_in = -INF, t_out = INF;

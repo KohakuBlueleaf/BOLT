@@ -1,4 +1,4 @@
-"""BOLT's reference implementation on toy scenes: cells that answer rays from their own content, the field on the
+"""Pluma's reference implementation on toy scenes: cells that answer rays from their own content, the field on the
 cells' faces and its solve, the camera's read-out, and a global path tracer on the same scenes as the control.
 
 Modules:

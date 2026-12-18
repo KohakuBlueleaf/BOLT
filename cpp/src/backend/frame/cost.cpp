@@ -121,8 +121,8 @@ namespace bolt {
         void print_row(std::FILE* out, const StageCost& c, const char* when) {
             std::fprintf(out, COUNTS, c.name.c_str(), when, c.lines, c.segments, c.events, c.draws, c.geometric_total(),
                          c.multiply_adds, c.stored_values);
-            std::fprintf(out, " %10" PRId64 " %7" PRId64 " %8.2f  %s\n", c.entries, c.rounds, c.seconds,
-                         c.note.c_str());
+            std::fprintf(out, " %10" PRId64 " %7" PRId64 " %8.2f  %s\n", c.entries, c.rounds,
+                         static_cast<double>(c.seconds), c.note.c_str());
             if (!c.geometric.empty()) {
                 std::fprintf(out, SUB, "", "");
                 std::fprintf(out, "geometric:");
@@ -155,14 +155,15 @@ namespace bolt {
                 std::fprintf(out,
                              "faces tested a step %.3f over %ld steps (shared %ld, listed %ld, "
                              "sink %ld, no bundle %ld, fallbacks %ld)\n",
-                             n.faces_a_step(), n.steps, n.shared, n.listed, n.stored_sink, n.no_bundle, n.fallbacks);
+                             static_cast<double>(n.faces_a_step()), n.steps, n.shared, n.listed, n.stored_sink,
+                             n.no_bundle, n.fallbacks);
             }
         }
 
         void print_totals(std::FILE* out, const char* name, const Totals& t) {
             std::fprintf(out, COUNTS, name, "", t.lines, t.segments, t.events, t.draws, t.geometric, t.multiply_adds,
                          t.stored);
-            std::fprintf(out, " %10s %7s %8.2f\n", "", "", t.seconds);
+            std::fprintf(out, " %10s %7s %8.2f\n", "", "", static_cast<double>(t.seconds));
         }
 
     }  // namespace
@@ -193,7 +194,7 @@ namespace bolt {
             totals.add(r);
             print_totals(out, "with the read", totals);
         }
-        std::fprintf(out, "total of the frame %.2f s\n", frame.seconds);
+        std::fprintf(out, "total of the frame %.2f s\n", static_cast<double>(frame.seconds));
     }
 
     namespace {
@@ -262,6 +263,52 @@ namespace bolt {
     }  // namespace
 
     void print_spatial_work(std::FILE* out, const ReadStats& s) {
+        if (s.edge_search_reads || s.edge_area_reads)
+            std::fprintf(out, "EDGE search_reads=%lld area_reads=%lld\n", s.edge_search_reads, s.edge_area_reads);
+        if (s.sky.events) {
+            const SkyCounts& k = s.sky;
+            std::fprintf(out,
+                         "SKY events=%lld entered=%lld both=%lld centre_only=%lld clear_only=%lld undecided=%lld "
+                         "centre=%lld clear=%lld\n",
+                         k.events, k.entered, k.both, k.centre_only, k.clear_only,
+                         k.entered - k.both - k.centre_only - k.clear_only, k.centre, k.clear);
+            std::fprintf(out, "SKY_GROUPS proven=%lld small=%lld refused=%lld pairs_left_out=%lld\n", k.groups,
+                         k.groups_small, k.groups_refused, k.pairs_left_out);
+            std::fprintf(out,
+                         "SKY_WORK depth_reads=%lld edges=%lld rectangles=%lld prefix_cells=%lld buckets=%lld "
+                         "planes=%lld\n",
+                         k.depth_reads, k.edges, k.rectangles, k.prefix_cells, k.buckets, k.planes);
+            std::fprintf(out, "SKY_TIME walk_s=%.3f stage_s=%.3f\n", Real(k.walk_nanoseconds) * Real(1e-9),
+                         Real(k.stage_nanoseconds) * Real(1e-9));
+        }
+        if (s.sky.asked) {
+            std::fprintf(out, "SKY_READ asked=%lld covered=%lld centre=%lld clear=%lld both=%lld\n", s.sky.asked,
+                         s.sky.asked_covered, s.sky.asked_centre, s.sky.asked_clear, s.sky.asked_both);
+        }
+        if (s.broad_draws) {
+            std::fprintf(out, "BROAD draws=%ld walks=%ld blocked=%ld\n", s.broad_draws, s.broad_walks, s.broad_blocked);
+        }
+        if (s.own_shadow.requests || s.own_shadow.dark_skipped) {
+            const OwnShadowCounts& o = s.own_shadow;
+            std::fprintf(out,
+                         "OWN requests=%lld away=%lld support_clear=%lld no_cone=%lld with_cones=%lld cones=%lld "
+                         "dark_skipped=%lld\n",
+                         o.requests, o.away, o.support_clear, o.requests - o.away - o.support_clear - o.with_cones,
+                         o.with_cones, o.cones, o.dark_skipped);
+            std::fprintf(out,
+                         "OWN_WORK support_triangles=%lld support_events=%lld support_events_clear=%lld "
+                         "mask_rows=%lld mask_reads=%lld floored=%lld floor_excess=%s\n",
+                         o.support_triangles, o.support_events, o.support_events_clear, o.mask_rows, o.mask_reads,
+                         o.floored, std::to_string(o.floor_excess.value()).c_str());
+        }
+        if (s.projected)
+            std::fprintf(out, "PROJECT query=%lld mac=%lld response=%lld\n", (long long)s.projected,
+                         (long long)s.projection_mac, (long long)s.projection_response);
+        if (s.flight_lines)
+            std::fprintf(out, "FLIGHT_LINES roots=%lld\n", (long long)s.flight_lines);
+        if (s.flight_hits || s.flight_refused || s.flight_chain)
+            std::fprintf(out, "FLIGHT hits=%lld refused=%lld chain=%lld\n", (long long)s.flight_hits,
+                         (long long)s.flight_refused, (long long)s.flight_chain);
         if (s.spatial_queries > 0) {
             std::fprintf(out,
                          "SPATIAL samples=%" PRId64 " field=%" PRId64 " mixed=%" PRId64 " unfitted=%" PRId64

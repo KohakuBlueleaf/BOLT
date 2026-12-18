@@ -221,6 +221,20 @@ def prep(markup, frag, lang, files):
                 fig["id"] = "fig-" + re.sub(r"-zh$", "", Path(spec[0][1]).stem).replace("_", "-") if spec else "fig"
         else:
             err(frag, "a <figure> with neither data-fig nor data-img")
+    # Resolve every frame at build time. The comparison loads only the selected pair.
+    for widget in soup.find_all("div", attrs={"data-widget": "read-pairs"}):
+        frames = {}
+        for scene in ("enclosure", "blog_spheres", "workshop", "arcade", "reading_room"):
+            frames[scene] = {}
+            for method in ("ray", "field", "hybrid", "flight", "flight16", "pt1", "pt4", "reference"):
+                file = f"read-pairs/{scene}-{method}.png"
+                path = find_img(file)
+                if path is None:
+                    err(frag, f"missing comparison frame: {file}")
+                    continue
+                files[f"res/{file}"] = str(path)
+                frames[scene][method] = f"{ASSET}res/{file}"
+        widget["data-frames"] = json.dumps(frames)
     for tag in soup.find_all("img", attrs={"data-img": True}):
         err(frag, f"<img data-img={tag['data-img']}> outside a <figure>")
     return soup
@@ -639,7 +653,7 @@ def build(lang, files=None):
 INDEX = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BOLT</title>
+<title>Pluma: Composable Blockwise Optical Operators for Unified Ray–Field Light Transport and Measurement</title>
 <style>
 :root { color-scheme: light dark; font: 17px/1.7 system-ui, sans-serif }
 body { max-width: 34em; margin: 12vh auto; padding: 0 20px; text-align: center }
@@ -652,8 +666,8 @@ if (l !== 'zh' && l !== 'en') l = (navigator.language || '').toLowerCase().index
 location.replace(l + '/' + location.hash);
 </script>
 </head><body>
-<h1>BOLT</h1>
-<p>Blockwise Operator Light Transport</p>
+<h1>Pluma</h1>
+<p>Composable Blockwise Optical Operators for Unified Ray–Field Light Transport and Measurement</p>
 <p><a href="en/">English</a><a href="zh/">&#32321;&#39636;&#20013;&#25991;</a></p>
 </body></html>
 """

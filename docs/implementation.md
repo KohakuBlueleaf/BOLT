@@ -1,6 +1,6 @@
 # The C++ implementation: what each stage computes
 
-This is the specification of `cpp/`: the implementation of BOLT on the CPU, written from the
+This is the specification of `cpp/`: the implementation of Pluma on the CPU, written from the
 mathematics. Equation names in parentheses are those of [`formulation.md`](formulation.md).
 Where this file and the formulation disagree, the formulation is right and this file is
 corrected.
@@ -405,6 +405,19 @@ direction of the sending cell's rule that falls on an interior boundary of the r
 squares (within 1e-12) is shared equally by the two or four squares that meet there: rounding
 decides nothing.
 
+**The key `nk`: the counts from the geometry (off by default).** With `nk` = 1, for `read=lookup` on a scene, the
+programs give each box region that carries no counts of its own a pair `(n, K)` from its geometry,
+the run's `n` and `K` being ceilings. From the centre of each face of the region, 4 x 4 directions equal in projected solid angle
+are followed to the first receiving plane of another convex region (a sizing probe, not a visibility test: 96 for a box, not
+counted in the cost table); the linearised landing there gives two sums, `A`, how far the landing moves with the position
+inside a face, and `B`, how far it moves with the direction inside a square. Each count is then halved, while it stays even and
+not below its floor (for `n` the larger of 8 and the run's `n` times the region's size over the longest box's; `K` has none but
+1, one square for the hemisphere), as long
+as its own term (`A / n^2` or `B / K^2`) stays at most the larger of the two terms at the ceilings. A region that is not a box, that
+carries counts, or whose probes find no positive gap keeps the run's counts. The read uses the same discrete solve as the cells'. This changes
+the discrete solve: it is not a bound on the picture's error and not an optimum, and it is `nk` = 0 unless asked for. The key is
+refused with `read=lines` and with a hand-written arrangement.
+
 ### What stays each cell's own
 
 Its counts `n` and `K`, its grid on every face (on the exposed parts nothing but A1 and M1, M2
@@ -449,6 +462,12 @@ hand-over is the product of a position part and a direction part:
   in each square of `c` (uniform in projected solid angle), each counted in the square of `c'`
   that holds its image, so a column sums to 1 exactly. When `S` is one of the eight symmetries
   of the square the result is a permutation, and it must come out as one exactly.
+The direction part is made once for a part, a square of `c` at a time: the lattice's images are
+gathered by the receiving square, and only the squares that receive a positive share are kept,
+in the order of the receiving index. The two directions are merged by (sending square, receiving
+square) into one pattern, which every position piece and its twin then applies; the weights and
+their order are those of the dense `K^2 x K^2` matrix (`direction_hand_over` still gives that
+matrix), and a position piece takes the positive pairs of the pattern, where it scanned every pair of squares.
 The value for (piece `j`, square `k'`) from (piece `i`, square `k`) is the product of the two
 proportions; the proportions of one out-entry sum to 1. When the two faces' axes agree and
 the two `K` are equal the hand-over is the identity. No light crosses from a shared part to
@@ -567,7 +586,13 @@ directions by which a direction square is covered.
   receiving piece by an amount that depends only on the part's size and the square: the same
   on every such pair of faces, so it does not average out. The rule errs only at the lookup
   cells that a boundary cuts, by at most their weight. Between parallel faces the part maps onto
-  squares and `s` changes nothing.
+  squares and `s` changes nothing. When `n` is above 8 or `K` above 4 in the sending cell, the
+  sub-directions of a node's rectangles and the weights they give on a receiving face are shared
+  between positions: a worker keeps at most 4096 templates, each fixed by the sending face, the
+  direction square and the ordered rectangles with their shares (so every sample and weight is
+  the same as if made again), and a collision replaces a template. No landing, occlusion or clip
+  is shared. The count of sub-directions looked up then depends on which worker meets a template
+  first, so it varies with the schedule from run to run; the values of the table do not.
 
 **What the table also gives: the sky's field form.** The share of an out-entry whose lines leave
 to infinity is its `sink`. The flux a sky of radiance `L` sends into the in-entry `i` (a piece
@@ -618,12 +643,12 @@ value of the empty space, in both forms of the same light:
 - **Ray form.** A line that goes to the sink brings `L_env` back along itself. A path of the
   control or of the traced estimator that reaches the sink adds its weight times `L_env`, in
   both forms of the direct light (the environment is found by the walk, never sampled).
-- **Its lamp end, by default a regular lattice of parallel pencils.** Direct light goes by
+- **Its lamp end, a regular lattice of parallel pencils (`skyd` above 0, to compare with; the default is `skyd = 0`).** Direct light goes by
   lines, and a regular set of lines along one direction is a raster (7.2), not lines followed one
   by one. The sky is the sphere of directions cut into `d` slabs equal in `z` by `2 d` equal
   azimuths: `2 d^2` nodes, each of the solid angle `2 pi / d^2` (a lattice uniform in solid angle;
-  `d` is the quality parameter of the sky's shadows, default 8: 128 pencils, that many hard
-  shadows laid over one another; `skyd` in the programs, `EmptySpace::sky_pencils`; 0: lines).
+  `d` is the quality parameter of the sky's shadows, `skyd=8` in the programs: 128 pencils, that many hard
+  shadows laid over one another; `EmptySpace::sky_pencils`; the default 0: no pencils, the sky sampled at the receiver, below).
   Each node is ONE PARALLEL pencil (`SourcePencil`, the lines along the reverse of the node's
   direction of the node's domain, `m / |m|`, across the disc that holds the scene) whose strength, the
   irradiance across its lines, is the sky's radiance averaged over the node (a 4 x 4 lattice of
@@ -639,10 +664,38 @@ value of the empty space, in both forms of the same light:
   row event (`arrival=map`): the direct shadow of each direction is exact by point; what is
   quadrature is the sky's directions (a node's exact moment stands for its directions: the visibility is
   taken at the node's mean direction and the sky's radiance by its 4 x 4 mean). Each node declares its width (`sqrt(2 pi / d^2)`) for the penumbra's ramp (7.2), and the node's weight is its exact moment `|m|` (above), no number made to sum to a total. A sky with a sun or a lamp beside it keeps its own pencils or
-  lines per source part. With lines (`d = 0`) the lamp end draws random lines from the environment,
-  each walked to its first surface event and on through that cell to its out-entry, where it joins
-  `S`; a drawn line leaves a deviation at the resolution of the patches it is deposited on
-  (low-frequency blotches over every surface the sky lights).
+  lines per source part. The light the sky brings into the solve is the same for every `skyd`: in the form of the
+  default (`sources=split`) it is the sky's field form, laid on the exposed in-entries by a fixed lattice of
+  directions (6.6), and no line is drawn for it, so no deviation of drawn lines. Only the comparison
+  setting (`sources=rays`) draws the environment's random lines when it has no pencils, each walked to its first surface
+  event and on through that cell to its out-entry, where it joins `S`; a drawn line leaves a deviation at the
+  resolution of the patches it is deposited on (low-frequency blotches over every surface the sky lights).
+- **Its broad part, sampled at the receiver (`skyd = 0`, the default: no sky pencils).** The part of a source that no pencil of
+  the cell represents is its BROAD part: with `skyd = 0` the environments, with the pencils of a sun or a lamp beside
+  them the complement of those. The cell declares it as `Source::toward_broad`: for `u` it chooses one environment of its
+  list by `u.x` with equal probability (`u.x` rescaled inside it) and gives that environment's point toward the event,
+  with the environment's density divided by their number. Where the read takes a source's direct light by connection
+  (the camera's event, with the sources that have a map taken by the map, and an event of a reader's line) it draws the
+  broad part like any connection, `k T L / p` for the event's kernel `k`, the transmittance `T` of the straight segment,
+  the radiance `L` and the density `p` of the point in the source's measure, in these cases: the source has a map (the
+  map holds its narrow part, and the broad part is the rest of the measure, so the two are disjoint parts of one source
+  and add, and nothing of the measure is counted twice), or the source has no narrow part (the broad part is the whole
+  source). A source with a narrow part and no map keeps the connection to the whole source, and the broad estimator is
+  not added to it. The estimator is the mean of `n` such connections at the points `u_i` of a rank-one lattice,
+  `((i + 1/2) / n, ((i s mod n) + 1/2) / n)` for the stride `s`, in the unit square, shifted on the torus by a pair of
+  numbers the event's key gives (a draw made again by each repetition of a read): each point is then uniform in the source's
+  broad part and the mean is unbiased whatever `n`; the lattice only spreads the points, using each stratum of each axis
+  once. `n` is the key `skyn` of the programs (default 16; a power of two from 4 to 256; any other value is refused by name),
+  the one number of draws, independent of `g`, and the only place that knows it is the read's option. The stride `s` is
+  the odd number that makes the lattice most even: of the odd strides, the one whose shortest vector of the lattice on
+  the torus is longest (the points are then as far apart as the lattice allows), the smallest of those that tie (not 1, which ties at 4 points and puts every point on the diagonal).
+  The table is: n = 4: 3; 8: 3; 16: 3; 32: 7; 64: 27; 128: 23; 256: 27. For 4, 8, 32 and 128 it is that rule; for 16
+  and 64 the rule gives the same shortest vector as 3 and 27; at 256 the stride 27 has 0.955 of the longest shortest
+  vector (71, 119, 137 and 185 have it), kept as it was first chosen. The same table serves every program that draws this lattice. The count 16 is a
+  choice between noise and time, not a derived constant. The time of the draws grows with `skyn`, and only the grain of the picture falls
+  with it: at 480 x 270 the mean absolute error of one picture goes from .0465 at 16 draws to .0426 at 256 in the arcade (.0429 with the
+  128 pencils) and from .0071 to .0052 in the reading room (.0052), while over blocks of 32 x 32 pixels 16 draws are already nearer the
+  reference than the pencils, whose shadows keep their edges. With `skyd = 8` the sky is the 128 pencils and their maps, and none of this is used.
 - **Its field form**, the cheap option (the declaration `SourceAsks::FIELD`; there is no program key for it: `sources=split` is the default and `sources=rays` the comparison),
   the empty table's (section 4): the environment declares it as
   `Source::sky`, the radiance a line that leaves along `d` finds, when every source of the
@@ -893,7 +946,7 @@ cell, in the step of `express`, and stores the result as the cell's `source.fiel
 the lamp side lays the source's light instead of drawing its lines. The two forms of a source
 are one light: `legal()` draws `source_lines` lines of `emit`, lays each where it leaves (a line
 that starts on a face going outward leaves there, any other by the cell's pass) and holds the
-field form to what they lay, within the standard errors of the tally. The formula kind (5.5) gives its source in both forms and states no preference: an area lamp enters in its field form by default (`sources=rays` is the comparison), the flux its emitting sides send (`L_e pi A` on their private unknowns), whose bounces inside the cell (SRC) are the loop's own, so that its field form is the emission as it leaves the patch. Ray part: `emit(k, of, u, v)` draws a line carrying light; `toward(x, u)` gives the
+field form to what they lay, within the standard errors of the tally. The formula kind (5.5) gives its source in both forms and states no preference: an area lamp enters in its field form by default (`sources=rays` is the comparison; one finite lamp is launched by its lines where 6.6 says so), the flux its emitting sides send (`L_e pi A` on their private unknowns), whose bounces inside the cell (SRC) are the loop's own, so that its field form is the emission as it leaves the patch. Ray part: `emit(k, of, u, v)` draws a line carrying light; `toward(x, u)` gives the
 radiance toward a point with the measure of its density (area or solid angle) and whether a
 line can reach it at all (a point light cannot); the emission a line meets is `answer`'s
 `emit`; and bounds for choosing among sources (a box, a cone of normals, a power).
@@ -1413,6 +1466,11 @@ owned pieces that lie in a face).
   not at all; a mirror that does not emit, a covered surface that does not emit and any number of
   non-emitting surfaces are no reason. It does not say that the connection is visible, nor anything of other
   cells: a cell without an emitting piece has no source and no certificate.
+- **The points of a certified source at a line that goes on** (the key `gs`, default 1): a line that goes on from an event
+  takes each source that has the certificate by one point of `toward`, drawn by the line's key and weighted by its density, with
+  the line's own share of that light taken away. With `gs` > 1 the point is the first of a lattice of
+  `gs x gs` points, the lattice of the connections' points (`lattice_point`) turned by the keyed draw on the torus, each point
+  uniform and the mean of their terms unbiased; with 1 it is the keyed draw itself.
 - **The event's state** (`TriangleRegion::Parts::event`): every entry of the kind that takes a handle (`line`, `kernel`,
   `line_kernel`, `line_density_bound`, the lobe's budget, the event's place, the lobe's kernel and bound) reads the surface that
   `met_surface` builds from the handle (the texture reads, the base colour, the coverage, the coat, the shading normal, the frames)
@@ -1520,49 +1578,113 @@ read one solve. The cost table is by stage, in counts with the time beside, and 
 
 **The cost table's classes.** Cost is the count of computation; every stage is a row (assembly, builder, channels, lamp end, the entry relation `kept relation`, loop, differences, the read when given) and nothing a stage computes stands only in its note. LINES are walked through cells and their SEGMENTS are the cells' answers to them; of the segments the EVENTS (an answer at the cell's content, which gives lines) and the lines DRAWN at events are their own columns. GEOMETRIC operations that are not lines are one class counted by named unit: the interface's face pairs, subtractions and grid cells, the hand-over's directions looked up (an `m x m` lattice a square of both sides of a shared part), the table's directions landed, receiving faces examined, receivers clipped, fragment splits, receiving pieces intersected and sub-directions looked up, the channels' piece-face pairs, cone tests and blocker tests, the faces the lines' steps tested, a pencil's raster. Every count is an integer (`OpCount`, 64 bits). MULTIPLY-ADDS (a channel) are by matrix: in the loop, a round's of the cells' blocks, `G`, the transport (hand-over and table) and the unknowns times the applications, the coarse correction times the corrections, and once the right-hand side, the in-field after the loop, `G` on the private unknowns (the landed flux, a callback's, its own line of the loop's matrices), the ledger's application of the blocks, the coarse rows `R T` and the factorisation of `A_c` (`n_c^3 / 3`); after the loop the differences' reads of the KEPT values, the transport and the first differences. STORED values are by what holds them, each counted by the stage that makes it (the loop holds only the coarse level and the solution). The last row is the frame's totals by class (the geometric sum with its units listed). A cell that expresses its part says what making it cost in the part's `made` (the lines it carried, their segments, its other operations and the values it stored, each by a name that says its unit); the builder row adds them to the framework's builder's (the sum of the cells' lines and segments, their operations as geometric units, their stored values by name). The formula kind says: its regular lines and the segments of their gaps, `formula: lines' crossings of the content`, `formula: law lines drawn` (the calls of the triangle kind's `line` for the law at the crossings), `formula: B values formed`, and as stored values `formula: arrival tables S_x, S_z` (the tables the products after the solve need; its blocks are in the cells' blocks).
 
-**Three observations of one solution (READ2).** The lookup reader selects an observation, not a
-new transport or a different solution. `ray` uses the one-push split rule (two by two directions,
-one direct sample, one lobe, shell inverse bound two, no projected leaves). `field` reads the
-unexpanded event row including its emission and keeps the discrete continuations; the raw row
-is also available without the following spatial approximation. `hybrid` (default) is the ray
-rule except for the certified receivers below. Explicit legacy readers and gather recipes keep
-their old meanings. The gather is a rule *within* a reader, not a fourth representation.
+**Four observations of one solution (READ2).** The lookup reader selects an observation, not a
+new transport or a different solution: `reader=flight` (default), `hybrid`, `ray`, `field`. The gather
+is a rule *within* a reader, not a fifth representation. Explicit legacy readers and gather recipes
+keep their old meanings. Below, `x` is the point of a camera event and `n` a spatial node.
 
-A candidate is a first unbranched camera event at unit share and weight, with a nonempty row,
-no separate value, segment row or response lines, and a public diffuse point naming a surface.
-Hybrid additionally needs a connectable kernel and outgoing line law. No private surface or
-primitive is inferred. Group by cell, surface and side and require compatible albedo. Sample
-at the original camera lattice and complete each repetition separately before estimating noise.
+**Ray.** The one-push split rule: at the event connect to the lamps and send `g x g` continuations
+(one connection a source, one lobe, shell inverse bound two, no projected leaves); a continuation
+reads the solved row at the next broad event.
 
-Let F be the solved row. Field returns S(F) on eligible support and the ordinary unexpanded
-read elsewhere. For hybrid retain F, connect the direct contribution D as in ray, and take
-one full continuation V (no shell roulette), tagging a subtree encountering an event with
-discrete outgoing lines. A keyed 1/32 subset repeats the first meeting on a separate stream,
-charging this pilot too. A pilot favours the field if it sees the same receiver, no such branch
-and max(D_pilot) <= max(F)/8. With nonempty pilot support and at most 1/8 of its measured
-area dissenting, use S(F) alone. Otherwise return D + S(a V) + (1-a)V where a = 1 except
-on tagged samples with max(V) > max(F), where a = max(F)/max(V). This split retains the
-excess at its observation; do not subtract pointwise D from F or add D to a complete field.
-These are approximation choices, not unbiasedness or error bounds. Without the certificate
-use ray. If a group fails the albedo, area or projection checks, field keeps its raw row and
-hybrid retraces the ray rule with the original key. Charge both the discarded probes and the
-fallback. The SPATIAL counts are per frame over the full subpixel lattice and repetitions;
-`unfitted` includes the rejected subset. The combined cost adds six scalar fit operations per
-vector equivalent (estimated arithmetic, not memory, sorting or special-function latency).
+**Field.** The unexpanded event row including its emission; the discrete continuations are kept.
+On eligible surfaces the row is replaced by the reconstruction `S(F)` below; `spatial=0` gives the raw row.
 
-S is a partition of local affine fits in world coordinates. Base spacing is the largest
-public face grid step (coordinate span times axis length divided by bins); anchor at the
-cell placement origin. Use this spacing for F and 3/5 of it for the broad continuation.
-For pinhole direction w, unit forward f, receiver normal n, range r, the relative differential
-area is r² (w·f)³ / |w·n|. Multiply it by the tensor product of quadratic B-splines: along
-one axis, at offset d from the nearest node the three weights are (1/2-d)²/2, 3/4-d²,
-(1/2+d)²/2. At each occupied node centre the weighted coordinates and colours and solve
-covariance times gradient = cross moment on the resolved eigenspace (symmetric Jacobi rotations,
-up to twelve sweeps). Limit each channel's slope uniformly at that node to keep all predictions
-on its support nonnegative, preserving the intercept at the centroid. Blend by the same splines.
-For nonnegative data this preserves the measured mean, not total scene flux. The visible sample
-set, continuity assumption, fixed spacing and field error can all bias the result. Report
-support and work separately from line segments; do not treat reconstructed samples as new rays.
+**The reconstruction S.** It lives on a cell's own surface pieces, so it does not depend on the camera.
+A piece gives a cubature: points with an area and the solved irradiance. The base pitch of the nodes is
+`sqrt(sum a^2 / sum a)` over the areas of the pieces; nodes are refined where the light is concentrated
+and beside joins. Along one axis, at offset d from the nearest node, the three quadratic B-spline weights
+are `(1/2-d)^2/2, 3/4-d^2, (1/2+d)^2/2`. A node carries a value and a slope, the slope limited for each
+channel so that the reconstruction stays nonnegative, and the total flux of the pieces is preserved. The
+albedo is applied once, at the camera's own event. Finite pieces and the pitch are its approximations.
+
+**Surface charts.** The nodes of `S`, and those of the calibration below, live on a chart: a connected component of the
+graph whose vertices are the patches of the cell (5.5) and whose edges are the edges two patches share, where the two
+are compatible: the same scene surface, side and material, both of one uniform light or both of squares, the same kind
+of diffuse mean, and both dark or both not (the structurally dark unknowns, 6.4). Nothing is taken off and put back: no
+ring of patches about a dark patch is removed before the components are found. A patch beside a dark patch is not dark
+itself, and a lit corridor between two dark strips is one chart however narrow it is. The way that removed the first
+ring of the dark set, found the components and gave the ring back to the nearest one cut a corridor narrower than two
+rings into two charts. The two halves share an edge but no node (a node is keyed by cell, chart and place), so the
+reconstruction took different limits on the two sides of it, a seam in the picture that no light made. A dark patch is
+in a chart of its own.
+
+What keeps the two sides of a dark strip apart is the support, not the component. The metric of a lit chart on a plane
+of the cell's faces (`receiver_metric`) stretches the chart's coordinate across a strip of dark receiver that is less
+than three pitches wide, lies between lit parts of the chart on both sides and is longer along the other axis than it
+is wide (an isolated dark sample is no wall), at the rate `max(1/h, 3/w)` for the width `w` and the pitch `h`. Two nodes
+on the two sides are then at least three apart, the diameter of the support of the quadratic B-spline, and no basis
+function reaches across. The cubature of the chart takes this metric, and so do the nodes of the calibration, at the
+pitch of the cell's nodes (`receiver_barriers`, one function with the first; the pitch and the metrics are made once for
+a read, `BroadLayout`).
+
+**Hybrid.** On a certified receiver (a connectable kernel, an outgoing line law, a public diffuse point)
+take the field `F`, the direct connection `D`, and one full continuation `V`, of which `Vbar` is the part
+within the field's scale. With one weight a group of receivers,
+
+    L = (1 - alpha) F + alpha [ D + S(Vbar) + (V - Vbar) ],
+    alpha = min(1, sum m |D|^2 / sum m |F - D|^2),
+
+`m` the differential area of a sample. The weights mix two estimates of the same light; they are not
+physical fractions. Elsewhere Hybrid is the ray rule.
+
+**Flight (First-Flight Read).** Split the light that arrives at `x` by its history since emission, and
+add three disjoint shares at the same event:
+
+    L(x) = D(x) + C(x) + T(x).
+
+- `D`, the first flight: light that has not scattered or turned. It is connected at `x`. An unchanged pass
+  through a cell is not a scattering event. External incidence (a sky) belongs to it.
+- `T`, the turned light: light whose only events are narrow (mirror, glass, a narrow lobe). `g x g`
+  continuations from `x` collect emission after a turn and nothing else: emission met without a turn is in
+  `D`, and a broad event ends the line because its light is in `C`.
+- `C`, the complement: the stored total of a piece, less its first-flight deposit, less its turned deposit.
+  Both deposits are propagated once a frame with the solved operators and tagged relation, onto the same
+  pieces as the total, so the discretisation of a shadow's edge leaves with them. The difference is
+  reconstructed by `S` and the material is applied once.
+
+A receiver whose response depends on direction keeps its complement on direction nodes (three on a plane,
+four on a curved surface), before or after the material, made once a solution and shared by the pixels.
+Where the cell declares that nothing inside is narrow and the turned deposit is exactly zero, `T` is zero
+and no continuation is sent; `g` and `reps` then change only what is sampled in `D`. A receiver without
+the partition uses the ray rule at that event; both can stand in one picture.
+
+**Calibration of the complement by the lines.** At an eligible receiver, seen by the camera directly, one
+continuation of the existing lattice (the first stratum, with weight `g^2`) also reads the broad row at its
+next event: `V_i`, a second estimate of `F_i = C(x_i)`. Nodes are keyed by cell and chart with trilinear
+weights `b_n` at the pitch of the cell's face grid, in the chart's own coordinates where a dark strip stretches
+them (surface charts, above). With `a_i = m_i b_n(x_i)` and `d_i = V_i - F_i`,
+
+    P = | sum a_i d_i |^2,   Q = sum |a_i d_i|^2,
+    t = 1 - Q/P if P > Q and there is more than one sample, otherwise 0,
+    c_n = t sum a_i d_i / sum a_i F_i     (a channel),
+    C'(x) = C(x) (1 + sum_n b_n(x) c_n).
+
+Independent scatter makes the expectations of P and Q equal; a common offset grows P with the square of the
+number of samples. `D` and `T` are not touched. Each repetition is calibrated by itself before averaging. The
+node-scale mean moves towards the answer of one more expansion, and the shape within a node stays the
+field's. The work is one row read a receiver and the node sums; no line is added.
+
+**Repetitions of a Flight read.** `reps = R` is the same estimator made R times, each with its own draws (each its
+own sample number, so its own keys); the pictures are averaged and their spread is the error's measure. `g` is a
+different count: it sets the `g x g` directions each group of continuations expands, in every repetition. Not all of an
+estimator is drawn. For a camera line the first event, the arrival read at it from the solved field and, where nothing
+between the event and the sources depends on a draw, the light the sources' maps give there are fixed by the solved
+field and the line's start alone; R repetitions would compute the same numbers R times. A read with `R > 1` computes
+them in the first repetition and keeps them for the line (`FlightPrefix`), which is read again by each later repetition
+from the line's own packet and key, never from those of the first. A first event is kept only where its cell says that
+the event, its handle and its row do not depend on the key (`repeatable_event`: a surface event with a diffuse or a
+directional row, no medium, no value, no line, no lattice of narrow lobes, whose lattice a key would shift); an event the
+cell does not say so of is answered again each time, as before. The light of the maps is kept only where every cell's
+transmittance between fixed ends is declared key-free (`FIXED_TRANSMISSION`, or the cell is empty) and every mapped
+pencil is parallel (the points and the edge choices of an area lamp's bins are keyed); it is decided from these
+declarations and never from what one draw happened to give. What each repetition still draws: the connections to the
+sources that have no map and the broad part of a source, the continuations and the turned light, the shifts of the
+directions, the samples of the calibration, and everything after the first event. Each repetition is still calibrated
+by itself and the calibrations are not combined: the calibration is not linear (it holds a quotient and a test of sign),
+so the mean of the calibrated pictures is not the calibration of their mean, and the spread of the repetitions is the
+spread of the whole estimator only if each one is a whole estimate. With `R = 1` nothing is kept and the numbers are
+those of a read that keeps nothing.
 
 **Construction geometry.** `BOLT_RASTER_CONSTRUCTION` is a CMake option, off by default.
 Off uses scalar first-face searches, one entry walk per position and independent lamp entry queries.
@@ -2040,7 +2162,7 @@ cell is made of.
     to it); a line held by no piece is booked `lost`.
   Nothing else is binned on leaving a cell. `S` is zero on in-entries; `laid_in` is zero except
   on in-entries.
-- **Where a source's light enters the solve.** `source_carriers` says, for each cell, by which form its source's light enters, and `LampSide::carriers` returns it (the read is given it). NONE: no source. FIELD: the source has a field form (ability `SOURCE_FIELD`, `source.field` not empty, or `source.sky`): its OUT and private vectors are added to `S`, its IN vectors to `laid_in`, and its lines are not drawn: the default for every source that has a field form, an area lamp and the sky, whether or not it also has a ray form (its cell may ask for RAYS, `Declaration::source`, 5.1). RAYS: the source has only a ray form (`emit` or `toward`: a point, a spot, a directional light), or the cell asks for it, or the comparison setting forces it (`LampCounts::field_sources` 2, the programs' `sources=rays`: every source that has a ray form, the emitter points with their refinement, the hemisphere pencils and the sky's lattice drawn by the lamp end; 1 forces FIELD for every source that has a field form): the lamp side draws the lines of `emit` and the pencils. BOTH: the two forms are two PARTS of the cell's light (the sky beside a sun in the empty space, `Declaration::source` PARTS): the field part is laid as `S` and the ray part is lines and pencils. What holds in every case is that every light of a source enters the solve exactly once, as field on the exits where it emits or as its rows by lines (the two shares of one exit add to the whole, 6.6), so no light is counted twice. A point, a spot and a directional light are regular pencils, one raster each: direct light goes by the pencils' maps (exact shadows by point, no random line), and only at its first reflection does a cell split it into the field; random lines are for what cannot be declared. (Arrival classes are the solve's.)
+- **Where a source's light enters the solve.** `source_carriers` says, for each cell, by which form its source's light enters, and `LampSide::carriers` returns it (the read is given it). NONE: no source. FIELD: the source has a field form (ability `SOURCE_FIELD`, `source.field` not empty, or `source.sky`): its OUT and private vectors are added to `S`, its IN vectors to `laid_in`, and its lines are not drawn: the default for every source that has a field form, an area lamp and the sky, whether or not it also has a ray form (its cell may ask for RAYS, `Declaration::source`, 5.1; the one finite source that the frame stage launches by its lines is carried by RAYS, 6.6). RAYS: the source has only a ray form (`emit` or `toward`: a point, a spot, a directional light), or the cell asks for it, or the comparison setting forces it (`LampCounts::field_sources` 2, the programs' `sources=rays`: every source that has a ray form, the emitter points with their refinement, the hemisphere pencils and the sky's lattice drawn by the lamp end; 1 forces FIELD for every source that has a field form): the lamp side draws the lines of `emit` and the pencils. BOTH: the two forms are two PARTS of the cell's light (the sky beside a sun in the empty space, `Declaration::source` PARTS): the field part is laid as `S` and the ray part is lines and pencils. What holds in every case is that every light of a source enters the solve exactly once, as field on the exits where it emits or as its rows by lines (the two shares of one exit add to the whole, 6.6), so no light is counted twice. A point, a spot and a directional light are regular pencils, one raster each: direct light goes by the pencils' maps (exact shadows by point, no random line), and only at its first reflection does a cell split it into the field; random lines are for what cannot be declared. (Arrival classes are the solve's.)
 - **The sequences** (`LampSide::sequences`, made with `S`): the line-carried light that took at
   least one ray line of an event or one PASS that turned it (the line is a RAY of the
   sequences) before it entered the field. By SEQUENCE: the source's cell and then, in order,
@@ -2104,7 +2226,7 @@ as lines and one for light that arrives as field, and a split of its source:
 
 Any splits are exact, and the framework holds no event and no kind of event.
 
-A LAMP IS A LIGHTING CELL THAT EMITS, with no rule of its own, and the sources enter the solve in the form they have. An area lamp (a surface or volume emitter: its face bins emit field) and the sky (the object beyond the sink: the radiance a line that leaves the scene finds) have a FIELD form, and it is their light: the right-hand side `b` on the exits where they emit, laid once by the lamp side as `S` (an emitter's vectors on its own out-entries; the sky, in the one place `lay_sky` in `lamp_side.cpp`, as `L(q) nu(i) sink(rev(i))` on the in-entry `i` of every exposed part, from the assembly's table, with `L(q)` the sky's mean over the direction square). The lamp side lays NOTHING else for them in the default: no emitter point, no pilot refinement of a count, no hemisphere pencil, no lattice of the sky's parallel pencils, no doubling of a lattice by its boundary share. A source narrower than a direction square (a point light, a spot, a directional light, a sun) has a RAY form only and is ONE pencil, one raster (7.2), whose lattice has the rule's count `N` times the source's share of the power (6.6, the count follows the scene); nothing lower-bounds it. A cell whose two forms are two PARTS of its light (the sky beside a sun in the empty space: `Declaration::source` PARTS) has both carriers, each its own light: the field part is laid as `S`, the ray part is lines and pencils, and the cell's ray form (`toward_rays`) is the narrow sources alone. Every exit is field and rays at once, like every exit (5.2): the ray share of a source's exit is the relation's. No light is counted twice because each light has exactly ONE entry into the solve: its field form or its ray form (a source with both forms is carried by the field form, the cell may ask for its rays, and a cell of two parts says which light is which); the read looks up the maps of the pencils of a field-carried source for the direct term at a pixel's event and never counts it again (the lamp's emission term is the read's and the solved field's is the arrival, 7.1). The pencils of the field form (an area lamp's bin: one pencil at the centroid of each emitting piece, the lamp's own bins being the unit; the sky's lattice of parallel pencils, `SourcePencil::in_field`) are the READ's and live on its side: a stage of its own (`read_maps_stage`, product `light_maps`) makes their maps once by raster, and joins them with the lamp end's own maps (product `lamp_maps`) in the order of each cell's pencils. THE COMPARISON SETTING (`sources=rays`, `LampCounts::field_sources` = SOURCES_RAYS, the frontends' `sources_as_rays`, `EmitterPointCounts::pilot`) moves every source to its pencils and lines as the earlier lamp end did: emitter points refined by their pilot, hemisphere pencils with the lattice's lower bound from the pieces' size and its doubling by the boundary share, the sky's lattice drawn by the lamp end; it is for comparison, never the default. The read neither connects to a field-carried source nor counts its emission. A source with no field form (a point, a spot, a directional light) keeps its lines. The read holds the sources' light in the field from their emission: the arrival of a source at an event that is read from the field is the field's, and an event the weight is pushed through takes the sources' emission term itself (7.1 item 3). Eliminating the lines
+A LAMP IS A LIGHTING CELL THAT EMITS, with no rule of its own, and the sources enter the solve in the form they have. An area lamp (a surface or volume emitter: its face bins emit field) and the sky (the object beyond the sink: the radiance a line that leaves the scene finds) have a FIELD form, and it is their light: the right-hand side `b` on the exits where they emit, laid once by the lamp side as `S` (an emitter's vectors on its own out-entries; the sky, in the one place `lay_sky` in `lamp_side.cpp`, as `L(q) nu(i) sink(rev(i))` on the in-entry `i` of every exposed part, from the assembly's table, with `L(q)` the sky's mean over the direction square). The lamp side lays NOTHING else for them in the default: no emitter point, no pilot refinement of a count, no hemisphere pencil, no lattice of the sky's parallel pencils, no doubling of a lattice by its boundary share. A source narrower than a direction square (a point light, a spot, a directional light, a sun) has a RAY form only and is ONE pencil, one raster (7.2), whose lattice has the rule's count `N` times the source's share of the power (6.6, the count follows the scene); nothing lower-bounds it. A cell whose two forms are two PARTS of its light (the sky beside a sun in the empty space: `Declaration::source` PARTS) has both carriers, each its own light: the field part is laid as `S`, the ray part is lines and pencils, and the cell's ray form (`toward_rays`) is the narrow sources alone. Every exit is field and rays at once, like every exit (5.2): the ray share of a source's exit is the relation's. No light is counted twice because each light has exactly ONE entry into the solve: its field form or its ray form (a source with both forms is carried by the field form, the cell may ask for its rays, and a cell of two parts says which light is which); the read looks up the maps of the pencils of a field-carried source for the direct term at a pixel's event and never counts it again (the lamp's emission term is the read's and the solved field's is the arrival, 7.1). The pencils of the field form (an area lamp's bin: one pencil at the centroid of each emitting piece, the lamp's own bins being the unit; the sky's lattice of parallel pencils, `SourcePencil::in_field`) are the READ's and live on its side: a stage of its own (`read_maps_stage`, product `light_maps`) makes their maps once by raster, and joins them with the lamp end's own maps (product `lamp_maps`) in the order of each cell's pencils. THE COMPARISON SETTING (`sources=rays`, `LampCounts::field_sources` = SOURCES_RAYS, the frontends' `sources_as_rays`, `EmitterPointCounts::pilot`) moves every source to its pencils and lines as the earlier lamp end did: emitter points refined by their pilot, hemisphere pencils with the lattice's lower bound from the pieces' size and its doubling by the boundary share, the sky's lattice drawn by the lamp end; it is for comparison, never the default (the one finite source of a frame that is launched by its lines, below, takes the comparison setting's carrier for that cell only). The read neither connects to a field-carried source nor counts its emission. A source with no field form (a point, a spot, a directional light) keeps its lines. The read holds the sources' light in the field from their emission: the arrival of a source at an event that is read from the field is the field's, and an event the weight is pushed through takes the sources' emission term itself (7.1 item 3). Eliminating the lines
 gives the solve's equation, `u_F = A u_F + b`:
 
     A = (F2 + F1 H (I - R1 H)^-1 R2) H,        b = s_F + F1 H (I - R1 H)^-1 s_R          (ELIM)
@@ -2132,7 +2254,7 @@ row (6.7); with `share=rays` every part is `R`.
   which it leaves `c`. A line-carried line that enters a cell with no ray part is laid on the
   in-entry it enters by (`laid_in`: such a cell cannot carry a line; the light becomes field there
   and nowhere else). Nothing else is binned on leaving a cell.
-  **Every light of a source enters the solve exactly once** (as field on the exits where it emits, or as its rows by lines: the two shares of one exit add to the whole, and the lamp is the solve's initial value `b`; no light is counted twice). FIELD: the field form, the right-hand side `b` on the source's own exits, no line drawn (the read does not connect to such a source; its emission term at a pushed event is the maps' of its pencils): the default for every source that has a field form, an area lamp and the sky, whether or not it also has a ray form. RAYS: its lines and pencils (the read connects to them or looks their maps up): the default for a source that has only a ray form (a point, a spot, a directional light), whatever a cell asks for it, and the comparison setting `sources=rays` for every source. BOTH: the two parts of a cell's light, each its own. The lamp end returns the form of every cell's source with its products (`carriers`), and every later stage is given it and never derives it.
+  **Every light of a source enters the solve exactly once** (as field on the exits where it emits, or as its rows by lines: the two shares of one exit add to the whole, and the lamp is the solve's initial value `b`; no light is counted twice). FIELD: the field form, the right-hand side `b` on the source's own exits, no line drawn (the read does not connect to such a source; its emission term at a pushed event is the maps' of its pencils): the default for every source that has a field form, an area lamp and the sky, whether or not it also has a ray form, except the one finite source launched by its lines (below). RAYS: its lines and pencils (the read connects to them or looks their maps up): the default for a source that has only a ray form (a point, a spot, a directional light), whatever a cell asks for it, and the comparison setting `sources=rays` for every source. BOTH: the two parts of a cell's light, each its own. The lamp end returns the form of every cell's source with its products (`carriers`), and every later stage is given it and never derives it.
   **The lamp end's count follows the scene** (`LampCounts::lines` 0, `lines_a_entry`): each
   effectively lit out-entry receives as many lamp lines that stay in the scene as a builder
   column has lines (`builder_lines_a_column`: the mean of the lines the builder drew a column, 18 for
@@ -2146,6 +2268,34 @@ row (6.7); with `share=rays` every part is `R`.
   has `N` lines is the result; otherwise the lamp end of `N` lines is made and the pilots' lines
   are not kept: they are counted in the lamp end's lines, segments and draws (`pilot_lines`).
   An explicit count (`lines` > 0) holds as given.
+  **One finite source launched by its lines.** Laid as `b`, a source's field form puts its light on its own
+  exits as averages over each entry, and the cells reached next send it on from those averages. A cell that sends
+  part of what arrives as lines at its first event (a mirror, glass: its part states a positive `first_rays` for the
+  entry) sends it by a rule of the position and the direction of arrival together, and an average has lost what
+  they had together: the light that goes on from there is the average's, not the lamp's. The lines of `emit` draw
+  the position and the direction together and follow them into those cells, so for ONE source the lamp end
+  launches the lines instead. The frame stage chooses it (`LampCounts::
+  area_first_flight`, set by the programs that read a frame; `lamp_side` itself never chooses) when all of these
+  hold: the lamp end's count is the rule's (`lines` 0, no pencil given, `direction_side` above 0, the carrier as
+  declared); the frame has exactly one cell with a source; that source has `emit`, `toward` over the whole source
+  (`toward_complete`) and a field form (`SOURCE_FIELD`, `ANALYTIC_SOURCE`), is not a sky, and the cell states no
+  preference (`Declaration::source` NO_PREFERENCE); and the assembly's tables from out-entries to in-entries (the
+  empty space's `G` and the hand-over across shared parts) hold a positive weight from an out-entry of that cell to
+  an in-entry whose part states a positive `first_rays` (one scan over the two tables, which stops at the first
+  such link; it says where the lines are worth their cost, not that the light is visible there). The programs
+  leave it off when the light has to stay a right-hand side: the paths kept for the direct read, the comparison
+  setting, a hand-written arrangement, the lines kind, an explicit share.
+  The light enters once: the lamp end then runs this cell with the carrier RAYS (`LampCounts::field_sources`
+  SOURCES_RAYS: the field form is not laid, no `S`, `laid_in` or `first_exit` term from it) and with
+  `PencilFirst::OFF` (the lamp end draws no pencil's lattice; the read maps stage makes the maps of the lamp's
+  pencils for the read as for any field-carried source), and `carriers` returns RAYS for it, so the stages after it
+  take the tags as returned. The read does not look at the form and is not changed. The count is
+  `N = p^2 d^2`: `d = lampd` strata of direction on each side, `p = max(1, min(d, floor(sqrt(E) / d)))` strata of
+  position on each side of the unit square that `emit` maps onto the source, `E` the number of entries of the assembly: the largest balanced
+  lattice with at most as many lines as entries, and no more than `d^4`. The lines of one cell are drawn by
+  `Source::emit(k, N, u, v)`, one line in each stratum, so the ledger closes as for any lines. This is a budget by
+  the size of the scene, a count the stage can recompute, not a law and not a bound on the error. The lamp end's
+  cost note says when it was used.
 - **The loop**: `u = F H u + S`, a cell's whole field part (KEPT and MIXED blocks) on its
   in-field, except in the cells whose field light goes by lines through them (6.7). The part of
   `M_RF` that is not smooth (a focusing body, an edge) stays in the bins of the field part for now;
@@ -2284,6 +2434,23 @@ arrival is that flux's INCIDENT twin, recorded where the relation lands it, over
   `lost_by_lines`: the ledger moves light between the two lines and closes. A chosen builder cell
   is booked by its own sum in `taken`; the difference from the builder's own losses is
   `builder_gap` (the noise between two estimates).
+- **Two passes, one first split.** With the share by need (`ShareSetting::NEEDED`) the relation is made by
+  two passes over the same lines: the survey, which records the events with a row that the shares are made from,
+  and the assembly, which makes the matrix with those shares. For a column of an in-entry of an express cell
+  that has an explicit `D` and `first_rays`, both passes follow the same lines (the same strata, keys and local
+  response), and what comes out of the cell by the first split does not depend on the shares: the lines' first
+  exits (`HomeExit`), the packets of the first split of the response and the weight that left unmixed. The survey
+  keeps them and the assembly takes them instead of following the lines again; what happens after the split
+  (the downstream hits, with their shares) is made again by the assembly, so each of the two passes keeps its own
+  events. The keeping is bounded (64 MiB of records for one call of the relation, nothing kept across calls, scenes
+  or sample families): a column the survey could not keep is followed again by the same keyed lines, so what is
+  kept changes the work and never a number, and which columns were kept can differ with the order of the threads
+  without the result differing. A column whose `D` is empty and whose `first_rays` is zero in every channel sends
+  no line in either pass: the cell's own response holds everything it does not pass on, no continuation can start
+  from it, and its home exits would resume with weight 0, so its lines write no row and no event record (that a
+  pilot of the survey hit no target is not a reason to leave a column out; this is). The survey makes no second
+  matrix: it returns its counts, and the relation's `made` (lines, segments, answers, dispatches) is the sum of
+  the two passes; the physical ledger is the assembly's alone.
 - **The rulers of the realisation** (checks, not paths of the solve): `relation_from_kept_blocks`
   holds exactly the chosen cells' own KEPT blocks (`lost` 0), and `kept_relation` with the line
   stopped and binned at its first exit from the cell it entered (`cut_at_exit`) holds them to
@@ -2338,12 +2505,35 @@ lines (`product::CHANNELS`, module `backend/channels`). A line finds its bundle 
 (its piece and its square, by the cell's entry locator) and intersects only the listed faces,
 the nearest wins (a tie by the keyed rank the carrier uses). `Channels::next` is the ONE
 function by which a line finds its next cell: the lamp side's carry, the entry relation's lines
-and the particle tally's lines (all the follower's) use it, and the read's ray part will use the
-same. The carrier's live search (the tree over the regions, the faces across a point) is private
+and the particle tally's lines (all the follower's) use it. The read's lines use the same stored list for
+one step only, the one that leaves a cell into the empty space (below). The carrier's live search (the tree over the regions, the faces across a point) is private
 to it: it serves a line that has no bundle (it starts in the empty space, or no piece holds its
 point) and the fall-back above. The cost table has two rows for them: the making (bundles, listed faces, seconds, in the
 frame's own rows) and, under the rows of the stages that carry lines, the faces tested a line
 over the steps, with how many steps were shared, listed, sink, without a bundle, fell back.
+
+**The read's use of the channels.** A line of the read that leaves a cell by a face where no other cell shares the
+face, into the empty space, must find the first region it enters beyond: the carrier's live search over the tree
+of the regions. The frame's own channels hold the answer for it as they do for the solve's lines, since a read line
+leaves a cell through the same exposed bundles. The read borrows them (`ReadInputs::channels`, the frame's
+`product::CHANNELS`, with the lifetime of the frame's scene; the read makes none, and a read given none, or
+channels made for another carrier or scene, keeps the live search), and `Channels::exposed_hit` answers: the
+region entered, or none (the sink), or "ask the live search". It asks the live search whenever the list may not
+hold what the live search would find or the live search's own choice could differ: the line's bundle is shared
+or absent; the bundle's list was shortened by a blocker (`Kind::PRUNED`: the solve's `next` honours the
+pruning, because a blocked face is never first for the lines of the bundle, but the read is also asked for ties
+the pruning removed and wants every contender); the exit point does not lie strictly inside its piece (the entry
+locator can settle a rounding gap by a choice the read does not trust) or off the face's plane; a listed region
+touches the line at zero distance or two listed regions are equally near (the keyed choice between them is the
+live search's); or the point entered lies at the edge of its face. Otherwise each listed region (the list is
+sorted by cell, one test for each cell) is tested as the live search tests it, with the same padded box, the same
+positive chord and the same arithmetic, so the region, the face, the distance and the point are the live search's
+bit for bit, and no sample changes: the read's segments and rays are not shortened, only the search for the next
+region is. `Channels::next` itself is unchanged by this (a pruned list is what it was). The counts of this step
+(`PASS_CHANNELS`: bundles looked up, list records visited, regions tested, polygon edges tested, regions entered,
+lines that enter none, requests for the live search) are separate from the tree's (`region.traces`, `nodes`,
+`tests`), which now count only the live searches that remain; they are not summed into one cost. Where the lists
+are long the records visited, not the traces, are the cost.
 
 **Measured** (1,000,000 lines in random bundles against the live search, `room_glass`,
 `room_fog` (a box on the floor) and two rooms with a door, hand-written cells, n 6, K 4): 0
@@ -2668,7 +2858,11 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    and the map's SEEN or HIDDEN at the event's point (`visible_exact`: a point the map is not sure of is resolved by one line of
    the general path, so the answer is exact); no line. Every other source that has `toward` is taken by connections (a lattice of
    `gd x gd` points a source at the camera's event, one point at a reader's event, by a keyed offset, the event's kernel, the
-   segment's `transmit`); `connect` takes every source so. A source with no `toward` is taken by the lines: its emission is
+   segment's `transmit`); `connect` takes every source so. The lattice of the points of a source is the Kronecker lattice of the pair
+   `(1/rho, 1/rho^2)`, `rho` the plastic number (`lattice_point`): its steps are irrational, so that no run of points repeats one
+   phase of the order a source lists its triangles in (equal steps of one quarter pick four turned copies of one triangle of a
+   mesh with a four-fold symmetric list, and the 16 points of `gd` 4 were four triangles), and the first points are evenly spread
+   for every count; point 0 is the shift itself, so one point is the keyed draw as before. A source with no `toward` is taken by the lines: its emission is
    counted where a line meets it (`Reader::counted`: not when the line left an event that took the sources and has not been
    turned since; a turning pass clears that, with `mapped_taken`). The light the relation landed on a side of squares is leaving
    light, read as a row item on the kind's product `leaving_landed` (5.5): ONE VALUE A SQUARE; the read evaluates it as any named
@@ -2777,6 +2971,10 @@ the lamp end's light maps (`product::LIGHT_MAPS`), the carrier of every source, 
    sent, counted alike in every form: a bin resolved by lines (the form `lines`, or the undecided bin of another) is
    undecided, its lines are sent, and it is cut when the share that arrives is fractional; a bin resolved by the form's
    geometry is cut when its share is fractional. Only the pencils of an emitter group are bins: a sky's node, a point and a spot are read as before.
+   A bin that a near blocker clips, where no certificate of its visible part holds, is taken by draws: each is a pair of
+   points of the bin's visible part and one visibility query that chooses one of the pair, and the term is the mean of
+   `dq` draws (the key `dq`, default 1), each with a key of its own, so that the mean is unbiased whatever `dq`. The
+   queries made are counted with the lines of the other forms.
    - `point`: `v_k` is the centre's map, 0 or 1 (a point the map is not sure of is resolved by one line, 7.2). The sum
      is `K` hard shadows, order one in the bins' pitch: the penumbra is a staircase of `K` steps of the lamp's share
      `a_k / A`, the bins' outline.
@@ -3051,7 +3249,8 @@ shift. For the growing family `a=g+1`, no fixed nonzero integer frequency `(u,v)
 large `g`; each fixed nonconstant Fourier mode eventually integrates to zero. This concerns the sample square, not
 convergence of the solved field. Each draw still calls the event's own law and has share `1/N`. No neighbouring
 radiance or visibility is reused. This requires expansion (`push >= 1`); `gk`, `gform` and patch `nodes` are raster
-controls, not rank settings. The default CLI lookup uses `reader=hybrid` with `gather=split g=2 gd=1 reps=1 leaves=0 lobes=1 shell=2`;
+controls, not rank settings. The default CLI lookup uses `reader=flight` with `gather=split g=2 gd=1 reps=1 leaves=0 lobes=1 shell=1`
+(`shell=2` for Ray and Hybrid);
 explicit legacy `gather=split` without a reader retains `leaves=1024 gd=4 shell=1`.
 Shared remains available with `gather=shared g=8 reps=1 spacing=8 lobes=4`.
 Use `gather=rank` for independent quadrature. Shared sites use the centre of each spacing-square tile
@@ -3096,7 +3295,14 @@ the camera: with `gr` fixed they survive a camera move (the patches too). Cost: 
 
 ### 7.2 A pencil of regular lines: its visibility, once, for all the cells that lend triangles
 
-**Local shadows behind a parallel map's first layer.** When a finite-width parallel pencil has a blocked centre recorded in another cell, its map may still open a fraction of the node. For a receiver lending triangles and passing unchanged, intersect the map's visible strips with the complement of the opaque shadows in the receiver cell. Each triangle projects from the receiver onto the same linearized square of directions as the map footprint. Subtract the union in direction space, so overlaps cost light only once. The work envelope is one view's lattice count each for mesh entries and polygon vertices visited by clipping; if either is exhausted the original node estimate stands, with no partial result. Classification probes retain the original ramp; only the actual event subtracts cones, restricted to the front geometric hemisphere. The far map still uses one edge depth. Neighbouring samples may already contain a projection of a local blocker at another depth; the two masks can then remove different directions and overestimate shadow. If the blocked centre instead records the receiver cell itself, the map already includes that layer. Its sampled estimate may still exceed the fraction of the whole angular square left open by that cell's opaque geometry. Use the smaller of those fractions, without subtracting two misregistered shadows. Cells without the geometry contract keep the original estimate. No additional transmission lines are launched.
+**Local shadows behind a parallel map's first layer.** When a finite-width parallel pencil has a blocked centre recorded in another cell, its map may still open a fraction of the node. For a receiver lending triangles and passing unchanged, the map's visible directions are cut by the opaque shadows in the receiver cell. Each triangle projects from the receiver onto the same linearized square of directions as the map footprint: with `L` the direction toward the light and `U`, `V` the footprint's axes (each of the footprint's width), the directions are `L + u U + v V`, `u, v` in `[-1/2, 1/2]`, and a triangle seen from the point `x` is the intersection of three half spaces through the point, each linear in `(u, v, 1)`. The cone of a triangle is those three and the half space of the receiver's front geometric hemisphere (`n . d > 0`, `n` the event's geometric normal): only directions above the receiver's surface are subtracted, and a beam whose centre is not above it keeps the map's estimate. The triangles are the opaque ones (constant cover 1) other than the receiving triangle itself (by identity, even when round-off moves the point off its plane) and other than those the point lies in the plane of (to within `gather_in_face`), which subtend no area. Classification probes retain the original ramp; only the actual event subtracts cones. The far map still uses one edge depth; neighbouring samples may already contain a projection of a local blocker at another depth. No additional transmission lines are launched. Cells without the geometry contract keep the original estimate, and so does a receiver with more triangles than the view has lattice points.
+
+The subtraction is made in two steps, the first a proof that there is nothing to subtract. A pencil of width 0 (a directional light that is a single direction) has no footprint and no penumbra, takes neither step, and is read as before from its map.
+
+1. *The support plane.* If every vertex `v` of every triangle that can make a cone satisfies `n . (v - x) <= -s sum_i |(v - x)_i n_i|`, where `s` is the threshold `support_round`, the triangles lie on or below the plane of the point `x`, and so does every convex combination of their vertices. The computed dot product differs from the exact one by at most about `2 eps` of the sum of the absolute values of its products (one rounding in each of the three differences, the three products and the two sums), and `s` is `8 eps`, four times that. A direction `d` with `n . d > 0` and a distance `t > 0` has `n . (t d) > 0`, so no direction of the front hemisphere meets those triangles: every cone is empty there, and the map's share is returned. The triangles are those that can make a cone, as above: a triangle that the point lies in the plane of does not count against the proof, because it makes none. The test is made at most once for an event, by the first of its beams that needs it, and is kept for the others; a beam whose centre is not above the horizon does not need it, and its answer, the map's, is the same with or without it. The proof is about the numbers that a finite scene of normal scale computes, as the proofs of 7.3 are; it does not cover an extreme scaling or a degenerate triangle. Where it is not made (some triangle rises above the plane) the cones are made as before.
+2. *The union by a mask.* The cones that remain are united in a mask of `16 x 16` samples at the centres of the squares of the footprint's directions. Sixteen is a convention of the mask's resolution: a row is one word of 16 bits, the interval that a cone leaves in a row is made by two shifts, and the work of a beam is bounded by 16 rows times 4 half spaces for each cone and by 256 samples; an edge of a cone is placed to one sixteenth of the footprint. A cone sets in each row the one interval of columns that its half spaces leave (the intersection of intervals is an interval), and the mask is the OR of the cones. Each cone is put into the mask as it is made, so that no list of cones is kept (the mask is 16 words, 32 bytes) and no polygon is cut. Where the map's first meeting of the footprint's own cell is another cell's, the share is `share - (lit and blocked) / 256`: the map is read only at the blocked samples, at the lattice cell that each falls in, and what the map's integral over its squares gives for the rest of the footprint is kept exactly; only the part that the cones take is sampled. Where the map's first meeting is the receiver itself, the map has that layer in its share already, and the share is the smaller of itself and `1 - blocked / 256`, the part of the footprint that the receiver's own geometry leaves open (a displaced mask is not intersected, so that no shadow is counted twice). An area is not negative: the share is the exact integral over the map's squares and the part taken is sampled at 256 places, so the two can disagree where a small share meets samples that fall on lit cells; the share is then 0 and the event is counted (`floored`, with the sum of what was taken beyond the share, `floor_excess`, in shares of the footprint). The shadow of a thin triangle can fall between the samples and is then not subtracted. The estimate has the resolution of the map's lattice and the mask; it states no more, and it is not unbiased.
+
+The work of the first step (the triangles read, the events it is made for and clears), the cones and the mask's rows and map reads are counted in the read's statistics and printed (`OWN`, `OWN_WORK`).
 
 A line asked alone is "where does this line go?", and the walk (5.1, carry) answers it by going from cell to cell. A **pencil** is a whole set of REGULAR lines that share one origin (a point light, a spot, the camera) or one direction (a directional light), laid on a regular lattice. Its visibility is not many independent questions: it is ONE MAP from the lattice to what each line meets first, and for the cells whose content is triangles it can be made at once, by rasterisation. The result is a picture that is kept and looked up (an identity and a distance a lattice point), its error is the lattice's resolution (never noise) and its cost is known before it runs (triangles times the lattice points they cover). This is what the ability `LENDS_TRIANGLES` (5.1) is for: a cell whose content is triangles lends them with their pose and their keys, and the short cut across its boundary is this map; the general path (the walk) stays, and every use of the map has the identity below against it.
 
@@ -3271,6 +3477,32 @@ The lamp end's tables (`pencil_lamp_end`: the power the lattice lays on each pie
 | dining, spot | 128 | 0.980297 | 2597 pieces 0.77344 | 0.001514 | 0.20535 | 3.46e-05 | 1.73e-05 | 3.528e-05 |
 | dining, directional | 128 | 29.4649 | 709 pieces 8.3446 | 1.797 | 19.324 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
 | box_inside, point | 64 | 12.5664 | 0 pieces 0 | 12.57 | 0 | 0.00e+00 | 0.00e+00 | 0.000e+00 |
+
+### 7.3 The sky's beams at the camera's first events: what is proven for all of them at once
+
+A beam of the sky is a PARALLEL pencil that declares a width and is in the field (7.2). At an event the direct term asks, for each beam that faces the surface and that the per-patch list leaves undecided, the transmittance `t`: the map's look-up of the point (the centre), 1 or 0, and then the penumbra's ramp, which returns that `t` again unless a change of what the lines meet lies within the ramp's reach of the point. Both are queries of a point. This section proves, for many (event, beam) pairs together, three facts, each of which fixes the value the query would give:
+
+- **L** (lit centre): the look-up answers SEEN with `factor` 1, so the centre is 1.
+- **D** (dark centre): the look-up answers HIDDEN, or it is UNSURE and `opaque_crossing` (7.2) holds, so the centre is 0.
+- **H** (no penumbra): the ramp returns the `t` it was given.
+
+Where (L or D) and H hold the transmittance is 1 or 0 and nothing is asked. Where L or D holds alone only the ramp is made, where H holds alone only the centre. Where nothing is proven the pair is asked as before. The read still asks the per-patch list first, as before, except for a beam proven dark (below): a proof is used only where the list leaves the pair to the look-up. The answer is the same to the bit; what is saved is the queries. **Dark before the material.** Where D and H both hold (the centre is dark and no penumbra reaches it) the transmittance of the pair is 0 whatever the beam's term is: the beam is a sky beam, so it is no finite light and has no draw to make, and its term is multiplied by 0. The beam is then skipped before its kernel is evaluated and before the per-patch list is asked for it (counted, `dark_skipped`). Where the list would have called the patch wholly lit for such a pair, the two proofs differ by the rounding of the numbers they compute, and the dark one is taken. The proofs are about the numbers the queries compute, in single precision, not about the continuous sky.
+
+**Which events, which pairs.** The stage is a function of its inputs: for each event (its cell, its world point, its world geometric normal) and the beams that are entered for it, three bit sets over the beams. An event is taken only if its normal is exactly a unit vector of an axis (a slanted or curved surface is read as before). A beam is entered for an event when it faces the surface (the direction toward the light is on the side of the geometric normal) and the per-patch list leaves it undecided. The events are the camera's first events: before the picture is read, the walk of every camera line is made to its first event, with the keyed numbers the read itself uses, the beams are entered, the stage runs for all events in parallel, and the read, when it reaches the same event (the same cell, point and triangle), takes the pair's bits. An event further along a path is read as before.
+
+**The groups.** For one beam the entered events are grouped by (receiver cell, axis of the normal, its sign). A group is proven only if the map has one view of the beam's own kind, holds no cell that lends nothing, has its cell records, and the cosine of the lines to the normal exceeds `edge_normal_usable`. A group with fewer events than the shorter side of the map's lattice is left to the queries: it would not pay for the scan of the lattice below (a choice of work; it changes no answer). An event whose projection does not fall inside one lattice cell for both the look-up (the nearest cell) and the ramp (the cell that contains the point), or whose line is not ahead of the lattice, is left out too. The events of a group that share a lattice cell form a bucket.
+
+**The centre.** The look-up of a point reads the planes of its cell's record, `n_k . x = o_k`, in order, and the segment from `x` to its foot `y` on the lattice's plane. With `eps` = `pencil_distance_round`, the scale of plane `k` is `s_k = eps (|x| + |y|) + eps |o_k|`. If `|n_k . y - o_k| <= s_k` the answer is UNSURE (the origin on the plane). Otherwise the segment crosses the plane when `in_front < -s_k`, with `in_front = n_k . x - o_k` if `n_k . y - o_k > 0` and its negative if not. With no plane crossed (and none UNSURE) the answer is SEEN with `factor` 1. The first plane in the list that is crossed, covers the cell and has coverage one, constant, gives HIDDEN. For a bucket, take the box of its points and the box of its feet. The computed dot product `n . p` is monotone in each coordinate of `p` once the signs of `n` are fixed, because the products and the sums of a single precision program with no fused operation are correctly rounded and rounding is monotone; so its value at the corner of the box chosen by the signs of `n`, less `o_k`, bounds the computed value at every point of the box, from above and from below, with no allowance for rounding. The scale is not bounded this way: the stage computes `|x| + |y|` for each member as the look-up does and keeps the least and the greatest value over the bucket; `s_max` and `s_min` are `s_k` at those, and rounding is monotone there too. Then, for every event of the bucket:
+
+- the side of the foot is certain, and the plane is not UNSURE, when the lower bound of `n_k . y - o_k` exceeds `s_max` or its upper bound is below `-s_max`, since `|n_k . y - o_k| > s_max >= s_k`;
+- the plane is not crossed when the lower bound of `in_front` is at least `-s_min`, since `s_min <= s_k`;
+- the plane is crossed when the upper bound of `in_front` is below `-s_max`.
+
+**L** holds when every plane has a certain side and none can be crossed; **D** holds at the first plane (in the list's order) that is certainly crossed, covers the cell with constant coverage one, and with the side of every plane up to it certain (an earlier plane that may be crossed does not matter: the look-up returns at the first that blocks). A cell whose record overflowed (more planes than it keeps) is UNSURE in the look-up when it holds a partly covered plane or more surfaces than it keeps; there the answer is `opaque_crossing`: the two ends inside the cell, and a plane with coverage one that the ends lie beyond by more than `eps (|x| + |y| + max(|x|, |y|) + b + |o_k|)`, `b` the sphere's radius plus the larger of the distances of its centre from the origin and from the view's origin. The stage proves it for the bucket with the same boxes and the largest value of that scale. A cell that is neither is left to the query.
+
+**No penumbra.** The ramp is entered for a point whose centre is 0 or 1. It finds the lattice cell `(i, j)` of the point, then rings of cells about it, up to `ceil(d W / (2 c)) + 2` rings, `d` the point's depth along the lines, `W` the beam's width and `c` the length of a lattice step across the lines; for a pair of neighbouring cells where one is lit for the point and the other is not, it takes the edge between them (at the half step) and keeps the nearest by the distance from the point (in cells) to the edge as a segment of length one, the larger of the two coordinate distances. It uses that edge only if the distance is less than `half = W b / (2 c)`, `b` the depth from the dark cell's first meeting to the plane of the receiver through the point; otherwise, and whenever the point's own cell does not hold the point's state, or no change is within the first reach, it returns `t`. A cell is lit for the point when its first meeting is not nearer than the plane's depth by more than `edge_depth_tolerance` of the larger of 1 and the point's depth. Because the normal is an axis unit vector, the plane's depth for a cell is `((x[axis] - start[axis]) n[axis]) / (v . n)` and depends on the point only by `x[axis]`, monotonically: over a group the heights span `[z_lo, z_hi]`, and the tolerances `[t_lo, t_hi]`. So, for each cell of the scan domain (the buckets' rectangle widened by the rings and one cell right and down), with `p_lo`, `p_hi` the plane depths at the ends of the heights and `m` its first meeting: it can be lit for some point only if `m >= p_lo - t_hi`, and dark only if `m < p_hi - t_lo`; the half width of an edge whose dark side is that cell is at most `(p_hi - m) W / (2 c)` computed in the ramp's own order of operations (so, by monotone rounding, not less than the ramp's). An edge between neighbouring cells that cannot be lit and dark both is no edge for any point of the group. For an edge with the most it can be, `h`, a point of cell `(i, j)` has the edge to its right, at `x + 1/2` between `y - 1/2` and `y + 1/2`, at a distance of at least `max(0, |i - x - 1/2| - 1/2, |j - y| - 1)` cells, since its coordinates lie within half a cell of the cell's centre (to the rounding of the index, which the stage allows by `eps` of a cell, the lattice's side being at most `pencil_lattice_side_max`). So the edge can be the nearest edge and be used only for the cells in `[x + 1 - r, x + r] x [y - r, y + r]`, `r = ceil(h + eps)`, and the same with the axes swapped for the edge below. Each such rectangle adds one to four corners of a difference array over the buckets' rectangle; after the two prefix sums a cell with no vote has no edge that its points can use: **H** for every event in it. The rings' early stops and the ramp's other refusals only take edges out, so the stage may ignore them; the edges outside the rings are not looked at by the ramp, and the stage looks at them too. Only the existence of an edge is proven, so the mixed regions keep the nearest-edge rule of the ramp as it is.
+
+**Cost.** The stage costs, for each group, one read of the first meeting of each cell of its scan domain (`depth_reads`), the edges with a possible change (`edges`), their rectangles, the prefix over the buckets' rectangle and, for each bucket, the planes of its cell; the counts are in the read's statistics (`sky_*`) with the walk and the stage's time. The queries that a certificate saves are counted as they are asked: the map reads of the ramp's ring search and of its integral over the footprint (`edge_search_reads`, `edge_area_reads`) and the pairs answered from the bits. What it does not cover: a normal that is not an axis, a map of several views or with a cell that lends nothing, a group under the shorter side, a point near a lattice cell's border, a line close to the plane's, an event that is not a camera's first, a light that is not a sky beam.
 
 ## 8. The truth for the stages
 

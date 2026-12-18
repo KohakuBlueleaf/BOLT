@@ -207,7 +207,7 @@ namespace bolt {
                 if (boundary) {
                     // The retained centroid shift applies to every receiver, including
                     // escape and loss. Contract once per donor, even if no G row lands.
-                    const double mass = itf.measure(out) * retained(out);
+                    const Real mass = itf.measure(out) * retained(out);
                     for (std::size_t a = 0; a < 4; ++a) {
                         const Real shift = table.lines_moment.empty() ? 0 : table.lines_moment.at(o)[a];
                         const Real sink = table.sink_moment.at(o)[a] + table.sink.at(o) * shift;
@@ -234,7 +234,8 @@ namespace bolt {
                     itf.measure(o) * retained(o) * (m[0] * g[0] + m[1] * g[1] + m[2] * g[2] + m[3] * g[3]);
             }
         }
-        if (slopes) *slopes = std::move(slope);
+        if (slopes)
+            *slopes = std::move(slope);
         return correction;
     }
 

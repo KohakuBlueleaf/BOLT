@@ -1,0 +1,95 @@
+<h3 id="r-reader-flight">Step two, Flight: splitting the light at one point into three shares and adding them</h3>
+<p>Hybrid weights two answers, and both answers speak of the same whole light. Now ask differently: <b>of the light that this point receives, which share suits the field, and which share suits the lines?</b> First separate the light, then take in each share in its own way, and add them at the end. No weight is needed. The reference implementation calls this way of reading <b>Flight</b> (First-Flight Read) and makes it the default.</p>
+
+<h4 id="r-history">Splitting by history</h4>
+<p>Take a point on the floor. Every bundle of light that arrives here has a history, from leaving the lamp to arriving at this point. By history the light splits into three shares that do not overlap and together make up all of it:</p>
+<table id="r-tab-shares">
+<caption>The three shares of light that one point receives.</caption>
+<tr><th>History</th><th>Example</th><th>Character</th><th>How it is taken in</th></tr>
+<tr><td><b>First-flight light</b>: has not scattered since leaving the lamp, and has not been turned</td><td>The direct light of a lamp, skylight coming straight in through a window</td><td>Shadows have clear edges</td><td>Connect to the lamp at this point</td></tr>
+<tr><td><b>Turned light</b>: its direction has been changed only by mirrors, glass or very narrow glossy lobes</td><td>The spot gathered by a glass ball, light thrown onto the floor by a mirror</td><td>Can be only a few millimetres wide</td><td>Walk along continuation lines, and take it in when the line meets the lamp after turning</td></tr>
+<tr><td><b>The complement</b>: all the remaining light, which has scattered at least once on a diffuse surface</td><td>The colour that a red wall casts on the floor, the reflection of the ceiling</td><td>Gentle</td><td>Read the field that the solve stored</td></tr>
+</table>
+<p>Light that passes straight through an empty cell without a change of direction is still first-flight light. The classification looks at history, and has nothing to do with which carrier holds this light in the solve.</p>
+<p>The three shares add at the same point:</p>
+\[ L(x)=\underbrace{D(x)}_{\text{first-flight light}}+\underbrace{C(x)}_{\text{the complement}}+\underbrace{T(x)}_{\text{turned light}}. \]
+<figure id="r-fig-shares" data-fig="read-flight-shares"><figcaption>Top: the three shares of light that one point on the floor receives. Bottom: the total incoming light that the solve stores for this piece of surface is 10; subtract the first-flight 4 and the turned 3, and the complement is 3. The pixel then adds the \(D\) and \(T\) that it measures at its own point.</figcaption></figure>
+
+<h4 id="r-complement">The complement: subtracting two shares from the stored total</h4>
+<p>What the solve stores for each piece of surface is the sum of all the incoming light. If we take it and add \(D\) and \(T\), the first-flight light and the turned light are each counted twice. So before the read-out we keep a ledger: starting from the lamp, push the first-flight light to every piece of surface with the operators of the same solution, then push also the turned light, which passes only through mirrors and glass, to every piece of surface. Both are recorded piece by piece and subtracted from the total, and what is left is the complement:</p>
+\[ C_q=E_q-E^{\text{first}}_q-E^{\text{turned}}_q,\qquad q\ \text{is a piece of surface}. \]
+<p>This ledger uses the operators that the solve has already built, and the solution itself stays as it was. The three numbers are all on the same piece of surface and computed with the same face bins, so when they are subtracted, the part of the shadow that the face bins spread is subtracted along with them. The first-flight and turned shares are measured anew by each point itself: a point outside the shadow connects to the lamp and a point inside the shadow does not, so the edge of the shadow is decided by the \(D\) of each point, independently of the face bins.</p>
+<p>After the subtraction, reconstruct. The complement varies gently over the surface, which is exactly what the reconstruction of Section <a class="ref" href="#r-fit"></a> assumes. The reconstruction gives \(C(x)\) at this point, and the material of this point is multiplied in once.</p>
+
+<h4 id="r-arc">The bright arc under a glass ball: one pixel needs two kinds of answer</h4>
+<p>A glass ball gathers the light of a lamp into a bright arc on the floor. This point receives the gentle reflection of the walls and also the very narrow focused light. If we stop after reading the field, only a pale smear of the arc is left, spread by the face bins. If we give everything to the lines, the base colour of the floor has to be accumulated line by line. Flight reads the field at the same pixel and also keeps walking lines, and each share looks after its own light.</p>
+<figure id="r-fig-arc" data-want="res-read-arc"><figcaption>The bright arc under the glass ball in the four-spheres scene, a 960 × 540 crop; Ray and Flight take \(g=4\) and reps = 4. Bottom: the brightness between the two yellow lines, running from top to bottom through the arc. The arcs of Ray and Flight are both brought back by the continuation and coincide with the reference; Field spreads the same light into a wide, low patch.</figcaption></figure>
+<figure id="r-fig-parts" data-want="res-read-shares"><figcaption>The three shares of Flight shown apart, in one row at one exposure. The first-flight light has sharp shadows, the complement is a smooth tint, and the turned light is only the part handed on by mirrors, glass and glossy surfaces; the ball in a box has no mirror or glass, and its turned light is zero. At the far right is the sum of the three, which is the picture itself.</figcaption></figure>
+
+<h4 id="r-turned">Turned light: continuation lines take only what no one else takes</h4>
+<p>From this point the pixel sends out \(g\times g\) continuation lines, with directions drawn by bins according to the scattering law of this point. A line that meets a mirror, glass or a very narrow glossy lobe turns with it, and goes on until it meets a lamp or a diffuse surface. There are only two rules for the ledger:</p>
+<ul>
+<li>If it meets the lamp without having turned, this light is already in \(D\), and it is skipped. If it meets the lamp after turning, it is taken in.</li>
+<li>If it meets a diffuse surface, the reflection there is already in the complement \(C\), and the line stops there.</li>
+</ul>
+<p>The light that a line of the second kind brings back is zero, but it has walked up to the wall and knows how bright the wall is in this direction. The next section has it do one more thing along the way.</p>
+<p>If the scene has no mirror, glass or narrow glossy lobe, \(T\) is always zero. Each cell declares what kind its content is, and when the turned light that the solve computes is also zero everywhere, the read-out leaves out the continuation lines altogether: a pixel only connects to the lamp and reads the field.</p>
+
+<h4 id="r-directional">Rough metal and walls with normal maps</h4>
+<p>A diffuse surface needs only one total, while a rough metal also needs to know from which direction the light comes. The complement of such a receiving surface carries one more table of directions: a set of direction nodes on the same piece of surface, each storing the incoming light nearby, or the outgoing light with the material already multiplied in. The pixel interpolates between the three or four nearest nodes along its own line of sight. The table is built once on each solution and shared by all pixels.</p>
+
+<h3 id="r-calibrate">Rays calibrate the field</h3>
+<p>The complement is smooth and has no grain, but it comes from finite face bins and direction bins, and it can be too bright or too dark over a whole region. The ceiling of the arcade is an example: its light comes almost entirely from the sunlit floor, the direction bins store this slanting light too coarsely, and the whole ceiling comes out darker by a step. Looking at the field alone, one cannot tell how far off it is.</p>
+<p>The continuation lines of the pixels happen to know. A line goes from the ceiling to the floor and reads the row of the floor there, which gives "how bright this direction really is". This estimates the same light as the complement once more with lines, written \(V\). So each pixel holds two answers for the same light:</p>
+<table id="r-tab-fv">
+<caption>Two answers for the same broad light.</caption>
+<tr><th></th><th>Answer of the field \(C\)</th><th>Answer of the lines \(V\)</th></tr>
+<tr><td>Two neighbouring points</td><td>Almost the same</td><td>Jumping up and down</td></tr>
+<tr><td>Average over a region</td><td>May be off</td><td>Right</td></tr>
+<tr><td>Extra cost</td><td>None</td><td>One read of a row, the line has to be walked anyway</td></tr>
+</table>
+<h4 id="r-cal-test">It counts only when the samples of a surface speak together</h4>
+<p>At one point alone, one cannot tell how much of \(V-C\) is the fluctuation of sampling and how much is the field really being off. With many points of a surface together one can: <b>fluctuations are positive and negative and cancel when added; a bias has the same sign everywhere and grows when added.</b></p>
+<p>The method lays a set of nodes on the surface, with the spacing of the width of a face bin. Each point gives its own difference \(d_i=V_i-C_i\) to the nodes around it by area and distance, with weights written \(a_i\). Each node computes two numbers:</p>
+\[ P=\Bigl\|\sum_i a_i d_i\Bigr\|^2,\qquad Q=\sum_i\|a_i d_i\|^2. \]
+<p>If the differences are all independent fluctuations, the cross terms average to zero, and \(P\) and \(Q\) have the same expectation. If the differences carry a common offset, \(P\) grows with the square of the number of samples and \(Q\) only with the number of samples. So the ratio of the two is the strength of the evidence, and a node takes</p>
+\[ t=\max\!\Bigl(0,\;1-\frac{Q}{P}\Bigr) \]
+<p>as the fraction by which it believes the difference. When the field is really off, \(P\) is far larger than \(Q\), \(t\) is close to one, and the difference is taken almost in full. When the field is not off, \(P\) and \(Q\) are comparable, \(t\) is zero at most nodes, and at the few nodes where it happens to be above zero, only a very small fluctuation is taken. With a single sample \(P=Q\) and \(t=0\): one sample has no standing to correct the field.</p>
+<figure id="r-fig-calibrate" data-fig="read-calibrate"><figcaption>Two cases on the same wall. Grey dots are the \(V\) that each pixel measures with lines, the green line is the field \(C\), the blue line is the result after calibration, and the dashed line is the truth. Left: the field is right, the differences cancel, and the correction is small. Right: the field is too dark over the whole wall, the differences accumulate with the same sign, and \(t\) is close to one. Synthetic data.</figcaption></figure>
+<div class="widget" data-widget="read-calibrate" id="w-read-calibrate"><noscript><p>With the bias of the field fixed, the more samples a node receives, the closer the fraction \(t\) is to one; when the bias is zero, \(t\) stays near zero.</p></noscript></div>
+<h4 id="r-cal-apply">Correcting by the field's own ratio</h4>
+<p>The correction that a node obtains is written as a ratio \(c_n=t\,\sum_i a_i d_i\big/\sum_i a_i C_i\), one for each of the three colour channels. Each pixel takes the ratios of the nodes around it and multiplies its own complement by them:</p>
+\[ C'(x)=C(x)\,\Bigl(1+\sum_n b_n(x)\,c_n\Bigr). \]
+<p>Using a ratio and not adding a number keeps the shape of the field, darker in corners and brighter in the middle of the wall, and what is corrected is only the level of the whole region. The first-flight light and the turned light do not take part in this step, so the edge of the shadow and the bright arc stay as they are.</p>
+<figure id="r-fig-cal-real" data-want="res-read-calibrate"><figcaption>The arcade, 960 × 540. Top: before and after calibration. Bottom: the light that calibration adds (enlarged 3 times), and the reference. The ceiling, the inside of the arches, the columns and the right wall are brightened as whole regions, and the daylight and the edges of shadows stay as they are.</figcaption></figure>
+<p>Before calibration the ceiling is clearly too dark, and after calibration its brightness is almost the same as the reference. In the reference there is still a ring of faint shadow on the right wall near the vase. It is finer than the spacing of the nodes, calibration corrects the level of a whole region, and the faint ring is still not seen. To make it appear, cut the face bins finer, or read this point as Ray.</p>
+<h4 id="r-cal-mean">What it is in the equations</h4>
+<p>\(C\) reads the solution at this point, with expansion count zero. \(V\) walks to the next face before reading the solution, which is one more expansion. After calibration, the average at the scale of a node moves toward the answer with one more expansion, and the shape inside a node is still decided by the field. If every pixel expands once, the grain stays on the pixel; if a whole surface together expands once, the grain averages out. This is how "light is rays plus field" looks when applied to error: <b>the field provides the shape, and the lines provide the level.</b></p>
+<p>Section <a class="ref" href="#r-shell"></a> has a symmetric use. In Ray the field gives an estimate first and spares the lines the second half of the way: the field shares the work of the lines. Here the lines bring back samples and show how far off the field is: the lines calibrate the field. The two carriers solve the same equation, so either side can be used to check the other.</p>
+<p>The quality of calibration is set by the samples: the more pixels a surface takes in the picture, the more samples its nodes receive and the more accurate the correction. A very narrow surface, or a wall of which only a corner shows, has few samples, \(t\) falls accordingly, and the picture goes back to the original answer of the field. When the repetitions increase, each repetition is calibrated by itself, and the results are averaged.</p>
+
+<h3 id="r-flight-scope">What the cell has to provide, and what happens when it does not</h3>
+<p>The ledger needs the cell to state three things: which row is a broad response, which continuation lines are narrow, and whether the stored incoming light can be subtracted piece by piece. A receiving point that can answer all three is read by adding the three shares. A receiving point that cannot is read as Ray at this point: connect to the lamp, then walk \(g\times g\) continuation lines and read the row at the next face. The decision is made at each receiving point by itself, so one picture can hold both, and both read the same solution. A floor seen through a mirror is also read by adding three shares; calibration uses the receiving points that the camera sees directly.</p>
+
+<h4 id="r-quality">Quality settings: two knobs</h4>
+<p>The read-out has no threshold that has to be adjusted to the scene. What the user decides is how much sampling to pay for:</p>
+<table id="r-tab-quality">
+<caption>The settings that bear on quality, and which error each reduces.</caption>
+<tr><th>Setting</th><th>Extra work</th><th>What it reduces</th></tr>
+<tr><td>Direction count <code>g</code></td><td>\(g^2\) continuation lines at each receiving point</td><td>Grain in the turned light and at the receiving points read as Ray</td></tr>
+<tr><td>Repetitions <code>reps</code></td><td>The same solution, the whole read-out redone and averaged</td><td>The fluctuation of all sampling: speckle in the penumbra, grain on rough metal, the turned light, and the number of samples of calibration</td></tr>
+<tr><td>Face bin count <code>n</code>, direction bins <code>K</code>, lines for the build <code>ld</code></td><td>The solve side, done once and used by all views</td><td>The discretisation error of the field itself</td></tr>
+</table>
+<p>In a scene with only diffuse surfaces and with a visibility map for every lamp, neither knob changes the picture: no share of the light needs sampling, and the lowest cost is already the final answer. With mirrors and glass, raise <code>g</code> first, and if shadows and gloss still show grain, raise <code>reps</code>. Section <a class="ref" href="#res-read-curve"></a> draws the cost and the error of each setting.</p>
+
+<h4 id="r-readers">One solution, four ways of reading</h4>
+<table id="r-tab-readers">
+<caption>What the four ways of reading do at the first diffuse surface.</caption>
+<tr><th></th><th>Ray</th><th>Field</th><th>Hybrid</th><th>Flight</th></tr>
+<tr><td>Idea</td><td>Everything answered by lines</td><td>Everything answered by the field</td><td>Two answers weighted</td><td>Three shares of light added</td></tr>
+<tr><td>First-flight light</td><td>Connect to the lamp at this point</td><td>Field, the average of a surface patch</td><td>Mixed by the weight of the two</td><td>Connect to the lamp at this point</td></tr>
+<tr><td>Broad reflection</td><td>\(g^2\) continuation lines, read the solution at the next face</td><td>Field, surface reconstruction</td><td>One continuation line estimated together with its neighbours, then mixed with the field</td><td>The complement, calibrated by the lines</td></tr>
+<tr><td>Turned light</td><td>Only when a continuation line draws it</td><td>Field, spread to the width of a surface patch</td><td>What exceeds the scale of the field value stays in place</td><td>\(g^2\) continuation lines, staying in place</td></tr>
+<tr><td>Remaining error</td><td>Grain from pixel to pixel</td><td>Spread shadows and spots</td><td>Slow undulation over a region</td><td>Bright dots of the turned light, the error of the field inside a node</td></tr>
+</table>
+<p>The pictures of the four ways of reading can be switched and compared in Section <a class="ref" href="#res-read-three"></a>.</p>

@@ -28,7 +28,7 @@ double-precision programs and so exist only in it:
     cmake --build cpp/out/build -j 8
     ctest --test-dir cpp/out/build
 
-The eight checks pass in about 70 seconds (the clear-coat check takes 66 of them).
+The nine checks pass in about 70 seconds (the clear-coat check takes 66 of them).
 
 From nothing, `read_scene` with the libraries it needs takes about 6 minutes of one core's time (1.7 minutes on 16 cores
 shared with other work); the rest of the single-precision tree adds about 3.5 minutes of one core's time. The build with
@@ -74,8 +74,7 @@ wraps the body of every program and nothing else catches an exception.
     cpp/out/build/read_scene room 160 90
 
 reads the scene `room` (a closed room with a lamp, in `cpp/src/scene/rooms/`) into a picture of 160 x 90 pixels. It
-takes about 15 seconds on 16 cores, nearly all of it the frame (the stages before the read: 14 s here), and the
-read of the picture 0.3 s. The usage is `read_scene SCENE WIDTH HEIGHT [key=value ...]`; `read_scene` with no argument
+takes about a second on 16 cores, nearly all of it the frame (the stages before the read). The usage is `read_scene SCENE WIDTH HEIGHT [key=value ...]`; `read_scene` with no argument
 prints the usage and every key with its default (and exits with status 2).
 
 It prints each stage as it begins (`[seconds] begin: ...`), the kinds of cells the scene's regions became, the counts of
@@ -99,9 +98,9 @@ The programs one runs after it:
 `../cpp/README.md` lists every program with its usage line. To choose the solve, see
 [`backend_choices.md`](backend_choices.md).
 
-The read has two algorithms (README, "The read"): the rank gather, the default, and the finite angular domain, optional
-and experimental: `read_scene small_lamp 160 90 gather=angular push=2 g=4 leaves=1024` reads the same scene with it
-(`certify=1`, the default, lets the formula kind certify the surfaces it needs).
+The read has four readers of one solution (README, "Reading the field at a point"): `reader=flight`, the default,
+`reader=hybrid`, `reader=ray` and `reader=field`. `read_scene small_lamp 160 90 reader=field` reads the same scene with
+another one. For a cleaner picture from the same solution raise the two sampling keys: `read_scene room 960 540 g=4 reps=4`.
 
 ## What a run writes and how to look at it
 
@@ -132,10 +131,10 @@ clone:
 `render_gallery.sh` runs `read_scene` at its defaults once a scene into `gallery_run/<scene>/` (a `run.log` and the
 files above); with no scene names it makes the gallery's pictures, at 1920 x 1080 unless `--size` says otherwise (the
 dining room's two pictures need `--dining FILE`, a glTF file that is not in this repository, and without it the script
-says so and leaves them out). The two scenes above take about 25 seconds on 16 cores. The eighteen pictures at 1920 x 1080 are long runs: from 8 seconds
-(`two_boxes`) to 12 minutes (`arcade`) on 86 threads, and many times that on 16 cores. `gallery.py` writes
+says so and leaves them out). The two scenes above take about 25 seconds on 16 cores. The eighteen pictures at 1920 x 1080 are longer runs: the
+largest scenes (`arcade`, `reading_room`, `workshop`) take minutes even on many cores. `gallery.py` writes
 `gallery_pictures/<scene>.jpg` with one tone rule (its text says it; with no reference folder the exposure is the
-picture's own). The gallery of the readme is `gallery.py RUN REFERENCES --width 960`, and `results_table.py RUN
+picture's own). The gallery in `pictures/` is `gallery.py RUN REFERENCES --width 960`, and `results_table.py RUN
 REFERENCES` prints a table of each picture against a reference picture: [`results.md`](results.md) says how.
 
 ## The cost table

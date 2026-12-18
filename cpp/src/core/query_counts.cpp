@@ -94,6 +94,13 @@ namespace bolt {
             sum.winners += slot.winners;
             sum.restarts += slot.restarts;
             sum.lamp_entry_reuse += slot.lamp_entry_reuse;
+            sum.pass_bundles += slot.pass_bundles;
+            sum.pass_list += slot.pass_list;
+            sum.pass_cells += slot.pass_cells;
+            sum.pass_edges += slot.pass_edges;
+            sum.pass_hits += slot.pass_hits;
+            sum.pass_sinks += slot.pass_sinks;
+            sum.pass_fallback += slot.pass_fallback;
             sum.region_tiles += slot.region_tiles;
             sum.region_bounds += slot.region_bounds;
             sum.region_covered += slot.region_covered;
@@ -112,6 +119,12 @@ namespace bolt {
                 "DIRECTION_RASTER stage=%s views=%lld points=%lld planes=%lld boxes=%lld tests=%lld used=%lld\n",
                 name.c_str(), sum.direction_views, sum.direction_points, sum.direction_planes, sum.direction_boxes,
                 sum.direction_tests, sum.direction_used);
+        }
+        if (sum.pass_bundles) {
+            std::printf("PASS_CHANNELS stage=%s bundles=%lld records=%lld cells=%lld edges=%lld hits=%lld sinks=%lld "
+                        "fallback=%lld\n",
+                        name.c_str(), sum.pass_bundles, sum.pass_list, sum.pass_cells, sum.pass_edges, sum.pass_hits,
+                        sum.pass_sinks, sum.pass_fallback);
         }
         if (sum.lamp_entry_reuse) {
             std::printf("GEOMETRY_REUSE stage=%s lamp_entry=%lld\n", name.c_str(), sum.lamp_entry_reuse);

@@ -12,7 +12,8 @@
 namespace bolt::observation {
     namespace {
         void require(bool ok, const char* message) {
-            if (!ok) throw std::runtime_error(std::string("direct observation: ") + message);
+            if (!ok)
+                throw std::runtime_error(std::string("direct observation: ") + message);
         }
 
         bool identical(Colour a, Colour b) {
@@ -30,15 +31,17 @@ namespace bolt::observation {
                 const auto& source = f.carrier().cell(c).source;
                 require(!source.present() || (source.toward && source.toward_complete), "incomplete source law");
                 for (const auto& lamp : source.field) {
-                    require(carries_field(carriers[c]) && lamp.set.kind == SetKind::PRIVATE, "not a private field source");
+                    require(carries_field(carriers[c]) && lamp.set.kind == SetKind::PRIVATE,
+                            "not a private field source");
                     const int first = f.scene().numbering.private_first.at(c).at(lamp.set.index);
                     for (size_t j = 0; j < lamp.values.size(); ++j)
-                        emitted.at(first+j) = emitted.at(first+j) + lamp.values[j];
+                        emitted.at(first + j) = emitted.at(first + j) + lamp.values[j];
                 }
             }
             require(std::equal(emitted.begin(), emitted.end(), rhs.begin(), identical), "unattributed source");
             require(laid.empty() || laid.size() == rhs.size(), "incomplete deposit vector");
-            for (const auto& v : laid) require(identical(v, {}), "unattributed deposit");
+            for (const auto& v : laid)
+                require(identical(v, {}), "unattributed deposit");
         }
 
         // Largest constant common to all outgoing bins, also bounded by the
@@ -47,10 +50,11 @@ namespace bolt::observation {
             Field common(faces.pieces.size());
             for (size_t p = 0; p < common.size(); ++p) {
                 const auto& piece = faces.pieces[p];
-                if (faces.parts[piece.part].shared) continue;
+                if (faces.parts[piece.part].shared)
+                    continue;
                 const int K = faces.K_of(piece.cell);
                 auto base = rest.at(faces.entry(p, SIDE_OUT, 0));
-                for (int k = 0; k < K*K; ++k) {
+                for (int k = 0; k < K * K; ++k) {
                     const int e = faces.entry(p, SIDE_OUT, k);
                     if ((!t.retained.empty() && t.retained[e] != 1) || (!t.lines.empty() && t.lines[e] != 0)) {
                         base = {};
@@ -65,14 +69,15 @@ namespace bolt::observation {
                 const Real h = t.G.vals[j];
                 for (int ch = 0; ch < 3; ++ch) {
                     auto& v = ch == 0 ? base.x : ch == 1 ? base.y : base.z;
-                    if (h*v <= values[j][ch]) continue;
+                    if (h * v <= values[j][ch])
+                        continue;
                     v = std::nextafter(values[j][ch] / h, Real(0));
-                    require(v >= 0 && h*v <= values[j][ch], "invalid common component");
+                    require(v >= 0 && h * v <= values[j][ch], "invalid common component");
                 }
             }
             return common;
         }
-    }
+    }  // namespace
 
     class Prediction final : public DirectObservation {
         const FrameResult& frame;
@@ -93,16 +98,18 @@ namespace bolt::observation {
             verify_source(f, rhs);
             require(same_crossings(r, faces), "missing or inconsistent transit history");
             require(table.cover.size() == faces.pieces.size(), "missing receiver support");
-            for (const auto& cv : table.cover) require(!cv.invalid, "invalid receiver support");
+            for (const auto& cv : table.cover)
+                require(!cv.invalid, "invalid receiver support");
 
             const auto direct = apply_blocks(f.operators(), sc, rhs, FORMAT_ALL, &r);
             atlas.cost.source_blocks = s.blocks_multiply_adds - s.relation_count;
             Field first = rhs, via, rest(rhs.size());
-            for (const auto& group : sc.numbering.out_global) for (int e : group) {
-                first[e] = direct[e];
-                rest[e] = s.u[e] - first[e];
-                require(valid(rest[e]) && valid(first[e]), "nonphysical outgoing split");
-            }
+            for (const auto& group : sc.numbering.out_global)
+                for (int e : group) {
+                    first[e] = direct[e];
+                    rest[e] = s.u[e] - first[e];
+                    require(valid(rest[e]) && valid(first[e]), "nonphysical outgoing split");
+                }
             // make_transport builds each CSR row in hand-over then G order.
             // Replay those same triplets directly; do not rebuild a second H.
             // A converted H would not certify the individual G coefficients.
@@ -115,24 +122,28 @@ namespace bolt::observation {
                     a = a + t->vals[j] * direct.at(t->cols.at(j));
                 }
             }
-            for (const auto& group : sc.numbering.in_global) for (int e : group) {
-                first[e] = via[e];
-                require(valid(s.in_field[e] - first[e]), "nonphysical incoming split");
-            }
+            for (const auto& group : sc.numbering.in_global)
+                for (int e : group) {
+                    first[e] = via[e];
+                    require(valid(s.in_field[e] - first[e]), "nonphysical incoming split");
+                }
             Field mean(faces.pieces.size());
             std::vector<Packet> packets;
-            for (const auto& path : *r.paths) for (const auto& hit : path.visits) {
-                const int e = hit.entry;
-                if (faces.entry_side(e) != SIDE_IN) continue;
-                const int p = faces.entry_piece(e), g = path.origin;
-                const auto x = g < r.entries && faces.entry_side(g) == SIDE_IN ? s.in_field.at(g) : s.u.at(g);
-                ++atlas.cost.packets;
-                const Colour v = hit.weight * (hit.history == PathHistory::CHANGED ? x : x - first.at(g));
-                require(valid(v), "nonphysical packet");
-                if (faces.parts[faces.pieces[p].part].shared || !length(v)) continue;
-                packets.push_back({hit.preceding, e, v});
-                mean[p] = mean[p] + v;
-            }
+            for (const auto& path : *r.paths)
+                for (const auto& hit : path.visits) {
+                    const int e = hit.entry;
+                    if (faces.entry_side(e) != SIDE_IN)
+                        continue;
+                    const int p = faces.entry_piece(e), g = path.origin;
+                    const auto x = g < r.entries && faces.entry_side(g) == SIDE_IN ? s.in_field.at(g) : s.u.at(g);
+                    ++atlas.cost.packets;
+                    const Colour v = hit.weight * (hit.history == PathHistory::CHANGED ? x : x - first.at(g));
+                    require(valid(v), "nonphysical packet");
+                    if (faces.parts[faces.pieces[p].part].shared || !length(v))
+                        continue;
+                    packets.push_back({hit.preceding, e, v});
+                    mean[p] = mean[p] + v;
+                }
             const auto& G = table.G;
             atlas.cost.transfers = G.vals.size() + sc.handover.vals.size();
             Field values(G.vals.size()), sum(rhs.size());
@@ -152,25 +163,28 @@ namespace bolt::observation {
                 ++terms[e];
             }
             Real peak = 0;
-            for (const auto& group : sc.numbering.in_global) for (int e : group) {
-                const auto rebuilt = sum[e] + via[e];
-                require(same_sum(rebuilt, s.in_field[e], terms[e]+3) && identical(s.xu[e], s.in_field[e]),
-                        "transport replay disagrees with retained field");
-                peak = std::max(peak, length(rebuilt - s.in_field[e]));
-            }
+            for (const auto& group : sc.numbering.in_global)
+                for (int e : group) {
+                    const auto rebuilt = sum[e] + via[e];
+                    require(same_sum(rebuilt, s.in_field[e], terms[e] + 3) && identical(s.xu[e], s.in_field[e]),
+                            "transport replay disagrees with retained field");
+                    peak = std::max(peak, length(rebuilt - s.in_field[e]));
+                }
             for (size_t p = 0; p < mean.size(); ++p) {
                 const auto& piece = faces.pieces[p];
-                if (faces.parts[piece.part].shared) continue;
+                if (faces.parts[piece.part].shared)
+                    continue;
                 require(piece.area > 0, "invalid receiver area");
                 mean[p] = (1 / (PI * piece.area)) * mean[p];
             }
             const auto common = common_field(faces, table, rest, values);
             constexpr size_t chart_budget = 64u << 20;
-            require(atlas.build(faces, table, mean, packets, values, common, chart_budget) &&
-                    atlas.terms, "receiver projection failed");
-            atlas.cost.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+            require(atlas.build(faces, table, mean, packets, values, common, chart_budget) && atlas.terms,
+                    "receiver projection failed");
+            atlas.cost.seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - start).count();
             std::printf("MATERIALIZE charts=%zu terms=%zu packets=%zu unmatched=%zu common_pairs=%zu IN_peak=%.12g\n",
-                        atlas.accepted, atlas.terms, packets.size(), atlas.unmatched, atlas.common_pairs, peak);
+                        atlas.accepted, atlas.terms, packets.size(), atlas.unmatched, atlas.common_pairs,
+                        static_cast<double>(peak));
         }
 
         ObservationBuild build_cost() const override { return atlas.cost; }
@@ -179,21 +193,26 @@ namespace bolt::observation {
             return &c == &frame.carrier() && input.scene == &frame.scene() && input.solution == &frame.solution();
         }
 
-        bool evaluate(const FirstMeeting& m, int cell, Vec3 point, const DiffuseSurfacePoint& d,
-                      Colour& answer, ObservationQuery& work) const override {
-            if (!m.entered || m.cell != cell || !(length(point - m.point) <= 64 * std::numeric_limits<Real>::epsilon()) ||
-                !(length(d.geometric_normal - d.law_normal) <= Real(1e-5))) return false;
+        bool evaluate(const FirstMeeting& m, int cell, Vec3 point, const DiffuseSurfacePoint& d, Colour& answer,
+                      ObservationQuery& work) const override {
+            if (!m.entered || m.cell != cell ||
+                !(length(point - m.point) <= 64 * std::numeric_limits<Real>::epsilon()) ||
+                !(length(d.geometric_normal - d.law_normal) <= Real(1e-5)))
+                return false;
             const auto& sc = frame.scene();
             const auto& faces = sc.faces;
             const int c = sc.face_cell_of.at(cell);
-            if (c < 0) return false;
+            if (c < 0)
+                return false;
             bool settled = false;
             ++work.entries;
             const int e = find_entry(faces, c, m.face, m.st, m.direction, &settled);
-            if (settled || e < 0 || faces.entry_side(e) != SIDE_IN) return false;
+            if (settled || e < 0 || faces.entry_side(e) != SIDE_IN)
+                return false;
             const int p = faces.entry_piece(e);
             Colour incident{};
-            if (faces.parts[faces.pieces[p].part].shared || !atlas.query(p, m.st, incident, work)) return false;
+            if (faces.parts[faces.pieces[p].part].shared || !atlas.query(p, m.st, incident, work))
+                return false;
             answer = d.reflectance * incident;
             return valid(answer);
         }
@@ -204,4 +223,4 @@ namespace bolt {
     std::shared_ptr<const DirectObservation> make_observation(const FrameResult& frame) {
         return std::make_shared<observation::Prediction>(frame);
     }
-}
+}  // namespace bolt

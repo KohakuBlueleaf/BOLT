@@ -1,7 +1,7 @@
 # The cell contract
 
 **The question.** What must a cell answer so that the global algorithm never sees its content,
-every path of light still has exactly one carrier, and BOLT with every cell traced is path tracing?
+every path of light still has exactly one carrier, and Pluma with every cell traced is path tracing?
 And can a cell's field form (a table on its face bins) and its ray form (rays in, rays out) be used
 together without losing or double-counting light?
 

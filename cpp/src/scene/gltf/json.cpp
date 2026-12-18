@@ -152,7 +152,7 @@ namespace bolt {
                     digits();
                 }
                 const std::string token = s_.substr(start, at_ - start);
-                return static_cast<Real>(std::strtod(token.c_str(), nullptr));
+                return parse_real(token.c_str(), nullptr);
             }
 
             unsigned hex4() {

@@ -1,4 +1,4 @@
-# BOLT 哪些逐線查詢可以改由光柵回答？
+# Pluma 哪些逐線查詢可以改由光柵回答？
 
 本報告的建構加速使用 CMake `-DBOLT_RASTER_CONSTRUCTION=ON`。預設 `OFF` 保留逐線建構，不影響讀出的方向光柵或相機入口。重現下文的舊版預設 Rank 實驗請顯式指定 `gather=rank` 和相應的 `g`。
 

@@ -1,6 +1,6 @@
 # blog
 
-The article about BOLT, in two editions that carry the same argument and the same evidence: `zh/` (Traditional Chinese) and `en/`
+The article about Pluma, in two editions that carry the same argument and the same evidence: `zh/` (Traditional Chinese) and `en/`
 (English). `builder/` builds both into one static site (`python3 blog/builder/build.py`; `builder/README.md`), and
 `.github/workflows/pages.yml` publishes that site to GitHub Pages when it is started by hand.
 
@@ -11,9 +11,7 @@ The article about BOLT, in two editions that carry the same argument and the sam
 | `res/` | the pictures (PNG and JPEG): `NAME.png`, an optional `NAME-dark.png`, and `NAME-zh.png` for the zh edition |
 | `showcase/` | the box at the head of the page: `cards.json` and `scenes.json` (what it shows, with the captions in both languages), the cards in `cards/` and the scenes in `scenes/` |
 
-The sources are written elsewhere and copied here by `tools/sync_blog.py` (`python3 tools/sync_blog.py ARTICLES`, `ARTICLES` being the
-folder of the sources); the files of these folders are its output, so a change to the text is made at the source and synced. The sync
-copies only what the two pages use, and renames the figures and pictures whose names carried the method's earlier name to carry the present one.
+The text is edited here, in both editions together: a change to one is made in the other in the same commit.
 
 ## A fragment
 

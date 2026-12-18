@@ -144,9 +144,8 @@ namespace bolt {
     // ends that no state holds, the tables' non-zeros, the values stored, the seconds the cells
     // took, and the largest and the summed relative difference of the quadrature's measure
     // nu_hat from the entries' own measure (the quadrature's error).
-    // The ledger's sums and ratios are kept in double whatever the build's Real: they add the numbers of
-    // many cells and are printed, so the fp32 and fp64 builds report the same totals to compare.
-    using LedgerReal = double;
+    // The ledger's sums and ratios add the numbers of the cells (a few hundred terms) and are printed.
+    using LedgerReal = Real;
     struct FormulaLedger {
         long cells = 0;
         long patches = 0, fragments = 0;
@@ -175,7 +174,7 @@ namespace bolt {
         // The seconds of the cells' AFTER-solve `arrival` callback (the slopes of the patches, the correction's
         // arrivals): the sum over the cells and the longest of one cell, and how many ran. The back end times a stage,
         // not a cell's callback inside it: a callback that does not return looks like the solve that does not.
-        double arrival_seconds = 0.0, arrival_worst_seconds = 0.0;
+        Real arrival_seconds = 0.0, arrival_worst_seconds = 0.0;
         long arrival_callbacks = 0;
         long balance_no_solution = 0;
         // The cells by the reason their balance's sweeps ended (formula_tau.hpp, `balance_stop`):

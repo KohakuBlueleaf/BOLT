@@ -7,12 +7,30 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <stdexcept>
 
 namespace bolt {
+
+    // The receiver's opaque triangles about one event, as the local shadows of its beams need them (7.2): made
+    // once for the event and read by all its beams. A plain value owned by the call that asks (the direct term).
+    struct EventShadows {
+        // A triangle relative to the event's point, the unnormalised normals of its three edges and whether the
+        // point lies on the side its winding faces.
+        struct Triangle {
+            Vec3 a, b, c, ab, bc, ca;
+            bool positive;
+        };
+        bool made = false;
+        std::vector<Triangle> triangles;
+        // Whether no triangle that makes a cone rises above the plane of the point (7.2), and whether that is
+        // known yet: made once for the event, by the first of its beams that needs it.
+        bool support_tested = false, support_clear = false;
+    };
 
     namespace {
         // Overflow means the list is incomplete, not that a fully covering opaque
@@ -100,6 +118,7 @@ namespace bolt {
           pencil_base_(static_cast<std::size_t>(carrier.count()), 0), bins_(static_cast<std::size_t>(carrier.count())),
           direct_(direct) {
         direct_.lines = std::max(1, direct_.lines);
+        direct_.queries = std::max(1, direct_.queries);
         // SHARE and MARCH read the edge of the pencil's map: its field is made for them too.
         const bool probes = direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH;
         std::size_t support_budget = 0;
@@ -267,6 +286,38 @@ namespace bolt {
                     }
                 }
                 make_bins(cell, bins_[i]);
+            }
+        }
+        // Is the direct light fixed for an event (`fixed_direct`)? A finite emitter may draw another point whatever
+        // the first draw gave, so this is decided by the declarations, never by what was observed.
+        for (int i = 0; i < carrier.count(); ++i) {
+            const UnifiedCell& cell = carrier.cell(i);
+            if (!(cell.abilities.has(Ability::EMPTY) || cell.abilities.has(Ability::FIXED_TRANSMISSION))) {
+                fixed_direct_ = false;
+            }
+            if (mapped(i)) {
+                for (const SourcePencil& sp : cell.source.pencils) {
+                    if (sp.shape != SourcePencil::Shape::PARALLEL) {
+                        fixed_direct_ = false;
+                    }
+                }
+            }
+        }
+        // The sky's beams that the bulk proofs are made for (7.3): a PARALLEL pencil with a width, in the field,
+        // whose edge ramp is made.
+        sky_index_.resize(static_cast<std::size_t>(carrier.count()));
+        for (const int c : cells_) {
+            const UnifiedCell& cell = carrier.cell(c);
+            auto& index = sky_index_[static_cast<std::size_t>(c)];
+            index.assign(cell.source.pencils.size(), -1);
+            for (std::size_t k = 0; k < index.size(); ++k) {
+                const SourcePencil& sp = cell.source.pencils[k];
+                if (edge_ramp_ && sp.shape == SourcePencil::Shape::PARALLEL && sp.width > 0.0 && sp.in_field &&
+                    !edges_[static_cast<std::size_t>(c)][k].empty()) {
+                    index[k] = static_cast<int>(sky_beams_.size());
+                    sky_beams_.push_back({maps_[static_cast<std::size_t>(c)][k], sp.width,
+                                          cell.placement.to_world(sp.centre), sp.radius});
+                }
             }
         }
         if (complete_support_ && edge_ramp_ && direct_.form == DirectForm::RAMP && opaque_support_.size() >= RUN) {
@@ -474,16 +525,117 @@ namespace bolt {
 
     namespace {
 
-        int clip_bin(const Vec3* vertices, int count, Vec3 origin, Vec3 normal, Real offset, Vec3* out);
-
         // The first recorded surface from the sky can hide an entire second layer
         // in the receiving cell. Project that layer from the receiver itself. In
         // coordinates (u,v,1) a direction is L + u*U + v*V; a triangle subtends
         // three linear half spaces in these coordinates, at any positive depth.
+        // What does not depend on the beam (the triangles relative to the point, the normals of their edges)
+        // is made once for the event, by the first beam that asks.
         using SkyCone = std::array<Vec3, 4>;
-        void local_shadows(const UnifiedCell& cell, const PencilView& pv, const Answer& event, Real width,
-                           std::vector<SkyCone>& cones) {
+
+        // The side of the mask of the footprint's directions (7.2): a row is one word of 16 bits, so that a
+        // cone's interval in a row is made by two shifts and the mask is 16 words, 32 bytes.
+        constexpr int MASK_SIDE = 16;
+
+        // The footprint's directions as MASK_SIDE x MASK_SIDE samples at the centres of the squares, and the
+        // samples that the cones put into it have taken: a cone is put in as it is made, none is kept.
+        struct ShadowMask {
+            std::array<std::uint16_t, MASK_SIDE> rows{};
+            long long cones = 0;
+
+            // The cone's half spaces `p.x u + p.y v + p.z > 0` leave one interval of columns in the row of
+            // height v; the cone's samples are the intervals' union over the rows.
+            void add(const SkyCone& cone, OwnShadowCounts& counts) {
+                ++cones;
+                for (int row = 0; row < MASK_SIDE; ++row) {
+                    if (rows[static_cast<std::size_t>(row)] == std::numeric_limits<std::uint16_t>::max()) {
+                        continue;
+                    }
+                    ++counts.mask_rows;
+                    const Real v = sample_at(row);
+                    int lo = 0, hi = MASK_SIDE;
+                    for (const Vec3 p : cone) {
+                        const Real q = p.z + v * p.y;
+                        if (p.x == 0) {
+                            if (q <= 0) {
+                                hi = 0;
+                            }
+                        } else {
+                            // The column at which the half space begins (p.x > 0) or ends (p.x < 0).
+                            const Real cut =
+                                std::clamp((-q / p.x + Real(0.5)) * MASK_SIDE - Real(0.5), Real(-1), Real(MASK_SIDE));
+                            if (p.x > 0) {
+                                lo = std::max(lo, static_cast<int>(std::floor(cut)) + 1);
+                            } else {
+                                hi = std::min(hi, static_cast<int>(std::ceil(cut)));
+                            }
+                        }
+                        if (lo >= hi) {
+                            break;
+                        }
+                    }
+                    if (hi > lo) {
+                        rows[static_cast<std::size_t>(row)] |= static_cast<std::uint16_t>((1u << hi) - (1u << lo));
+                    }
+                }
+            }
+
+            // The coordinate in [-1/2, 1/2] of the centre of row or column i.
+            static Real sample_at(int i) { return (Real(i) + Real(0.5)) / MASK_SIDE - Real(0.5); }
+        };
+
+        // A triangle that a cone may be made of: opaque with one constant cover, and not the receiving
+        // triangle (by identity, even when round-off moves the point off its plane).
+        bool may_shadow(const LentTriangle& t, const Answer& event) {
+            return !(t.key == event.visibility.key || t.cover_varies || t.cover != 1);
+        }
+
+        // The point (the origin) lies in the plane of the triangle a, b, c to within the rounding of its position:
+        // the triangle subtends no area. `side` is the offset of the plane's normal from the point, positive when
+        // the point lies on the side the winding faces.
+        bool in_plane(Vec3 a, Vec3 b, Vec3 c, Real& side) {
+            const Vec3 n = cross(b - a, c - a);
+            side = dot(a, n);
+            const Real slack = numerics().gather_in_face * length(n) * (length(a) + length(b - a) + length(c - a));
+            return std::abs(side) <= slack;
+        }
+
+        // The support plane (7.2): whether every vertex v of every triangle that a cone may be made of lies on
+        // or below the plane of the point x, n . (v - x) <= -support_round sum |(v - x)_i n_i|. A triangle
+        // through the point's plane that local_shadows skips does not count against it. Made once for the event.
+        bool support_below(const UnifiedCell& cell, const Answer& event, EventShadows& shadows,
+                           OwnShadowCounts& counts) {
+            if (shadows.support_tested) {
+                return shadows.support_clear;
+            }
+            shadows.support_tested = shadows.support_clear = true;
+            ++counts.support_events;
             const Vec3 x = event.point;
+            const Vec3 n = event.visibility.geometric_normal;
+            for (const LentTriangle& t : cell.abilities.triangles) {
+                if (!may_shadow(t, event)) {
+                    continue;
+                }
+                ++counts.support_triangles;
+                bool below = true;
+                for (const Vec3 v : t.p) {
+                    const Vec3 d = v - x;
+                    const Real size = std::abs(d.x * n.x) + std::abs(d.y * n.y) + std::abs(d.z * n.z);
+                    below = below && dot(d, n) <= -numerics().support_round * size;
+                }
+                Real side = 0;
+                if (!below && !in_plane(t.p[0] - x, t.p[1] - x, t.p[2] - x, side)) {
+                    shadows.support_clear = false;
+                    break;
+                }
+            }
+            counts.support_events_clear += shadows.support_clear;
+            return shadows.support_clear;
+        }
+
+        // The cones of the receiver's triangles for the beam of the footprint L + u U + v V, put into the mask.
+        void local_shadows(const UnifiedCell& cell, const PencilView& pv, const Answer& event, Real width,
+                           EventShadows& shadows, ShadowMask& mask, OwnShadowCounts& counts) {
             const Vec3 L = cell.placement.to_local_direction(-1 * pv.forward);
             const Vec3 U = width * cell.placement.to_local_direction(normalize(pv.ax));
             const Vec3 V = width * cell.placement.to_local_direction(normalize(pv.ay));
@@ -492,97 +644,76 @@ namespace bolt {
             const Vec3 normal = event.visibility.geometric_normal;
             const Vec3 horizon{dot(U, normal), dot(V, normal), dot(L, normal)};
             if (!(horizon.z > 0)) {
+                ++counts.away;
                 return;
             }
-            for (const LentTriangle& t : cell.abilities.triangles) {
-                // Opaque backs absorb too. Exclude the actual receiving triangle
-                // by identity even when round-off moves x off its plane.
-                if (t.key == event.visibility.key || t.cover_varies || t.cover != 1) {
-                    continue;
+            if (support_below(cell, event, shadows, counts)) {
+                ++counts.support_clear;
+                return;
+            }
+            if (!shadows.made) {
+                shadows.made = true;
+                const Vec3 x = event.point;
+                for (const LentTriangle& t : cell.abilities.triangles) {
+                    if (!may_shadow(t, event)) {
+                        continue;
+                    }
+                    const Vec3 a = t.p[0] - x, b = t.p[1] - x, c = t.p[2] - x;
+                    Real h = 0;
+                    if (in_plane(a, b, c, h)) {
+                        continue;
+                    }
+                    shadows.triangles.push_back({a, b, c, cross(a, b), cross(b, c), cross(c, a), h > 0});
                 }
-                const Vec3 a = t.p[0] - x, b = t.p[1] - x, c = t.p[2] - x;
-                if (std::max({dot(a, L), dot(b, L), dot(c, L)}) <= 0) {
-                    continue;
-                }
-                const Vec3 n = cross(b - a, c - a);
-                const Real h = dot(a, n);
-                const Real slack = numerics().gather_in_face * length(n) * (length(a) + length(b - a) + length(c - a));
-                if (std::abs(h) <= slack) {
+            }
+            const auto excluded = [](Vec3 p) { return p.z + Real(0.5) * (std::abs(p.x) + std::abs(p.y)) <= 0; };
+            for (const EventShadows::Triangle& t : shadows.triangles) {
+                if (std::max({dot(t.a, L), dot(t.b, L), dot(t.c, L)}) <= 0) {
                     continue;
                 }
                 const auto plane = [&](Vec3 edge) {
                     const Vec3 p{dot(U, edge), dot(V, edge), dot(L, edge)};
-                    return h > 0 ? p : -1 * p;
+                    return t.positive ? p : -1 * p;
                 };
-                const SkyCone cone{plane(cross(a, b)), plane(cross(b, c)), plane(cross(c, a)), horizon};
-                if (std::none_of(cone.begin(), cone.end(),
-                                 [](Vec3 p) { return p.z + Real(0.5) * (std::abs(p.x) + std::abs(p.y)) <= 0; })) {
-                    cones.push_back(cone);
+                // The cone goes at the first edge that excludes it.
+                const Vec3 first = plane(t.ab);
+                if (excluded(first)) {
+                    continue;
+                }
+                const Vec3 second = plane(t.bc);
+                if (excluded(second)) {
+                    continue;
+                }
+                const Vec3 third = plane(t.ca);
+                if (!excluded(third)) {
+                    mask.add({first, second, third, horizon}, counts);
                 }
             }
-        }
-
-        // Subtract the union from an already visible strip. Intersecting masks in
-        // direction space avoids counting the same shadow twice. On exhaustion
-        // the caller retains the original map integral for the entire node.
-        bool open_strip(Real left, Real right, Real bottom, Real top, const std::vector<SkyCone>& cones,
-                        std::size_t& work, Real& area) {
-            using Polygon = std::vector<Vec3>;
-            std::vector<Polygon> live{{{left, bottom, 1}, {right, bottom, 1}, {right, top, 1}, {left, top, 1}}};
-            for (const auto& cone : cones) {
-                if (live.empty()) {
-                    break;
-                }
-                std::vector<Polygon> next;
-                for (auto& poly : live) {
-                    for (Vec3 p : cone) {
-                        if (poly.size() > work) {
-                            return false;
-                        }
-                        work -= poly.size();
-                        const int count = static_cast<int>(poly.size());
-                        bool negative = false, positive = false;
-                        for (Vec3 v : poly) {
-                            const Real d = dot(v, p);
-                            negative = negative || d < 0;
-                            positive = positive || d > 0;
-                        }
-                        if (!positive) {
-                            next.push_back(std::move(poly));
-                            break;
-                        }
-                        if (!negative) {
-                            continue;
-                        }
-                        Polygon outside(2 * count), inside(2 * count);
-                        outside.resize(clip_bin(poly.data(), count, {}, -1 * p, 0, outside.data()));
-                        if (outside.size() >= 3) {
-                            next.push_back(std::move(outside));
-                        }
-                        inside.resize(clip_bin(poly.data(), count, {}, p, 0, inside.data()));
-                        if (inside.size() < 3) {
-                            break;
-                        }
-                        poly.swap(inside);
-                    }
-                }
-                live.swap(next);
-            }
-            for (const auto& poly : live) {
-                for (std::size_t j = 2; j < poly.size(); ++j) {
-                    area += Real(0.5) * std::abs(cross(poly[j - 1] - poly[0], poly[j] - poly[0]).z);
-                }
-            }
-            return true;
         }
 
         // Linearized parallel pencil: a square footprint at the nearest shadow edge's
         // blocker depth. Find the nearest edge in the square's maximum norm, then
         // integrate all lit cells under the footprint, not just that edge's half-plane.
         // This remains a single-depth approximation when several blockers overlap.
+        // The cells of the map it reads, by the ring search of the nearest change and by the integral over
+        // the footprint, are added to the statistics when the call ends.
+        struct EdgeReads {
+            ReadStats* stats;
+            long long search = 0, area = 0;
+            bool searching = true;
+            ~EdgeReads() {
+                if (stats != nullptr) {
+                    stats->edge_search_reads += search;
+                    stats->edge_area_reads += area;
+                }
+            }
+        };
+
         Real ramp_by_edge(const PencilMap& map, std::size_t vw, Real fi, Real fj, Real depth, Real cell_size,
                           Real width, Real nearest, bool point_lit, int w, int h, Vec3 xw, Vec3 normal,
-                          const UnifiedCell& receiver, int receiver_id, const Answer& event, bool classify_only) {
+                          const UnifiedCell& receiver, int receiver_id, const Answer& event, bool classify_only,
+                          ReadStats* stats, EventShadows* shadows) {
+            EdgeReads reads{stats};
             const PencilView& pv = map.pencil.views[vw];
             // The distance along the line of cell (x, y) to the receiver's PLANE (through the point,
             // with its normal): a cell whose first meeting is nearer than that is a blocker; the
@@ -614,7 +745,10 @@ namespace bolt {
                 (map.at(vw, i, j).distance >= plane_depth(i, j) - tol) != point_lit) {
                 return -1.0;
             }
-            const auto lit_for = [&](int x, int y) { return map.at(vw, x, y).distance >= plane_depth(x, y) - tol; };
+            const auto lit_for = [&](int x, int y) {
+                ++(reads.searching ? reads.search : reads.area);
+                return map.at(vw, x, y).distance >= plane_depth(x, y) - tol;
+            };
             Real best = std::numeric_limits<Real>::infinity(), best_blocker = 0.0;
             for (int r = 0; r <= limit; ++r) {
                 if (static_cast<Real>(r) - 1.5 > best) {
@@ -663,6 +797,7 @@ namespace bolt {
                     }
                 }
             }
+            reads.searching = false;
             if (!std::isfinite(best)) {
                 return -1.0;
             }
@@ -696,43 +831,58 @@ namespace bolt {
             }
             const Real share = area > 0 ? lit / area : Real(-1);
             const auto& abilities = receiver.abilities;
-            std::size_t work = static_cast<std::size_t>(w) * h;
             // A classification probe uses the patch centre, not event.point.
             // Leave it fractional so that the actual event is evaluated.
             if (classify_only || point_lit || map.at(vw, i, j).cell < 0 || !(share > 0 && share < 1) ||
                 event.kind != Answer::Kind::EVENT || !abilities.has(Ability::LENDS_TRIANGLES) ||
-                !abilities.has(Ability::PASSES_UNCHANGED) || abilities.triangles.size() > work) {
+                !abilities.has(Ability::PASSES_UNCHANGED) ||
+                abilities.triangles.size() > static_cast<std::size_t>(w) * h) {
                 return share;
             }
-            std::vector<SkyCone> cones;
-            local_shadows(receiver, pv, event, width, cones);
-            if (cones.empty()) {
+            OwnShadowCounts spare;
+            OwnShadowCounts& counts = stats != nullptr ? stats->own_shadow : spare;
+            ++counts.requests;
+            ShadowMask mask;
+            EventShadows own;
+            local_shadows(receiver, pv, event, width, shadows != nullptr ? *shadows : own, mask, counts);
+            if (mask.cones == 0) {
                 return share;
             }
-            if (map.at(vw, i, j).cell == receiver_id) {
-                // The map already shadows this layer, but its sampled footprint
-                // can open directions that no local ray can reach. Bound the
-                // share by the whole square left open by the local geometry;
-                // intersecting displaced masks here would count a shadow twice.
-                Real available = 0;
-                return open_strip(-0.5, 0.5, -0.5, 0.5, cones, work, available) ? std::min(share, available) : share;
-            }
-            const auto edge = [half](Real offset) { return std::clamp(offset, -half, half) / (2 * half); };
-            Real open = 0;
-            for (int y = y0; y < y1; ++y) {
-                int start = x0;
-                for (int x = x0; x <= x1; ++x) {
-                    if (x == x1 || !lit_for(x, y)) {
-                        if (start < x &&
-                            !open_strip(edge(start - fi - Real(0.5)), edge(x - fi - Real(0.5)),
-                                        edge(y - fj - Real(0.5)), edge(y - fj + Real(0.5)), cones, work, open)) {
-                            return share;
-                        }
-                        start = x + 1;
-                    }
+            ++counts.with_cones;
+            counts.cones += mask.cones;
+            // The mask's samples are the footprint's directions that the receiver's own triangles block. When
+            // the map's first meeting is the receiver itself, the map has that layer in its share already: the
+            // share is bounded by the part left open. Else the lit part of the blocked samples, the only ones
+            // read in the map, is taken from the share.
+            const bool same = map.at(vw, i, j).cell == receiver_id;
+            int blocked = 0;
+            for (int row = 0; row < MASK_SIDE; ++row) {
+                const std::uint16_t bits = mask.rows[static_cast<std::size_t>(row)];
+                if (same) {
+                    blocked += std::popcount(bits);
+                    continue;
+                }
+                const int y = std::clamp(
+                    static_cast<int>(std::floor(fj + 2 * half * ShadowMask::sample_at(row) + Real(0.5))), 0, h - 1);
+                for (std::uint16_t rest = bits; rest != 0; rest &= static_cast<std::uint16_t>(rest - 1)) {
+                    const Real u = ShadowMask::sample_at(std::countr_zero(rest));
+                    const int x = std::clamp(static_cast<int>(std::floor(fi + 2 * half * u + Real(0.5))), 0, w - 1);
+                    ++counts.mask_reads;
+                    blocked += lit_for(x, y);
                 }
             }
-            return std::min(share, open);
+            const Real taken = Real(blocked) / (MASK_SIDE * MASK_SIDE);
+            if (same) {
+                return std::min(share, 1 - taken);
+            }
+            // An area is not negative: the share is the exact integral over the map's squares and the part
+            // taken is sampled at MASK_SIDE^2 places, so it can exceed the share (docs/implementation.md 7.2).
+            if (taken > share) {
+                ++counts.floored;
+                counts.floor_excess.add(taken - share);
+                return 0;
+            }
+            return share - taken;
         }
 
     }  // namespace
@@ -746,7 +896,8 @@ namespace bolt {
     // constructor), and its depth. Where no change is within the ramp, or the nearest change is not a
     // blocker of this point, the map's own answer.
     Real LightMaps::ramp(const std::vector<EdgeField>& fields, const PencilMap& map, const SourcePencil& sp, Vec3 xw,
-                         Real t, int receiver, const Answer& event, bool classify_only) const {
+                         Real t, int receiver, const Answer& event, bool classify_only, ReadStats* stats,
+                         EventShadows* shadows) const {
         // The view that holds the point, its lattice cell, the point's distance along its line and
         // the length of one lattice cell in the units the width is given in: PARALLEL across the
         // lines (the width an angle, the blocker's depth multiplies it); a point's cube in angle at
@@ -805,7 +956,7 @@ namespace bolt {
             const UnifiedCell& cell = carrier_.cell(receiver);
             const Vec3 normal = cell.placement.to_world_direction(event.visibility.geometric_normal);
             const Real share = ramp_by_edge(map, vw, fi, fj, depth, cell_size, sp.width, nearest, t > 0.5, f.width,
-                                            f.height, xw, normal, cell, receiver, event, classify_only);
+                                            f.height, xw, normal, cell, receiver, event, classify_only, stats, shadows);
             return share < 0.0 ? t : share;
         }
         const std::size_t at = static_cast<std::size_t>(j) * f.width + i;
@@ -854,46 +1005,89 @@ namespace bolt {
     }
 
     Colour LightMaps::visibility(int s, std::size_t k, int e, const Answer& a, Vec3 xw, std::uint64_t key,
-                                 PencilLookupCounts* counts, bool classify_only) const {
+                                 PencilLookupCounts* counts, ReadStats* stats, bool classify_only, SkyVerdict sky,
+                                 EventShadows* shadows) const {
         const SourcePencil& sp = carrier_.cell(s).source.pencils[k];
         const auto& pencil = *maps_[static_cast<std::size_t>(s)][k];
         Colour transmittance{};
-        const PencilTriangleId own{e, a.visibility.key};
-        const LookupResult hit = visible(pencil, carrier_, xw, &own);
-        ++counts->asked;
-        if (hit.sight == Sight::SEEN) {
-            ++counts->seen;
-            transmittance = {hit.factor, hit.factor, hit.factor};
-        } else if (hit.sight == Sight::HIDDEN) {
-            ++counts->hidden;
-        } else if (classify_only) {
-            // A centre test must not certify a whole patch.
-            ++counts->unsure;
-            return {};
+        if (sky.centre != 0) {
+            // Proven for the point (7.3): what the look-up gives, SEEN with no factor or HIDDEN.
+            if (sky.centre > 0) {
+                transmittance = {1.0, 1.0, 1.0};
+            }
         } else {
-            const auto view = hit.covered ? hit.view : 0;
-            const auto& v = pencil.pencil.views[view];
-            const Vec3 target = pencil_target(v, xw);
-            if (opaque_crossing(pencil, hit, xw, target, carrier_.cell(s).placement.to_world(sp.centre), sp.radius)) {
+            const PencilTriangleId own{e, a.visibility.key};
+            const LookupResult hit = visible(pencil, carrier_, xw, &own);
+            ++counts->asked;
+            if (hit.sight == Sight::SEEN) {
+                ++counts->seen;
+                transmittance = {hit.factor, hit.factor, hit.factor};
+            } else if (hit.sight == Sight::HIDDEN) {
                 ++counts->hidden;
-            } else {
+            } else if (classify_only) {
+                // A centre test must not certify a whole patch.
                 ++counts->unsure;
-                ++counts->by_reason[static_cast<int>(hit.why)];
-                const int target_cell =
-                    v.kind == PencilKind::PERSPECTIVE ? pencil.origin_cell[view] : carrier_.inside(target);
-                transmittance = general_transmittance(carrier_, e, xw, target, target_cell, key);
+                return {};
+            } else {
+                const auto view = hit.covered ? hit.view : 0;
+                const auto& v = pencil.pencil.views[view];
+                const Vec3 target = pencil_target(v, xw);
+                if (opaque_crossing(pencil, hit, xw, target, carrier_.cell(s).placement.to_world(sp.centre),
+                                    sp.radius)) {
+                    ++counts->hidden;
+                } else {
+                    ++counts->unsure;
+                    ++counts->by_reason[static_cast<int>(hit.why)];
+                    const int target_cell =
+                        v.kind == PencilKind::PERSPECTIVE ? pencil.origin_cell[view] : carrier_.inside(target);
+                    transmittance = general_transmittance(carrier_, e, xw, target, target_cell, key);
+                }
             }
         }
         const auto& field = edges_[static_cast<std::size_t>(s)];
         const auto& bins = bins_[static_cast<std::size_t>(s)];
         const bool ramped = direct_.form == DirectForm::RAMP || k >= bins.size() || bins[k].group < 0;
-        if (edge_ramp_ && ramped && k < field.size() && !field[k].empty() && transmittance.x == transmittance.y &&
-            transmittance.y == transmittance.z && (transmittance.x == 0.0 || transmittance.x == 1.0)) {
-            const Real share =
-                ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x, e, a, classify_only);
+        // No change of what the lines meet is within the ramp's reach of the point (7.3): the ramp gives t.
+        if (!sky.clear && edge_ramp_ && ramped && k < field.size() && !field[k].empty() &&
+            transmittance.x == transmittance.y && transmittance.y == transmittance.z &&
+            (transmittance.x == 0.0 || transmittance.x == 1.0)) {
+            const Real share = ramp(field[k], *maps_[static_cast<std::size_t>(s)][k], sp, xw, transmittance.x, e, a,
+                                    classify_only, stats, shadows);
             transmittance = {share, share, share};
         }
         return transmittance;
+    }
+
+    // The beams entered for the event: those that face the surface (the direction toward the light is on the
+    // side of the geometric normal), carry light, and that the per-patch list leaves to the look-up.
+    void LightMaps::sky_enter(int e, const Answer& a, Vec3 xw, std::uint64_t key, ReadStats* stats,
+                              std::uint64_t* entered) const {
+        const UnifiedCell& E = carrier_.cell(e);
+        if (!E.rays.kernel) {
+            return;
+        }
+        const Vec3 normal = E.placement.to_world_direction(a.visibility.geometric_normal);
+        const int axis = normal.x != 0 ? 0 : (normal.y != 0 ? 1 : 2);
+        for (const int s : cells_) {
+            const UnifiedCell& S = carrier_.cell(s);
+            for (std::size_t k = 0; k < S.source.pencils.size(); ++k) {
+                const int beam = sky_index_[static_cast<std::size_t>(s)][k];
+                if (beam < 0) {
+                    continue;
+                }
+                const SourcePencil& sp = S.source.pencils[k];
+                const Vec3 toward = S.placement.to_world_direction(-1.0 * sp.axis);
+                const bool dark = sp.strength.x <= 0 && sp.strength.y <= 0 && sp.strength.z <= 0;
+                if (dark || !(toward[axis] * normal[axis] > 0)) {
+                    continue;
+                }
+                const PatchState state =
+                    patch_split_ > 0 ? patch_state(s, k, e, a, xw, key, stats) : PatchState::UNKNOWN;
+                if (state != PatchState::LIT && state != PatchState::SHADOW) {
+                    entered[static_cast<std::size_t>(beam / 64)] |= std::uint64_t(1) << (beam % 64);
+                }
+            }
+        }
     }
 
     LightMaps::PatchState LightMaps::patch_state(int s, std::size_t k, int e, const Answer& a, Vec3 xw,
@@ -987,7 +1181,7 @@ namespace bolt {
         PatchState state = PatchState::UNKNOWN;
         {
             PencilLookupCounts counts;
-            const Colour t = visibility(s, k, e, a, probes[6], key, &counts, true);
+            const Colour t = visibility(s, k, e, a, probes[6], key, &counts, stats, true);
             stats->map_asked += counts.asked;
             stats->map_seen += counts.seen;
             stats->map_hidden += counts.hidden;
@@ -1398,7 +1592,7 @@ namespace bolt {
             t = {1.0, 1.0, 1.0};
         } else if (state != PatchState::SHADOW) {
             PencilLookupCounts counts;
-            t = visibility(s, q, e, a, xw, key, &counts);
+            t = visibility(s, q, e, a, xw, key, &counts, stats);
             add_lookup(stats, counts);
         }
         work.t[q] = t;
@@ -2183,8 +2377,8 @@ namespace bolt {
         return true;
     }
 
-    Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key,
-                             ReadStats* stats) const {
+    Colour LightMaps::direct(int e, const Answer& a, Vec3 xw, Colour weight, std::uint64_t key, ReadStats* stats,
+                             const SkyEvent* sky) const {
         const UnifiedCell& E = carrier_.cell(e);
         Colour total{};
         if (!E.rays.kernel) {
@@ -2198,6 +2392,17 @@ namespace bolt {
         const bool formed =
             direct_.form == DirectForm::SHARE || direct_.form == DirectForm::MARCH || direct_.form == DirectForm::LINES;
         BinTally tally;
+        // The mean of the draws of a clipped bin's term (the key `dq`): the first with the event's key, each other
+        // with a key of its own, so that the draws are independent; one draw is the term as it always was.
+        const auto averaged = [&](const auto& draw) -> Colour {
+            Colour sum = draw(key);
+            for (int j = 1; j < direct_.queries; ++j) {
+                sum = sum + draw(mix64(key ^ (0x445241570000ULL + static_cast<std::uint64_t>(j))));
+            }
+            return direct_.queries == 1 ? sum : (Real(1) / static_cast<Real>(direct_.queries)) * sum;
+        };
+        // What the beams of this event share of the receiver's opaque triangles (7.2, local shadows).
+        EventShadows shadows;
         for (const int s : cells_) {
             const UnifiedCell& S = carrier_.cell(s);
             BinWork work;
@@ -2411,64 +2616,78 @@ namespace bolt {
                     if (stats) {
                         ++stats->area_draws;
                     }
-                    // This certificate and the default cosine pencil are both required:
-                    // an arbitrary BSDF or angular emission law need not have this moment.
-                    if (clipped && excluded_.size() == 1 && !sp.law &&
-                        E.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && E.abilities.diffuse_point) {
-                        const auto diffuse = E.abilities.diffuse_point(a.handle);
-                        const Vec3 axis = S.placement.to_world_direction(sp.axis);
-                        const auto& v = bin.vertex;
-                        if (diffuse && wholly_positive(v, xw, -1 * axis)) {
-                            const Vec3 n = E.placement.to_world_direction(diffuse->law_normal);
-                            const auto& ball = excluded_.front();
-                            const Vec3 d = ball.centre - xw;
-                            const Real scale =
-                                std::max({length(d), length(v[0] - xw), length(v[1] - xw), length(v[2] - xw)});
-                            const Real slack = numerics().gather_in_face * (scale + length(xw));
-                            const Vec3 face = cross(v[1] - v[0], v[2] - v[0]);
-                            const Real full = length(face);
-                            const Real span = std::max({length(v[1] - v[0]), length(v[2] - v[0]), length(v[2] - v[1])});
-                            const Real precision = std::sqrt(std::numeric_limits<Real>::epsilon());
-                            const bool stable = std::isnormal(dot(face, face)) && span > 0 &&
-                                                full / span > precision * std::max(scale, length(xw)) &&
-                                                std::abs(dot(face, v[0] - xw)) > full * slack;
-                            std::optional<ProjectedDraw> draw;
-                            if (stable) {
-                                const auto planes = cone_planes(d, ball.radius, slack, axis);
-                                const Vec3 geometric = E.placement.to_world_direction(diffuse->geometric_normal);
-                                draw = projected_draw(pieces, xw, n, geometric, axis, key, s, k, budget, stats, planes);
-                            }
-                            if (draw) {
-                                const auto& map = *maps_[static_cast<std::size_t>(s)][k];
-                                const int target = map.origin_cell.empty() ? -1 : map.origin_cell.front();
-                                ++tally.lines;
-                                const auto trans = general_transmittance(carrier_, e, xw, draw->point, target, key);
-                                const Colour flux = draw->clear * Colour{1, 1, 1} + draw->measure * trans;
-                                total =
-                                    total + weight * ((2 / (PI * full)) * sp.strength * diffuse->reflectance * flux);
-                                continue;
+                    const auto clipped_draw = [&](std::uint64_t key) -> Colour {
+                        // This certificate and the default cosine pencil are both required:
+                        // an arbitrary BSDF or angular emission law need not have this moment.
+                        if (clipped && excluded_.size() == 1 && !sp.law &&
+                            E.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && E.abilities.diffuse_point) {
+                            const auto diffuse = E.abilities.diffuse_point(a.handle);
+                            const Vec3 axis = S.placement.to_world_direction(sp.axis);
+                            const auto& v = bin.vertex;
+                            if (diffuse && wholly_positive(v, xw, -1 * axis)) {
+                                const Vec3 n = E.placement.to_world_direction(diffuse->law_normal);
+                                const auto& ball = excluded_.front();
+                                const Vec3 d = ball.centre - xw;
+                                const Real scale =
+                                    std::max({length(d), length(v[0] - xw), length(v[1] - xw), length(v[2] - xw)});
+                                const Real slack = numerics().gather_in_face * (scale + length(xw));
+                                const Vec3 face = cross(v[1] - v[0], v[2] - v[0]);
+                                const Real full = length(face);
+                                const Real span =
+                                    std::max({length(v[1] - v[0]), length(v[2] - v[0]), length(v[2] - v[1])});
+                                const Real precision = std::sqrt(std::numeric_limits<Real>::epsilon());
+                                const bool stable = std::isnormal(dot(face, face)) && span > 0 &&
+                                                    full / span > precision * std::max(scale, length(xw)) &&
+                                                    std::abs(dot(face, v[0] - xw)) > full * slack;
+                                std::optional<ProjectedDraw> draw;
+                                if (stable) {
+                                    const auto planes = cone_planes(d, ball.radius, slack, axis);
+                                    const Vec3 geometric = E.placement.to_world_direction(diffuse->geometric_normal);
+                                    draw = projected_draw(pieces, xw, n, geometric, axis, key, s, k, budget, stats,
+                                                          planes);
+                                }
+                                if (draw) {
+                                    const auto& map = *maps_[static_cast<std::size_t>(s)][k];
+                                    const int target = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                                    ++tally.lines;
+                                    const auto trans = general_transmittance(carrier_, e, xw, draw->point, target, key);
+                                    const Colour flux = draw->clear * Colour{1, 1, 1} + draw->measure * trans;
+                                    return (2 / (PI * full)) * sp.strength * diffuse->reflectance * flux;
+                                }
                             }
                         }
-                    }
-                    AreaPartition clear, rest;
-                    if (clipped && excluded_.size() == 1 &&
-                        split_support(bin.vertex, xw, excluded_[0].centre, excluded_[0].radius, pieces, budget, clear,
-                                      rest, stats)) {
-                        const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
-                        const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
-                        const auto lit = sample(p, {}, clear.area, mix64(key ^ 0x434c454152ULL), false);
-                        total = total + weight * (lit + sample(q, {}, rest.area, key, true));
-                        if (stats) {
-                            ++stats->area_splits;
+                        AreaPartition clear, rest;
+                        if (clipped && excluded_.size() == 1 &&
+                            split_support(bin.vertex, xw, excluded_[0].centre, excluded_[0].radius, pieces, budget,
+                                          clear, rest, stats)) {
+                            const auto& p = clear.choose(keyed_uniform(key, s, k, 0x434c454152ULL));
+                            const auto& q = rest.choose(keyed_uniform(key, s, k, 0x52455354ULL));
+                            const auto lit = sample(p, {}, clear.area, mix64(key ^ 0x434c454152ULL), false);
+                            if (stats) {
+                                ++stats->area_splits;
+                            }
+                            return lit + sample(q, {}, rest.area, key, true);
                         }
-                    } else {
-                        total = total + weight * sample(bin.vertex, xw, 1, key, true);
-                    }
+                        return sample(bin.vertex, xw, 1, key, true);
+                    };
+                    total = total + weight * averaged(clipped_draw);
                     continue;
+                }
+                // Dark before the material (7.3): a sky beam is not a finite light and has no draw to make, so
+                // where its centre is proven dark and no penumbra reaches it, its transmittance is 0.
+                const int sky_beam = sky_index_[static_cast<std::size_t>(s)][k];
+                if (sky_beam >= 0 && sky != nullptr && sky->present()) {
+                    const SkyVerdict dark_verdict = sky_verdict(*sky, sky_beam);
+                    if (dark_verdict.clear && dark_verdict.centre < 0) {
+                        if (stats != nullptr) {
+                            ++stats->own_shadow.dark_skipped;
+                        }
+                        continue;
+                    }
                 }
                 Colour term = finite ? integrate(bin.vertex.data(), 3)
                                      : E.rays.kernel(a.handle, Toward{true, E.placement.to_local(pw)}).value * radiance;
-                const auto residual = [&]() -> Colour {
+                const auto residual = [&](std::uint64_t key) -> Colour {
                     if (!needs_draw) {
                         return {};
                     }
@@ -2480,13 +2699,13 @@ namespace bolt {
                     if (resolved) {
                         const auto twice = [](Vec3 p, Vec3 q, Vec3 r) {
                             const auto n = cross(q - p, r - p);
-                            return std::hypot(double(n.x), double(n.y), double(n.z));
+                            return std::hypot(n.x, n.y, n.z);
                         };
-                        double area = 0;
+                        Real area = 0;
                         std::uint64_t index = 0;
                         for (const auto& poly : pieces) {
                             for (std::size_t j = 2; j < poly.size(); ++j) {
-                                const double part = twice(poly[0], poly[j - 1], poly[j]);
+                                const Real part = twice(poly[0], poly[j - 1], poly[j]);
                                 if (!(part > 0)) {
                                     continue;
                                 }
@@ -2500,7 +2719,7 @@ namespace bolt {
                             return {};
                         }
                         const auto& v = bin.vertex;
-                        share = static_cast<Real>(area / twice(v[0], v[1], v[2]));
+                        share = area / twice(v[0], v[1], v[2]);
                         domain = &selected;
                     }
                     if (stats) {
@@ -2511,7 +2730,7 @@ namespace bolt {
                 if (term.x <= 0.0 && term.y <= 0.0 && term.z <= 0.0) {
                     if (needs_draw) {
                         ++tally.summed;
-                        total = total + weight * residual();
+                        total = total + weight * averaged(residual);
                     }
                     continue;
                 }
@@ -2521,7 +2740,7 @@ namespace bolt {
                     ++tally.summed;
                 }
                 if (resolved) {
-                    total = total + weight * (term + residual());
+                    total = total + weight * (term + averaged(residual));
                     continue;
                 }
                 Colour transmittance;
@@ -2532,7 +2751,7 @@ namespace bolt {
                     transmittance = {1.0, 1.0, 1.0};
                 } else if (state == PatchState::SHADOW) {
                     ++stats->patch_shadow;
-                    total = total + weight * residual();
+                    total = total + weight * averaged(residual);
                     continue;
                 } else {
                     if (patch_split_ > 0) {
@@ -2541,13 +2760,27 @@ namespace bolt {
                     if (formed && is_bin) {
                         transmittance = bin_transmittance(s, k, e, a, xw, key, stats, work, tally);
                     } else {
+                        SkyVerdict verdict;
+                        const int beam = sky_index_[static_cast<std::size_t>(s)][k];
+                        if (beam >= 0) {
+                            if (sky != nullptr && sky->present()) {
+                                verdict = sky_verdict(*sky, beam);
+                            }
+                            if (stats != nullptr) {
+                                ++stats->sky.asked;
+                                stats->sky.asked_covered += sky != nullptr && sky->present();
+                                stats->sky.asked_centre += verdict.centre != 0;
+                                stats->sky.asked_clear += verdict.clear;
+                                stats->sky.asked_both += verdict.centre != 0 && verdict.clear;
+                            }
+                        }
                         PencilLookupCounts counts;
-                        transmittance = visibility(s, k, e, a, xw, key, &counts);
+                        transmittance = visibility(s, k, e, a, xw, key, &counts, stats, false, verdict, &shadows);
                         add_lookup(stats, counts);
                     }
                 }
                 if (needs_draw) {
-                    total = total + weight * residual();
+                    total = total + weight * averaged(residual);
                 }
                 if (transmittance.x <= 0.0 && transmittance.y <= 0.0 && transmittance.z <= 0.0) {
                     continue;

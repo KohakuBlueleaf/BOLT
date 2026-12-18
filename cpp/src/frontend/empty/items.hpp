@@ -45,7 +45,8 @@ namespace bolt {
             virtual bool pencil(SourcePencil*) const { return false; }
             // Whether its light is a list of pencils, and then the pencils: a delta in direction
             // is its one pencil; an environment is a regular lattice of parallel pencils
-            // (`sky_d` > 0: 2 d^2 directions, equal in solid angle), none for sky_d 0 (its lines).
+            // (`sky_d` > 0: 2 d^2 directions, equal in solid angle), none for sky_d 0 (the sampled sky, or its
+            // lines in the comparison setting).
             virtual bool pencils(int sky_d, std::vector<SourcePencil>* out) const {
                 (void)sky_d;
                 SourcePencil one;

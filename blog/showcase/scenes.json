@@ -10,8 +10,8 @@
    "zh": "圖庫的十八個場景,編號依下方縮圖的順序:1 兩個箱子；2 兩盞燈；3 階梯；4 箱中的球；5 大燈；6 小燈；7 縫隙；8 三個房間；9 隔壁房間；10 色彩滲染；11 鏡面球；12 四顆球；13 一排鏡面球；14 餐廳(全景)；15 餐廳(近景)；16 工作室；17 拱廊；18 閱讀室。每一個場景另有一張,畫面比較大。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. ",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture.",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。"
   },
   "file": "scenes/overview.jpg"
  },
@@ -26,8 +26,8 @@
    "zh": "一高一矮的兩個箱子,房間一面紅牆一面綠牆:柔和的光,牆的顏色落在白箱子上。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.997, 8 × 8 block error 0.6 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.997,8 × 8 區塊誤差 0.6 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.995, 8 × 8 block error 0.8 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.995，8 × 8 區塊誤差 0.8 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/two_boxes.jpg"
  },
@@ -42,8 +42,8 @@
    "zh": "兩盞燈下的一個高箱子:地板上兩個柔和的影子。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.995, 8 × 8 block error 0.5 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.995,8 × 8 區塊誤差 0.5 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.995, 8 × 8 block error 0.7 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.995，8 × 8 區塊誤差 0.7 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/two_lamps.jpg"
  },
@@ -58,8 +58,8 @@
    "zh": "一階一階的箱子與上面的一片板:階梯面上的光與影。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.999, 8 × 8 block error 0.3 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.999,8 × 8 區塊誤差 0.3 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.999, 8 × 8 block error 1.1 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.999，8 × 8 區塊誤差 1.1 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/steps.jpg"
  },
@@ -74,8 +74,8 @@
    "zh": "開口箱子裡的一顆球:裡面的光只從開口進來。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.000, 8 × 8 block error 0.2 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.000,8 × 8 區塊誤差 0.2 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.998, 8 × 8 block error 0.7 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.998，8 × 8 區塊誤差 0.7 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/enclosure.jpg"
  },
@@ -90,8 +90,8 @@
    "zh": "一個大面燈下的箱子與球:寬而柔的影子。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.000, 8 × 8 block error 0.4 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.000,8 × 8 區塊誤差 0.4 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 1.002, 8 × 8 block error 0.9 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 1.002，8 × 8 區塊誤差 0.9 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/big_lamp.jpg"
  },
@@ -106,8 +106,8 @@
    "zh": "一盞小燈下的箱子與球:同類的光,影子比較銳利。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.000, 8 × 8 block error 1.5 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.000,8 × 8 區塊誤差 1.5 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 1.002, 8 × 8 block error 1.6 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 1.002，8 × 8 區塊誤差 1.6 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/small_lamp.jpg"
  },
@@ -122,8 +122,8 @@
    "zh": "牆上一道窄縫把光放進暗的房間:一條細光束與它在地板上的光暈。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.047, 8 × 8 block error 5.2 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.047,8 × 8 區塊誤差 5.2 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 1.045, 8 × 8 block error 6.2 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 1.045，8 × 8 區塊誤差 6.2 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/slit.jpg"
  },
@@ -138,8 +138,8 @@
    "zh": "一排用門相連的房間:光一個房間接一個房間穿過門。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.985, 8 × 8 block error 2.5 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.985,8 × 8 區塊誤差 2.5 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.976, 8 × 8 block error 4.0 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.976，8 × 8 區塊誤差 4.0 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/three_rooms.jpg"
  },
@@ -154,8 +154,8 @@
    "zh": "通向一個亮房間的門口:來自相機看不到的房間的光。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.986, 8 × 8 block error 1.7 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.986,8 × 8 區塊誤差 1.7 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.992, 8 × 8 block error 2.4 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.992，8 × 8 區塊誤差 2.4 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/blog_nextroom.jpg"
  },
@@ -170,8 +170,8 @@
    "zh": "紅牆與綠牆之間的高箱子與大球:牆的顏色落在白色的表面上。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.984, 8 × 8 block error 1.9 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.984,8 × 8 區塊誤差 1.9 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.986, 8 × 8 block error 1.9 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.986，8 × 8 區塊誤差 1.9 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/blog_bleed.jpg"
  },
@@ -186,8 +186,8 @@
    "zh": "彩色牆的房間裡一顆鏡面球:整個房間映在球裡。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.990, 8 × 8 block error 1.7 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.990,8 × 8 區塊誤差 1.7 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.990, 8 × 8 block error 4.5 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.990，8 × 8 區塊誤差 4.5 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/blog_mirror.jpg"
  },
@@ -202,8 +202,8 @@
    "zh": "鏡面、玻璃、金色光澤與藍色漫射的四顆球:一個房間裡四種表面。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.968, 8 × 8 block error 3.4 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.968,8 × 8 區塊誤差 3.4 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.969, 8 × 8 block error 6.5 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.969，8 × 8 區塊誤差 6.5 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/blog_spheres.jpg"
  },
@@ -218,8 +218,8 @@
    "zh": "一排五顆鏡面球:房間與它的燈在彎曲鏡面裡銳利的反射。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.979, 8 × 8 block error 2.6 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.979,8 × 8 區塊誤差 2.6 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.978, 8 × 8 block error 6.5 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.978，8 × 8 區塊誤差 6.5 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/blog_ladder.jpg"
  },
@@ -234,8 +234,8 @@
    "zh": "從上往下看的餐桌與六張椅子:三角網格的場景。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.993, 8 × 8 block error 1.1 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.993,8 × 8 區塊誤差 1.1 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 1.002, 8 × 8 block error 1.9 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 1.002，8 × 8 區塊誤差 1.9 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/dining_overview.jpg"
  },
@@ -250,8 +250,8 @@
    "zh": "同一個餐廳,靠近桌子:桌下柔和的影子。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.987, 8 × 8 block error 2.2 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.987,8 × 8 區塊誤差 2.2 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.992, 8 × 8 block error 4.9 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.992，8 × 8 區塊誤差 4.9 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/dining_close.jpg"
  },
@@ -266,8 +266,8 @@
    "zh": "磁磚牆、有孔的牆板、桌子、凳子與吊燈:貼圖與燈的一圈光。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.995, 8 × 8 block error 2.6 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.995,8 × 8 區塊誤差 2.6 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.988, 8 × 8 block error 4.6 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.988，8 × 8 區塊誤差 4.6 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/workshop.jpg"
  },
@@ -282,8 +282,8 @@
    "zh": "有花瓶的柱與拱、太陽與天空:貼圖地板上銳利的日影。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 0.988, 8 × 8 block error 3.4 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 0.988,8 × 8 區塊誤差 3.4 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 0.985, 8 × 8 block error 4.7 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 0.985，8 × 8 區塊誤差 4.7 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/arcade.jpg"
  },
@@ -298,8 +298,8 @@
    "zh": "有桌椅、書架與窗的閱讀室:細的家具與貼圖。"
   },
   "cond": {
-   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, no denoising, no post-processing; one exposure a picture. Mean against the reference 1.012, 8 × 8 block error 3.1 % (reference: path tracing, 4096 samples a pixel; provisional: the implementation is still changing).",
-   "zh": "參考實作(C++,CPU,單精度),一幀從頭算,1920 × 1080,沒有降噪、沒有後處理;每張畫面一個曝光。對參考的平均 1.012,8 × 8 區塊誤差 3.1 %(參考:每像素 4096 個樣本的 path tracing;暫定:實作仍在變動)。"
+   "en": "Reference implementation (C++, CPU, single precision), one frame from nothing at 1920 × 1080, the default read Flight at its lowest cost (g = 2, 1 repetition); no denoising, no post-processing; one exposure a picture. Mean against the reference 1.003, 8 × 8 block error 4.4 % (reference: path tracing, 4096 samples a pixel).",
+   "zh": "參考實作（C++，CPU，單精度），一幀從頭算，1920 × 1080，預設讀出 Flight 的最低成本（g = 2、重複 1 次）；沒有降噪、沒有後處理；每張畫面一個曝光。對參考的平均 1.003，8 × 8 區塊誤差 4.4 %（參考：每像素 4096 個樣本的 path tracing）。"
   },
   "file": "scenes/reading_room.jpg"
  }

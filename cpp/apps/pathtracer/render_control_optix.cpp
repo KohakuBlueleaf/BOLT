@@ -2,9 +2,9 @@
 // same keyed numbers, in single precision on the device.
 // Usage: render_control_optix [--numerics=FILE] [--progress=SECONDS] [--device=N] --batch=BASE [--first-sample=N]
 //        [--roulette-from=N (default ROULETTE_FROM_DEFAULT, 3)] SCENE WIDTH HEIGHT SAMPLES [cam=...]
-// Writes the batch files render_control writes (BASE.npy the mean, BASE_sumsq.npy the sum of the squares of the
-// samples, BASE_samples.txt, BASE_cut.txt), so that read_combine adds them. A scene the device side does not read is
-// refused with the sentence and the status 3.
+// Writes the batch files (BASE.npy the mean of the samples, BASE_m2.npy the sum of the squared differences of the
+// samples to that mean, BASE_samples.txt, BASE_roulette.txt, BASE_cut.txt; all reals single precision), so that
+// read_combine adds them. A scene the device side does not read is refused with the sentence and the status 3.
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -39,7 +39,7 @@ static int program_main(int argc, char** argv) {
     }
     std::string batch_base;
     int first_sample = 0, device = 0, roulette_from = ROULETTE_FROM_DEFAULT;
-    double progress = 30.0;
+    Real progress = 30.0;
     int kept = 1;
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "--batch=", 8) == 0) {
@@ -51,7 +51,7 @@ static int program_main(int argc, char** argv) {
         } else if (std::strncmp(argv[i], "--device=", 9) == 0) {
             device = std::atoi(argv[i] + 9);
         } else if (std::strncmp(argv[i], "--progress=", 11) == 0) {
-            progress = std::atof(argv[i] + 11);
+            progress = parse_real(argv[i] + 11, nullptr);
         } else {
             argv[kept++] = argv[i];
         }
@@ -73,7 +73,7 @@ static int program_main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     OptixControl tracer(scene, device);
     tracer.set_roulette_from(roulette_from);
-    const double built = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const Real built = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     std::printf("render: %d x %d pixels x %d samples on device %d, the device scene built in %.1f s\n", width, height,
                 samples, device, built);
     std::fflush(stdout);
@@ -82,53 +82,60 @@ static int program_main(int argc, char** argv) {
     auto last = std::chrono::steady_clock::now();
     while (done < samples) {
         const int chunk = std::min(samples - done, std::max(1, done == 0 ? 1 : done));
-        tracer.render(first_sample + done, chunk, std::min(2.0, progress));
+        tracer.render(first_sample + done, chunk, std::min<Real>(2.0, progress));
         done += chunk;
         const auto now = std::chrono::steady_clock::now();
-        if (std::chrono::duration<double>(now - last).count() >= progress) {
+        if (std::chrono::duration<Real>(now - last).count() >= progress) {
             const OptixSums s = tracer.sums();
             std::printf("progress: %d of %d samples, %.1f s of launches, %.4g pixel-samples/s\n", done, samples,
-                        s.seconds, static_cast<double>(width) * height * done / s.seconds);
+                        s.seconds,
+                        static_cast<Real>(width) * static_cast<Real>(height) * static_cast<Real>(done) / s.seconds);
             std::fflush(stdout);
             last = now;
         }
     }
     const OptixSums s = tracer.sums();
-    const std::size_t count = s.sum.size();
-    std::vector<double> mean(count), sumsq = s.sumsq;
-    double mean_all = 0.0, error_all = 0.0;
+    const std::size_t count = s.mean.size();
+    // The two means over the picture are compensated sums too (a plain sum of six million singles loses digits).
+    Real mean_all = 0.0, mean_lo = 0.0, error_all = 0.0, error_lo = 0.0;
+    auto add = [](Real& hi, Real& lo, Real x) {
+        const Real t = hi + x;
+        lo += std::abs(hi) >= std::abs(x) ? (hi - t) + x : (x - t) + hi;
+        hi = t;
+    };
+    const Real n = static_cast<Real>(samples);
     for (std::size_t k = 0; k < count; ++k) {
-        mean[k] = s.sum[k] / static_cast<double>(samples);
-        mean_all += mean[k];
-        const double n = static_cast<double>(samples);
-        const double var = samples > 1 ? std::max(0.0, s.sumsq[k] - n * mean[k] * mean[k]) / (n - 1.0) : 0.0;
-        error_all += std::sqrt(var / n);
+        add(mean_all, mean_lo, s.mean[k]);
+        const Real var = samples > 1 ? std::max<Real>(0.0, s.m2[k]) / (n - 1.0) : Real(0.0);
+        add(error_all, error_lo, std::sqrt(var / n));
     }
-    mean_all /= static_cast<double>(count);
-    error_all /= static_cast<double>(count);
+    mean_all += mean_lo;
+    error_all += error_lo;
+    mean_all /= static_cast<Real>(count);
+    error_all /= static_cast<Real>(count);
     const std::vector<std::size_t> shape{static_cast<std::size_t>(height), static_cast<std::size_t>(width), 3};
-    write_npy(batch_base + ".npy", mean, shape);
-    write_npy(batch_base + "_sumsq.npy", sumsq, shape);
+    write_npy(batch_base + ".npy", s.mean, shape);
+    write_npy(batch_base + "_m2.npy", s.m2, shape);
     std::ofstream(batch_base + "_samples.txt") << samples << "\n";
     std::ofstream(batch_base + "_roulette.txt") << roulette_from << "\n";
-    std::ofstream(batch_base + "_cut.txt") << std::setprecision(17) << s.cut << " " << s.paths << "\n";
-    std::printf("batch %s: %d samples from sample %d; %.1f s, %.4g pixel-samples a second; mean %.6g, mean standard "
-                "error by pixel %.4g of it "
-                "(a sample: %.4g)\n",
-                batch_base.c_str(), samples, first_sample, s.seconds,
-                static_cast<double>(width) * height * samples / s.seconds, mean_all,
-                mean_all > 0.0 ? error_all / mean_all : 0.0,
-                mean_all > 0.0 ? error_all / mean_all * std::sqrt(static_cast<double>(samples)) : 0.0);
+    std::ofstream(batch_base + "_cut.txt") << std::setprecision(9) << s.cut << " " << s.paths << "\n";
+    const Real pixels = static_cast<Real>(width) * static_cast<Real>(height);
+    std::printf(
+        "batch %s: %d samples from sample %d; %.3f s in %d launches, %.4g pixel-samples a second; mean %.6g, mean "
+        "standard error by pixel %.4g of it "
+        "(a sample: %.4g)\n",
+        batch_base.c_str(), samples, first_sample, s.seconds, s.launches, pixels * n / s.seconds, mean_all,
+        mean_all > 0.0 ? error_all / mean_all : 0.0, mean_all > 0.0 ? error_all / mean_all * std::sqrt(n) : 0.0);
     std::printf("batch cut: %.3e of the camera weight absorbed by the stop of the sharp chains (%.6g over %llu paths); "
                 "dropped branches' weight "
                 "%.3e; segments a sample %.2f\n",
-                s.paths > 0 ? s.cut / static_cast<double>(s.paths) : 0.0, s.cut, s.paths,
-                s.paths > 0 ? s.dropped / static_cast<double>(s.paths) : 0.0,
-                s.paths > 0 ? static_cast<double>(s.segments) / static_cast<double>(s.paths) : 0.0);
+                s.paths > 0 ? s.cut / static_cast<Real>(s.paths) : 0.0, s.cut, s.paths,
+                s.paths > 0 ? s.dropped / static_cast<Real>(s.paths) : 0.0,
+                s.paths > 0 ? static_cast<Real>(s.segments) / static_cast<Real>(s.paths) : 0.0);
     std::printf(
         "steady: %.4g segments a second over %.3f s of the launches after the first (all: %.4g a second over %.3f s)\n",
-        s.steady_seconds > 0.0 ? static_cast<double>(s.steady_segments) / s.steady_seconds : 0.0, s.steady_seconds,
-        s.seconds > 0.0 ? static_cast<double>(s.segments) / s.seconds : 0.0, s.seconds);
+        s.steady_seconds > 0.0 ? static_cast<Real>(s.steady_segments) / s.steady_seconds : 0.0, s.steady_seconds,
+        s.seconds > 0.0 ? static_cast<Real>(s.segments) / s.seconds : 0.0, s.seconds);
     return 0;
 }
 

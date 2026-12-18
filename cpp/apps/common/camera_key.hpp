@@ -21,7 +21,7 @@ namespace bolt {
         const char* at = text;
         for (int k = 0; k < most; ++k) {
             char* end = nullptr;
-            const Real value = static_cast<Real>(std::strtod(at, &end));
+            const Real value = parse_real(at, &end);
             if (end == at) {
                 break;
             }

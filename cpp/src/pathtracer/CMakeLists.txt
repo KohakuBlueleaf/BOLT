@@ -30,8 +30,5 @@ bolt_app(pathtracer reference_store bolt_pathtracer)
 # The OptiX realisation of the control (optional: needs a CUDA toolkit and the OptiX SDK's headers).
 option(BOLT_WITH_OPTIX "Build the OptiX realisation of the reference tracer" OFF)
 if(BOLT_WITH_OPTIX)
-    if(NOT BOLT_RESEARCH_FP64)
-        message(FATAL_ERROR "BOLT_WITH_OPTIX is built on the double-precision libraries: it needs -DBOLT_RESEARCH_FP64=ON")
-    endif()
     include(${BOLT_ROOT}/src/pathtracer/optix/CMakeLists.txt)
 endif()

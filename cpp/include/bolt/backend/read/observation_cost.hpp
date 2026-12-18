@@ -11,15 +11,13 @@ namespace bolt {
         long long polygon_tests = 0, clipped_triangles = 0;
         long long half_space_tests = 0, projected_edges = 0;
         long long nodes = 0, region_vertices = 0;
-        double seconds = 0;
+        Real seconds = 0;
 
         long long multiply_adds() const {
-            return source_blocks + source_transport + packets + transfers + cover_products +
-                   sample_weights + gram_products + node_sums;
+            return source_blocks + source_transport + packets + transfers + cover_products + sample_weights +
+                   gram_products + node_sums;
         }
-        long long geometry() const {
-            return polygon_tests + clipped_triangles + half_space_tests + projected_edges;
-        }
+        long long geometry() const { return polygon_tests + clipped_triangles + half_space_tests + projected_edges; }
     };
 
     // Count at the access site. Rejected queries can still have visited nodes.

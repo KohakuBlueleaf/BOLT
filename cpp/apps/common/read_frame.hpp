@@ -2,6 +2,7 @@
 // with read=lines and e=0, assembled and bound for path tracing by the cells), and the read's inputs and options made
 // from the keys (read_keys.hpp). Header only: every program is built twice (one real type each) from its own source.
 #pragma once
+#include "bolt/backend/solve/relation.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -20,6 +21,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/carry/rays_from_field.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/frame/frame.hpp"
 #include "bolt/backend/read/angular.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
@@ -37,6 +39,7 @@
 #include "camera_key.hpp"
 #include "progress.hpp"
 #include "read_keys.hpp"
+#include "region_resolution.hpp"
 #include "toy_expected.hpp"
 
 namespace bolt::setup {
@@ -78,7 +81,7 @@ namespace bolt::setup {
 
     // Builds the frame of the keys (docs/implementation.md 7): the one frame every read of a run is made on.
     inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk,
-                                 bool retain_paths = false) {
+                                 bool retain_paths = false, bool want_flight = false) {
         const std::map<std::string, std::string>& keys = rk.keys;
         const auto key = [&](const char* k) { return rk.key(k); };
         const auto real = [&](const char* k) { return rk.real(k); };
@@ -87,6 +90,7 @@ namespace bolt::setup {
         const Real e = static_cast<Real>(real("e"));
         const int n = static_cast<int>(key("n")), K = static_cast<int>(key("K"));
         const int hm = static_cast<int>(key("hm"));
+        const Real table_c = real("tc");
         const int lp = static_cast<int>(key("lp")), ld = static_cast<int>(key("ld"));
         const long lamp_lines = key("lamp");
         const int lamp_d = static_cast<int>(key("lampd"));
@@ -154,7 +158,8 @@ namespace bolt::setup {
                                                           : DepositSetting::FOOTPRINT;
             kind.lattice.order = static_cast<int>(key("order"));
             kind.lattice.direction_tent = key("tent") != 0;
-            UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
+            const auto grid = key("nk") ? balanced_counts(*scene, n, K) : std::vector<CellCounts>{};
+            UnifiedScene unified = unified_scene(scene, n, K, grid, kind);
             std::string kinds;
             for (const std::string& k : unified.kinds) {
                 kinds += (kinds.empty() ? "" : ", ") + k;
@@ -195,8 +200,10 @@ namespace bolt::setup {
             lamp.event_share = static_cast<Real>(real("eshare"));
             lamp.event_depth = static_cast<int>(key("edepth"));
             FrameCounts fc;
+            fc.want_flight = lamp.want_flight = want_flight || word("reader") == "flight";
             fc.handover_m = hm;
             fc.table_s = TABLE_S;
+            fc.table_c = table_c;
             fc.builder.l_p = lp;
             fc.builder.l_d = ld;
             fc.builder.max_events = events;
@@ -212,6 +219,11 @@ namespace bolt::setup {
             fc.solve.compressed = word("solve") == "compressed";
             fc.order = static_cast<int>(key("order"));
             fc.retain_paths = retain_paths || word("reader") == "direct";
+            // The lamp end may launch a finite source by its lines, except where the light must stay a
+            // right-hand side (the paths kept for the direct read, the comparison setting, a hand-written
+            // arrangement, the lines kind, an explicit share).
+            lamp.area_first_flight = lookup && !fc.retain_paths && !arrangement && !rays && word("kind") == "formula" &&
+                                     share == ShareSetting::NEEDED;
             fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
             fc.emitter.max_points = static_cast<int>(key("emax"));
             fc.emitter.pilot = rays;
@@ -246,7 +258,7 @@ namespace bolt::setup {
             // frame does (a cell with a region and no ray part, or that gives the field part only, has the
             // framework's table ray part on its entries); no builder runs: nothing is made to be thrown away.
             say_begin("e = 0: assembly and binding (no builder, no solve)");
-            assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S));
+            assembled = std::make_unique<AssembledScene>(assemble(cells, hm, TABLE_S, table_c));
             for (std::size_t c = 0; c < cells.size(); ++c) {
                 UnifiedCell& cell = cells[c];
                 if (cell.geometry.has_region() &&
@@ -284,6 +296,13 @@ namespace bolt::setup {
         inputs.edge = rk.key("edge") != 0;
         inputs.patch_split = static_cast<int>(rk.key("patch"));
         inputs.solution = solved ? &rf.frame->solution() : &rf.empty_solution;
+        if (solved && rf.frame->products.has(product::CHANNELS)) {
+            inputs.channels = &rf.frame->products.get<Channels>(product::CHANNELS);
+        }
+        if (solved && rk.word("reader") == "flight" && rk.real("eshare") == 0 &&
+            rf.frame->products.has(product::KEPT_RELATION)) {
+            inputs.flight_relation = &rf.frame->products.get<EntryRelation>(product::KEPT_RELATION);
+        }
         if (solved && rf.frame->products.has("angular_field")) {
             inputs.angular = &rf.frame->products.get<AngularField>("angular_field");
             if (rk.word("gather") == "split" && rk.key("leaves") > 0 && rf.frame->products.has("split_projection")) {
@@ -332,13 +351,18 @@ namespace bolt::setup {
         const int recon_value = static_cast<int>(rk.key("recon"));
         ReadOptions options;
         const std::string reader = rk.word("reader");
-        options.strategy = reader == "field"    ? ReadStrategy::FIELD
+        options.strategy = reader == "flight"   ? ReadStrategy::FLIGHT
+                           : reader == "field"  ? ReadStrategy::FIELD
                            : reader == "hybrid" ? ReadStrategy::HYBRID
                                                 : ReadStrategy::RAY;
+        options.flight_lines = rk.key("chart") == 1;
+        options.chart_read = rk.key("chart") != 0;
         options.spatial = rk.key("spatial") != 0;
         options.e = static_cast<Real>(rk.real("e"));
         options.g = static_cast<int>(rk.key("g"));
         options.g_direct = static_cast<int>(rk.key("gd"));
+        options.g_direct_surface = static_cast<int>(rk.key("gs"));
+        options.sky_draws = static_cast<int>(rk.key("skyn"));
         options.push = static_cast<int>(rk.key("push"));
         const std::string gather = rk.word("gather");
         options.gather = gather == "split"     ? GatherMode::SPLIT
@@ -361,6 +385,7 @@ namespace bolt::setup {
         options.gather_m = static_cast<int>(rk.key("gm"));
         direct_form_from_name(rk.word("dform"), &options.direct.form);
         options.direct.lines = static_cast<int>(rk.key("dm"));
+        options.direct.queries = static_cast<int>(rk.key("dq"));
         options.gather_cells = static_cast<int>(rk.key("gr"));
         options.nodes = static_cast<int>(rk.key("nodes"));
         options.max_events = rf.events;

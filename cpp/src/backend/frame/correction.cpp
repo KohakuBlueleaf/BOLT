@@ -17,7 +17,8 @@ namespace bolt {
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
                                      const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
                                      OutSlopes* accepted_slopes) {
-        if (accepted_slopes) accepted_slopes->clear();
+        if (accepted_slopes)
+            accepted_slopes->clear();
         const auto t0 = std::chrono::steady_clock::now();
         const EntryNumbering& num = scene.numbering;
         FieldSolution solution = std::move(first);
@@ -36,10 +37,12 @@ namespace bolt {
         Real laid_sum = 0.0, laid_abs = 0.0;
         int accepted = 0;
         Real rejected_min = 0;
-        double omitted_abs[3]{}, first_signed[3]{}, first_abs[3]{};
+        CompensatedSum omitted_abs[3], first_signed[3], first_abs[3];
         for (int k = 0; k < order; ++k) {
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
+            const bool split_source = !solution.first_in.empty();
+            std::vector<Colour> d_in(split_source ? S.size() : 0), d_out(d_in.size());
             BoundaryCorrection boundary;
             OutSlopes trial_slopes;
             Colour vacuum{};
@@ -54,9 +57,18 @@ namespace bolt {
                 for (std::size_t e = 0; e < ne; ++e) {
                     flux[e] = {solution.u[e].x, solution.u[e].y, solution.u[e].z};
                 }
-                const std::vector<std::array<Real, 3>> c =
-                    second_order_correction(scene.faces, scene.table, flux, &dark, &boundary,
-                                            accepted_slopes ? &trial_slopes : nullptr);
+                const std::vector<std::array<Real, 3>> c = second_order_correction(
+                    scene.faces, scene.table, flux, &dark, &boundary, accepted_slopes ? &trial_slopes : nullptr);
+                if (split_source) {
+                    for (size_t e = 0; e < ne; e++)
+                        for (int ch = 0; ch < 3; ch++)
+                            flux[e][ch] -= solution.first_out[e][ch];
+                    BoundaryCorrection discard;
+                    const auto residual =
+                        second_order_correction(scene.faces, scene.table, flux, &dark, &discard, nullptr);
+                    for (size_t e = 0; e < ne; e++)
+                        d_in[e] = {c[e][0] - residual[e][0], c[e][1] - residual[e][1], c[e][2] - residual[e][2]};
+                }
                 for (std::size_t e = 0; e < ne; ++e) {
                     const Colour delta{c[e][0], c[e][1], c[e][2]};
                     laid[e] = laid[e] + delta;
@@ -121,6 +133,11 @@ namespace bolt {
                             }
                             delta = unaffected + retained * priv_exit;
                         }
+                        if (split_source && c < solution.flight_local.size() && solution.flight_local[c]) {
+                            const auto extra = products.find("flight_exit_delta");
+                            if (extra != products.end() && extra->second.size() == n)
+                                d_out[g] = relation->scale_of(int(g)) * extra->second[o];
+                        }
                         source[g] = source[g] + delta;
                     }
                     values += static_cast<long>(out->second.size());
@@ -156,6 +173,13 @@ namespace bolt {
             }
             with_dark.correction = laid_colour;
             // The callbacks read the right-hand side of the sources without the correction.
+            if (split_source) {
+                with_dark.first_out_delta = &d_out;
+                with_dark.first_in_delta = &d_in;
+            } else {
+                // A truncated first-flight series cannot become valid by dropping its correction.
+                with_dark.emit = nullptr;
+            }
             with_dark.uncorrected_S = &S;
             with_dark.uncorrected_laid_in = &laid_in;
             FieldSolution candidate = solve(cells, ops, scene, source, laid, with_dark, relation);
@@ -180,15 +204,16 @@ namespace bolt {
             if (rejected_min < 0) {
                 break;
             }
-            const auto rgb = [](const std::array<double, 3>& v) {
-                return Colour{static_cast<Real>(v[0]), static_cast<Real>(v[1]), static_cast<Real>(v[2])};
+            const auto rgb = [](const std::array<CompensatedSum, 3>& v) {
+                return Colour{v[0].value(), v[1].value(), v[2].value()};
             };
             candidate.ledger.vacuum_deposit = vacuum;
             candidate.ledger.sink_moment = rgb(boundary.sink);
             candidate.ledger.lost_moment = rgb(boundary.lost);
             // These are the derivatives that supplied this candidate, not derivatives
             // reconstructed from it. A rejected trial must leave the prior pair intact.
-            if (accepted_slopes) *accepted_slopes = std::move(trial_slopes);
+            if (accepted_slopes)
+                *accepted_slopes = std::move(trial_slopes);
             solution = std::move(candidate);
             ++accepted;
         }
@@ -196,18 +221,21 @@ namespace bolt {
         cost->when = When::AFTER_LOOP;
         cost->entries = scene.numbering.entry_count;
         cost->rounds = rounds;
-        cost->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        cost->seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
         cost->stored = {{"correction sources (private unknowns and out-entries)", values}};
         char note[200];
         std::snprintf(note, sizeof note,
                       "%d/%d corrections accepted, %ld rounds including trials; rejected min %.5g; "
                       "omitted exit moments L1 RGB %.4g %.4g %.4g",
-                      accepted, order, static_cast<long>(rounds), static_cast<double>(rejected_min), omitted_abs[0],
-                      omitted_abs[1], omitted_abs[2]);
+                      accepted, order, static_cast<long>(rounds), static_cast<double>(rejected_min),
+                      static_cast<double>(omitted_abs[0].value()), static_cast<double>(omitted_abs[1].value()),
+                      static_cast<double>(omitted_abs[2].value()));
         cost->note = note;
         std::snprintf(note, sizeof note,
                       "; omitted first-ray moments (attempts) RGB %.5g %.5g %.5g, IN L1 %.5g %.5g %.5g",
-                      first_signed[0], first_signed[1], first_signed[2], first_abs[0], first_abs[1], first_abs[2]);
+                      static_cast<double>(first_signed[0].value()), static_cast<double>(first_signed[1].value()),
+                      static_cast<double>(first_signed[2].value()), static_cast<double>(first_abs[0].value()),
+                      static_cast<double>(first_abs[1].value()), static_cast<double>(first_abs[2].value()));
         cost->note += note;
         {
             char sums[320];

@@ -70,6 +70,10 @@ namespace bolt {
         bool first_region(Vec3 o, Vec3 d, int skip, std::uint64_t key, CarrierHit* hit,
                           long* faces_tested = nullptr) const;
 
+        // Test one region from a channel list, with the same padded box and
+        // positive-length chord rule as the tree search.
+        bool enter_candidate(int cell, Vec3 o, Vec3 d, Real limit, Real* t, int* face) const;
+
         // Depth buffer at the actual samples of a directional lattice. An uncovered
         // sample has hit.cell == -1. The key is the one at the empty crossing.
         struct DirectionSample {

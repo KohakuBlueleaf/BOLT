@@ -63,7 +63,7 @@ namespace bolt {
     struct SiteBatch;
     struct SpatialSample;
     // How a solved field is observed, independent of the direction quadrature.
-    enum class ReadStrategy { RAY, FIELD, HYBRID };
+    enum class ReadStrategy { RAY, FIELD, FLIGHT, HYBRID };
 
     // The form of the gather's sum over the direction nodes (implementation 7.1.1), each a value of the key
     // `gform`, tested separately: POINT a node stands for the value along its centre (the form of the first
@@ -94,6 +94,8 @@ namespace bolt {
     std::shared_ptr<const DirectObservation> make_observation(const FrameResult& frame);
     struct ReadOptions {
         ReadStrategy strategy = ReadStrategy::RAY;
+        bool chart_read = true;
+        bool flight_lines = true;
         bool spatial = true;  // additional field reconstruction, not the row's own reconstruction
         // The boundary between field and rays (section 7): 0 never reads (path tracing
         // through the cells), infinity reads at the first face (the bare field). The
@@ -103,6 +105,12 @@ namespace bolt {
         // The lattice of lines at a camera event is g x g; the lattice of points a
         // source at a camera event is g_direct x g_direct.
         int g = 4, g_direct = 4;
+        // The lattice of points a surface source (a lamp of triangles with no light map) at a line that goes on from
+        // an event: g_direct_surface x g_direct_surface, one point a source when 1. The key `gs`.
+        int g_direct_surface = 1;
+        // The draws of the broad part of a source at an event (`Source::toward_broad`, used where the sky has no
+        // pencils): a power of two from 4 to 256, independent of g. The key `skyn` of the programs.
+        int sky_draws = 16;
         // A path is cut after this many events and this many answers.
         int max_events = 0, max_steps = 0;
         // The expansion of the read by look-up (7.1): how many integrating events the pixel's
@@ -173,6 +181,8 @@ namespace bolt {
         // The camera's cell (the line starts inside it), or -1.
         int inside = -1;
         std::optional<std::uint64_t> visibility_hint = std::nullopt;
+        // What the stage proved for the event the line first meets (7.3); absent where nothing was.
+        SkyEvent sky{};
     };
 
     // Bound to the same carrier, assembly and retained solution as the reader.
@@ -198,15 +208,64 @@ namespace bolt {
         Colour sample(const CarryCamera& camera, int i, int j, int s, ReadStats* stats,
                       LookupTally* tally = nullptr) const;
 
+        // THE SKY'S CERTIFICATES AT THE CAMERA'S FIRST EVENTS (7.3). The first events of the camera's lines
+        // 0 .. lines - 1 (`meeting(q)` the first meeting of line q, as the picture gives it to the read) are
+        // walked to once, with the keys the read uses; for each that takes the sources' light by the maps the
+        // sky beams entered for it are proven in bulk. What is proven for line q is `event(q)`, to be put in
+        // its FirstMeeting; the counts and the time go to *stats.
+        class SkyFirstEvents {
+        public:
+            SkyEvent event(int line) const;
+
+        private:
+            friend class Reader;
+            // By line, the place of its event (-1: none), and by event its identity and its bits.
+            std::vector<int> of_line;
+            std::vector<int> cell;
+            std::vector<Vec3> point;
+            std::vector<std::uint64_t> key;
+            SkyCertificates bits;
+        };
+        SkyFirstEvents certify_first_events(int lines, const std::function<FirstMeeting(int)>& meeting,
+                                            ReadStats* stats) const;
+
+        // What a Flight read of one camera line keeps of its first repetition for the later ones: the
+        // line's first event and the arrival read at it, and the light of the sources' maps there where that is
+        // fixed too. All of it is a function of the solved field and of where the line starts, none of a draw. The
+        // caller owns one for each fine camera line of a picture (176 bytes each, none when there is one
+        // repetition); the first repetition fills it, the later ones read it, the one thread that reads the line
+        // each time; it lives as long as the picture's read.
+        struct FlightPrefix {
+            RepeatedEvent event;
+            Colour field{}, fixed{};
+            int cell = -1;
+            bool mapped = false;
+        };
+
         // One line of the read by look-up (7.1): the camera's line of key `line` (replicate
         // `rep`: the keys of the parts made by lines) from its first meeting; what its row
-        // events predict of their own error is added to *tally. Counts go to *stats.
+        // events predict of their own error is added to *tally. Counts go to *stats. `prefix`: the line's
+        // slot of a repeated Flight read, if the read is one.
         Colour sample_meeting(const FirstMeeting& meeting, std::uint64_t line, int rep, ReadStats* stats,
-                              LookupTally* tally, SiteBatch* batch = nullptr, SpatialSample* sample = nullptr) const;
+                              LookupTally* tally, SiteBatch* batch = nullptr, SpatialSample* sample = nullptr,
+                              FlightPrefix* prefix = nullptr) const;
         bool spatial() const {
             return options_.strategy == ReadStrategy::HYBRID ||
                    (options_.strategy == ReadStrategy::FIELD && options_.spatial);
         }
+        bool chart_read() const { return options_.chart_read && (flight() || spatial()); }
+        void prepare_surface();
+        bool surface_value(int cell, int arrival, Vec3 point, Colour& value, ReadStats& stats) const;
+        Real surface_pitch(int cell, int chart) const;
+        struct SurfaceTable;
+        std::shared_ptr<const SurfaceTable> surfaces_;
+        struct DirectionalRow {
+            std::vector<Colour> arriving, leaving;
+            DirectionalProjection projection;
+        };
+        std::vector<DirectionalRow> directional_;
+        bool split_flight() const { return flight() && chart_read() && options_.flight_lines; }
+        bool flight() const { return options_.strategy == ReadStrategy::FLIGHT; }
         bool hybrid() const { return options_.strategy == ReadStrategy::HYBRID; }
         bool shared() const { return options_.gather == GatherMode::SHARED && options_.push == 1; }
         int spacing() const { return options_.spacing; }
@@ -239,7 +298,8 @@ namespace bolt {
         struct Packet;
         struct Run;
         Colour trace_meeting(const FirstMeeting&, std::uint64_t line, int rep, ReadStats*, LookupTally*, SiteBatch*,
-                             SpatialSample*, std::uint64_t stream) const;
+                             SpatialSample*, std::uint64_t stream, FlightPrefix* = nullptr) const;
+        Packet meeting_packet(const FirstMeeting&, Run&, ReadStats*) const;
         class RowSum;
         class LookupRow;
         // What a row read gave: the arrival read from the solved field, and its predicted size.
@@ -248,6 +308,8 @@ namespace bolt {
             // The weight of the row on `arrival_field` entries.
             Colour arrival_weight{};
         };
+        // Resolve one matching surface row in the selected table, applying its response once.
+        bool surface_row(const LookupRow&, int, const Answer&, RowRead&, ReadStats&) const;
         // `stats` takes the counts of what the row could not read (an item whose product the solution
         // does not hold).
         // `along`: the world direction of the line the row is read for (the phase function of a box of squares is
@@ -402,6 +464,8 @@ namespace bolt {
         // The gather's lattice of directions and rasters (built by build_gather), and what building
         // them counted.
         std::unique_ptr<GatherField> field_;
+        // Exact zero-tail optimization only. Zero sampled flux is NOT a certificate.
+        bool flight_no_turns_ = false;
         ReadStats build_stats_;
         // The patches of the gather at nodes, by (cell, triangle key), and their tables of nodes.
         std::vector<Patch> patches_;

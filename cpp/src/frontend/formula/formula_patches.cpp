@@ -1602,6 +1602,9 @@ namespace bolt {
                 p.rho = (1.0 / p.area) * rho;
                 const Material& mat = scene.materials[static_cast<std::size_t>(p.material)];
                 p.emitted = p.side > 0 ? mat.emitted : Colour{};
+                p.diffuse_average = !p.uniform && !mat.mirror && !mat.gltf && !(mat.transmission > 0) &&
+                                    !mat.opacity.partial() && !mat.coat.present() && !mat.normal.present() &&
+                                    mat.base_texture < 0 && p.emitted.x == 0 && p.emitted.y == 0 && p.emitted.z == 0;
             }
             // A box: its collisions' measure and its response are the medium's.
             for (std::size_t q = static_cast<std::size_t>(shape_->first_box); q < patches_.size(); ++q) {

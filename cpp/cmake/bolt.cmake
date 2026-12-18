@@ -11,6 +11,15 @@ function(bolt_suffixed out type)
     set(${out} ${result} PARENT_SCOPE)
 endfunction()
 
+# Single precision is single everywhere in a program of the algorithm: a literal without a suffix is a float, and no
+# product is fused into a sum (the compensated sums rely on every rounding being made). The programs that add up
+# pictures in double by intent (apps/common/accum.hpp) do not call it.
+function(bolt_precision target type)
+    if(type STREQUAL fp32)
+        target_compile_options(${target} PRIVATE -fsingle-precision-constant -ffp-contract=off)
+    endif()
+endfunction()
+
 # One static library a module (src/<PATH>/*.cpp), once for each real type.
 function(bolt_module path)
     file(GLOB sources CONFIGURE_DEPENDS ${BOLT_ROOT}/src/${path}/*.cpp)
@@ -19,6 +28,7 @@ function(bolt_module path)
         foreach(T ${BOLT_TYPES})
             bolt_suffixed(deps ${T} ${ARGN})
             add_library(bolt_${id}_${T} STATIC ${sources})
+            bolt_precision(bolt_${id}_${T} ${T})
             target_link_libraries(bolt_${id}_${T} PUBLIC bolt_core_${T}
                                   OpenMP::OpenMP_CXX ${deps})
         endforeach()
@@ -46,6 +56,9 @@ function(bolt_app path name)
     foreach(T ${BOLT_TYPES})
         bolt_suffixed(deps ${T} ${ARGN})
         add_executable(${name}_${T} apps/${path}/${name}.cpp)
+        if(NOT name IN_LIST BOLT_DOUBLE_APPS)
+            bolt_precision(${name}_${T} ${T})
+        endif()
         set_target_properties(${name}_${T} PROPERTIES OUTPUT_NAME ${name}.${T})
         target_link_libraries(${name}_${T} PRIVATE bolt_core_${T} ${deps})
         target_compile_definitions(${name}_${T} PRIVATE

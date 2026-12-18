@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Pictures of a run folder -> JPEG files for the gallery of the readme.
+"""Pictures of a run folder -> JPEG files for the gallery.
 
     python3 tools/gallery.py RUN_FOLDER OUT_FOLDER [--reference REF_FOLDER] [--tag TAG]
                              [--names a,b,...] [--also-reference] [--quality 92] [--width W]
 
 For each name (default: the eighteen of the first version, tools/pictures.py) the picture in
-RUN_FOLDER/<name>/ is written to OUT_FOLDER/<name>.jpg; `docs/pictures/` is the folder the readme
+RUN_FOLDER/<name>/ is written to OUT_FOLDER/<name>.jpg; `docs/pictures/` is the folder the results page
 links. A name with no picture in the run, or a picture with a value that is not finite, is reported and skipped.
 
 THE ONE TONE RULE (the same for every picture and for its reference):
@@ -18,7 +18,7 @@ THE ONE TONE RULE (the same for every picture and for its reference):
     markdown images, each with its name, between `<!-- BEGIN gallery -->` and `<!-- END gallery -->` of FILE; the
     images are linked as PREFIX/<name>.jpg.
     --width W brings the written picture to W pixels wide (the height in proportion) by a Lanczos filter, after
-    the tone rule: the pictures of the readme are 960 wide, small enough to keep in the tree.
+    the tone rule: the pictures in `docs/pictures/` are 960 wide, small enough to keep in the tree.
 """
 import argparse
 import os

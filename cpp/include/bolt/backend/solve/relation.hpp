@@ -57,6 +57,8 @@ namespace bolt {
     using RelationPaths = std::vector<RelationPath>;
 
     struct EntryRelation {
+        bool tagged = false;
+        std::vector<RelationValue> straight_inc, straight_out;
         std::shared_ptr<const RelationPaths> paths;
         // The number of global entries (in and out together: the assembly's numbering), and
         // the number of unknowns of the field (the entries, then the cells' private unknowns).

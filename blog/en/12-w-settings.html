@@ -1,0 +1,19 @@
+<h3 id="r-inval">What can be kept when the camera, a lamp or an object moves?</h3>
+<p>If only the camera moves and the scene and lamps are unchanged, the solution, the lamp maps, the surface reconstruction and the complement can be kept; the camera raster and the visible samples have to be made again, and calibration is computed again with the new samples. If the lighting changes, update the affected source data and the right-hand side of the solve, and solve again. A rigid motion can keep a cell operator built in local coordinates; after the relative positions change, the hand-over, the occlusion and the related propagation data all have to be checked again.</p>
+
+<h3 id="r-combine">Settings: which decide the way of reading, and which only save work</h3>
+<p>The reference implementation prints all its settings at the start of a run. Check them before comparing two pictures, and you know which layer was changed.</p>
+<table id="r-tab-settings"><caption>The defaults, grouped by what they affect.</caption>
+<thead><tr><th>Role</th><th>Setting</th><th>Default</th></tr></thead><tbody>
+<tr><td>Which way of reading</td><td><code>reader</code></td><td><code>flight</code>; the others are <code>ray</code>, <code>field</code>, <code>hybrid</code>, and <code>rank</code> for the directional integral</td></tr>
+<tr><td>The starting lines of each pixel, the repetitions of a whole read-out</td><td><code>lat</code>, <code>reps</code></td><td>1, 1</td></tr>
+<tr><td>How many continuation lines at each receiving point, how many points for a source that has no lamp map</td><td><code>g</code>, <code>gd</code></td><td>2, 1 (each squared)</td></tr>
+<tr><td>How many lines for a glossy lobe, the upper limit of the weight at which a continuation ends on a face</td><td><code>lobes</code>, <code>shell</code></td><td>1, 1 (<code>shell</code> is 2 for Ray and Hybrid)</td></tr>
+<tr><td>The slope reconstruction when reading the field</td><td><code>recon</code></td><td>1</td></tr>
+<tr><td>The solve</td><td><code>solve</code>, <code>order</code></td><td><code>standard</code>, 2</td></tr>
+<tr><td>Shortcuts: direct light by map lookup, lit fraction, sky bands</td><td><code>arrival</code>, <code>dform</code>, <code>skyd</code></td><td><code>map</code>, <code>ramp</code>, 8</td></tr>
+</tbody></table>
+<p>The defaults sit at the lowest cost: one starting line per pixel and one read-out. To go towards higher quality, what is adjusted is <code>g</code> and <code>reps</code> (Section <a class="ref" href="#r-quality"></a>), for example <code>read_scene blog_spheres 960 540 g=4 reps=4</code>. When the cost is counted, a continuation may cross several cells, and reconstruction and clipping launch no line but still pay in geometric operations and multiply-adds; both sides have to be counted.</p>
+
+<h3 id="r-research">Directions from here</h3>
+<p>Calibration is at present used on the surfaces that the camera sees directly, and it compares the field and the lines on the average over one piece of surface. The same idea can go in three directions. First, a surface seen in a mirror has the same two answers too, and to decide which samples should be put together, we need to know how neighbouring lines spread after the mirror. Second, the solve side also samples with lines when it builds an operator, and the same test can find which face bins are stored too coarsely, and put more lines there. Third, the turned light now depends on continuation lines meeting the lamp; the turned light that the solve records already knows how much each piece of surface receives, and it can be used to guide the continuation lines towards where the bright arc comes from.</p>

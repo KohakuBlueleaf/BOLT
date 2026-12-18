@@ -4,6 +4,7 @@
 // general path where the flag is absent. A flag with data says its data's form here;
 // the data is valid when the flag is set.
 #pragma once
+#include <span>
 
 #include <array>
 #include <cstdint>
@@ -55,6 +56,14 @@ namespace bolt {
         // if the side also reflects. No medium or other scattering support.
         // This certifies the response law, NOT spatially constant illumination.
         DIFFUSE_SUPPORT,
+        // PRIVATE emission may leave by the private exit block before any interaction.
+        // The KEPT block contains unturned transit. Uniform diffuse rows publish
+        // scattered_arrival, scattered_slopes, and flight_exit_delta if tagged.
+        FLIGHT_PARTITION,
+        SURFACE_CUBATURE,
+        // The transmittance of a straight segment between fixed ends does not depend on the key of the line that asks
+        // (no draw decides whether a surface in the cell stops it): the same answer at every repetition.
+        FIXED_TRANSMISSION,
     };
 
     // A triangle lent for visibility, in the cell's frame.
@@ -110,6 +119,7 @@ namespace bolt {
     // (+1 front, -1 back); `point` is the event's point.
     struct DiffuseSurfacePoint {
         int surface = -1;
+        int chart = -1;
         int side = 1;
         Vec3 point{};
         Vec3 geometric_normal{};
@@ -117,6 +127,48 @@ namespace bolt {
         Colour reflectance{};
     };
 
+    // A sample of a spatial observation, not a ray or a primitive. The cell supplies
+    // incident irradiance before applying the query material. Chart IDs are opaque.
+    struct SurfaceDatum {
+        Vec3 position;
+        Real area;
+        Colour irradiance;
+        int support_key = -1;
+    };
+    struct SurfaceMetric {
+        std::array<std::vector<std::pair<Real, Real>>, 3> coordinates{};
+        Vec3 lattice(Vec3 point, Real step) const {
+            Real out[3];
+            for (int k = 0; k < 3; ++k) {
+                const auto& v = coordinates[k];
+                const Real x = point[k];
+                if (v.size() < 2) {
+                    out[k] = x / step;
+                    continue;
+                }
+                size_t j = 1;
+                while (j + 1 < v.size() && v[j].first < x)
+                    ++j;
+                const auto [a, b] = v[j - 1];
+                const auto [c, d] = v[j];
+                out[k] = b + (x - a) * ((d - b) / (c - a));
+            }
+            return {out[0], out[1], out[2]};
+        }
+    };
+    struct SurfaceChart {
+        int id;
+        Real pitch;
+        std::vector<SurfaceDatum> points;
+        // A single uniform arrival term, followed only by its optional slopes,
+        // can be evaluated on this chart at the actual event position. Negative
+        // keys -1-j refer to whole reflected radiance on a diffuse leaving row j.
+        std::vector<int> arrivals;
+        // Optional monotone chart coordinates for a planar sheet. Knots define
+        // the basis only; integration, derivatives and affine fits stay physical.
+        SurfaceMetric metric{};
+        Vec3 map(Vec3 x) const { return metric.lattice(x, pitch); }
+    };
     struct Abilities {
         // The set flags, one bit an Ability.
         std::uint32_t flags = 0;
@@ -135,6 +187,20 @@ namespace bolt {
 
         // DIFFUSE_SUPPORT only, indexed in the public triangles array.
         std::vector<Colour> diffuse_albedo;
+
+        // Remove the projected incidence of the line tail before limiting slopes.
+        // Arguments: flux by first private set; copy of the post-first arrival and slopes.
+        std::function<void(std::span<const Colour>, std::vector<Colour>&, std::vector<Colour>&)> separate_tail;
+        // Convert the complementary *leaving* flux, not incident flux, to radiance.
+        std::function<std::vector<Colour>(std::span<const Colour>)> directional_landed;
+        std::function<DirectionalProjection(std::span<const Colour>, std::span<const Colour>)> project_directions;
+        // Immutable arrival, slopes and diffuse exit mean: public PRODUCTs only.
+        std::function<std::vector<SurfaceChart>(const std::vector<Colour>&, const std::vector<Colour>&,
+                                                const std::vector<Colour>&)>
+            surface_cubature;
+        // The charts whose coordinates a dark strip stretches, at the given physical spacing of nodes, each by its id
+        // and its metric (the one the chart's own cubature uses); a chart with no such strip is not in the list.
+        std::function<std::vector<std::pair<int, SurfaceMetric>>(Real)> receiver_barriers;
 
         bool has(Ability a) const { return (flags >> static_cast<unsigned>(a)) & 1u; }
         void set(Ability a) { flags |= 1u << static_cast<unsigned>(a); }

@@ -15,6 +15,34 @@ namespace bolt::interface_build {
                                                  : cells[cell].face_polygons[face];
     }
 
+    namespace {
+        // A small area relative to a large host is not evidence of a sliver.
+        // In world units a boundary perturbation d sweeps approximately d times
+        // the perimeter. polygon_vertex_merge is twice the vertex error in a
+        // unit face coordinate (numerics.cpp). Measure edges from differences,
+        // not by subtracting world positions. Keep the area settings as caps.
+        Real vertex_error(const PlaneCoords& face) {
+            return Real(0.5) * numerics().polygon_vertex_merge *
+                   std::sqrt(dot(face.eu, face.eu) + dot(face.ev, face.ev));
+        }
+
+        bool resolved(const Polygon& poly, const PlaneCoords& face, Real delta, Real cap) {
+            const Real a = area(poly) * face_scale(face);
+            if (!(a > 0))
+                return false;
+            if (a > cap)
+                return true;
+            Real perimeter = 0;
+            Vec2 previous = poly.back();
+            for (Vec2 v : poly) {
+                const Vec2 edge = v - previous;
+                perimeter += length(edge.x * face.eu + edge.y * face.ev);
+                previous = v;
+            }
+            return a > perimeter * delta;
+        }
+    }  // namespace
+
     void shared_parts(Interface& itf, const std::vector<AssemblyCell>& cells) {
         const int R = static_cast<int>(cells.size());
         // Shared parts: coplanar faces of opposite normals, their polygons intersected. The
@@ -77,7 +105,9 @@ namespace bolt::interface_build {
                     b.push_back(pa.coords(fb.point(st)));
                 }
                 Polygon shared = intersect_convex(face_polygon(itf, cells, c, f), counter_clockwise(b));
-                if (area(shared) <= numerics().shared_part_area) {
+                const PlaneCoords pb = itf.plane(c2, g);
+                const Real cap = numerics().shared_part_area * std::max(face_scale(pa), face_scale(pb));
+                if (!resolved(shared, pa, std::max(vertex_error(pa), vertex_error(pb)), cap)) {
                     continue;
                 }
                 Part p;
@@ -114,7 +144,10 @@ namespace bolt::interface_build {
                         rest = minus(rest, carry(sp.region, itf.plane(sp.cell_a, sp.face_a), pc));
                     }
                 }
-                if (area(rest) <= numerics().exposed_part_area) {
+                const Real cap = numerics().exposed_part_area * face_scale(pc);
+                if (area(rest) <= numerics().exposed_part_area &&
+                    std::none_of(rest.begin(), rest.end(),
+                                 [&](const Polygon& poly) { return resolved(poly, pc, vertex_error(pc), cap); })) {
                     continue;
                 }
                 Part p;

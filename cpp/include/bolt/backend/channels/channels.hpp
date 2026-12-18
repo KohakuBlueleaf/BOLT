@@ -92,6 +92,19 @@ namespace bolt {
         // The next cell of the line. `counts` (if given) is added to.
         NextCell next(const Leaving& line, ChannelCounts* counts = nullptr) const;
 
+        // The first region a line enters after it left a cell by a face into the empty space (the read's
+        // lines), found in the list of the bundle it leaves in, the carrier's live search's own answer: `hit`
+        // is the region entered (hit.cell < 0: none, the sink) and the result true. False asks the live
+        // search: the line has no exposed bundle, or its list was shortened by a blocker (PRUNED), or its
+        // exit does not lie strictly inside the piece or on the face's plane, or a listed region ties or
+        // touches at zero distance, or the point entered lies at the edge of its face. A line that has a
+        // shared neighbour crosses by `across`, not here.
+        bool exposed_hit(const Leaving& line, CarrierHit& hit) const;
+        // Whether these channels were made from this carrier and this scene, where they stand now.
+        bool bound_to(const Carrier& carrier, const AssembledScene* scene) const {
+            return carrier_ == &carrier && scene_ == scene && scene && stands_on_entries(*scene);
+        }
+
         // The bundle of a line that leaves cell `cell` through `face` at `st` along the
         // world direction `direction`: its global out-entry, or -1 when no piece holds
         // the point.
@@ -130,7 +143,9 @@ namespace bolt {
         struct Plane {
             Vec3 point{}, normal{};
         };
-        enum class Kind : char { NONE, SHARED, EXPOSED };
+        // PRUNED is an exposed bundle whose list a blocker shortened: `next` treats it as EXPOSED (the blocked
+        // faces are never first); only `exposed_hit` tells them apart, for it needs every contender.
+        enum class Kind : char { NONE, SHARED, EXPOSED, PRUNED };
 
         // The listed faces of every exposed bundle: the faces its lines can reach first, by
         // geometry alone (see the file's header).

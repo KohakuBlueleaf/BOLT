@@ -77,7 +77,7 @@ namespace bolt {
 
     int declared_lines_a_entry(const Carrier& carrier, const AssembledScene& scene,
                                const std::vector<std::shared_ptr<const BuiltFieldPart>>& built) {
-        double lines = 0.0, columns = 0.0;
+        OpCount lines = 0, columns = 0;
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             if (!cell.geometry.has_region()) {
@@ -85,15 +85,17 @@ namespace bolt {
             }
             const std::size_t k = static_cast<std::size_t>(c);
             if (k < built.size() && built[k]) {
-                lines += static_cast<double>(built[k]->total_rays);
-                columns += static_cast<double>(built[k]->rays.size());
+                lines += static_cast<OpCount>(built[k]->total_rays);
+                columns += static_cast<OpCount>(built[k]->rays.size());
             } else if (cell.declaration.costs.lines_a_entry > 0 && k < scene.cell_entries.size()) {
-                const double in = static_cast<double>(scene.cell_entries[k].in_count());
-                lines += static_cast<double>(cell.declaration.costs.lines_a_entry) * in;
+                const OpCount in = static_cast<OpCount>(scene.cell_entries[k].in_count());
+                lines += static_cast<OpCount>(cell.declaration.costs.lines_a_entry) * in;
                 columns += in;
             }
         }
-        return columns > 0.0 ? std::max(1, static_cast<int>(std::lround(lines / columns))) : 1;
+        return columns > 0
+                   ? std::max(1, static_cast<int>(std::lround(static_cast<Real>(lines) / static_cast<Real>(columns))))
+                   : 1;
     }
 
     std::vector<SourceCarrier> source_carriers(const Carrier& carrier, int mode) {
@@ -207,6 +209,9 @@ namespace bolt {
                     const Colour flux = (itf.measure(in) * share) * mean;
                     const std::size_t g = static_cast<std::size_t>(in);
                     out->laid_in[g] = out->laid_in[g] + flux;
+                    // Capture the sky here, before other IN deposits and correction terms.
+                    if (!out->first_boundary.empty())
+                        out->first_boundary[g] = out->first_boundary[g] + flux;
                     out->ledger.laid_in = out->ledger.laid_in + flux;
                     out->ledger.emitted = out->ledger.emitted + flux;
                 }
@@ -539,15 +544,15 @@ namespace bolt {
         // old and the new map of the largest pencil held together. Nothing is lowered.
         void announce_maps(const char* what, const std::vector<PencilDescription>& descriptions, bool doubling, int cap,
                            int carrier_cells) {
-            const double per_point = static_cast<double>(sizeof(PencilHit) + sizeof(PencilCell));
+            const Real per_point = static_cast<Real>(sizeof(PencilHit) + sizeof(PencilCell));
             const auto points_of = [](PencilDescription d) {
                 d.border = true;
-                return static_cast<double>(make_pencil(d).lattice_points());
+                return static_cast<OpCount>(make_pencil(d).lattice_points());
             };
-            double total = 0.0, largest = 0.0, doubled = 0.0;
+            OpCount total = 0, largest = 0, doubled = 0;
             int side_min = 0, side_max = 0;
             for (const PencilDescription& d : descriptions) {
-                const double points = points_of(d);
+                const OpCount points = points_of(d);
                 total += points;
                 if (points >= largest) {
                     largest = points;
@@ -560,11 +565,13 @@ namespace bolt {
             }
             std::printf("lamp end: %s: %zu maps by raster over %d cells, sides %d to %d, %.1f M lattice points, "
                         "%.2f GB held (%.0f bytes a point), the largest %.2f GB",
-                        what, descriptions.size(), carrier_cells, side_min, side_max, total / 1e6,
-                        total * per_point / 1e9, static_cast<double>(per_point), largest * per_point / 1e9);
+                        what, descriptions.size(), carrier_cells, side_min, side_max,
+                        static_cast<double>(static_cast<Real>(total) / 1e6),
+                        static_cast<double>(static_cast<Real>(total) * per_point / 1e9), static_cast<double>(per_point),
+                        static_cast<double>(static_cast<Real>(largest) * per_point / 1e9));
             if (doubling) {
                 std::printf("; at a doubling the old and the new map of the largest pencil together %.2f GB",
-                            (largest + doubled) * per_point / 1e9);
+                            static_cast<double>(static_cast<Real>(largest + doubled) * per_point / 1e9));
             }
             std::printf("\n");
             std::fflush(stdout);
@@ -726,6 +733,11 @@ namespace bolt {
         out.laid_in.assign(unknowns, Colour{});
         out.crossings.assign(unknowns, Colour{});
         out.incident.assign(unknowns, Colour{});
+        if (counts.want_flight) {
+            out.after_first.resize(unknowns);
+            out.first_exit.resize(unknowns);
+            out.first_boundary.resize(unknowns);
+        }
         out.shares.setting = counts.share;
 
         // A source in the FIELD carrier: its field form is its light, added at once, in the
@@ -741,9 +753,13 @@ namespace bolt {
                     const std::size_t g = field_unknown(scene, c, v.set, static_cast<int>(i));
                     if (v.set.kind == SetKind::IN) {
                         out.laid_in[g] = out.laid_in[g] + v.values[i];
+                        if (counts.want_flight)
+                            out.first_boundary[g] = out.first_boundary[g] + v.values[i];
                         out.ledger.laid_in = out.ledger.laid_in + v.values[i];
                     } else {
                         out.S[g] = out.S[g] + v.values[i];
+                        if (counts.want_flight && v.set.kind == SetKind::OUT)
+                            out.first_exit[g] = out.first_exit[g] + v.values[i];
                         out.ledger.s_field = out.ledger.s_field + v.values[i];
                     }
                     out.ledger.emitted = out.ledger.emitted + v.values[i];
@@ -969,6 +985,7 @@ namespace bolt {
                         ++q;
                     }
                     const Lattice& l = lattices[q];
+                    follower.image_source = l.image;
                     const long k = g - l.first;
                     std::size_t view = l.view_first.size() - 1;
                     while (l.view_first[view] > k) {
@@ -1104,6 +1121,7 @@ namespace bolt {
                 if (events) {
                     follower.record_events(events, plan.cell);
                 }
+                follower.image_source = false;
                 follower.follow(plan.cell, line,
                                 mix64(mix64(counts.stream ^ static_cast<std::uint64_t>(plan.cell)) ^
                                       static_cast<std::uint64_t>(k)));
@@ -1266,6 +1284,9 @@ namespace bolt {
                 const Colour field = (1.0 - r[i]) * records[i].p.weight;
                 const std::size_t g = static_cast<std::size_t>(records[i].out);
                 out.S[g] = out.S[g] + field;
+                if (counts.want_flight && records[i].p.before_response()) {
+                    out.first_exit[g] = out.first_exit[g] + field;
+                }
                 out.ledger.s_exits = out.ledger.s_exits + field;
             }
             std::vector<lamp_detail::ExitRecord> next;

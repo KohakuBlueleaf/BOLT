@@ -1,6 +1,6 @@
-# The BOLT formulation
+# The Pluma formulation
 
-The mathematics of BOLT in one place. TeX in `\( \)` and `\[ \]`.
+The mathematics of Pluma in one place. TeX in `\( \)` and `\[ \]`.
 Every equation has a name in bold; the articles refer to an equation by that name.
 Status marks: **[exact]** (proved here under the stated assumptions), **[derivation]** (a complete argument; where an experiment checked it, the line says so), **[checked]** (a program of the research behind the articles, on a toy room; the check is named), **[argument, not a proof]**.
 Statements are numbered in the order they were introduced, so Proposition 5 stands in 6.4 before Proposition 4 of section 7.
@@ -415,7 +415,7 @@ with \(l_k\sim p(\cdot\mid x_k,v_k)\) and a coin of probability \(\alpha_k\) bef
 All terms are \(\ge0\), so sum and expectation commute, and \(\sum_{k\ge1}\langle\psi,K^{k-1}L_e\rangle=L_{\mathrm{pix}}\) by (PIX-NS). \(\square\)
 This is the standard path-tracing estimator.
 **The cell boundaries have dropped out:** (PTEST) never refers to \(\Gamma\), and in the cell form each crossing multiplies the throughput by 1.
-BOLT with every cell realised by (C-STOCH) is therefore path tracing.
+Pluma with every cell realised by (C-STOCH) is therefore path tracing.
 (The agreement of the old page's baseline path tracer with an independent renderer, old 4.1.3, checks the baseline, not this derivation.)
 
 **The estimator with cells that answer rays.**
@@ -514,7 +514,7 @@ Convergence is claimed in an integral norm for \(L_{\mathrm{pix}}\), not uniform
 **Not claimed:** a rate, a uniform bound, joint refinement of bins, lines and patches (no experiment does this), any bound on the worst-case cost.
 
 **8.5 Measured refinements the old page has (sections only; numbers stay in their sections).**
-- *Field and operator representation:* 2.5.9 (material matrix against roughness for \(D=64,256,1024\)); 3.2.2 (tables carried to convergence, middle against read-out); 3.2.3 (gather directions \(64/256/1024\)); 3.11.6 and 3.11.7 (how surfaces and faces hold smooth light: error against unknowns and coefficients); 3.7.2 (rough reflection: error against rays); 4.1.6 (the representation floor of BOLT, which more samples do not remove).
+- *Field and operator representation:* 2.5.9 (material matrix against roughness for \(D=64,256,1024\)); 3.2.2 (tables carried to convergence, middle against read-out); 3.2.3 (gather directions \(64/256/1024\)); 3.11.6 and 3.11.7 (how surfaces and faces hold smooth light: error against unknowns and coefficients); 3.7.2 (rough reflection: error against rays); 4.1.6 (the representation floor of Pluma, which more samples do not remove).
 - *Quadrature:* 3.11.8 (error against line density); 3.2.6 (area sampling at the camera end); 3.6.3 (error against particle count).
 - *Solver and contraction:* 2.9 and 4.1.8 (rounds, \(\lambda_1\), two-level solve); 3.1.1 (per-bounce loss; rounds follow \(1/(1-\rho)\)).
 - *Energy:* 3.1.1, 3.6.6.
@@ -523,7 +523,7 @@ Convergence is claimed in an integral norm for \(L_{\mathrm{pix}}\), not uniform
 
 **Field mode, three bin levels (cell-contract study, 6.4 and 7):** the field representation and the build's quadrature were refined at a fixed ray budget (393,216 rays a cell): the bias of classes \(\ge2\) is 0.57, 0.30 and 0.45 % of the mean pixel at 4 x 16, 16 x 64 and 64 x 256, and the build's own noise grows as the rays an entry fall (0.08, 0.22, 0.77 %). Content closer to a cell face than one bin gives a representation error of the field that does not fall with refinement (the leak of 7); it falls only when a bin boundary lies on the content.
 
-**Open:** a joint refinement of the whole frame toward the path tracer's limit, with rays in proportion to the entries; separation of discretisation, variance and solver error on one frame; a check that BOLT with all cells sampled equals a path tracer **in the renderer and on a scene of an artist's triangles** (done on a toy room of the research program, and in the renderer for diffuse cells on the dining scene, section 7); a test of (A7); the remedies of the leak (a cell declares which part of each face its interior reaches, or bin boundaries are placed on the content), untried; mid roughness; a noisy field form inside the iterative solve.
+**Open:** a joint refinement of the whole frame toward the path tracer's limit, with rays in proportion to the entries; separation of discretisation, variance and solver error on one frame; a check that Pluma with all cells sampled equals a path tracer **in the renderer and on a scene of an artist's triangles** (done on a toy room of the research program, and in the renderer for diffuse cells on the dining scene, section 7); a test of (A7); the remedies of the leak (a cell declares which part of each face its interior reaches, or bin boundaries are placed on the content), untried; mid roughness; a noisy field form inside the iterative solve.
 
 ## 9. TWO CARRIERS IN GENERAL, THE ONE ERROR OF THE FIELD, THE READ BY CARRIERS  [exact where marked]
 

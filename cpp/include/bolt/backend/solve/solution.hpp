@@ -81,7 +81,9 @@ namespace bolt {
         // By unknown: the lamp's incident light (SolveOptions::incident, empty if none), and, only
         // when a callback takes RELATION_INCIDENT and the relation has an incident twin, the incident
         // twin of what G landed on each private unknown from the solved in-field (empty otherwise).
-        std::vector<Colour> incident, relation_incident;
+        std::vector<Colour> incident, relation_incident, after_first, first_z, first_in, first_out, first_rel;
+        std::vector<char> flight_local;
+        std::vector<Colour> first_relation_input;
         // The multiply-adds of making it, once after the loop: the values of G on private unknowns.
         OpCount relation_landed_count = 0;
         // By unknown: 1 where the unknown is STRUCTURALLY DARK (nothing can ever put light on

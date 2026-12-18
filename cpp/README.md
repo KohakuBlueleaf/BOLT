@@ -1,10 +1,13 @@
 # cpp
 
-The implementation of BOLT in C++ on the CPU, written from the mathematics:
+The implementation of Pluma in C++ on the CPU, written from the mathematics:
 [`docs/formulation.md`](../docs/formulation.md) is what is computed and
 [`docs/implementation.md`](../docs/implementation.md) is how each stage computes it and by
 which identity it is checked. It is made to be right and to be read; every stage has one
 realisation.
+
+In the code the project goes by its short internal name, `bolt`: the namespace, the include folder and the build options
+(`BOLT_...`).
 
 ## The chain
 
@@ -38,9 +41,12 @@ chain links it. What uses it, from outside `pathtracer/`:
 `pathtracer/optix/` (CMake option `BOLT_WITH_OPTIX`, off by default; `-DOptiX_INSTALL_DIR=<the OptiX SDK>`) realises the
 control's estimator on NVIDIA GPUs with OptiX, in single precision on the device: the same estimator and the same keyed
 numbers as the CPU control, so a picture of the same samples agrees with `render_control` to single precision (the
-certificate: `render_control_optix` against `render_control.fp64` on the same samples; it is built on the double-precision libraries and needs `-DBOLT_RESEARCH_FP64=ON`). The program `render_control_optix`
-takes the arguments of `render_control` that it can (`--batch`, `--first-sample`, `--roulette-from`, `--device`) and
-writes the same batch files (and `BASE_roulette.txt`), so `read_combine` adds them to the CPU's. It refuses by name a
+certificate: `render_control_optix` against `render_control.fp64` on the same samples). It is built on the single-precision libraries: the sums
+are single precision too (a launch's samples of a pixel are added as differences to the mean of the first launch, the launches' partials
+are added as compensated sums of two singles, and the spread is the sum of the squared differences to the mean). The program
+`render_control_optix` takes the arguments of `render_control` that it can (`--batch`, `--first-sample`, `--roulette-from`,
+`--device`) and writes the batch files with `BASE_m2.npy` (that sum of squared differences) where `render_control` writes
+`BASE_sumsq.npy` (and `BASE_roulette.txt`); `read_combine` adds both kinds, and the CPU's, with compensated sums. It refuses by name a
 scene it does not read (a medium, a transmitting surface other than the smooth dielectric, more than 8 lamps without
 geometry). The device module is found at the path the build compiled in, or at `BOLT_OPTIX_PTX_FILE`.
 
@@ -265,26 +271,53 @@ path of a glTF file (`.gltf` or `.glb`, with a `.regions` file of the same name 
 carries every key that changed the result. Small scenes to start with: `room`, `small_lamp` and
 `open_sky`.
 
-**Three observations of one solution** (`read=lookup`, [implementation, READ2](../docs/implementation.md)).
+**A finite lamp launched by its lines.** A frame with one finite lamp that has both its field form and its lines,
+and where a mirror or glass part can receive its light, launches the lamp by its lines (position and direction
+drawn together) instead of laying its field form; the lamp's light still enters the solve once. The count is the
+largest balanced lattice of `p x p` positions and `lampd x lampd` directions, with `p` at most `lampd`, that has no
+more lines than the scene has entries. It is a budget for the lines, not a bound on the error. The frame keeps the
+usual way (the field form) when it has a sky or another source, when `lamp`, `sources=rays`, `share` or `kind=lines`
+is given, when `reader=direct` is among the readers, or when no such part can receive the lamp's light. The lamp end's
+line in the stage table says when the lamp was launched by its lines; the read's maps are made as before. Compare
+readers on one frame only: a frame launched by lines and a frame that is not are different frames.
+
+**Four observations of one solution** (`read=lookup`, [implementation, READ2](../docs/implementation.md)).
 `reader=ray` expands the camera event once. `reader=field` reads its unexpanded row, including
 emission, and keeps discrete continuations. It applies a spatial fit on eligible surfaces;
 `reader=field spatial=0` gives the raw read without this fit, leaving `recon` unchanged.
-`reader=hybrid` (default) uses the ray rule except on certified receivers, where it can use the
-fitted field alone or combine direct light with a partly fitted continuation. The fit can introduce bias.
+`reader=hybrid` combines two estimates of the same light on certified receivers: a
+reconstructed field and a direct connection with a partly fitted continuation. These weights
+are not the physical fractions of ray and field light. The fit can introduce bias.
+
+`reader=flight` (First-Flight Read, default) uses `g=2 reps=1 shell=1`. To increase quality,
+try `read_scene room 960 540 g=4 reps=4`. The direction lattice has `g` samples per side;
+`reps` repeats the observation with fresh draws on the same camera lattice and solution.
+Where the cell and tagged relation provide the partition, it adds a direct connection,
+the complementary field and the turned-line contribution **at the same event**. An unchanged
+pass is not a scattering event. The partition excludes deposits represented by the live lines;
+a full-field shell proxy is not used on those lines. At eligible primary receivers, one
+existing direction sample also measures the broad response along that line. An area-weighted
+estimate of its difference from the complementary field corrects only that field, not the
+direct connection or the turned-line contribution. This adds row reads and spatial work,
+not another lattice. The reconstruction depends on visible samples and can introduce bias.
+Use `eshare=0` (default) for the separated tail. Without a usable partition the ordinary
+transport expansion remains available. `chart=0` and `chart=2` are diagnostic ablations,
+not quality presets.
 
 Ray and Hybrid use `push=1 gather=split leaves=0` and default to `g=2 gd=1 lobes=1 shell=2`.
 For example, `reader=hybrid g=4 shell=1` changes the fallback ray rule, not the fit.
-Field takes `push=0` and no gather. All three default to `order=2 reps=1`.
+Field takes `push=0` and no gather. All four default to `order=2 reps=1`.
 Compare them on one solve, with Ray as the reference setting (not a ground truth):
 
-    cpp/out/build/read_bench room 160 90 ref=reader=ray 'list=reader=field,spatial=0;reader=field;reader=hybrid'
+    cpp/out/build/read_bench room 160 90 ref=reader=ray 'list=reader=field,spatial=0;reader=field;reader=hybrid;reader=flight'
 
 The bench writes `room_bench_ref.npy` and numbered pictures in list order (`room_bench_1.npy`
 is the raw Field read here), their signed differences and `room_bench_table.txt`. Give frame keys
 outside the settings. To include `reader=direct` with other readers, give `order=0` there.
 
-**Compatibility.** Without `reader`, specifying `push`, `gather`, `g`, `gd`, `lobes`, `shell`,
-`leaves` or a raster control (`gk`, `gr`, `gm`, `gform`, `gdetect`, `nodes`) keeps the old lookup
+**Compatibility.** Without `reader`, `g`, `gd`, `lobes`, `shell`, `lat` and `reps` alone
+keep Flight selected. Use `reader=hybrid` to select Hybrid explicitly. Specifying `push`,
+`gather`, `leaves` or a raster control (`gk`, `gr`, `gm`, `gform`, `gdetect`, `nodes`) keeps the old lookup
 defaults. In particular `push=0` does not add a spatial fit, `gather=split` defaults to
 `leaves=1024 shell=1 gd=4`, and raster controls imply raster unless a gather is given.
 Explicit `reader=rank` defaults to the rank gather in an expanded lookup without raster controls.
@@ -329,35 +362,38 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `tag` | (empty) | added to the file names |
 | `read` | `lookup` | lookup \| lines: the read |
 | `solve` | `standard` | standard \| compressed: field iteration |
-| `reader` | `hybrid` (`rank` with `read=lines`) | hybrid \| ray \| field: observations of one solution (read=lookup); rank \| direct: legacy readers |
+| `reader` | `flight` (`rank` with `read=lines`) | flight \| hybrid \| ray \| field: observations of one solution (read=lookup); rank \| direct: legacy readers |
+| `chart` | `1` | surface reconstruction: 1 enabled, 0 raw; 2 Flight ablation without separated line tails |
 | `spatial` | `1` | reader=field only: 1 spatial reconstruction, 0 raw event row |
 | `arrival` | `map` | map \| connect: how a pushed event takes the sources (read=lookup) |
 | `push` | `1` (`0` with `read=lines`) | the read's expansion count: the pixel's weight goes through K integrating events before a solved value is read (read=lookup; 0 the row of the camera's own event) |
-| `gather` | `split` (Ray and Hybrid) | split \| shared \| raster \| lines \| rank \| angular: split projected and sampled domains, share the indirect observation over surface sites, use a direction raster, or integrate at every event. Explicit `reader=rank` without `gather` selects rank; raster controls imply raster. |
-| `shell` | `2` (legacy split: `1`) | split: maximum inverse continuation weight (1–16). `1` traces every sample; `2` uses the solved shell as a control and traces at least half in expectation. Corrections can be signed. Try `gather=split leaves=0 shell=2 g=2 gd=1 cost=1` without projected supports. |
-| `spacing` | `8` | shared: tile side in camera lattice samples; `1` evaluates every eligible point, including continuations, without interpolation |
-| `lobes` | `1` (shared: `4`) | split and shared: strata of a first narrow lattice; `0` keeps all its nodes. Discrete mirror and transmission branches are separate. |
-| `exchange` | `0` | shared: `1` exchanges a fraction of distant indirect light over compatible sites (experimental; bypassed at `spacing=1`). Keeps one RGB and distance per direction until reconstruction. No additional rays, but extra memory and spatial bias are possible. |
+| `gather` | `split` (`raster` with `read=lines`) | split \| shared \| raster \| lines \| rank \| angular: field part of a camera event (shared: indirect observations at sparse sites, push=1; raster: fixed frame directions; lines: shifted g x g grid in the cell's sample square; rank: g squared shifted rank-one points carried as lines) |
+| `spacing` | `8` | shared only: site spacing on the camera lattice |
+| `lobes` | `1` (`4` with `read=lines`) | split or shared: lobe count (0: all) |
+| `shell` | `1` | split only: maximum inverse shell survival weight (1: trace all) |
+| `exchange` | `0` | shared only: conditional exchange of distant indirect contributions |
 | `gform` | `point` | point \| share \| levels \| lines: the form of the gather's sum over the direction nodes (point: a node stands for the value along its centre; share: a node cut by one edge takes the share of its solid angle on each side; levels: a cut node is replaced by its four children of the lattice of twice the side; lines: a cut node sends gm x gm lines inside its solid angle); applies at the pixel's own point (nodes=0) |
 | `gdetect` | `map` | map \| value: how levels and lines find a node cut (map: the node's raster, the first fragment beyond the point and its neighbours' are not one surface; value: the node differs from a neighbouring node by more than e times the gathered sum) |
 | `gm` | `2` | the form lines: gm x gm regular lines inside a cut node |
 | `dform` | `ramp` | point \| ramp \| share \| march \| lines: the form of an area lamp's direct term at a pushed event (point: each bin by its centre's map; ramp: the edge ramp; share: the bin's exposed share by the edge's position; march: the edge between the bins' centres; lines: a cut bin sends dm x dm lines) (read=lookup) |
 | `dm` | `2` | the lines a side of a cut bin of an area lamp (dform=lines, and the undecided bins of the other forms) |
+| `dq` | `1` | the draws of a bin of an area lamp that a near blocker clips and no certificate holds, each one pair of points and one visibility query (their mean is the bin's term; 1: one) |
 | `gk` | `4` | the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4) |
 | `gr` | `0` | the raster's cells a side (0: the footprint of the median pixel, 64 to 256) |
-| `leaves` | `0` (legacy split: `1024`) | projected support budget for split or angular push=2; 0 disables projection. The reference setting builds the frame in read_bench; use the same split budget in comparisons. |
+| `leaves` | `0` | split or angular: projected support budget, 0 disables projection |
 | `nodes` | `0` | the points the gather is evaluated at: 0 every pixel's own point; M >= 2 a lattice of M x M points on a visible patch interpolated to the pixels |
 | `patch` | `16` | the split of a visible patch's per-patch list (0: none) |
 | `edge` | `1` | 0 \| 1: the reader's edge handling of the patches |
 | `recon` | `1` | the reconstruction (read=lookup): 1 with the limited linear extrapolation at a part's edge, 0 one value an entry, 2 with the edge held (for comparison) |
 | `lat` | `1` | lines a pixel side: N x N regular lines a pixel (read=lookup) |
-| `reps` | `1` (`4` for legacy raster, lines or unexpanded lookup) | repetitions of the parts made by lines with a random number (read=lookup) |
+| `reps` | `1` (`4` with `read=lines`) | repetitions of the parts made by lines with a random number (read=lookup) |
 | `cammap` | `raster` | raster \| lines: the realisation of the camera's map (read=lookup) |
 | `arrangement` | `0` | 1: SCENE is a hand-written arrangement (room_product, room_field_only, ...) |
 | `compare` | `0` | 1: also the camera's map by lines and the identity against it (read=lookup) |
 | `e` | `0.02` | the lines read's boundary rule (0: never reads the field: with read=lines, path tracing by the cells) |
-| `g` | split: `2`, rank/shared: `8`, otherwise `4` | the lattice side at an event or a shared site |
-| `gd` | `1` (otherwise `4` outside Ray and Hybrid) | the lattice of points a source |
+| `g` | `2` (`4` with `read=lines`) | the lattice side at an event or a shared site |
+| `gd` | `1` (`4` with `read=lines`) | the lattice of points a source |
+| `gs` | `1` | the lattice of points a surface source takes at a line that goes on: gs x gs (1: one point) |
 | `samples` | `16` | samples a pixel (read=lines) |
 | `kind` | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |
 | `share` | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |
@@ -365,7 +401,8 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `ref` | (empty) | a reference picture BASE.npy and BASE_error.npy of the same size |
 | `field` | (empty) | DIR: write the builder's product of each cell (its blocks, exits and losses) under DIR (compare_field compares two) |
 | `cam` | (empty) | ex,ey,ez,tx,ty,tz,fov[,v]: a camera of our own for a file with none (the field of view in degrees, horizontal or with v vertical) |
-| `skyd` | `8` | the sky's lattice of parallel pencils: 2 D^2 directions (0: its lines) |
+| `skyd` | `0` | the sky's lattice of parallel pencils: 2 D^2 directions (8: 128 pencils, to compare with; 0: no pencils, the sky is sampled at the receiver, `skyn` draws an event) |
+| `skyn` | `16` | the draws of the sky's broad part at an event, used with `skyd=0` (the default): a power of two from 4 to 256, independent of `g` (the draws are a rank-one lattice, `docs/implementation.md` 4, "broad part") |
 | `lp` | `1` | the builder's and the formula kind's regular lines a side |
 | `ld` | `1` | the builder's and the formula kind's directions a side |
 | `lu` | `4` | the formula kind's law's lattice |
@@ -378,10 +415,12 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `tent` | `1` | 1: the direction tent of the formula kind |
 | `handon` | `none` | none \| bound \| point: what the exits' hand-on weight is multiplied by, in the builder and the solve (none: no hand-on term; bound: the derived bound 1; point: a point reader's geometry, no propagation law) |
 | `deposit` | `footprint` | footprint \| hit \| weights: how the formula kind spreads a line's light over the patches (footprint: by the overlap area of the line's beam with the patches of the same surface; hit: all to the patch it hits; weights: the reconstruction's weights, a second basis kept for comparison) |
-| `sources` | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky's lattice as pencils, the emitter points refined by their pilot) |
-| `n` | `8` | the cut's lattice of the regions' faces (as render_scene) |
-| `K` | `4` | the bins a face side (as render_scene) |
+| `sources` | `split` | split \| rays: the lamp is the solve's initial value, each source carried as it declares (split); rays: the comparison setting, every source as rays (the sky as drawn lines, which leave low-frequency blotches, or with `skyd=8` as its lattice of pencils, the emitter points refined by their pilot) |
+| `n` | `8` | position bins: the cut's lattice of the regions' faces, n along the longest side |
+| `K` | `4` | direction bins: K x K directions at every position bin |
+| `nk` | `0` | 1: the position and direction counts of each box region from the geometry, with n and K as ceilings (read=lookup, a scene; n goes down to 8 at the least, K to 1; it changes the discrete solve and is not a bound on the picture's error) |
 | `hm` | `8` | the hand-over's lattice m |
+| `tc` | `0.5` | the empty space's table's tolerance c: a node is divided until its landing moves by at most c of a receiving piece (smaller: finer nodes) |
 | `lamp` | `0` | lines of the lamp end (0: its own rule) |
 | `lampd` | `16` | the lamp end's direction side |
 | `rounds` | `2000` | the solve's most rounds |

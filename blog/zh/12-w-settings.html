@@ -1,0 +1,19 @@
+<h3 id="r-inval">相機、燈或物件移動時，什麼能留下？</h3>
+<p>只移動相機，場景與燈都沒變，可以保留解、燈圖、表面重建與互補場；相機光柵與看見的樣本要重做，校準也跟著新的樣本重算。改變燈光，就要更新受影響的光源資料與求解右端，再求解。剛體移動可以保留以局部座標建立的 cell 算子；相對位置改變後，交接、遮擋與相關的傳播資料都要重新檢查。</p>
+
+<h3 id="r-combine">設定：哪些決定讀法，哪些只是省工</h3>
+<p>參考實作把設定都印在執行的開頭。比較兩張圖之前先核對，才知道改的是哪一層。</p>
+<table id="r-tab-settings"><caption>預設值，按它們影響的東西分組。</caption>
+<thead><tr><th>作用</th><th>設定</th><th>預設值</th></tr></thead><tbody>
+<tr><td>選哪一種讀法</td><td><code>reader</code></td><td><code>flight</code>；另有 <code>ray</code>、<code>field</code>、<code>hybrid</code>，以及方向積分的 <code>rank</code></td></tr>
+<tr><td>每個像素的起始線、整次讀出的重複</td><td><code>lat</code>、<code>reps</code></td><td>1、1</td></tr>
+<tr><td>每個接收點走幾條續線，沒有燈圖的光源取幾點</td><td><code>g</code>、<code>gd</code></td><td>2、1（各取平方）</td></tr>
+<tr><td>光澤瓣走幾條，續線在面上收尾的權重上限</td><td><code>lobes</code>、<code>shell</code></td><td>1、1（Ray 與 Hybrid 的 <code>shell</code> 是 2）</td></tr>
+<tr><td>讀場時的斜率重建</td><td><code>recon</code></td><td>1</td></tr>
+<tr><td>求解</td><td><code>solve</code>、<code>order</code></td><td><code>standard</code>、2</td></tr>
+<tr><td>捷徑：直接光查圖、受光比例、天空分帶</td><td><code>arrival</code>、<code>dform</code>、<code>skyd</code></td><td><code>map</code>、<code>ramp</code>、8</td></tr>
+</tbody></table>
+<p>預設選在成本最低的位置：每個像素一條起始線、一次讀出。要往更高的品質走，調的是 <code>g</code> 與 <code>reps</code>（第 <a class="ref" href="#r-quality"></a> 節），例如 <code>read_scene blog_spheres 960 540 g=4 reps=4</code>。算成本時，續線可能穿過好幾個 cell，重建與裁切不發線卻要付幾何與乘加的運算，兩邊都要計入。</p>
+
+<h3 id="r-research">接下來的方向</h3>
+<p>校準目前用在相機直接看見的表面，比較的是場與線在同一片表面上的平均。同一個想法可以往三個方向走。第一，鏡中看見的表面也有同樣的兩個答案，需要知道相鄰的線經過鏡面之後怎麼散開，才能決定哪些樣本該放在一起。第二，求解那一側建立算子時也在用線取樣，可以用同樣的檢驗找出哪些面格存得不夠細，把線補到那裡。第三，轉向光目前靠續線碰到燈，求解記下的轉向光已經知道哪一片表面收到了多少，可以用它把續線導向亮弧的來處。</p>

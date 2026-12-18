@@ -56,7 +56,8 @@ namespace bolt {
         std::vector<std::span<const Colour>> relation_landed;
         // By private set: the incident light of the lamp's rows (INCIDENT), and the incident twin of
         // the relation's landing (RELATION_INCIDENT).
-        std::vector<std::span<const Colour>> incident, relation_incident;
+        std::vector<std::span<const Colour>> incident, relation_incident, after_first, first_z, first_rel;
+        std::vector<Colour> first_in;
         // (DARK) By in-entry (the cell's own numbering) and by private set: 1 where the unknown is
         // structurally dark.
         std::span<const char> dark_in;

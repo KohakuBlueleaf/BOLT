@@ -34,8 +34,8 @@ and a later stage looks it up; the specification of each stage is a section of `
 interface 3, the empty space 4, the unified cell 5, the solve 6, the read 7.
 
 Two stages have more than one realisation, chosen by keys: the solve of the field (`solve=standard` or `compressed`,
-see `backend_choices.md`) and the read's gather (`gather=rank`, the default, or `gather=angular`, optional and
-experimental; `implementation.md` 7.1.1).
+see `backend_choices.md`) and the read (`reader=flight`, the default, `hybrid`, `ray` or `field`; `implementation.md`,
+READ2). The direction integrals `gather=rank` and `gather=angular` stay available (`implementation.md` 7.1.1).
 
 Four short specifications refine single places, by the stage they belong to. Solve and the lamp side:
 `field_in.md` (a relation line that lands on an in-entry) and `transport_binding.md` (binding and

@@ -210,5 +210,19 @@
   "year": 2013,
   "title": "Modular flux transfer: efficient rendering of high-resolution volumes with repeated structures",
   "venue": "ACM Transactions on Graphics (SIGGRAPH 2013) 32(4)"
+ },
+ "wallace1987": {
+  "authors": "John R. Wallace, Michael F. Cohen, Donald P. Greenberg",
+  "year": 1987,
+  "title": "A two-pass solution to the rendering equation: A synthesis of ray tracing and radiosity methods",
+  "venue": "Computer Graphics (SIGGRAPH '87 Proceedings) 21(4)",
+  "pages": "311-320"
+ },
+ "sillion1989": {
+  "authors": "François X. Sillion, Claude Puech",
+  "year": 1989,
+  "title": "A general two-pass method integrating specular and diffuse reflection",
+  "venue": "Computer Graphics (SIGGRAPH '89 Proceedings) 23(3)",
+  "pages": "335-344"
  }
 }

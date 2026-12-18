@@ -217,11 +217,10 @@ namespace bolt {
         // Two faces lie in one plane (their distance, relative to the larger
         // face's side).
         Real shared_plane_gap;
-        // Two faces' polygons share a part (its area in face a's (s, t),
-        // relative to the unit square).
+        // Upper bound on discarded shared area as a fraction of the larger
+        // face frame. Smaller contacts survive if wider than vertex rounding.
         Real shared_part_area;
-        // A face keeps an exposed part (its area in the face's (s, t),
-        // relative to the unit square).
+        // Corresponding cap for exposed area in the face's unit square.
         Real exposed_part_area;
         // A cut stretch runs through a leaf over a positive length (relative
         // to the leaf's longer side).
@@ -471,6 +470,11 @@ namespace bolt {
         // when the determinant is below this share of the trace squared (the fit then keeps the
         // least-norm slope).
         Real march_singular;
+        // The receiver's own shadows of a parallel beam (read, 7.2): a triangle lies on or below the plane
+        // of the event's point when the dot product of its vertex's offset with the normal is below minus
+        // this share of the sum of the absolute products (the computed dot product is within 2 eps of the
+        // exact one, relative to that sum; this is four times it).
+        Real support_round;
     };
 
     // The defaults for Real.

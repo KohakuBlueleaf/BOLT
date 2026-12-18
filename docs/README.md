@@ -1,7 +1,7 @@
 # docs
 
-The formulation of BOLT as reference text, the specification of its C++ implementation, and the
-guides to the code. The ideas in one page are in the [`../README.md`](../README.md).
+The formulation of Pluma as reference text, the specification of its C++ implementation, and the
+guides to the code. The ideas in one page, with figures, are in the [`../README.md`](../README.md).
 
 ## Reading order
 
@@ -37,7 +37,7 @@ claimed. The programs and their arguments are in [`../cpp/README.md`](../cpp/REA
 | file | what it holds |
 | --- | --- |
 | [`formulation.md`](formulation.md) | the mathematics the articles rest on: the interface light field, the exact reformulation \(y=MHy+s\) and its regrouping of the Neumann series, the contract (C1)-(C4) and what a cell answers, the read-out, finite representation and the cut by the first smoothing event, path tracing as a specialization, numerical consistency, and (section 9) "Two carriers in general, the one error of the field, the read by carriers". Every equation has a bold name; the articles refer to equations by these names. |
-| [`contract.md`](contract.md) | the cell contract in full: the candidate definitions K0 to K5 of what a cell must answer, the three facts each is judged by, their comparison and counts, and the checks of the cell-contract study (`../studies/cell_contract/`) with their numbers. |
+| [`contract.md`](contract.md) | the cell contract in full: the candidate definitions K0 to K5 of what a cell must answer, the three facts each is judged by, their comparison and counts, and the checks of the cell-contract study (`../reference/cell_contract/`) with their numbers. |
 | [`implementation.md`](implementation.md) | the specification of `../cpp/`, the implementation on the CPU: what each stage computes and by which identity it is checked, from the rules that hold everywhere through the scene, ownership, the interface, the empty space, the unified cell, the solve and the read, the truth for the stages, the checks, the scenes, sharp events and the ray end's materials. It is written from the formulation; where the two disagree the formulation is right. |
 | [`coverage.md`](coverage.md) | finite coverage in the parallel gather: the cover and order test of `implementation.md` 7.1.1 C refined (footprints kept beside the solved centre fragments, the bound of an edge function on a raster cell). |
 | [`field_in.md`](field_in.md) | a relation line that lands on an in-entry: the equation of `implementation.md` 6.4, 6.6 and 6.7 for a cell with no ray part, and the ledger and the check that tell it. |
@@ -50,4 +50,4 @@ claimed. The programs and their arguments are in [`../cpp/README.md`](../cpp/REA
 | [`scenes.md`](scenes.md) | the eighteen scenes of the gallery, the other named scenes, the toy scenes with their closed forms, how two regions share a face, what of glTF is read and what is not. |
 | [`results.md`](results.md) | the eighteen pictures against their reference and the toy scenes against their closed forms, with the method and the tools that make the tables. |
 | [`limits.md`](limits.md) | what is not built, what is refused, what is known not to work as it should (with the numbers and the runs they are from), the read-out's place, the implementation's departures from its own rules, and the directions that follow. |
-| [`images/`](images/), [`pictures/`](pictures/) | the readme's teaser figure (light and dark SVG, drawn by `../figures/teaser.py`) and the gallery's eighteen pictures (JPEG, made by `../tools/gallery.py`). |
+| [`images/`](images/), [`pictures/`](pictures/) | the readme's figures (light and dark SVG, drawn by `../tools/readme_figures.py`) and the gallery's eighteen pictures (JPEG, made by `../tools/gallery.py`). |

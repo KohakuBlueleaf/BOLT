@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 
 #ifndef BOLT_REAL
 #error "BOLT_REAL is set by the build (CMake: the _fp64 and _fp32 targets)"
@@ -19,6 +20,15 @@ namespace bolt {
     // file's bytes are the same under both builds, so its reals have a type of their own.
     using StoredReal = float;
     using StoredWide = double;
+
+    // The number a text begins with, read in the type of the build (strtod's way: `end` is where it stopped).
+    inline Real parse_real(const char* text, char** end) {
+        if constexpr (sizeof(Real) > sizeof(float)) {
+            return std::strtod(text, end);
+        } else {
+            return std::strtof(text, end);
+        }
+    }
 
     // A count of operations or values (the cost table's): an integer of 64 bits in either
     // build, since it is a count.

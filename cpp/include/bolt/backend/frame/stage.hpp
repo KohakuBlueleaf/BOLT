@@ -108,6 +108,9 @@ namespace bolt {
         constexpr const char* LAMP_CROSSINGS = "lamp_crossings";
         // The incident light of the lamp's rows by unknown (std::vector<Colour>, parallel to S): what
         // arrived at each unknown before the response, never holding the correction's source.
+        constexpr const char* FIRST_BOUNDARY = "lamp_first_boundary";
+        constexpr const char* FIRST_EXIT = "lamp_first_exit";
+        constexpr const char* AFTER_FIRST = "lamp_after_first";
         constexpr const char* LAMP_INCIDENT = "lamp_incident";
         // By cell, the carrier of its source's light (RAYS, FIELD, BOTH for a cell of two parts, or
         // NONE): the read is given it and never derives it.

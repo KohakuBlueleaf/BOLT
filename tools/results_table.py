@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Results table: one row a picture, from a run folder and a reference folder.
 
-    python3 tools/results_table.py RUN_FOLDER REF_FOLDER --into README.md --into docs/results.md
+    python3 tools/results_table.py RUN_FOLDER REF_FOLDER --into docs/results.md
                                    [--segments SEGMENTS_FOLDER] [--marker results] [--tag TAG] [--names a,b,...] [--block 8]
 
 The rows are put between the two comment lines

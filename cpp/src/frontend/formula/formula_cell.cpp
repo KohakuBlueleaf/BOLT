@@ -26,10 +26,13 @@
 #include "formula_geometry.hpp"
 #include "bolt/core/keyed.hpp"
 #include "bolt/core/squares.hpp"
+#include "bolt/core/sum.hpp"
 #include "bolt/material/medium.hpp"
 #include "bolt/scene/base_colour.hpp"
 #include "bolt/unified/locate.hpp"
 
+#include "surface_cubature.hpp"
+#include "directional_projection.hpp"
 namespace bolt {
 
     namespace {
@@ -81,10 +84,12 @@ namespace bolt {
                                  "(branches and narrow lattices) %.6e + wide rows on leaving states %.6e + "
                                  "wide rows dropped %.6e + absorbed/dropped draws %.6e; radiance events' wide rows "
                                  "with no patch on the far side, dropped %.6e\n",
-                                 name.c_str(), ev_total.load(), ev_lines.load(), ev_rows_states.load(),
-                                 ev_rows_dropped.load(),
-                                 ev_total.load() - ev_lines.load() - ev_rows_states.load() - ev_rows_dropped.load(),
-                                 ev_radiance_dropped.load());
+                                 name.c_str(), static_cast<double>(ev_total.value()),
+                                 static_cast<double>(ev_lines.value()), static_cast<double>(ev_rows_states.value()),
+                                 static_cast<double>(ev_rows_dropped.value()),
+                                 static_cast<double>(ev_total.value() - ev_lines.value() - ev_rows_states.value() -
+                                                     ev_rows_dropped.value()),
+                                 static_cast<double>(ev_radiance_dropped.value()));
                 }
             }
             // The account of the real events (breport): how many events, how many at a point no patch holds.
@@ -94,8 +99,7 @@ namespace bolt {
             // arriving weight an event): its whole (branches + budgets), its lines (the branches and the narrow lobes'
             // lattices), the wide density's rows on leaving states and dropped; and the radiance events' wide rows
             // dropped for the far side having no patch.
-            mutable std::atomic<double> ev_total{0.0}, ev_lines{0.0}, ev_rows_states{0.0}, ev_rows_dropped{0.0},
-                ev_radiance_dropped{0.0};
+            mutable LockedSum ev_total, ev_lines, ev_rows_states, ev_rows_dropped, ev_radiance_dropped;
             mutable std::mutex no_patch_lock;
             mutable std::string no_patch_text;
             mutable int no_patch_shown = 0;
@@ -444,15 +448,15 @@ namespace bolt {
                         double(tau.balance_residual_before), double(tau.balance_residual), tau.balance_components,
                         tau.balance_components_raw, tau.balance_components_unequal,
                         tau.balance_note.empty() ? "" : ": ", tau.balance_note.c_str(),
-                        tau.quad_measure > 0.0 ? double(tau.quad_loss / tau.quad_measure) : 0.0,
+                        double(tau.quad_measure > 0 ? tau.quad_loss / tau.quad_measure : Real(0)),
                         double(tau.quad_loss_worst),
-                        tau.material_weight > 0.0 ? double(tau.material_excess / tau.material_weight) : 0.0,
-                        tau.material_weight > 0.0 ? double(tau.material_shortfall / tau.material_weight) : 0.0,
-                        tau.material_weight > 0.0 ? double(tau.material_loss / tau.material_weight) : 0.0,
+                        double(tau.material_weight > 0 ? tau.material_excess / tau.material_weight : Real(0)),
+                        double(tau.material_weight > 0 ? tau.material_shortfall / tau.material_weight : Real(0)),
+                        double(tau.material_weight > 0 ? tau.material_loss / tau.material_weight : Real(0)),
                         double(tau.material_weight), double(tau.b_x_worst), double(tau.b_z_worst),
                         double(tau.response_top),
-                        tau.in_mixed.empty() ? 0.0
-                                             : double(*std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
+                        double(tau.in_mixed.empty() ? Real(0)
+                                                    : *std::max_element(tau.in_mixed.begin(), tau.in_mixed.end())),
                         double(tau.rays_mean), double(tau.rays_worst), double(tau.sent_worst),
                         double(tau.first_rays_no_patch), double(tau.first_rays_no_square), double(tau.z_to_states),
                         double(tau.z_lost), double(tau.x_to_states), double(tau.x_lost),
@@ -471,16 +475,16 @@ namespace bolt {
                                      double(acc.stored / acc.weight), double(acc.dropped / acc.weight),
                                      double(acc.loss / acc.weight));
                         if (acc.reference_weight > 0.0) {
-                            std::fprintf(stderr,
-                                         "    fine reference (a quadrature of %d points of the law's integral of this "
-                                         "lobe, on %s of the arrivals' weight): "
-                                         "budget %.5f, the law's integral %.5f, ratio %.5f\n",
-                                         counts.fine_reference,
-                                         std::to_string(double(acc.reference_weight / acc.weight)).substr(0, 6).c_str(),
-                                         double(acc.reference_budget / acc.reference_weight),
-                                         double(acc.reference_value / acc.reference_weight),
-                                         acc.reference_value > 0.0 ? double(acc.reference_budget / acc.reference_value)
-                                                                   : 0.0);
+                            std::fprintf(
+                                stderr,
+                                "    fine reference (a quadrature of %d points of the law's integral of this "
+                                "lobe, on %s of the arrivals' weight): "
+                                "budget %.5f, the law's integral %.5f, ratio %.5f\n",
+                                counts.fine_reference,
+                                std::to_string(double(acc.reference_weight / acc.weight)).substr(0, 6).c_str(),
+                                double(acc.reference_budget / acc.reference_weight),
+                                double(acc.reference_value / acc.reference_weight),
+                                double(acc.reference_value > 0 ? acc.reference_budget / acc.reference_value : Real(0)));
                         }
                     }
                 }
@@ -508,8 +512,7 @@ namespace bolt {
                 set->neighbour_table(&neighbours);
                 fixable = set;
                 locator = std::make_shared<const EntryLocator>(lines.geometry, *entries);
-                // (the clock's own unit: a time is in seconds of double)
-                const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                const Real seconds = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
                 std::lock_guard<std::mutex> lock(ledger_mutex);
                 FormulaLedger& l = the_ledger;
                 l.cells += 1;
@@ -801,6 +804,10 @@ namespace bolt {
 
         UnifiedCell cell = std::move(lines);
         cell.abilities.set(Ability::PRIVATE_UNKNOWNS);
+        cell.abilities.set(Ability::FLIGHT_PARTITION);
+        if (!medium && cell.abilities.has(Ability::PASSES_UNCHANGED)) {
+            cell.abilities.set(Ability::FIXED_TRANSMISSION);
+        }
         // The base kind's certificate of its source (`Source::toward_complete`) is proved for the base's own answer.
         // This cell changes that answer on the path of an emission in ONE way: the medium's passage (below, a walk
         // that uses the rows scales an event's value and an EMIT's radiance by e^(-sigma L); a walk by lines alone
@@ -855,7 +862,9 @@ namespace bolt {
                          CallbackTakes::INCIDENT,         CallbackTakes::RELATION_INCIDENT};
         arrival.products = {"arrival_field",        "neighbours",         "leaving_landed",
                             "correction_private",   "correction_out",     "correction_out_private",
-                            "correction_out_other", "omitted_first_rays", "slopes"};
+                            "correction_out_other", "omitted_first_rays", "slopes",
+                            "scattered_arrival",    "scattered_slopes",   "flight_exit_delta",
+                            "diffuse_exit_mean"};
         arrival.run = [state](CellVectors& v) {
             const auto arrival_start = std::chrono::steady_clock::now();
             if (!state->made || !state->patches) {
@@ -891,6 +900,27 @@ namespace bolt {
             // arrival like any other: nothing is divided.
             const std::span<const Colour>& rhs = v.right_hand_sides.at(0);
             const std::span<const Colour>& landed = v.relation_landed.at(0);
+            std::vector<Colour> indirect, exit_delta;
+            if (!v.after_first.empty()) {
+                auto xi = in, zi = z;
+                for (size_t i = 0; i < xi.size(); i++)
+                    xi[i] = xi[i] - v.first_in[i];
+                for (size_t j = 0; j < zi.size(); j++)
+                    zi[j] = zi[j] - v.first_z.at(0)[j];
+                indirect = t.field_flux(xi, zi);
+                if (state->correction) {
+                    detail::Correction::Result rem;
+                    state->correction->run(xi, zi, &rem);
+                    for (size_t a = 0; a < indirect.size(); a++) {
+                        const Colour d = rem.arrival_x[a] + rem.arrival_z[a];
+                        indirect[a] = indirect[a] + d;
+                    }
+                    exit_delta = corrected.out_private;
+                    for (size_t i = 0; i < exit_delta.size(); i++)
+                        exit_delta[i] = exit_delta[i] - rem.out_private[i];
+                }
+            }
+            (*v.products)["flight_exit_delta"] = std::move(exit_delta);
             const std::span<const Colour>& incident = v.incident.at(0);
             const std::span<const Colour>& landed_incident = v.relation_incident.at(0);
             for (int a = 0; a < t.arriving; ++a) {
@@ -903,8 +933,17 @@ namespace bolt {
                 // A uniform side's arrival is one state: the incident light recorded on its unknown. A
                 // side of squares has its laid light as LEAVING light (after the law), the product
                 // `leaving_landed` below.
+                if (!v.after_first.empty() && !t.uniform[a]) {
+                    // Only the field arrives in these directional states. The relation
+                    // deposits leaving flux, handled separately by directional_landed.
+                    indirect[a] = inv_area * indirect[a];
+                }
                 if (t.uniform[static_cast<std::size_t>(a)] != 0) {
                     const std::size_t l = static_cast<std::size_t>(t.leaving_of[static_cast<std::size_t>(a)]);
+                    if (!v.after_first.empty()) {
+                        const Colour val = v.after_first[0][l], r0 = v.first_rel[0][l];
+                        indirect[a] = inv_area * (indirect[a] + val + (landed_incident[l] - r0));
+                    }
                     f = f + inv_area * (incident[l] + landed_incident[l]);
                 }
             }
@@ -936,10 +975,34 @@ namespace bolt {
             if (state->correction) {
                 state->patches->arrival_slopes(field, &slopes);
             }
+            // The projected solid angle of a hemisphere is pi. A smooth-normal
+            // diffuse side holds exiting flux per direction, not irradiance.
+            std::vector<Colour> exit_mean;
+            for (int i = 0; i < state->patches->count(); i++) {
+                const auto& patch = state->patches->patch(i);
+                if (!patch.diffuse_average || !(patch.area > 0))
+                    continue;
+                if (exit_mean.empty())
+                    exit_mean.resize(state->patches->count());
+                const int j = state->patches->leaving_first(i);
+                Colour flux{};
+                for (int d = 0; d < state->patches->square_count(); d++)
+                    flux = flux + z.at(j + d);
+                exit_mean[i] = (Real(1) / (PI * patch.area)) * flux;
+            }
+            (*v.products)["diffuse_exit_mean"] = std::move(exit_mean);
             (*v.products)["slopes"] = std::move(slopes);
+            std::vector<Colour> grad(v.after_first.empty() ? 0 : 2 * t.arriving);
+            if (v.after_first.empty()) {
+                indirect.clear();
+                grad.clear();
+            } else if (state->correction)
+                state->patches->arrival_slopes(indirect, &grad);
+            (*v.products)["scattered_arrival"] = std::move(indirect);
+            (*v.products)["scattered_slopes"] = std::move(grad);
             (*v.products)["arrival_field"] = std::move(field);
-            const double arrival_seconds =
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - arrival_start).count();
+            const Real arrival_seconds =
+                std::chrono::duration<Real>(std::chrono::steady_clock::now() - arrival_start).count();
             std::lock_guard<std::mutex> lock(ledger_mutex);
             the_ledger.arrival_seconds += arrival_seconds;
             the_ledger.arrival_worst_seconds = std::max(the_ledger.arrival_worst_seconds, arrival_seconds);
@@ -957,6 +1020,7 @@ namespace bolt {
                 throw std::logic_error("formula cell: the support before its operator");
             }
             state->fixable->fix_support(std::vector<char>(v.dark_private.at(0).begin(), v.dark_private.at(0).end()));
+            state->fixable->form_charts();
             state->fixable->neighbour_table(&state->neighbours);
         };
         cell.callbacks.add("support", support);
@@ -1146,6 +1210,9 @@ namespace bolt {
                         row.add_incident(laid, share * carried);
                     }
                 } else {
+                    a.flight_diffuse_row = !a.segment_row_items && !a.value && !st.patches->sigma();
+                    a.flight_chart = patches.patch(p).chart;
+                    a.repeatable_event = a.flight_diffuse_row && !a.lines && !a.handle.narrow;
                     // The LINEAR reconstruction (5.5): the weights phi_r on `arrival_field` and
                     // phi_r (x - c_r) on `slopes`, so that a linear field is read exactly. It is the
                     // read's own post-process of the patches' means, not the transpose of the deposit.
@@ -1183,6 +1250,15 @@ namespace bolt {
             a.lines = static_cast<int>(detail::split_law(base, a.handle, n).branches.size()) +
                       narrow_lines * st.counts.l_u * st.counts.l_u;
             a.handle.lattice = narrow_lines * st.counts.l_u * st.counts.l_u;
+            a.flight_directional_row =
+                !light && !a.lines && !a.segment_row_items && !a.value && !patches.sigma() && !response.density.empty();
+            a.flight_chart = patches.patch(p).chart;
+            a.repeatable_event = a.flight_directional_row && !a.handle.narrow;
+            if (a.flight_directional_row && patches.patch(p).chart >= 0 &&
+                std::all_of(response.density.begin(), response.density.end(),
+                            [&](const auto& d) { return (dot(d.direction, pc.frame.m) >= 0 ? 1 : -1) == side; }) &&
+                row.project(patches.patch(p).chart, a.point, -1.0 * line.direction, carried, response.density))
+                return a;
             const Real unit = static_cast<Real>(patches.square_count()) / PI;
             std::vector<std::pair<int, Real>> support;
             if (!light) {
@@ -1815,6 +1891,52 @@ namespace bolt {
                 }
             }
             cell.abilities.set(Ability::DIFFUSE_SURFACE_POINT);
+            cell.abilities.set(Ability::SURFACE_CUBATURE);
+            cell.abilities.separate_tail = [state](std::span<const Colour> tail, std::vector<Colour>& field,
+                                                   std::vector<Colour>& slopes) {
+                const auto& t = *state->made->arrival;
+                if (tail.size() != size_t(state->patches->leaving_count()) || field.size() != size_t(t.arriving))
+                    throw std::logic_error("flight tail: inconsistent local measure");
+                for (int j = 0; j < t.arriving; ++j) {
+                    if (t.uniform[j] && t.area[j] > 0) {
+                        field[j] = field[j] - (Real(1) / t.area[j]) * tail[t.leaving_of[j]];
+                    }
+                }
+                if (state->correction)
+                    state->patches->arrival_slopes(field, &slopes);
+                else
+                    slopes.assign(2 * field.size(), Colour{});
+            };
+            cell.abilities.project_directions = [state](std::span<const Colour> arriving,
+                                                        std::span<const Colour> leaving) {
+                return detail::project_directions(*state->patches, arriving, leaving);
+            };
+            cell.abilities.directional_landed = [state](std::span<const Colour> flux) {
+                const auto& t = *state->made->arrival;
+                const Real unit = Real(state->patches->square_count()) / PI;
+                std::vector<Colour> result(flux.size());
+                bool any = false;
+                for (int i = 0; i < t.arriving; ++i) {
+                    if (t.uniform[i] || !(t.area[i] > 0))
+                        continue;
+                    const auto l = size_t(t.leaving_of[i]);
+                    if (l >= flux.size())
+                        throw std::logic_error("directional landing: wrong state count");
+                    result[l] = (unit / t.area[i]) * flux[l];
+                    any = true;
+                }
+                if (!any)
+                    return std::vector<Colour>{};
+                return result;
+            };
+            cell.abilities.receiver_barriers = [state](Real pitch) {
+                return receiver_barriers(*state->patches, pitch);
+            };
+            cell.abilities.surface_cubature = [state](const std::vector<Colour>& arrival,
+                                                      const std::vector<Colour>& slopes,
+                                                      const std::vector<Colour>& mean) {
+                return surface_cubature(*state->patches, arrival, slopes, mean);
+            };
             cell.abilities.diffuse_point = [state](const Handle& handle) -> std::optional<DiffuseSurfacePoint> {
                 if (!state->patches || !state->entries || !state->locator) {
                     return std::nullopt;

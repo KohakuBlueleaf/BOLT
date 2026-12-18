@@ -1,77 +1,114 @@
 <h2 id="res-readout">讀出的結果</h2>
+<p>先看同一份解的四種讀法，再看多付工作時誤差怎麼下降，最後看方向積分的兩種做法。</p>
 
-<p>本節量讀出:它的三個品質設定怎麼換誤差與線段數(<a class="ref" href="#res-read-knobs-s"></a>),框架的兩種求解與兩種讀出組合出來的四種做法(<a class="ref" href="#res-read-combos-s"></a>),讀出各個部分拿掉之後畫面怎麼變(<a class="ref" href="#res-read-parts"></a>),以及讀出本身的誤差與場的誤差怎麼分開(<a class="ref" href="#res-read-exact-s"></a>)。量測條件見<a class="ref" href="#res-protocol"></a>。</p>
+<h3 id="res-read-three">同一份解，四種讀法</h3>
+<p>每個場景解一次，再從同一組相機線用 Ray、Field、Hybrid、Flight 讀出，四者都取最低成本；另附一張 Flight 用 \(g=4\)、reps = 4 的畫面。拖動分界線，可以在同一個位置比較任意兩種讀法，也可以和 path tracing 的 1 spp、4 spp 與參考比較。</p>
+<div class="widget" data-widget="read-pairs" id="w-read-pairs"><noscript><p>開啟 JavaScript 後，可以切換場景與讀法並排比較。</p></noscript></div>
+<figure id="res-fig-read-four" data-want="res-read-four">
+<figcaption>同一份解、同一組相機線，四種讀法的最低成本與參考。由上到下：箱中的球、四顆球、工作室、拱廊。960 × 540 的裁切，同一列同一個曝光，沒有濾波。</figcaption>
+</figure>
+<p><b>箱中的球。</b>Ray 的影子在原處，牆面與球上有每個像素各自抽到的顆粒。Field 的牆面平滑，箱子旁的影子被面格攤淡。Hybrid 與 Flight 都有清楚的影子和平滑的牆面，Flight 的箱內更均勻。</p>
+<p><b>四顆球。</b>Field 的影子攤開，玻璃球下的聚光糊成一大片亮暈。其餘三種讀法的影子都在原處，聚光是稀疏的亮點；把 Flight 切到 \(g=4\)、reps = 4，亮弧就成形。</p>
+<p><b>工作室與拱廊。</b>差別在這裡最大。磚牆與粗糙的石面不在 Hybrid 的適用範圍內，按 Ray 讀，整面牆都是顆粒。Flight 把燈的首飛光直接算、其餘交給互補場，同樣的成本下牆面乾淨，燈光的邊緣也清楚。</p>
 
-<h3 id="res-read-knobs-s">讀出的三個品質設定</h3>
-<p>讀出有三個品質設定:\(g\) 是 rank 收集的格點邊長(每個相機事件 \(g \times g\) 個方向),\(\mathrm{reps}\) 是用亂數做的部分的重複次數,\(\mathrm{lat}\) 是每像素邊長的相機線數(\(\mathrm{lat} \times \mathrm{lat}\) 條)。預設是 \(g = 8\)、\(\mathrm{reps} = 1\)、\(\mathrm{lat} = 1\)。下面兩張圖量每個設定單獨增加時,誤差隨讀出每像素追的線段數怎麼變,旁邊是 path tracing 自己的樣本數階梯。</p>
+<h3 id="res-read-curve">成本與品質的曲線</h3>
+<p>下面兩張圖把整幀追的線段數當成本，建立與求解的線段也算在內。每條曲線由左到右是同一種讀法逐步加取樣：Flight 與 Ray 加 \(g\) 與 reps，path tracing 加每像素的樣本數。大圓點是 Flight 的預設。</p>
+
+<figure id="res-fig-read-curve" data-fig="res-read-curve">
+<figcaption>逐像素誤差與整幀線段數，480 × 270，對每像素 16384 個樣本的參考。愈低愈準，愈左愈省。</figcaption>
+</figure>
+
+<p><b>Flight 的第一個點就很低。</b>六個場景裡，Flight 在預設成本的誤差都低於 Ray 與 path tracing 在相近成本的誤差。差別來自誰負責哪一段光：首飛光由燈的可見度直接算，寬的反光由鄰近像素共用的光場回答，線只剩下轉向光。兩盞燈是純漫射場景，線沒有事做，曲線從第一個點就是平的。</p>
+<p><b>多付工作時，三條線漸漸靠攏。</b>Flight 繼續下降的部分是半影與聚光。Ray 多走一次材質展開才去讀場，成本足夠高之後會追上 Flight，在多數場景的最右端低於它。path tracing 把展開一直做下去，它的曲線持續下降。</p>
+
+<figure id="res-fig-read-curve-block" data-fig="res-read-curve-block">
+<figcaption>同一批畫面改量 8 × 8 區塊平均值的誤差。顆粒在區塊內大多抵消，留下成片的偏差。符號同上圖。</figcaption>
+</figure>
+
+<p>區塊誤差看的是另一件事：顆粒平均掉之後，光的分布準不準。Pluma 的兩種讀法都會變平，停在面格與重建所決定的高度；Ray 的末端離畫面多一次展開，停得比 Flight 低一些。path tracing 沒有這個高度，樣本夠多之後會穿過去，拱廊最早。工作室的曲線在末端抬起，來自極少數很亮的取樣點，path tracing 在同一個場景也有。要把這個高度往下壓，工作要加在光場那一側：更細的面格、更密的建場線，或更多的展開次數。</p>
+
+<h4 id="res-read-knobs-fl">兩個旋鈕各自買到什麼</h4>
+<figure id="res-fig-read-budget" data-want="res-read-budget">
+<figcaption>只加 \(g\)、只加 reps，以及兩者都加。\(g\) 增加續行：工作室的洞洞板變乾淨，四顆球地板上的光斑開始成形，影子的邊緣不變。reps 增加續行，也增加對燈的連線：影子的邊緣跟著收斂。</figcaption>
+</figure>
+<p>兩個旋鈕都讓線變多，花的地方不同。\(g\) 把續行的格子切成 \(g\times g\)，受益的是轉向光與粗糙表面；對燈的連線數不變。reps 把整次讀出重做再平均，首飛光的半影、轉向光與校準的樣本都增加。半影是主要的顆粒時先加 reps，聚光是主要的顆粒時先加 \(g\)。</p>
+
+<h4 id="res-read-builder-s">建場線補上光場的起伏</h4>
+<figure id="res-fig-read-builder" data-want="res-read-builder">
+<figcaption>鏡面球旁的黃色方塊。欄是建立 cell 算子時每個入口的方向數，列是 Field 與 Flight。只用一個方向時，分到樣本較少的表面會出現大塊的明暗；用 2 × 2 個方向，Flight 的表面就均勻了。散落的亮點是聚光，屬於讀出的取樣。</figcaption>
+</figure>
+<p>這種大塊起伏存在光場裡，加 \(g\) 或 reps 幾乎不動它。增加建場的方向數才會讓它消失，代價是建立階段的線段數，與像素數無關。看到顆粒就加讀出的取樣，看到大塊的明暗就加建場的線。</p>
+
+<h3 id="res-read-integral">方向積分的兩種做法：Rank 與有限角域</h3>
+<p>第 <a class="ref" href="#r-gather"></a> 節把半球上的來光積得更準，分成 Rank 與有限角域兩種算法。這一節看它們各自的畫面與成本，量法與第 <a class="ref" href="#res-protocol"></a> 節相同。</p>
+
+<h4 id="res-read-knobs-s">加密方向、重複抽樣與加密相機格點</h4>
+<p>Rank 有三個設定，這裡一次改一項：\(g\) 控制相機事件收集的方向格邊長，\(\mathrm{reps}\) 控制隨機抽樣的重複次數，\(\mathrm{lat}\) 控制相機線跨越一個像素的格點邊長。起點依序是 8、1、1。</p>
 
 <figure id="res-fig-read-knobs" data-want="res-read-knobs">
-<figcaption>逐像素誤差對讀出每像素追的線段數,\(g\)、\(\mathrm{reps}\)、\(\mathrm{lat}\) 各自單獨改變(其餘取預設),五個場景,480 × 270;圓圈是預設;虛線是 path tracing 每像素 1 到 256 個樣本(同一個參考);點線是參考圖自己的誤差。誤差只含離參考圖邊緣較遠的像素:參考是像素中心的值,\(\mathrm{lat}\) 把整個像素的面積平均,邊緣處兩者本來就不同。線段數是讀出的線段(場景那一半的線段只做一次,另計)。</figcaption>
+<figcaption>Rank 讀出，五個場景，480 × 270。縱軸是遠離邊緣處的相對均方根誤差，橫軸只計讀出線段。參考取像素中心，增加相機格點會平均整個像素的面積，因此略去兩者取樣範圍不同造成的邊緣差。圓圈是 \(g=8\)、重複一次，虛線是 PT 1 到 256 spp，點線是參考圖本身的誤差。</figcaption>
 </figure>
 
 <figure id="res-fig-read-knobs-block" data-want="res-read-knobs-block">
-<figcaption>同一批畫面的 8 × 8 區塊誤差(區塊平均削弱不相關的散點,相關的雜訊留在區塊誤差裡):加線數之後它幾乎不動。條件與符號同上圖。</figcaption>
+<figcaption>同一批畫面改量 8 × 8 區塊平均值的誤差。取平均會減弱不相關的散點，留下較大範圍的明暗差異。符號同上圖。</figcaption>
 </figure>
 
-<p>三個設定各自的作用,從<a class="figref" href="#res-fig-read-knobs"></a>讀:\(g\) 從 2 加到 16,逐像素誤差下降一個數量級(縫隙 0.60 到 0.074,兩盞燈 0.089 到 0.009);\(\mathrm{reps}\) 從 1 加到 16 在有鏡面的場景把誤差降到約三分之一(四顆球 0.165 到 0.058,一排鏡面球 0.182 到 0.059;兩盞燈 0.0124 到 0.0087);\(\mathrm{lat}\) 在縫隙與四顆球降低誤差(0.135 到 0.078,0.165 到 0.084),在兩盞燈與一排鏡面球持平(0.0124 到 0.0122,0.182 到 0.194)。預設的點(\(g = 8\)、\(\mathrm{reps} = 1\)、\(\mathrm{lat} = 1\),每像素 193 到 2712 條線段)在這條線上:兩盞燈、縫隙、色彩滲染在約 190 條線段時,逐像素誤差是 path tracing 在同樣線段數時的 1/10、1/6 與 1/4;四顆球在 926 條線段是 0.165,path tracing 在 602 條線段是 0.222;一排鏡面球在 2712 條線段是 0.182,path tracing 在 602 條線段是 0.205;在鏡面的鏈佔去大部分線段的場景裡,path tracing 以較少或相近的線段達到同樣的逐像素誤差。</p>
-<p>8 × 8 區塊誤差(<a class="figref" href="#res-fig-read-knobs-block"></a>)是另一個故事:\(g\) 到 8 之後,三個設定再加線,它只降一點點,停在 0.50 %(兩盞燈)、5.1 %(縫隙)、1.8 %(色彩滲染)、3.3 %(四顆球)附近,一排鏡面球從 2.6 % 降到 2.3 %;path tracing 的區塊誤差隨線段數下降,在每像素 602 到 774 條線段時已在讀出的下面(四個場景;兩盞燈是 0.63 % 對 0.51 %)。所以讀出這一側加線只洗掉顆粒;留下的是場、面格與讀出的形式的系統性誤差,要用<a class="ref" href="#res-read-parts"></a>的那類修正去降。<a class="figref" href="#res-fig-read-knobs-pics-spheres"></a>與<a class="figref" href="#res-fig-read-knobs-pics-ladder"></a>把同一批畫面的一塊放在一起看。</p>
+<p>在縫隙和兩盞燈，加密方向格讓均方根誤差大幅下降。有鏡面時，重複抽樣也有用，四顆球和一排鏡面球都因此改善。加密相機格點則在縫隙和四顆球有效，在兩盞燈和一排鏡面球變化很小。</p>
+<p>把畫面按區塊平均後，方向格加密到一定程度，再多追線段，區塊誤差就降得很少。PT 加樣本時區塊誤差繼續下降，到掃描末端，多數場景已低於 Rank。每個像素獨立積分，多出來的線重複算同一個寬的反光（第 <a class="ref" href="#r-gather-limits"></a> 節），區塊誤差留下的是場與面格的部分。下面兩張裁切圖可以看出多追的線主要消去了哪些顆粒。</p>
 
 <figure id="res-fig-read-knobs-pics-spheres" data-want="res-read-knobs-pics-spheres">
-<figcaption>三個設定對畫面的作用(四顆球,影子邊緣的 120 × 90 原始像素,480 × 270):第一列只增加 \(g\),第二列只增加 \(\mathrm{reps}\),第三列只增加 \(\mathrm{lat}\),其餘取預設;最後一格是參考。增加 \(g\) 與 \(\mathrm{reps}\) 時顆粒變細,\(\mathrm{lat}\) 對顆粒的作用小。</figcaption>
+<figcaption>四顆球的影子邊緣，從 480 × 270 裁出 120 × 90。三列依序只增加 \(g\)、\(\mathrm{reps}\)、\(\mathrm{lat}\)，最後一格是參考。前兩列的顆粒變細，第三列變化較小。</figcaption>
 </figure>
 
 <figure id="res-fig-read-knobs-pics-ladder" data-want="res-read-knobs-pics-ladder">
-<figcaption>同上,一排鏡面球(鏡面球下的地板與球裡的燈,120 × 90 原始像素,480 × 270):\(\mathrm{reps}\) 把地板的顆粒洗掉,\(\mathrm{lat}\) 加到 4 之後,球裡亮點的顆粒與 \(\mathrm{lat} = 1\) 相同。</figcaption>
+<figcaption>一排鏡面球，裁切和排列同上。重複抽樣減少球下地板上的顆粒；相機格點邊長從 1 增至 4，球裡亮點的顆粒仍相近。</figcaption>
 </figure>
 
-<h3 id="res-read-combos-s">四種組合</h3>
-<p>框架的求解有標準與壓縮兩種,讀出有 rank 收集(預設)與有限角域兩種,各自獨立選;下面的四種組合在小場景上用程式預設的修正階數比較,旁邊多一個標準求解、抽樣數與有限角域讀出相同的 rank 讀出(兩個推進、\(g = 4\)),當作同樣抽樣數的對照。有限角域讀出用 \(g = 4\)、兩個推進與 1024 片的有限域積分(\(\mathrm{leaves} = 1024\)),是可選的讀出。</p>
+<h4 id="res-read-combos-s">標準與壓縮求解，各配兩種收集方式</h4>
+<p>標準、壓縮兩種求解各配上 Rank 和有限角域積分，共四種組合。有限角域用 \(g=4\)、兩次推進、1024 片的積分預算。為了分辨抽樣數的影響，另在標準求解上用同樣的方向格與推進次數跑一次 Rank。</p>
 
 <figure id="res-fig-read-combos" data-want="res-read-combos">
-<figcaption>標準或壓縮求解、rank 收集或有限角域讀出,四種組合的畫面與參考,最後一欄是同樣抽樣數的 rank 讀出(480 × 270,預設的修正階數,單精度);格內的數字是 8 × 8 區塊的誤差(占平均值的 %)。</figcaption>
+<figcaption>四種搭配與參考圖，最後一欄是同樣抽樣數的 rank 收集（480 × 270，單精度）。格內數字是 8 × 8 區塊誤差，占參考平均值的百分比。</figcaption>
 </figure>
 
 <figure id="res-fig-read-combos-cost" data-want="res-read-combos-cost">
-<figcaption>五個設定的運算量(程式的類別總計,折成等價向量運算)、誤差與畫面平均值對參考的偏差(有正負),各場景(含四顆球)。條件同上圖。</figcaption>
+<figcaption>同一組五種設定在各場景（含四顆球）的等價向量運算量、誤差，以及畫面平均值相對參考的偏差。正值較亮，負值較暗。</figcaption>
 </figure>
 
-<p>有限角域讀出在三個場景每像素只追 1 條線段(rank 讀出是 193 條),一幀是 0.3 到 0.4 × 10<sup>9</sup> 次等價運算(rank 讀出是 5.1 × 10<sup>9</sup>),逐像素誤差更低(兩盞燈 0.006 對 0.012,縫隙 0.045 對 0.135,階梯 0.007 對 0.011),8 × 8 區塊誤差也低一些(縫隙 3.0 % 對 5.1 %,兩盞燈 0.3 % 對 0.5 %)或相同(階梯 0.3 %);縫隙的平均偏亮從 4.7 % 降到 2.2 %。在色彩滲染與四顆球它追 410 與 2321 條線段(rank 是 204 與 952),一幀是 14.2 與 70 × 10<sup>9</sup>(rank 是 5.7 與 25 × 10<sup>9</sup>),逐像素誤差相同或略高(0.040 對 0.038,0.166 對 0.156),區塊誤差低一些(1.2 % 對 1.8 %,2.2 % 對 3.3 %);四顆球的平均偏暗從 3.1 % 降到 1.8 %。同樣抽樣數的 rank 讀出(每像素 97 到 104 條線段)誤差更高:縫隙逐像素 0.41,區塊 5.0 %。壓縮求解的運算量與標準求解相同(相差 0.2 % 以內),縫隙的區塊誤差從 5.1 % 降到 4.7 %(有限角域 3.0 % 到 2.7 %),其餘場景的區塊誤差相差 0.1 個百分點以內。</p>
+<p>兩盞燈、縫隙和階梯改用有限角域，整幀的運算量大幅下降，均方根誤差也跟著下降。色彩滲染和四顆球則需要更多運算，改善主要在區塊誤差。換成壓縮求解的影響較小：運算量幾乎不變，區塊誤差以縫隙改善最多。</p>
 
 <figure id="res-fig-read-near-pt" data-want="res-read-near-pt">
-<figcaption>有限角域讀出、每像素 1 個與 4 個樣本的 path tracing,與參考並排:兩盞燈、縫隙、階梯、兩個箱子、三個房間(480 × 270,原始像素的裁切,每列同一個曝光,沒有濾波)。成本相近。格角的數字是逐像素誤差(離邊緣較遠的像素,占平均值的比)。</figcaption>
+<figcaption>有限角域、PT 1 spp、PT 4 spp 和參考圖。兩盞燈、縫隙、階梯、兩個箱子、三個房間，從 480 × 270 原圖裁切，每列同曝光，未濾波。角落數字是遠離邊緣處的相對均方根誤差。</figcaption>
 </figure>
-
-<p>有限角域讀出在十八個畫面上的結果見<a class="figref" href="#res-fig-read-angular-gallery"></a>。</p>
 
 <figure id="res-fig-read-angular-gallery" data-want="res-read-angular-gallery">
-<figcaption>有限角域讀出在十八個畫面上的結果,每個畫面左是有限角域讀出,右是同樣大小的參考(480 × 270,整個畫面,每個畫面同一個曝光,沒有濾波)。有限角域格角的數字是逐像素誤差(離邊緣較遠的像素,占平均值的比)。</figcaption>
+<figcaption>十八個視角，左為有限角域，右為參考（480 × 270，全圖，每對同曝光，未濾波）。左圖角落數字是遠離邊緣處的相對均方根誤差。</figcaption>
 </figure>
 
-<h3 id="res-read-parts">讀出各個部分的作用</h3>
-<p>下面四張圖各拿掉讀出的一個部分,同一個場景、同一個位置、同一個曝光並排看;每一張都是實作自己的畫面。</p>
+<h4 id="res-read-parts">遮擋、面燈和窗光的處理</h4>
+<p>直接光的幾項處理（第 <a class="ref" href="#r-lamp"></a> 到 <a class="ref" href="#r-finite"></a> 節）各對應一種看得見的現象。下面各圖固定鏡位、裁切位置與曝光，用 Rank 讀出，一次切換一項。</p>
 
 <figure id="res-fig-read-sky-layer" data-want="res-read-sky-layer">
-<figcaption>天空光束被接收者自己 cell 裡的薄層擋住時(閱讀室的椅子,1920 × 1080):兩項修正都沒有;只修正平行光束的份額(扣掉接收者 cell 自己不透明的那一層);兩項都有(再加上:接收者自己 cell 裡被擋住的節點,以那個 cell 留給光的開口為界)。</figcaption>
+<figcaption>閱讀室的椅子，1920 × 1080。接收者所在 cell 裡有一層薄片擋住天空光束。依序是未修正、從光束份額扣掉不透明層、再用該 cell 留給光的開口限制被擋住的節點。</figcaption>
 </figure>
 
 <figure id="res-fig-read-finite-lamp" data-want="res-read-finite-lamp">
-<figcaption>有限大的面燈照在漫射點上(大燈的球,1920 × 1080):燈的無遮擋部分用中心值,對精確積分。</figcaption>
+<figcaption>大燈下的漫射球，1920 × 1080。面燈未受遮擋的部分，分別用中心值估算和精確積分。</figcaption>
 </figure>
 
 <figure id="res-fig-read-surface-lamp" data-want="res-read-surface-lamp">
-<figcaption>面燈照在金屬球上的高光(四顆球,1920 × 1080):面燈整份由一條線帶,對拆成線與連線兩份。</figcaption>
+<figcaption>四顆球裡金屬球上的高光，1920 × 1080。比較用一條線帶回面燈的全部貢獻，與把貢獻分給線和光源連線。</figcaption>
 </figure>
 
 <figure id="res-fig-read-sky-opening" data-want="res-read-sky-opening">
-<figcaption>天空光透過窗照在牆上的邊緣(閱讀室,480 × 270,放大 4 倍):天空的平行光束每邊 8、16、32 束,與改用連線。</figcaption>
+<figcaption>閱讀室牆上的窗光邊緣，480 × 270，放大四倍。天空的平行光束每邊依序用 8、16、32 束，最後改用連線。</figcaption>
 </figure>
 
-<h3 id="res-read-exact-s">讀出本身的誤差與場的誤差</h3>
-<p>同一個求解出來的場,可以用預設的讀出讀,也可以用線讀(每像素 2 × 2 條線、重複 8 次)。後者幾乎是這個場的精確讀出,所以兩者的差只是讀出本身的誤差,場與面格留下的誤差在線讀出對參考的差裡。</p>
+<h4 id="res-read-exact-s">用密集追線分辨讀出和場的誤差</h4>
+<p>固定同一個場，用 2 × 2 的相機格點、重複八次沿線讀，得到一張密集追線圖。把它和 \(g=8\) 的 Rank 相比，可以估計換讀法帶來的差異；和 PT 參考相比，則能看到場與面格留下的差異，裡面仍含追線本身的抽樣雜訊。</p>
 
 <figure id="res-fig-read-exact" data-want="res-read-exact">
-<figcaption>三組比較,四個場景,480 × 270:預設的讀出對參考(全部的誤差);同一個場用線讀出對參考(場與面格留下的誤差,含線讀出自己的散點);預設的讀出對同一個場的線讀出(讀出本身加的誤差)。</figcaption>
+<figcaption>四個場景，480 × 270。三組比較依序為 Rank 對 PT 參考、密集追線對 PT 參考、Rank 對密集追線。</figcaption>
 </figure>
 
-<p>結果(<a class="figref" href="#res-fig-read-exact"></a>):預設的讀出對參考的 8 × 8 區塊誤差是 0.3 % 到 5.1 %,同一個場用線讀出對參考是 0.3 % 到 6.0 %,兩者幾乎一樣;預設的讀出對同一個場的線讀出只有 0.1 % 到 1.9 %(縫隙最大,其餘 0.3 % 以下)。所以這四個場景的系統性誤差大部分在場與面格,預設讀出與線讀出的差只占一小部分。縫隙偏亮 4.7 % 在線讀出是 4.65 %,預設的讀出與線讀出的平均值只差 0.08 %;四顆球偏暗 3.3 % 在線讀出是 3.3 %,兩者的平均值差 0.08 %(這一組用 240 × 135、線讀出每像素 2 × 2 條線重複 2 次,對 480 × 270 的參考比平均值)。同一個場用有限角域讀出(<a class="ref" href="#res-read-combos-s"></a>),縫隙偏亮 2.2 %、四顆球偏暗 1.8 %(480 × 270):預設讀出的平均偏差有一部分跟著讀出的形式走,其餘是線讀出與有限角域讀出共有的,在解出來的場。逐像素誤差裡預設的讀出比線讀出多的是顆粒(縫隙 12.9 %)。</p>
-
+<p>四個場景裡，兩種讀法彼此的差異都不大於它們各自與 PT 參考的差異：留下的偏差大半在場與面格裡。縫隙最明顯，用 Rank 讀偏亮，換成密集追線幾乎一樣亮；改用<a class="ref" href="#res-read-combos-s"></a>的有限角域，偏亮才明顯縮小。在這個場景，改變積分方式比加密追線更能改善平均亮度。</p>
