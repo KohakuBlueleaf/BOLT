@@ -328,6 +328,22 @@ namespace bolt {
         check(cudaStreamSynchronize(stream), "the structures' compaction");
 
         im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk", sizeof(dw::WalkParams));
+        // The pipeline's first launch, which makes it ready on the device (a first launch's cost, taken here and not
+        // by a run): one thread, which finds its launch full and keeps its work.
+        {
+            DeviceBlock state, skipped;
+            state.allocate(sizeof(dw::WalkState));
+            skipped.allocate(sizeof(int));
+            dw::WalkState full{};
+            full.full = dw::FULL_QUEUE;
+            check(cudaMemcpyAsync(state.data, &full, sizeof full, cudaMemcpyHostToDevice, stream),
+                  "copy to the device");
+            dw::Run run{};
+            run.state = reinterpret_cast<dw::WalkState*>(state.data);
+            run.skipped = reinterpret_cast<int*>(skipped.data);
+            launch_walks(run, 1, stream);
+            check(cudaStreamSynchronize(stream), "the pipeline's first launch");
+        }
         im.ms = dw::ms_since(t0);
     }
 
