@@ -476,21 +476,26 @@ namespace {
         }
         waited_ms = milliseconds_since(t0);
         nvtxRangePop();
-        // The walks' OptiX structures, made once from the cells' regions (the same pieces every run), on a thread of
-        // their own (the device builds them) beside the first run's starting lines' plans and the walks' inputs.
+        // The first run's starting lines' plans (the cells in parallel), then on a thread of their own (the device
+        // builds them) the walks' OptiX structures, made once from the cells' regions (the same pieces every run), and
+        // the device's memory of a run's walks, set aside from the device's pool once, beside the walks' inputs.
+        lines_ms = start_lines();
         std::unique_ptr<WalkStructures> made_structures;
+        WalkRoom room;
         std::exception_ptr structures_error;
         std::thread building([&]() {
             try {
                 nvtxRangePushA("setup: walk structures");
                 made_structures = std::make_unique<WalkStructures>(*pipeline, jobs);
                 nvtxRangePop();
+                nvtxRangePushA("setup: walk room");
+                room = reserve_device_walks(jobs, *made_structures, counts);
+                nvtxRangePop();
             } catch (...) {
                 structures_error = std::current_exception();
             }
         });
         const Joined built_structures{building};
-        lines_ms = start_lines();
         // The walks' inputs of the scene (the regions, entry pieces, faces, materials, textures, tables), made once.
         nvtxRangePushA("setup: walk inputs");
         const WalkInputs inputs(jobs);
@@ -500,10 +505,6 @@ namespace {
             std::rethrow_exception(structures_error);
         }
         const WalkStructures& structures = *made_structures;
-        // The device's memory of a run's walks, set aside from the device's pool once.
-        nvtxRangePushA("setup: walk room");
-        const WalkRoom room = reserve_device_walks(jobs, structures, counts);
-        nvtxRangePop();
         print_setup(&structures, &inputs, &room);
         // The setup's time on the wall: from the program's start to the runs (the first run's starting lines in it).
         const Real setup_wall_ms = milliseconds_since(t_build);
