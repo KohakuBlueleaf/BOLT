@@ -10,9 +10,9 @@
 // every surface made a flat opaque Lambert one of its albedo (for the host and the device alike: the time of the walks
 // over the scene's own triangles and cells); post_check=1: the walks downloaded as well, and the host's
 // build_field_part of the same walks compared with the device's product field by field (integers: the entries that
-// differ; reals: the largest differences); repeat=N: the timed builders (the start lines and the device's, and the
-// host's with cpu=1) made N times on the same setup (the walks' OptiX structures and pipeline among it, made once),
-// each run's times printed (the products are the last run's).
+// differ; reals: the largest differences); table=host: the empty space's table made by the host; repeat=N: the timed
+// builders (the start lines and the device's, and the host's with cpu=1) made N times on the same setup (the walks'
+// OptiX structures and pipeline among it, made once), each run's times printed (the products are the last run's).
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -32,6 +32,7 @@
 
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
+#include "bolt/frontend/triangles/optix/empty/device_table.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
@@ -244,7 +245,7 @@ namespace {
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
                                     {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device", "post_check", "repeat"}},
+                                     "cpu", "materials", "device", "post_check", "repeat", "table"}},
                                    &taken)) {
             return 2;
         }
@@ -271,6 +272,12 @@ namespace {
         const bool cpu = integer("cpu", 0) != 0;
         // device=0: the host builder alone (any material), its time and its walks' work, for comparison.
         const bool device = integer("device", 1) != 0;
+        // table=host: the empty space's table made by the host, for comparison (device=0 as well).
+        const std::string table_place = word("table", "device");
+        if (table_place != "device" && table_place != "host") {
+            std::fprintf(stderr, "build_field_gpu: table= is device or host\n");
+            return 2;
+        }
         const long repeat = integer("repeat", 1);
         if (repeat < 1) {
             std::fprintf(stderr, "build_field_gpu: repeat= is a count of at least 1\n");
@@ -333,15 +340,39 @@ namespace {
         kind.lattice.l_p = lp;
         kind.lattice.l_d = ld;
         UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
-        const AssembledScene assembled = assemble(unified.cells, HANDOVER_M, TABLE_S);
+        const Real cells_ms = milliseconds_since(t0);
+        // A table the device refuses (an interface beyond its kernels' room) is the host's.
+        Real table_ms = 0.0;
+        const EmptyTableMaker make_table = [&](const Interface& itf, int s, Real c) {
+            const auto t1 = Clock::now();
+            EmptyTable made;
+            bool host = !device || table_place == "host";
+            if (!host) {
+                try {
+                    made = device_empty_table(itf, s, c);
+                } catch (const std::runtime_error& e) {
+                    std::fprintf(stderr, "build_field_gpu: %s; the host makes the table\n", e.what());
+                    host = true;
+                }
+            }
+            if (host) {
+                made = empty_table(itf, s, c);
+            }
+            table_ms = milliseconds_since(t1);
+            return made;
+        };
+        const AssembledScene assembled =
+            assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false, make_table);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).
         Real waited_ms = 0.0;
         const auto print_setup = [&](const WalkStructures* structures, const WalkInputs* inputs, const WalkRoom* room) {
-            std::printf("scene %s: %zu regions, %zu triangles; lp %d ld %d events %d stream %llu; setup %.1f ms",
+            std::printf("scene %s: %zu regions, %zu triangles; lp %d ld %d events %d stream %llu; setup %.1f ms (scene "
+                        "and cells %.1f, table %.1f, rest of the assembly %.1f)",
                         name.c_str(), scene->regions.size(), scene->triangles.size(), lp, ld, events,
-                        static_cast<unsigned long long>(stream), setup_ms);
+                        static_cast<unsigned long long>(stream), setup_ms, cells_ms, table_ms,
+                        setup_ms - cells_ms - table_ms);
             if (structures) {
                 std::printf(", beside it device start %.1f ms and walk pipeline %.1f ms, %.1f MB (stack a thread: "
                             "raygen %u B, pipeline continuation %u B), waited for %.1f ms after it; walk structures "

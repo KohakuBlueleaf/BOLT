@@ -3,6 +3,7 @@
 // a cell but its placement, its region and bins, its K, its blocked sets and its footprints.
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
@@ -20,8 +21,12 @@ namespace bolt {
     // counts given by the run, with no default. `table_c` is the table's tolerance c (relative to
     // the receiving piece, empty_table): its default is named, not hidden.
     constexpr Real EMPTY_TABLE_C_DEFAULT = 0.5;
+    // `table` makes the empty space's table of the interface with (s, c) in empty_table's place: the same table made
+    // elsewhere (on a device); none given, or with retain_cover, empty_table makes it.
+    using EmptyTableMaker = std::function<EmptyTable(const Interface&, int, Real)>;
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s,
-                            Real table_c = EMPTY_TABLE_C_DEFAULT, bool retain_cover = false);
+                            Real table_c = EMPTY_TABLE_C_DEFAULT, bool retain_cover = false,
+                            const EmptyTableMaker& table = {});
 
     // The same from cells already in the assembly's own input form (the scene's regions
     // through cells/scene_cells.hpp); every cell has a region.

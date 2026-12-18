@@ -72,7 +72,7 @@ namespace bolt {
         // The scene from the interface of its cells with a region; `face_cell_of` is by
         // cell given (-1: no region).
         AssembledScene assembled(Interface itf, const std::vector<int>& face_cell_of, int handover_m, int table_s,
-                                 Real table_c, bool retain_cover = false) {
+                                 Real table_c, bool retain_cover = false, const EmptyTableMaker& table = {}) {
             AssembledScene out;
             out.faces = std::move(itf);
             const Interface& f = out.faces;
@@ -85,7 +85,8 @@ namespace bolt {
             }
             out.handover = hand_over(f, handover_m);
             out.handover_m = handover_m;
-            out.table = empty_table(f, table_s, table_c, retain_cover);
+            out.table =
+                table && !retain_cover ? table(f, table_s, table_c) : empty_table(f, table_s, table_c, retain_cover);
             // The cells' entries and the numbering.
             EntryNumbering& num = out.numbering;
             num.entry_count = f.entry_count();
@@ -151,7 +152,7 @@ namespace bolt {
     }
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s, Real table_c,
-                            bool retain_cover) {
+                            bool retain_cover, const EmptyTableMaker& table) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -160,7 +161,7 @@ namespace bolt {
                 in.push_back(assembly_cell(cells[u]));
             }
         }
-        return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c, retain_cover);
+        return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c, retain_cover, table);
     }
 
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m, int table_s, Real table_c) {
