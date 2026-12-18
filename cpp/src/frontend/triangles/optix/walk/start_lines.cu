@@ -1,9 +1,12 @@
 // The starting lines on the device: build_field.cpp's entry_lines, stratum_point, triangle_map and squares.hpp's
 // face_square_direction, one thread an in-entry, each operation as the host writes it and in its order (no fused
-// multiply-adds: --fmad=false; a double constant's product rounded to a Real where the host's is).
+// multiply-adds: --fmad=false; a double constant's product rounded to a Real where the host's is), but the cosine and
+// sine, the device's own (real_trig.cuh), which differ from the host's by rounding.
 #include "start_lines.hpp"
 
 #include <cmath>
+
+#include "real_trig.cuh"
 
 namespace bolt::device_walk {
 
@@ -50,76 +53,6 @@ namespace bolt::device_walk {
             return {s * a.x, s * a.y, s * a.z};
         }
 
-        // The host's std::cos and std::sin of a single-precision Real, as the GNU C library (2.28 on) computes them:
-        // below pi/4 a polynomial in double precision, else the argument reduced by pi/2 in double precision first
-        // and the quadrant's polynomial; the double's value rounded once. The same numbers in the same order give the
-        // host's value bit for bit (checked against the host's for every float of [-pi/4, 3 pi/4], square_to_disc's
-        // angles); the double's cos rounded differs from it in about 1.3% of them.
-        struct SinCosTable {
-            double sign[4], hpi_inv, hpi, c0, c1, s1, c2, s2, c3, s3, c4;
-        };
-        __constant__ SinCosTable SIN_COS[2] = {{{1.0, -1.0, -1.0, 1.0},
-                                                0x1.45f306dc9c883p+23,
-                                                0x1.921fb54442d18p+0,
-                                                0x1.0p+0,
-                                                -0x1.ffffffd0c621cp-2,
-                                                -0x1.555545995a603p-3,
-                                                0x1.55553e1068f19p-5,
-                                                0x1.1107605230bc4p-7,
-                                                -0x1.6c087e89a359dp-10,
-                                                -0x1.994eb3774cf24p-13,
-                                                0x1.99343027bf8c3p-16},
-                                               {{1.0, -1.0, -1.0, 1.0},
-                                                0x1.45f306dc9c883p+23,
-                                                0x1.921fb54442d18p+0,
-                                                -0x1.0p+0,
-                                                0x1.ffffffd0c621cp-2,
-                                                -0x1.555545995a603p-3,
-                                                -0x1.55553e1068f19p-5,
-                                                0x1.1107605230bc4p-7,
-                                                0x1.6c087e89a359dp-10,
-                                                -0x1.994eb3774cf24p-13,
-                                                -0x1.99343027bf8c3p-16}};
-
-        // The polynomial of the sine (n even) or the cosine (n odd) of the reduced x (x2 = x^2).
-        __device__ Real sin_cos_poly(double x, double x2, const SinCosTable& p, int n) {
-            if ((n & 1) == 0) {
-                const double x3 = x * x2;
-                const double s1 = p.s2 + x2 * p.s3;
-                const double x7 = x3 * x2;
-                const double s = x + x3 * p.s1;
-                return static_cast<Real>(s + x7 * s1);
-            }
-            const double x4 = x2 * x2;
-            const double c2 = p.c3 + x2 * p.c4;
-            const double c1 = p.c0 + x2 * p.c1;
-            const double x6 = x4 * x2;
-            const double c = c1 + x4 * p.c2;
-            return static_cast<Real>(c + x6 * c2);
-        }
-
-        // The top 12 bits of a float's magnitude.
-        __device__ __forceinline__ unsigned int top12(Real y) {
-            return (__float_as_uint(y) >> 20) & 0x7ffU;
-        }
-
-        // cosine: 1, sine: 0. For |y| < 120 (square_to_disc's angles lie in [-pi/4, 3 pi/4]).
-        __device__ Real host_sin_cos(Real y, int cosine) {
-            double x = y;
-            if (top12(y) < top12(0x1.921FB6p-1F)) {
-                if (top12(y) < top12(0x1p-12F)) {
-                    return cosine ? Real(1.0) : y;
-                }
-                return sin_cos_poly(x, x * x, SIN_COS[0], cosine);
-            }
-            const double r = x * SIN_COS[0].hpi_inv;
-            const int n = (static_cast<int>(r) + 0x800000) >> 24;
-            x = x - n * SIN_COS[0].hpi;
-            const double s = SIN_COS[0].sign[n & 3];
-            const SinCosTable& p = SIN_COS[(n & 2) ? 1 : 0];
-            return sin_cos_poly(x * s, x * x, p, cosine ? (n ^ 1) : n);
-        }
-
         // squares.hpp: square_to_disc and face_square_direction (into the cell).
         __device__ V2 square_to_disc(V2 s) {
             const Real a = 2.0 * s.x - 1.0, b = 2.0 * s.y - 1.0;
@@ -134,7 +67,7 @@ namespace bolt::device_walk {
                 r = b;
                 phi = PI_REAL / 2.0 - (PI_REAL / 4.0) * (a / b);
             }
-            return {r * host_sin_cos(phi, 1), r * host_sin_cos(phi, 0)};
+            return {r * real_cos(phi), r * real_sin(phi)};
         }
 
         __device__ V3 square_direction_in(const LineFace& f, V2 s) {

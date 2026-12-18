@@ -7,11 +7,11 @@
 // or a normal map (surface_event.cpp, material/), each written in the same operations in the
 // same order, so that a line gives the same numbers as on the host. The literals keep their type: an expression the
 // host evaluates in double precision (a Real against a double literal) is evaluated in double precision here, and
-// rounded where the host rounds. The one exception is the cosine and sine of an angle (the direction maps, the GGX
-// visible normal's and the law's draws' azimuths, the phase function's azimuth), the arc tangent of the direction maps
-// and the exponential of a body's volume: the device's are evaluated in double precision and rounded, the host's are
-// its C library's single-precision functions (a host run with those replaced by the same double-precision evaluation
-// gives the device's product bit for bit). The logarithm of a flight is double precision on both.
+// rounded where the host rounds. The exceptions: the cosine and sine of an angle (the direction maps, the GGX visible
+// normal's and the law's draws' azimuths, the phase function's azimuth) are the device's own (real_trig.cuh), which
+// differ from the host's C library's by rounding; the arc tangent of the direction maps and the exponential of a
+// body's volume are evaluated in double precision and rounded, the host's are its C library's single-precision
+// functions. The logarithm of a flight is double precision on both.
 #pragma once
 #include <cuda_runtime.h>
 
@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <limits>
 
+#include "real_trig.cuh"
 #include "walk_arrays.hpp"
 
 namespace bolt::device_walk {
@@ -104,12 +105,6 @@ namespace bolt::device_walk {
         }
 
         // The direction maps' functions (see the head of the file).
-        __device__ __forceinline__ Real real_cos(Real x) {
-            return static_cast<Real>(cos(static_cast<double>(x)));
-        }
-        __device__ __forceinline__ Real real_sin(Real x) {
-            return static_cast<Real>(sin(static_cast<double>(x)));
-        }
         __device__ __forceinline__ Real real_atan2(Real y, Real x) {
             return static_cast<Real>(atan2(static_cast<double>(y), static_cast<double>(x)));
         }
