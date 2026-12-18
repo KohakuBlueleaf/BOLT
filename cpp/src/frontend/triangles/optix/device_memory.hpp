@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "bolt/core/real.hpp"
 
@@ -124,6 +125,40 @@ namespace bolt::device_walk {
         }
     };
 
+    // Page-locked memory of the host (the device copies to it while the host goes on), freed with its owner.
+    struct PinnedBlock {
+        char* data = nullptr;
+        PinnedBlock() = default;
+        PinnedBlock(const PinnedBlock&) = delete;
+        PinnedBlock& operator=(const PinnedBlock&) = delete;
+        ~PinnedBlock() {
+            if (data) {
+                cudaFreeHost(data);
+            }
+        }
+        void allocate(std::size_t bytes) {
+            check(cudaMallocHost(reinterpret_cast<void**>(&data), std::max<std::size_t>(bytes, 1)), "cudaMallocHost");
+        }
+    };
+    // `n` events of the device without timing, destroyed with their owner.
+    struct Events {
+        std::vector<cudaEvent_t> events;
+        explicit Events(int n) : events(static_cast<std::size_t>(n), nullptr) {
+            for (cudaEvent_t& e : events) {
+                check(cudaEventCreateWithFlags(&e, cudaEventDisableTiming), "cudaEventCreate");
+            }
+        }
+        Events(const Events&) = delete;
+        Events& operator=(const Events&) = delete;
+        ~Events() {
+            for (cudaEvent_t e : events) {
+                if (e) {
+                    cudaEventDestroy(e);
+                }
+            }
+        }
+        cudaEvent_t operator[](std::size_t k) const { return events[k]; }
+    };
     // Places arrays one after another in a block (each at a multiple of 256 bytes).
     struct Layout {
         std::size_t size = 0;

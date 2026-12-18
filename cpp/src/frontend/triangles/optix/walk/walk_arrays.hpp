@@ -173,12 +173,14 @@ namespace bolt::device_walk {
     };
 
     // What the threads of a launch share: the lines put in the next launch's queue (past queue_capacity: not put), the
-    // lines parked, the works skipped, and whether the launch is full (FULL_*: a line found no room in the queue or
-    // the exits), the last on its own line of the cache.
+    // lines parked, the works skipped, whether the launch was stopped (a launch before it full or stopped: it walked
+    // nothing) and whether it is full (FULL_*: a line found no room in the queue or the exits), the last on its own
+    // line of the cache.
     constexpr int FULL_EXITS = 1, FULL_QUEUE = 2;
     struct WalkState {
         unsigned long long queued;
         unsigned int parked, skipped;
+        int stopped;
         alignas(128) int full;
     };
 
@@ -201,8 +203,11 @@ namespace bolt::device_walk {
         // The walk: a launch's thread walks one work, an in-entry (the first launch, queue_in null) or a line or
         // starting lines of queue_in (walk_lines); the lines its stack has no room for go to queue_out for the
         // next launch. A launch is full when a line finds no room in queue_out or the exits: a thread then parks
-        // what it holds (at most PARK_ROOM lines), and one not begun puts its work's index in `skipped`.
+        // what it holds (at most PARK_ROOM lines), and one not begun puts its work's index in `skipped`. A launch's
+        // works are the lines the launch before queued, counted from its state `before`; or, `before` null, `works`.
         WalkState* state;
+        const WalkState* before;
+        int works;
         const Item* queue_in;
         Item* queue_out;
         unsigned long long queue_capacity;

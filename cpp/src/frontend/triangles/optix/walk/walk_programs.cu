@@ -34,7 +34,8 @@ namespace {
 
 // Every launch index a work of the walks (walk_lines): the module holds one copy of the walk.
 extern "C" __global__ void __raygen__walk() {
-    walk_lines(params.run, static_cast<int>(optixGetLaunchIndex().x), TracedNearest{});
+    walk_lines(params.run, static_cast<int>(optixGetLaunchIndex().x), static_cast<int>(optixGetLaunchDimensions().x),
+               TracedNearest{});
 }
 
 extern "C" __global__ void __anyhit__skip_planes() {

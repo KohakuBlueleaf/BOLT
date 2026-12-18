@@ -1576,13 +1576,38 @@ namespace bolt::device_walk {
         }
 
         // --- unified/build_field.cpp: walk ---
-        // The walk of the launch's work `index`: the run's in-entry `index` (R.queue_in null) or the queued item
-        // `index`, by its own stack; an event's line that finds the stack full goes to the next launch's queue. A
-        // thread that finds the launch full parks what it holds (none if it had not begun) and ends. The thread adds
-        // its in-entry's ledger and its starting lines' counts to the run's. `find` the search for the nearest piece
-        // (march's), called at one place of the loop: the walk holds one trace.
-        template <class Find> __device__ __forceinline__ void walk_lines(const Run& R, int index, const Find& find) {
+        // The walk of the launch's work `index` (past the launch's works: none): the run's in-entry `index` (R.queue_in
+        // null) or the queued item `index`, by its own stack; an event's line that finds the stack full goes to the
+        // next launch's queue. A thread that finds the launch full parks what it holds (none if it had not begun) and
+        // ends. The thread adds its in-entry's ledger and its starting lines' counts to the run's. `find` the search
+        // for the nearest piece (march's), called at one place of the loop: the walk holds one trace.
+        template <class Find>
+        __device__ __forceinline__ void walk_lines(const Run& R, int index, int width, const Find& find) {
             WalkState& W = *R.state;
+            // The launch's works: the lines the launch before queued, or those the host gives.
+            int works = R.works;
+            if (R.before != nullptr) {
+                const WalkState& B = *R.before;
+                if (B.full != 0 || B.stopped != 0) {
+                    // A launch before full: this one stopped, the host to go on from that one.
+                    if (index == 0) {
+                        W.stopped = 1;
+                    }
+                    return;
+                }
+                works = static_cast<int>(min(B.queued, R.queue_capacity));
+                // The works' warps spread evenly over the launch's (and so over the SMs): a warp of 32 indices in
+                // `stride` walks 32 works.
+                const int need = (works + 31) / 32, stride = max(1, width / 32 / max(need, 1));
+                const int warp = index / 32;
+                if (warp % stride != 0) {
+                    return;
+                }
+                index = warp / stride * 32 + index % 32;
+            }
+            if (index >= works) {
+                return;
+            }
             if (seen32(W.full) != 0) {
                 // The launch full before the thread began: its work kept as it was.
                 const unsigned int at = atomicAdd(&W.skipped, 1U);

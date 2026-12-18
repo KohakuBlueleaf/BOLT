@@ -37,9 +37,13 @@ namespace bolt {
         // The most threads of a launch of the walks running at once: its SMs, each holding as many as its threads and
         // registers allow at the programs' register count.
         int resident_threads() const;
-        // The run's walks by `threads` threads, one work each (walk_lines), on `stream` (a cudaStream_t); `run.cells`
-        // in the order of the cells made. One launch at a time.
-        void launch_walks(const device_walk::Run& run, int threads, void* stream) const;
+        // The launches' parameters: `run` (`run.cells` in the order of the cells made) put in the block `slot` (of
+        // WALK_SLOTS) on `stream` (a cudaStream_t), for the launches after on the stream.
+        static constexpr int WALK_SLOTS = 3;
+        void set_walks(const device_walk::Run& run, int slot, void* stream) const;
+        // The walks of the run in the block `slot` by `threads` threads, one work each (walk_lines), on `stream`. The
+        // launches of one stream at a time.
+        void launch_walks(int slot, int threads, void* stream) const;
 
     private:
         struct Impl;

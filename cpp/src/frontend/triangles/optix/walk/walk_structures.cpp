@@ -60,6 +60,9 @@ namespace bolt {
         using dw::check;
         using dw::DeviceBlock;
 
+        // A launch's parameters' block, a multiple of 256 bytes (the device's alignment of an allocation).
+        constexpr std::size_t PARAMS_STRIDE = (sizeof(dw::WalkParams) + 255) / 256 * 256;
+
         // The walks' pipeline: its raygen, the miss, the hit group of the closest hit and the skipped planes'
         // any-hit (optix_trace.cuh), the shader binding table's records and the device's block of a launch's
         // parameters.
@@ -107,10 +110,9 @@ namespace bolt {
 
     namespace {
 
-        // The pipeline of the module at `ptx` (its raygen `raygen`, launch parameters of `params_bytes`), its stack
+        // The pipeline of the module at `ptx` (its raygen `raygen`, WALK_SLOTS blocks of launch parameters), its stack
         // sizes those of one level of trace.
-        std::unique_ptr<Program> make_program(OptixDeviceContext context, const char* ptx_path, const char* raygen,
-                                              std::size_t params_bytes) {
+        std::unique_ptr<Program> make_program(OptixDeviceContext context, const char* ptx_path, const char* raygen) {
             auto pr = std::make_unique<Program>();
             Program& p = *pr;
             OptixModuleCompileOptions module_options{};
@@ -188,7 +190,7 @@ namespace bolt {
             p.sbt.hitgroupRecordBase = reinterpret_cast<CUdeviceptr>(p.records.data + 2 * record);
             p.sbt.hitgroupRecordStrideInBytes = static_cast<unsigned>(record);
             p.sbt.hitgroupRecordCount = 1;
-            p.params.allocate(params_bytes);
+            p.params.allocate(WalkStructures::WALK_SLOTS * PARAMS_STRIDE);
             return pr;
         }
 
@@ -327,21 +329,12 @@ namespace bolt {
               "copy to the device");
         check(cudaStreamSynchronize(stream), "the structures' compaction");
 
-        im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk", sizeof(dw::WalkParams));
+        im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk");
         // The pipeline's first launch, which makes it ready on the device (a first launch's cost, taken here and not
-        // by a run): one thread, which finds its launch full and keeps its work.
+        // by a run): one thread, of a launch of no works.
         {
-            DeviceBlock state, skipped;
-            state.allocate(sizeof(dw::WalkState));
-            skipped.allocate(sizeof(int));
-            dw::WalkState full{};
-            full.full = dw::FULL_QUEUE;
-            check(cudaMemcpyAsync(state.data, &full, sizeof full, cudaMemcpyHostToDevice, stream),
-                  "copy to the device");
-            dw::Run run{};
-            run.state = reinterpret_cast<dw::WalkState*>(state.data);
-            run.skipped = reinterpret_cast<int*>(skipped.data);
-            launch_walks(run, 1, stream);
+            set_walks(dw::Run{}, 0, stream);
+            launch_walks(0, 1, stream);
             check(cudaStreamSynchronize(stream), "the pipeline's first launch");
         }
         im.ms = dw::ms_since(t0);
@@ -385,15 +378,20 @@ namespace bolt {
         return sms * std::min(threads, registers / WALK_REGISTERS);
     }
 
-    void WalkStructures::launch_walks(const dw::Run& run, int threads, void* stream_in) const {
+    void WalkStructures::set_walks(const dw::Run& run, int slot, void* stream_in) const {
         const Impl& im = *impl_;
-        const cudaStream_t stream = static_cast<cudaStream_t>(stream_in);
         const Program& pr = *im.walk;
         // The parameters copied on the stream from the host's memory (the call returns once they are taken).
         const dw::WalkParams params{reinterpret_cast<const unsigned long long*>(im.handles.data), run};
-        check(cudaMemcpyAsync(pr.params.data, &params, sizeof params, cudaMemcpyHostToDevice, stream),
+        check(cudaMemcpyAsync(pr.params.data + slot * PARAMS_STRIDE, &params, sizeof params, cudaMemcpyHostToDevice,
+                              static_cast<cudaStream_t>(stream_in)),
               "copy to the device");
-        check_optix(optixLaunch(pr.pipeline, stream, reinterpret_cast<CUdeviceptr>(pr.params.data),
+    }
+
+    void WalkStructures::launch_walks(int slot, int threads, void* stream_in) const {
+        const Program& pr = *impl_->walk;
+        check_optix(optixLaunch(pr.pipeline, static_cast<cudaStream_t>(stream_in),
+                                reinterpret_cast<CUdeviceptr>(pr.params.data + slot * PARAMS_STRIDE),
                                 sizeof(dw::WalkParams), &pr.sbt, static_cast<unsigned>(threads), 1, 1),
                     "optixLaunch");
     }
