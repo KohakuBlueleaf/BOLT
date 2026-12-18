@@ -571,10 +571,11 @@ namespace {
             entries_total += assembled.cell_entries[walked[i]].in_count();
         }
         const long walked_cells = n_walked;
-        std::printf("cells built %ld, in-entries %ld, lines %ld, exits %ld; tiers of walks %d, in-entries walked again "
-                    "%ld; device memory %.1f MB\n",
-                    walked_cells, entries_total, lines_total, times.exits, times.tiers, times.walked_again,
-                    static_cast<double>(times.device_bytes) / 1048576.0);
+        std::printf(
+            "cells built %ld, in-entries %ld, lines %ld, exits %ld; launches of walks %d, the first by %d threads, "
+            "lines a launch queued at most %ld; device memory %.1f MB\n",
+            walked_cells, entries_total, lines_total, times.exits, times.launches, times.threads, times.queued_most,
+            static_cast<double>(times.device_bytes) / 1048576.0);
         print_times(repeat > 1 ? repeat : 0, lines_ms, walks_ms, times, field_times);
         std::printf("device memory: the walks %.1f MB; walks and post %.1f MB, of which the post %.1f MB\n",
                     static_cast<double>(field_times.walk_device_bytes) / 1048576.0,

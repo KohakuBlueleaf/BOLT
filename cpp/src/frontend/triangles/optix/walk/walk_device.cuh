@@ -1513,231 +1513,346 @@ namespace bolt::device_walk {
             return d;
         }
 
+        // --- the queues of lines (walk_lines) ---
+        // A value other threads write, read from the device's memory as it stands (acquire: OptiX's programs saw a
+        // plain or a relaxed load's stale value).
+        __device__ __forceinline__ int seen32(const int& v) {
+            int x;
+            asm volatile("ld.acquire.gpu.global.s32 %0, [%1];" : "=r"(x) : "l"(&v) : "memory");
+            return x;
+        }
+        // Puts `it` in the queue of the next launch; 0 when the queue is full (the launch full).
+        __device__ int queue_put(const Run& R, const Item& it) {
+            WalkState& W = *R.state;
+            const unsigned long long slot = atomicAdd(&W.queued, 1ULL);
+            if (slot >= R.queue_capacity) {
+                atomicOr(&W.full, FULL_QUEUE);
+                return 0;
+            }
+            R.queue_out[slot] = it;
+            return 1;
+        }
+        // A line (`fresh` -1), or `fresh` starting lines not begun, kept for the next launch.
+        __device__ void park(const Run& R, const Pending& p, int entry, int start, int fresh) {
+            const unsigned int at = atomicAdd(&R.state->parked, 1U);
+            if (at < R.park_capacity) {
+                R.parked[at] = Item{p, entry, start, fresh, 0};
+            }
+        }
+        __device__ __forceinline__ void add_real(Real* to, Real v) {
+            if (v != 0.0) {
+                atomicAdd(to, v);
+            }
+        }
+        __device__ __forceinline__ void add_v3(V3* to, V3 v) {
+            add_real(&to->x, v.x);
+            add_real(&to->y, v.y);
+            add_real(&to->z, v.z);
+        }
+        __device__ __forceinline__ void add_count(long long* to, long long v) {
+            if (v != 0) {
+                atomicAdd(reinterpret_cast<unsigned long long*>(to), static_cast<unsigned long long>(v));
+            }
+        }
+        __device__ __forceinline__ void add_int(int* to, int v) {
+            if (v != 0) {
+                atomicAdd(to, v);
+            }
+        }
+
         // --- unified/build_field.cpp: walk ---
-        // The walk of in-entry e's lines with a stack of `room` pending lines; false (and nothing more written)
-        // where a line's children outgrow it; `find` the search for the nearest piece (march).
-        template <class Find>
-        __device__ __forceinline__ bool walk_entry(const Run& R, int e, Pending* stack, int room, const Find& find) {
-            const Cell& S = R.cells[R.cell_of_entry[e]];
+        // The walk of the launch's work `index`: the run's in-entry `index` (R.queue_in null) or the queued item
+        // `index`, by its own stack; an event's line that finds the stack full goes to the next launch's queue. A
+        // thread that finds the launch full parks what it holds (none if it had not begun) and ends. The thread adds
+        // its in-entry's ledger and its starting lines' counts to the run's. `find` the search for the nearest piece
+        // (march).
+        template <class Find> __device__ __forceinline__ void walk_lines(const Run& R, int index, const Find& find) {
+            WalkState& W = *R.state;
+            if (seen32(W.full) != 0) {
+                // The launch full before the thread began: its work kept as it was.
+                const unsigned int at = atomicAdd(&W.skipped, 1U);
+                R.skipped[at] = index;
+                return;
+            }
+            Pending stack[LOCAL_PENDING];
+            Pending children[MAX_CHILDREN];
+            int top = 0;
+            // The thread's in-entry, the starting line whose counts it adds up (-1: none), the in-entry's starting
+            // lines not begun (next_line .. line_end - 1).
+            int entry = 0, line = -1, next_line = 0, line_end = 0;
             Ledger L{};
             int exits = 0, passes = 0, blocks = 0;
+            StartLine start{};
+            V3 start_weight{0.0, 0.0, 0.0};
+            Real floor = 0.0;
             // No bool lives across the search (march): OptiX's compiler restored such values wrongly across a trace
             // (Pending's flags are ints for the same reason).
-            int dropped = 0;
-            V3 landed{0.0, 0.0, 0.0};
-            Pending children[MAX_CHILDREN];
-            for (int li = R.line_start[e]; li < R.line_start[e + 1]; ++li) {
-                const StartLine start = R.lines[li];
-                const V3 start_weight{start.weight, start.weight, start.weight};
-                const Real floor = R.cut_weight * largest(start_weight);
-                int top = 0;
-                Pending first{};
-                first.origin = start.origin;
-                first.direction = start.direction;
-                first.weight = start_weight;
-                first.st = start.st;
-                first.key = start.key;
-                first.face = start.face;
-                first.piece = -1;
-                first.events = 0;
-                first.chain = 0;
-                first.enter = true;
-                stack[top++] = first;
-                while (top > 0) {
-                    const Pending cur = stack[--top];
-                    const Meeting m = cur.enter     ? enter(R, S, cur.face, cur.st, cur.direction, find)
-                                      : cur.scatter ? march(R, S, cur.origin, cur.direction, -1, find)
-                                                    : leave(R, S, cur.piece, cur.origin, cur.direction, find);
-                    ++L.answers;
-                    // The medium cuts the line where its flight ends before its first meeting: a scattering.
-                    V3 from{0.0, 0.0, 0.0};
-                    Real flight = REAL_INFINITY;
-                    if (S.medium) {
-                        from = cur.enter ? face_point(S.faces[cur.face], cur.st) : cur.origin;
-                        flight = flight_of(S, cur.key, from, cur.direction);
+            int full = 0;
+            const auto end_line = [&]() {
+                if (line >= 0) {
+                    add_int(R.exits_after + line, exits);
+                    add_int(R.passes_after + line, passes);
+                    add_int(R.blocks_after + line, blocks);
+                }
+                exits = 0;
+                passes = 0;
+                blocks = 0;
+                line = -1;
+            };
+            const auto begin_line = [&](int li) {
+                if (li != line) {
+                    end_line();
+                    line = li;
+                    start = R.lines[li];
+                    start_weight = V3{start.weight, start.weight, start.weight};
+                    floor = R.cut_weight * largest(start_weight);
+                }
+            };
+            if (R.queue_in == nullptr) {
+                entry = index;
+                next_line = R.line_start[index];
+                line_end = R.line_start[index + 1];
+            } else {
+                const Item it = R.queue_in[index];
+                entry = it.entry;
+                if (it.fresh >= 0) {
+                    next_line = it.start;
+                    line_end = it.start + it.fresh;
+                } else {
+                    begin_line(it.start);
+                    stack[top++] = it.line;
+                }
+            }
+            for (;;) {
+                if (full) {
+                    // The launch full: what the thread holds parked.
+                    for (int k = 0; k < top; ++k) {
+                        park(R, stack[k], entry, line, -1);
                     }
-                    const bool scattered = S.medium && flight < m.distance;
-                    int chain = 0;
-                    if (!scattered) {
-                        passes += m.holes;
-                        blocks += m.board ? 1 : 0;
-                        if (m.kind == Kind::EXIT) {
-                            // PASS: the weight the line carries leaves by the face, a line inside a transmitting
-                            // body (one that left its surface toward the back) taking the body's volume on its way.
-                            V3 weight = cur.weight;
-                            if (!cur.enter && !cur.scatter) {
-                                const Piece& left = S.pieces[cur.piece];
-                                const Material& body = S.materials[left.material];
-                                if (transmits(body.kind) && dot(cur.direction, left.m) < 0.0) {
-                                    weight = times(weight, volume_factor(body, m.distance));
-                                }
+                    if (next_line < line_end) {
+                        park(R, Pending{}, entry, next_line, line_end - next_line);
+                    }
+                    break;
+                }
+                Pending cur;
+                if (top > 0) {
+                    cur = stack[--top];
+                } else if (next_line < line_end) {
+                    begin_line(next_line++);
+                    cur = Pending{};
+                    cur.origin = start.origin;
+                    cur.direction = start.direction;
+                    cur.weight = start_weight;
+                    cur.st = start.st;
+                    cur.key = start.key;
+                    cur.face = start.face;
+                    cur.piece = -1;
+                    cur.events = 0;
+                    cur.chain = 0;
+                    cur.enter = 1;
+                } else {
+                    break;
+                }
+                const Cell& S = R.cells[R.cell_of_entry[entry]];
+                const Meeting m = cur.enter     ? enter(R, S, cur.face, cur.st, cur.direction, find)
+                                  : cur.scatter ? march(R, S, cur.origin, cur.direction, -1, find)
+                                                : leave(R, S, cur.piece, cur.origin, cur.direction, find);
+                ++L.answers;
+                // The medium cuts the line where its flight ends before its first meeting: a scattering.
+                V3 from{0.0, 0.0, 0.0};
+                Real flight = REAL_INFINITY;
+                if (S.medium) {
+                    from = cur.enter ? face_point(S.faces[cur.face], cur.st) : cur.origin;
+                    flight = flight_of(S, cur.key, from, cur.direction);
+                }
+                const bool scattered = S.medium && flight < m.distance;
+                int chain = 0;
+                if (!scattered) {
+                    passes += m.holes;
+                    blocks += m.board ? 1 : 0;
+                    if (m.kind == Kind::EXIT) {
+                        // PASS: the weight the line carries leaves by the face, a line inside a transmitting
+                        // body (one that left its surface toward the back) taking the body's volume on its way.
+                        V3 weight = cur.weight;
+                        if (!cur.enter && !cur.scatter) {
+                            const Piece& left = S.pieces[cur.piece];
+                            const Material& body = S.materials[left.material];
+                            if (transmits(body.kind) && dot(cur.direction, left.m) < 0.0) {
+                                weight = times(weight, volume_factor(body, m.distance));
                             }
-                            const int out = locate(S, R.entry_settle, m.face, m.st, cur.direction);
-                            if (out < 0) {
-                                L.lost = add(L.lost, weight);
-                            } else {
-                                const unsigned long long slot = atomicAdd(R.exit_count, 1ULL);
-                                if (slot < R.exit_capacity) {
-                                    Exit x;
-                                    x.direction = cur.direction;
-                                    x.weight = weight;
-                                    x.st = m.st;
-                                    x.start = largest(start_weight);
-                                    x.reach = length(sub(m.point, start.origin));
-                                    x.key = cur.key;
-                                    x.entry = e;
-                                    x.seq = exits;
-                                    x.out = out;
-                                    x.face = m.face;
-                                    x.field_law = cur.mixed ? 1 : 0;
-                                    x.launch = R.launch;
-                                    R.exits[slot] = x;
-                                } else {
-                                    dropped = 1;
-                                }
-                                ++exits;
-                                landed = add(landed, weight);
-                            }
-                            L.absorbed = add(L.absorbed, sub(cur.weight, weight));
-                            continue;
                         }
-                        if (m.kind == Kind::ABSORBED) {
-                            L.absorbed = add(L.absorbed, cur.weight);
-                            continue;
-                        }
-                        // The chain of a transmitting body's consecutive events: past its budget the line ends, its
-                        // weight unresolved.
-                        const int kind = S.materials[S.pieces[m.piece].material].kind;
-                        if (transmits(kind)) {
-                            const int before = cur.enter || cur.scatter ? 0 : cur.chain;
-                            if (before >= R.chain_budget) {
-                                const V3 unresolved = cur.weight;
-                                if (unresolved.x > 0.0 || unresolved.y > 0.0 || unresolved.z > 0.0) {
-                                    L.unresolved = add(L.unresolved, unresolved);
-                                    L.absorbed = add(L.absorbed, sub(cur.weight, unresolved));
-                                } else {
-                                    L.absorbed = add(L.absorbed, cur.weight);
-                                }
+                        const int out = locate(S, R.entry_settle, m.face, m.st, cur.direction);
+                        if (out < 0) {
+                            L.lost = add(L.lost, weight);
+                        } else {
+                            const unsigned long long slot = atomicAdd(R.exit_count, 1ULL);
+                            if (slot >= R.exit_capacity) {
+                                // No room: the line unmet, parked as it was, and the launch full.
+                                --L.answers;
+                                passes -= m.holes;
+                                blocks -= m.board ? 1 : 0;
+                                atomicOr(&W.full, FULL_EXITS);
+                                park(R, cur, entry, line, -1);
+                                full = 1;
                                 continue;
                             }
-                            chain = before + 1;
+                            Exit x;
+                            x.direction = cur.direction;
+                            x.weight = weight;
+                            x.st = m.st;
+                            x.start = largest(start_weight);
+                            x.reach = length(sub(m.point, start.origin));
+                            x.key = cur.key;
+                            x.entry = entry;
+                            x.seq = 0;
+                            x.out = out;
+                            x.face = m.face;
+                            x.field_law = cur.mixed ? 1 : 0;
+                            x.line = line;
+                            R.exits[slot] = x;
+                            ++exits;
                         }
+                        L.absorbed = add(L.absorbed, sub(cur.weight, weight));
+                        continue;
                     }
-                    // EVENT: the surface's (or the scattering's) ray lines and its field-law line (i = lines).
-                    ++L.events;
-                    Met s;
-                    Rough rough;
-                    V3 at{0.0, 0.0, 0.0}, along{0.0, 0.0, 0.0};
-                    int lines;
-                    if (scattered) {
-                        at = add(from, mul(flight, cur.direction));
-                        along = scatter_along(cur.direction);
-                        lines = S.sharp ? 1 : 0;
-                    } else {
-                        s = met_surface(R, S, m.piece, m.back, m.point, cur.direction, m.distance, chain);
-                        if (s.kind == ROUGH) {
-                            rough = rough_prepare(R, *s.material, s.rho, s.law, mul(-1.0, s.along));
-                        }
-                        lines = s.material->lines;
+                    if (m.kind == Kind::ABSORBED) {
+                        L.absorbed = add(L.absorbed, cur.weight);
+                        continue;
                     }
-                    int count = 0;
-                    const std::uint64_t ev = static_cast<std::uint64_t>(cur.events);
-                    for (int i = 0; i <= lines; ++i) {
-                        const std::uint64_t key = mix64(cur.key ^ (ev << 20) ^ static_cast<std::uint64_t>(i));
-                        ++L.draws;
-                        const V2 u{keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
-                                   keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)};
-                        Draw d;
-                        if (scattered) {
-                            // scatter_line: a sharp lobe's field-law line has weight 0, else the phase function's draw.
-                            d.origin = at;
-                            d.direction = {0.0, 0.0, 0.0};
-                            d.weight = {0.0, 0.0, 0.0};
-                            if (!(S.sharp && i == 1)) {
-                                d.direction = phase_direction(along, S.g, u);
-                                d.weight = S.albedo;
+                    // The chain of a transmitting body's consecutive events: past its budget the line ends, its
+                    // weight unresolved.
+                    const int kind = S.materials[S.pieces[m.piece].material].kind;
+                    if (transmits(kind)) {
+                        const int before = cur.enter || cur.scatter ? 0 : cur.chain;
+                        if (before >= R.chain_budget) {
+                            const V3 unresolved = cur.weight;
+                            if (unresolved.x > 0.0 || unresolved.y > 0.0 || unresolved.z > 0.0) {
+                                L.unresolved = add(L.unresolved, unresolved);
+                                L.absorbed = add(L.absorbed, sub(cur.weight, unresolved));
+                            } else {
+                                L.absorbed = add(L.absorbed, cur.weight);
                             }
-                        } else {
-                            d = surface_line(R, s, rough, i, u);
-                        }
-                        const V3 w = times(cur.weight, d.weight);
-                        if (!(largest(w) > 0.0)) {
                             continue;
                         }
-                        Pending next{};
-                        next.origin = d.origin;
-                        next.direction = d.direction;
-                        next.weight = w;
-                        next.key = key;
-                        next.face = -1;
-                        next.piece = scattered ? -1 : m.piece;
-                        next.back = !scattered && m.back;
-                        next.scatter = scattered;
-                        next.enter = false;
-                        next.events = cur.events + 1;
-                        next.chain = chain;
-                        next.mixed = cur.mixed || i == lines;
-                        children[count++] = next;
+                        chain = before + 1;
                     }
-
-                    if (count > 1) {
-                        if (cur.one_line) {
-                            Real sum = 0.0;
-                            for (int k = 0; k < count; ++k) {
-                                sum += largest(children[k].weight);
-                            }
-                            Real u = sum * keyed_uniform(mix64(cur.key ^ (ev << 20)), 0, 0, PURPOSE_ONE_LINE);
-                            int k = 0;
-                            for (; k + 1 < count; ++k) {
-                                if (u < largest(children[k].weight)) {
-                                    break;
-                                }
-                                u -= largest(children[k].weight);
-                            }
-                            Pending one = children[k];
-                            one.weight = mul(sum / largest(one.weight), one.weight);
-                            one.one_line = true;
-                            children[0] = one;
-                            count = 1;
-                        } else {
-                            int heaviest = 0;
-                            for (int k = 1; k < count; ++k) {
-                                if (largest(children[k].weight) > largest(children[heaviest].weight)) {
-                                    heaviest = k;
-                                }
-                            }
-                            for (int k = 0; k < count; ++k) {
-                                children[k].one_line = k != heaviest;
-                            }
-                        }
-                    }
-                    V3 carried{0.0, 0.0, 0.0};
-                    for (int k = 0; k < count; ++k) {
-                        const Pending& c = children[k];
-                        carried = add(carried, c.weight);
-                        if (largest(c.weight) <= floor || c.events >= R.max_events) {
-                            L.cut = add(L.cut, c.weight);
-                            continue;
-                        }
-                        if (top == room) {
-                            return false;
-                        }
-                        stack[top++] = c;
-                    }
-                    L.absorbed = add(L.absorbed, sub(cur.weight, carried));
                 }
-                R.exits_after[li] = exits;
-                R.landed_after[li] = landed;
-                R.passes_after[li] = passes;
-                R.blocks_after[li] = blocks;
+                // EVENT: the surface's (or the scattering's) ray lines and its field-law line (i = lines).
+                ++L.events;
+                Met s;
+                Rough rough;
+                V3 at{0.0, 0.0, 0.0}, along{0.0, 0.0, 0.0};
+                int lines;
+                if (scattered) {
+                    at = add(from, mul(flight, cur.direction));
+                    along = scatter_along(cur.direction);
+                    lines = S.sharp ? 1 : 0;
+                } else {
+                    s = met_surface(R, S, m.piece, m.back, m.point, cur.direction, m.distance, chain);
+                    if (s.kind == ROUGH) {
+                        rough = rough_prepare(R, *s.material, s.rho, s.law, mul(-1.0, s.along));
+                    }
+                    lines = s.material->lines;
+                }
+                int count = 0;
+                const std::uint64_t ev = static_cast<std::uint64_t>(cur.events);
+                for (int i = 0; i <= lines; ++i) {
+                    const std::uint64_t key = mix64(cur.key ^ (ev << 20) ^ static_cast<std::uint64_t>(i));
+                    ++L.draws;
+                    const V2 u{keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
+                               keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)};
+                    Draw d;
+                    if (scattered) {
+                        // scatter_line: a sharp lobe's field-law line has weight 0, else the phase function's draw.
+                        d.origin = at;
+                        d.direction = {0.0, 0.0, 0.0};
+                        d.weight = {0.0, 0.0, 0.0};
+                        if (!(S.sharp && i == 1)) {
+                            d.direction = phase_direction(along, S.g, u);
+                            d.weight = S.albedo;
+                        }
+                    } else {
+                        d = surface_line(R, s, rough, i, u);
+                    }
+                    const V3 w = times(cur.weight, d.weight);
+                    if (!(largest(w) > 0.0)) {
+                        continue;
+                    }
+                    Pending next{};
+                    next.origin = d.origin;
+                    next.direction = d.direction;
+                    next.weight = w;
+                    next.key = key;
+                    next.face = -1;
+                    next.piece = scattered ? -1 : m.piece;
+                    next.back = !scattered && m.back;
+                    next.scatter = scattered;
+                    next.enter = false;
+                    next.events = cur.events + 1;
+                    next.chain = chain;
+                    next.mixed = cur.mixed || i == lines;
+                    children[count++] = next;
+                }
+
+                if (count > 1) {
+                    if (cur.one_line) {
+                        Real sum = 0.0;
+                        for (int k = 0; k < count; ++k) {
+                            sum += largest(children[k].weight);
+                        }
+                        Real u = sum * keyed_uniform(mix64(cur.key ^ (ev << 20)), 0, 0, PURPOSE_ONE_LINE);
+                        int k = 0;
+                        for (; k + 1 < count; ++k) {
+                            if (u < largest(children[k].weight)) {
+                                break;
+                            }
+                            u -= largest(children[k].weight);
+                        }
+                        Pending one = children[k];
+                        one.weight = mul(sum / largest(one.weight), one.weight);
+                        one.one_line = true;
+                        children[0] = one;
+                        count = 1;
+                    } else {
+                        int heaviest = 0;
+                        for (int k = 1; k < count; ++k) {
+                            if (largest(children[k].weight) > largest(children[heaviest].weight)) {
+                                heaviest = k;
+                            }
+                        }
+                        for (int k = 0; k < count; ++k) {
+                            children[k].one_line = k != heaviest;
+                        }
+                    }
+                }
+                V3 carried{0.0, 0.0, 0.0};
+                for (int k = 0; k < count; ++k) {
+                    const Pending& c = children[k];
+                    carried = add(carried, c.weight);
+                    if (largest(c.weight) <= floor || c.events >= R.max_events) {
+                        L.cut = add(L.cut, c.weight);
+                        continue;
+                    }
+                    if (top < LOCAL_PENDING) {
+                        stack[top++] = c;
+                    } else if (full || !queue_put(R, Item{c, entry, line, -1, 0})) {
+                        // The queue full: the line parked.
+                        full = 1;
+                        park(R, c, entry, line, -1);
+                    }
+                }
+                L.absorbed = add(L.absorbed, sub(cur.weight, carried));
             }
-            L.exits = exits;
-            R.ledgers[e] = L;
-            if (dropped) {
-                R.short_list[atomicAdd(R.shorted, 1U)] = e;
-                atomicAdd(R.short_need, static_cast<unsigned long long>(exits));
-            }
-            return true;
+            // The counts added to the run's.
+            end_line();
+            Ledger& G = R.ledgers[entry];
+            add_v3(&G.absorbed, L.absorbed);
+            add_v3(&G.cut, L.cut);
+            add_v3(&G.lost, L.lost);
+            add_v3(&G.unresolved, L.unresolved);
+            add_count(&G.answers, L.answers);
+            add_count(&G.events, L.events);
+            add_count(&G.draws, L.draws);
         }
 
     }  // namespace

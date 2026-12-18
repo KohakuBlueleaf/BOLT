@@ -119,25 +119,6 @@ namespace bolt {
             return a;
         }
 
-        // The most lines of weight above 0 an event of the cells' surfaces (or a scattering in their media) makes:
-        // the base's (a Lambert surface's field-law line, a mirror's reflection, a frosted dielectric's draw: one; a
-        // smooth dielectric's reflection and refraction, the metallic-roughness law's ray line and field-law line:
-        // two; the other field-law lines have weight 0), and a coat's lobe and a partly covered surface's straight
-        // line beside them; a scattering's one (a sharp lobe's field-law line has weight 0).
-        int weighted_lines(const std::vector<DeviceWalkCell>& jobs) {
-            int most = 1;
-            for (const DeviceWalkCell& job : jobs) {
-                for (const Piece& pc : job.region->pieces) {
-                    const Material& m = job.region->scene->materials[static_cast<std::size_t>(pc.material)];
-                    const int kind = dw::device_kind(m);
-                    const detail::LineLayout layout = detail::line_layout(m);
-                    const int base = kind == dw::GLASS || kind == dw::ROUGH ? 2 : 1;
-                    most = std::max(most, base + (layout.coat ? 1 : 0) + (layout.straight ? 1 : 0));
-                }
-            }
-            return most;
-        }
-
         // A material as the device reads it (walk_arrays.hpp).
         dw::Material device_material(const Material& m) {
             const detail::LineLayout layout = detail::line_layout(m);
@@ -411,7 +392,6 @@ namespace bolt {
         for (int k = 0; k < 6; ++k) {
             r.tables[k] = on_device<Real>(dev, at_table[k]);
         }
-        r.most_lines = weighted_lines(jobs);
         check(cudaMemcpy(dev, host.data, in.size, cudaMemcpyHostToDevice), "copy to the device");
         r.ms = ms_since(t0);
     }

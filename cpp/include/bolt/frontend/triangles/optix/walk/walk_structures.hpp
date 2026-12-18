@@ -34,9 +34,12 @@ namespace bolt {
         unsigned raygen_stack() const;
         unsigned continuation_stack() const;
 
-        // The run's walk (the `walked` in-entries of its tier), a launch index an in-entry, on `stream` (a
-        // cudaStream_t); `run.cells` in the order of the cells made. One launch at a time.
-        void launch_walks(const device_walk::Run& run, void* stream) const;
+        // The most threads of a launch of the walks running at once: its SMs, each holding as many as its threads and
+        // registers allow at the programs' register count.
+        int resident_threads() const;
+        // The run's walks by `threads` threads, one work each (walk_lines), on `stream` (a cudaStream_t); `run.cells`
+        // in the order of the cells made. One launch at a time.
+        void launch_walks(const device_walk::Run& run, int threads, void* stream) const;
 
     private:
         struct Impl;

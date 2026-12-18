@@ -23,8 +23,6 @@ namespace bolt::device_walk {
         const unsigned char* texels = nullptr;
         const Real* srgb = nullptr;
         const Real* tables[6] = {};
-        // The most lines of weight above 0 an event of the cells' surfaces makes (walk_host.cpp, the tiers' bound).
-        int most_lines = 1;
         Real ms = 0.0;
     };
 

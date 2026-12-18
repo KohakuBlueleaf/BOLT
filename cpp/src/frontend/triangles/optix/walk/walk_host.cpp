@@ -1,7 +1,7 @@
 // The host side of the device walks: the run's numbering, starting lines' plans and locator grids as flat arrays
 // (walk_arrays.hpp, start_lines.hpp) in one block beside the scene's inputs already on the device (walk_inputs.hpp),
-// one copy to the device, the starting lines drawn there, one launch over all the cells' in-entries, one copy back,
-// and the walks put back by cell in each in-entry's own order.
+// one copy to the device, the starting lines drawn there, a launch over all the cells' in-entries and one over each
+// queue of their lines after, one copy back, and the walks put back by cell in each in-entry's own order.
 #include <cuda_runtime.h>
 #include <nvtx3/nvToolsExt.h>
 
@@ -317,49 +317,33 @@ namespace bolt {
             run.passes_after = reinterpret_cast<int*>(dev_out.data + at_passes);
             run.blocks_after = reinterpret_cast<int*>(dev_out.data + at_blocks);
             run.ledgers = reinterpret_cast<dw::Ledger*>(dev_out.data + at_ledgers);
-            // The walks in tiers. Tier 0 walks every in-entry with a thread's own stack of LOCAL_PENDING lines; an
-            // in-entry whose walk outgrows its stack stops and is listed, and the next tier walks the listed ones again
-            // from their start with a stack eight times deeper in the device's memory (`room` lines an in-entry), up to
-            // the bound no walk exceeds: a line popped at its d-th event leaves at most C - 1 of its event's lines on
-            // the stack at each of the d levels below it (C the most lines of weight above 0 an event makes), and its
-            // own C children have d + 1 < max_events events (a line of max_events is cut, never pushed), so the stack
-            // holds at most (C - 1) (max_events - 1) + 1 lines. A walk again writes all its in-entry's exits anew
-            // (marked with its launch) and its ledger and lines' counts over the earlier ones; the exits of an earlier
-            // launch of an in-entry walked again are left out at the unpack.
-            const int most_lines = resident.most_lines;
-            const int bound = (most_lines - 1) * (std::max(counts.max_events, 1) - 1) + 1;
-            DeviceBlock dev_tiers, dev_stacks;
-            const std::size_t n_e = static_cast<std::size_t>(n_entries);
-            dev_tiers.allocate(sizeof(unsigned long long) + 2 * sizeof(unsigned int) + 4 * n_e * sizeof(int));
-            unsigned long long* short_need = reinterpret_cast<unsigned long long*>(dev_tiers.data);
-            unsigned int* overflowed = reinterpret_cast<unsigned int*>(dev_tiers.data + sizeof(unsigned long long));
-            unsigned int* shorted = overflowed + 1;
-            int* lists = reinterpret_cast<int*>(dev_tiers.data + sizeof(unsigned long long) + 2 * sizeof(unsigned int));
-            int* overflow_lists[2] = {lists, lists + n_e};
-            int* short_list = lists + 2 * n_e;
-            int* again_list = lists + 3 * n_e;
-            std::vector<int> launch_of(n_e, 0), listed;
-            std::size_t walked_again = 0;
-            run.overflowed = overflowed;
-            run.shorted = shorted;
-            run.short_need = short_need;
-            run.short_list = short_list;
-            run.tier = 0;
-            run.launch = 0;
-            run.walked = n_entries;
-            run.room = dw::LOCAL_PENDING;
-            run.list = nullptr;
-            run.stacks = nullptr;
-            run.overflow = overflow_lists[0];
+            // The walks: the first launch walks every in-entry, a thread each; a line its thread's stack has no room
+            // for goes to the next launch's queue, whose threads walk a queued line or starting lines each, and the
+            // launches go on while a launch queued lines (two queues, read and written by turns). A launch is full
+            // when a line finds no room in the queue or the exits: a thread running then parks what it holds
+            // (PARK_ROOM lines at most, of `resident_threads` threads at most), a thread not begun keeps its work, and
+            // the host grows the full room twice as large and queues the queued and parked lines and the works kept for
+            // the next launch: nothing is walked twice or lost. The queue starts with room for a line an eighth of
+            // the in-entries; the exits with two a line.
+            const int resident_threads = structures.resident_threads();
+            const unsigned int park_capacity = static_cast<unsigned int>(resident_threads) * dw::PARK_ROOM;
+            DeviceBlock dev_state, dev_parked, dev_skipped, dev_queue_in, dev_queue_out;
+            dev_state.allocate(sizeof(dw::WalkState));
+            dev_parked.allocate(park_capacity * sizeof(dw::Item));
+            std::size_t queue_capacity = 1;
+            while (queue_capacity < std::max<std::size_t>(static_cast<std::size_t>(n_entries) / 8, 4096)) {
+                queue_capacity *= 2;
+            }
+            run.state = reinterpret_cast<dw::WalkState*>(dev_state.data);
+            run.parked = reinterpret_cast<dw::Item*>(dev_parked.data);
+            run.park_capacity = park_capacity;
             // The most memory of the device the call holds at once.
             std::size_t peak = 0;
             const auto held = [&](std::size_t besides) {
-                peak = std::max(peak, dev_in.size + dev_out.size + dev_exits.size + dev_tiers.size + dev_stacks.size +
-                                          besides);
+                peak = std::max(peak, dev_in.size + dev_out.size + dev_exits.size + dev_state.size + dev_parked.size +
+                                          dev_skipped.size + dev_queue_in.size + dev_queue_out.size + besides);
             };
-            // The exits' room: `made` of `capacity` written. Tier 0 starts with two exits a line, a later tier adds one
-            // a line its stacks hold; an in-entry whose exits did not all fit is walked again, alone, once the room
-            // holds the exits it needs (the in-entries that fitted keep theirs).
+            // The exits' room: `made` of `capacity` written.
             unsigned long long made = 0;
             std::size_t capacity = 0;
             Real alloc_ms = 0.0;
@@ -383,107 +367,122 @@ namespace bolt {
                 capacity = want;
                 alloc_ms += ms_since(t_alloc);
             };
-            grow(2 * n_lines + 1024);
-            held(0);
-            check(cudaMemsetAsync(run.exit_count, 0, sizeof(unsigned long long), stream), "cudaMemset");
-            check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
-            // One launch of the run as it stands: the exits made, the in-entries listed for the next tier and those
-            // short of room.
-            struct Counts {
-                unsigned long long need;
-                unsigned int overflowed, shorted;
+            // The room of a launch of `n` works: the queue it writes and the works it may keep.
+            const auto room = [&](std::size_t n) {
+                if (dev_queue_out.size < queue_capacity * sizeof(dw::Item)) {
+                    dev_queue_out.allocate(queue_capacity * sizeof(dw::Item));
+                }
+                if (dev_skipped.size < n * sizeof(int)) {
+                    dev_skipped.allocate(n * sizeof(int));
+                }
+                held(0);
+                run.queue_out = reinterpret_cast<dw::Item*>(dev_queue_out.data);
+                run.queue_capacity = queue_capacity;
+                run.skipped = reinterpret_cast<int*>(dev_skipped.data);
             };
-            unsigned long long tier_made = 0;
-            const auto walk_once = [&](bool fresh_overflow) {
+            grow(2 * n_lines + 1024);
+            std::size_t works = static_cast<std::size_t>(n_entries);
+            run.queue_in = nullptr;
+            {
+                const auto t_alloc = Clock::now();
+                dev_queue_in.allocate(queue_capacity * sizeof(dw::Item));
+                room(works);
+                alloc_ms += ms_since(t_alloc);
+            }
+            held(0);
+            // The lines' counts and the ledgers are sums the threads add to.
+            check(cudaMemsetAsync(dev_out.data, 0, out.size, stream), "cudaMemset");
+            check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
+            int launches = 0;
+            unsigned long long queued_most = 0;
+            while (works > 0) {
+                room(works);
                 run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
                 run.exit_capacity = capacity;
-                // The short in-entries counted anew; the tier's overflowing ones kept over its launches again.
-                check(cudaMemsetAsync(short_need, 0, sizeof(unsigned long long), stream), "cudaMemset");
-                check(cudaMemsetAsync(shorted, 0, sizeof(unsigned int), stream), "cudaMemset");
-                if (fresh_overflow) {
-                    check(cudaMemsetAsync(overflowed, 0, sizeof(unsigned int), stream), "cudaMemset");
-                }
-                structures.launch_walks(run, stream);
+                check(cudaMemsetAsync(dev_state.data, 0, sizeof(dw::WalkState), stream), "cudaMemset");
+                structures.launch_walks(run, static_cast<int>(works), stream);
                 check(cudaGetLastError(), "the walks' launch");
-                Counts k{};
-                check(cudaMemcpyAsync(&tier_made, run.exit_count, sizeof tier_made, cudaMemcpyDeviceToHost, stream),
+                ++launches;
+                dw::WalkState state{};
+                unsigned long long count = 0;
+                check(cudaMemcpyAsync(&state, dev_state.data, sizeof state, cudaMemcpyDeviceToHost, stream),
                       "copy from the device");
-                check(cudaMemcpyAsync(&k, dev_tiers.data, sizeof k, cudaMemcpyDeviceToHost, stream),
+                check(cudaMemcpyAsync(&count, run.exit_count, sizeof count, cudaMemcpyDeviceToHost, stream),
                       "copy from the device");
                 check(cudaStreamSynchronize(stream), "the walks");
-                return k;
-            };
-            for (;;) {
-                Counts k = walk_once(true);
-                while (k.shorted > 0) {
-                    // Short of room: every place up to the capacity written; the short in-entries again, alone, past
-                    // them.
-                    made = capacity;
-                    listed.resize(k.shorted);
-                    check(cudaMemcpyAsync(listed.data(), short_list, k.shorted * sizeof(int), cudaMemcpyDeviceToHost,
-                                          stream),
-                          "copy from the device");
-                    check(cudaStreamSynchronize(stream), "the short in-entries");
-                    grow(capacity + static_cast<std::size_t>(k.need));
-                    run.launch += 1;
-                    for (const int e : listed) {
-                        launch_of[static_cast<std::size_t>(e)] = run.launch;
-                    }
-                    check(cudaMemcpyAsync(again_list, listed.data(), k.shorted * sizeof(int), cudaMemcpyHostToDevice,
-                                          stream),
-                          "copy to the device");
-                    check(cudaMemcpyAsync(run.exit_count, &made, sizeof made, cudaMemcpyHostToDevice, stream),
-                          "copy to the device");
-                    const int walked = run.walked;
-                    const int* list = run.list;
-                    run.walked = static_cast<int>(k.shorted);
-                    run.list = again_list;
-                    k = walk_once(false);
-                    run.walked = walked;
-                    run.list = list;
-                }
-                made = tier_made;
-                if (k.overflowed == 0) {
-                    break;
-                }
-                if (run.room >= bound) {
+                if (state.parked > park_capacity) {
                     throw std::runtime_error(
-                        "device_walks: an in-entry's walk outgrew the bound of its stack of pending "
-                        "lines");
+                        "the walks parked more lines than the room of the threads running at once");
                 }
-                // The next tier: the listed in-entries, a deeper stack.
-                listed.resize(k.overflowed);
-                check(cudaMemcpyAsync(listed.data(), run.overflow, k.overflowed * sizeof(int), cudaMemcpyDeviceToHost,
+                queued_most = std::max(queued_most, state.queued);
+                const std::size_t put = std::min<std::size_t>(state.queued, queue_capacity);
+                made = std::min<unsigned long long>(count, capacity);
+                if (state.full == 0) {
+                    // The queued lines the next launch's works.
+                    std::swap(dev_queue_in.data, dev_queue_out.data);
+                    std::swap(dev_queue_in.size, dev_queue_out.size);
+                    run.queue_in = reinterpret_cast<const dw::Item*>(dev_queue_in.data);
+                    works = put;
+                    continue;
+                }
+                // Full: every exit below the room written; the queued and the parked lines and the works kept
+                // queued for the next launch.
+                const auto t_alloc = Clock::now();
+                std::vector<dw::Item> items(put + state.parked);
+                std::vector<int> skipped(state.skipped);
+                check(cudaMemcpyAsync(items.data(), dev_queue_out.data, put * sizeof(dw::Item), cudaMemcpyDeviceToHost,
                                       stream),
                       "copy from the device");
-                check(cudaStreamSynchronize(stream), "the listed in-entries");
-                // In the in-entries' order: neighbours, whose walks are alike, share a warp.
-                std::sort(listed.begin(), listed.end());
-                check(cudaMemcpyAsync(run.overflow, listed.data(), k.overflowed * sizeof(int), cudaMemcpyHostToDevice,
-                                      stream),
-                      "copy to the device");
-                run.tier += 1;
-                run.launch += 1;
-                walked_again += listed.size();
-                for (const int e : listed) {
-                    launch_of[static_cast<std::size_t>(e)] = run.launch;
+                check(cudaMemcpyAsync(items.data() + put, dev_parked.data, state.parked * sizeof(dw::Item),
+                                      cudaMemcpyDeviceToHost, stream),
+                      "copy from the device");
+                check(cudaMemcpyAsync(skipped.data(), dev_skipped.data, skipped.size() * sizeof(int),
+                                      cudaMemcpyDeviceToHost, stream),
+                      "copy from the device");
+                std::vector<dw::Item> was;
+                if (run.queue_in != nullptr) {
+                    was.resize(works);
+                    check(cudaMemcpyAsync(was.data(), dev_queue_in.data, works * sizeof(dw::Item),
+                                          cudaMemcpyDeviceToHost, stream),
+                          "copy from the device");
                 }
-                run.room = std::min(8 * run.room, bound);
-                run.walked = static_cast<int>(k.overflowed);
-                run.list = run.overflow;
-                run.overflow = overflow_lists[run.tier % 2];
-                const auto t_alloc = Clock::now();
-                dev_stacks.allocate(static_cast<std::size_t>(run.walked) * static_cast<std::size_t>(run.room) *
-                                    sizeof(dw::Pending));
+                check(cudaStreamSynchronize(stream), "the queue");
+                for (const int w : skipped) {
+                    if (run.queue_in != nullptr) {
+                        items.push_back(was[static_cast<std::size_t>(w)]);
+                    } else {
+                        const int first = line_start[static_cast<std::size_t>(w)];
+                        items.push_back(
+                            dw::Item{dw::Pending{}, w, first, line_start[static_cast<std::size_t>(w) + 1] - first, 0});
+                    }
+                }
+                if (state.full & dw::FULL_QUEUE) {
+                    queue_capacity *= 2;
+                }
+                if (state.full & dw::FULL_EXITS) {
+                    grow(2 * capacity);
+                }
+                dev_queue_in.allocate(items.size() * sizeof(dw::Item));
+                check(cudaMemcpyAsync(dev_queue_in.data, items.data(), items.size() * sizeof(dw::Item),
+                                      cudaMemcpyHostToDevice, stream),
+                      "copy to the device");
+                check(cudaMemcpyAsync(run.exit_count, &made, sizeof made, cudaMemcpyHostToDevice, stream),
+                      "copy to the device");
+                check(cudaStreamSynchronize(stream), "the walks' room");
+                run.queue_in = reinterpret_cast<const dw::Item*>(dev_queue_in.data);
+                works = items.size();
+                room(works);
                 alloc_ms += ms_since(t_alloc);
-                held(0);
-                run.stacks = reinterpret_cast<dw::Pending*>(dev_stacks.data);
-                // The tier's exits: room for as many as its stacks hold lines.
-                grow(static_cast<std::size_t>(made) +
-                     static_cast<std::size_t>(run.walked) * static_cast<std::size_t>(run.room));
             }
+            // Each in-entry's exits put in order, its lines' counts made running sums; then the queues let go (after
+            // the walk's time: cudaFree waits for the whole device).
+            run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
+            held(dw::order_exits(run, n_lines, made, stream));
             check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
-            check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
+            dev_queue_in.allocate(0);
+            dev_queue_out.allocate(0);
+            dev_parked.allocate(0);
+            dev_skipped.allocate(0);
             check(cudaStreamSynchronize(stream), "the walks");
             const Real run_ms = ms_since(t_run);
             dw::WalkedRun walked;
@@ -492,7 +491,6 @@ namespace bolt {
             walked.entry_first = std::move(entry_first);
             walked.line_start = std::move(line_start);
             walked.cell_of_entry = std::move(cell_of_entry);
-            walked.launch_of = std::move(launch_of);
             walked.entries = n_entries;
             walked.lines = n_lines;
             walked.run = run;
@@ -500,7 +498,7 @@ namespace bolt {
             walked.made = made;
             walked.out = dev_out.data;
             walked.out_size = out.size;
-            walked.held = dev_in.size + dev_out.size + dev_exits.size + dev_tiers.size + dev_stacks.size;
+            walked.held = dev_in.size + dev_out.size + dev_exits.size + dev_state.size;
             walked.peak = &peak;
             if (times) {
                 times->prepare += prepare_arrays_ms + fill_ms;
@@ -509,8 +507,9 @@ namespace bolt {
                 times->upload += upload.elapsed();
                 times->lines += draw.elapsed();
                 times->walk += walk.elapsed();
-                times->tiers = std::max(times->tiers, run.tier + 1);
-                times->walked_again += static_cast<long>(walked_again);
+                times->launches = std::max(times->launches, launches);
+                times->threads = n_entries;
+                times->queued_most = std::max(times->queued_most, static_cast<long>(queued_most));
             }
             then(walked);
             if (times) {
@@ -527,7 +526,6 @@ namespace bolt {
             const std::vector<int>& entry_first = w.entry_first;
             const std::vector<int>& line_start = w.line_start;
             const std::vector<int>& cell_of_entry = w.cell_of_entry;
-            const std::vector<int>& launch_of = w.launch_of;
             const long n_cells = static_cast<long>(w.jobs->size());
             const unsigned long long made = w.made;
             const auto at_out = [&](const void* p) {
@@ -552,7 +550,7 @@ namespace bolt {
             const std::size_t at_exits_after = at_out(w.run.exits_after), at_landed = at_out(w.run.landed_after),
                               at_passes = at_out(w.run.passes_after), at_blocks = at_out(w.run.blocks_after),
                               at_ledgers = at_out(w.run.ledgers);
-            // The walks by cell, each entry's exits in the order its thread made them.
+            // The walks by cell, each entry's exits in their order.
             nvtxRangePushA("unpack");
             const auto t_unpack = Clock::now();
             const int* exits_after = reinterpret_cast<const int*>(host_out.data + at_exits_after);
@@ -607,14 +605,11 @@ namespace bolt {
                 }
             }
             // The exits to their places (a counting sort by entry and order: every place of an in-entry's last walk is
-            // written once; an earlier launch's exits of an in-entry walked again are left out).
+            // written once).
             const long n_made = static_cast<long>(made);
 #pragma omp parallel for schedule(static)
             for (long k = 0; k < n_made; ++k) {
                 const Exit& x = exits[k];
-                if (x.launch != launch_of[static_cast<std::size_t>(x.entry)]) {
-                    continue;
-                }
                 const std::size_t c = static_cast<std::size_t>(cell_of_entry[static_cast<std::size_t>(x.entry)]);
                 FieldWalks& w = walks[c];
                 const std::size_t i = static_cast<std::size_t>(x.entry - entry_first[c]);
