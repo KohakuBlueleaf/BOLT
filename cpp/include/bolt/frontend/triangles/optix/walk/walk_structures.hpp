@@ -1,7 +1,8 @@
-// What the device walks trace against, made once before the runs (OptiX): one geometry acceleration structure a cell
-// over its region's pieces in the cell's frame (triangle i the piece i; a piece lying in a face left out), and the
-// walks' pipeline (walk_programs.cu). Every run of device_walks or device_fields over the same cells, in the
-// same order, launches it.
+// What the device walks trace against and launch, made once before the runs (OptiX): the walks' pipeline
+// (walk_programs.cu) on the device's context, of no scene (WalkPipeline: made while the host makes the scene), and
+// one geometry acceleration structure a cell over its region's pieces in the cell's frame (triangle i the piece i; a
+// piece lying in a face left out). Every run of device_walks or device_fields over the same cells, in the same order,
+// launches them.
 #pragma once
 #include <cstddef>
 #include <memory>
@@ -15,10 +16,36 @@ namespace bolt {
         struct Run;
     }
 
+    class WalkStructures;
+
+    class WalkPipeline {
+    public:
+        // The device's context (its first call) and OptiX's, the walks' pipeline made and launched once on no works
+        // (the cost of a first launch, taken here and not by a run).
+        WalkPipeline();
+        ~WalkPipeline();
+        WalkPipeline(const WalkPipeline&) = delete;
+        WalkPipeline& operator=(const WalkPipeline&) = delete;
+
+        // The device's memory held (the records and the launches' parameters), in bytes, and the time taken, in
+        // milliseconds of the host's clock.
+        std::size_t bytes() const;
+        Real setup_ms() const;
+        // The pipeline's stacks in bytes a thread: the raygen's continuation stack and the pipeline's.
+        unsigned raygen_stack() const;
+        unsigned continuation_stack() const;
+
+    private:
+        friend class WalkStructures;
+        struct Impl;
+        std::unique_ptr<Impl> impl_;
+    };
+
     class WalkStructures {
     public:
-        // The structures of `cells` (their regions' pieces, read now), built and compacted, and the pipeline made.
-        explicit WalkStructures(const std::vector<DeviceWalkCell>& cells);
+        // The structures of `cells` (their regions' pieces, read now), built and compacted, launched by `pipeline`
+        // (which outlives them).
+        WalkStructures(const WalkPipeline& pipeline, const std::vector<DeviceWalkCell>& cells);
         ~WalkStructures();
         WalkStructures(const WalkStructures&) = delete;
         WalkStructures& operator=(const WalkStructures&) = delete;
@@ -26,13 +53,10 @@ namespace bolt {
         // The cells, and the pieces of cell c, as made.
         std::size_t cells() const;
         std::size_t pieces(std::size_t c) const;
-        // The device's memory held (the structures, their handles, the pipeline's records and launch parameters), in
-        // bytes, and the time taken to make them, in milliseconds of the host's clock.
+        // The device's memory held (the structures and their handles), in bytes, and the time taken to make them, in
+        // milliseconds of the host's clock.
         std::size_t bytes() const;
         Real setup_ms() const;
-        // The pipeline's stacks in bytes a thread: the raygen's continuation stack and the pipeline's.
-        unsigned raygen_stack() const;
-        unsigned continuation_stack() const;
 
         // The most threads of a launch of the walks running at once: its SMs, each holding as many as its threads and
         // registers allow at the programs' register count.

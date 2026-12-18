@@ -20,10 +20,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <exception>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <nvtx3/nvToolsExt.h>
@@ -277,6 +279,33 @@ namespace {
         // The hand-over's lattice and the empty space's table: read_scene's (hm=8, TABLE_S = 8).
         constexpr int HANDOVER_M = 8, TABLE_S = 8;
 
+        // The device's start and the walks' pipeline (of no scene), made on a thread of their own beside the scene's
+        // setup on the host.
+        const auto t_build = Clock::now();
+        std::unique_ptr<WalkPipeline> pipeline;
+        Real device_ms = 0.0;
+        std::exception_ptr device_error;
+        std::thread starting;
+        if (device) {
+            starting = std::thread([&]() {
+                try {
+                    nvtxRangePushA("setup: device start and walk pipeline (beside the scene's)");
+                    device_ms = device_start();
+                    pipeline = std::make_unique<WalkPipeline>();
+                    nvtxRangePop();
+                } catch (...) {
+                    device_error = std::current_exception();
+                }
+            });
+        }
+        struct Joined {
+            std::thread& t;
+            ~Joined() {
+                if (t.joinable()) {
+                    t.join();
+                }
+            }
+        } joined{starting};
         nvtxRangePushA("setup: scene, cells, assembly");
         auto t0 = Clock::now();
         Scene loaded = load_scene(name, width, height);
@@ -307,21 +336,19 @@ namespace {
         const AssembledScene assembled = assemble(unified.cells, HANDOVER_M, TABLE_S);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
-        nvtxRangePushA("device start");
-        const Real device_ms = device ? device_start() : 0.0;
-        nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).
+        Real waited_ms = 0.0;
         const auto print_setup = [&](const WalkStructures* structures, const WalkInputs* inputs, const WalkRoom* room) {
-            std::printf(
-                "scene %s: %zu regions, %zu triangles; lp %d ld %d events %d stream %llu; setup %.1f ms, device "
-                "start %.1f ms",
-                name.c_str(), scene->regions.size(), scene->triangles.size(), lp, ld, events,
-                static_cast<unsigned long long>(stream), setup_ms, device_ms);
+            std::printf("scene %s: %zu regions, %zu triangles; lp %d ld %d events %d stream %llu; setup %.1f ms",
+                        name.c_str(), scene->regions.size(), scene->triangles.size(), lp, ld, events,
+                        static_cast<unsigned long long>(stream), setup_ms);
             if (structures) {
-                std::printf(", walk structures and pipeline %.1f ms, %.1f MB (stack a thread: raygen %u B, pipeline "
-                            "continuation %u B)",
-                            structures->setup_ms(), static_cast<double>(structures->bytes()) / 1048576.0,
-                            structures->raygen_stack(), structures->continuation_stack());
+                std::printf(", beside it device start %.1f ms and walk pipeline %.1f ms, %.1f MB (stack a thread: "
+                            "raygen %u B, pipeline continuation %u B), waited for %.1f ms after it; walk structures "
+                            "%.1f ms, %.1f MB",
+                            device_ms, pipeline->setup_ms(), static_cast<double>(pipeline->bytes()) / 1048576.0,
+                            pipeline->raygen_stack(), pipeline->continuation_stack(), waited_ms, structures->setup_ms(),
+                            static_cast<double>(structures->bytes()) / 1048576.0);
             }
             if (inputs) {
                 std::printf(", walk inputs %.1f ms, %.1f MB", inputs->setup_ms(),
@@ -390,8 +417,9 @@ namespace {
             nvtxRangePop();
             return milliseconds_since(s0);
         };
-        Real lines_ms = start_lines();
+        Real lines_ms = 0.0;
         if (!device) {
+            lines_ms = start_lines();
             print_setup(nullptr, nullptr, nullptr);
             nvtxRangePushA("host builder");
             t0 = Clock::now();
@@ -439,19 +467,47 @@ namespace {
             const std::size_t c = walked[i];
             jobs.push_back({&regions[i], &unified.cells[c].geometry, &assembled.cell_entries[c], &starts[i]});
         }
-        // The walks' OptiX structures and pipeline, made once from the cells' regions (the same pieces every run).
-        nvtxRangePushA("setup: walk structures");
-        const WalkStructures structures(jobs);
+        // The device's start and the walks' pipeline waited for.
+        nvtxRangePushA("setup: wait for the device's start");
+        t0 = Clock::now();
+        starting.join();
+        if (device_error) {
+            std::rethrow_exception(device_error);
+        }
+        waited_ms = milliseconds_since(t0);
         nvtxRangePop();
+        // The walks' OptiX structures, made once from the cells' regions (the same pieces every run), on a thread of
+        // their own (the device builds them) beside the first run's starting lines' plans and the walks' inputs.
+        std::unique_ptr<WalkStructures> made_structures;
+        std::exception_ptr structures_error;
+        std::thread building([&]() {
+            try {
+                nvtxRangePushA("setup: walk structures");
+                made_structures = std::make_unique<WalkStructures>(*pipeline, jobs);
+                nvtxRangePop();
+            } catch (...) {
+                structures_error = std::current_exception();
+            }
+        });
+        const Joined built_structures{building};
+        lines_ms = start_lines();
         // The walks' inputs of the scene (the regions, entry pieces, faces, materials, textures, tables), made once.
         nvtxRangePushA("setup: walk inputs");
         const WalkInputs inputs(jobs);
         nvtxRangePop();
+        building.join();
+        if (structures_error) {
+            std::rethrow_exception(structures_error);
+        }
+        const WalkStructures& structures = *made_structures;
         // The device's memory of a run's walks, set aside from the device's pool once.
         nvtxRangePushA("setup: walk room");
         const WalkRoom room = reserve_device_walks(jobs, structures, counts);
         nvtxRangePop();
         print_setup(&structures, &inputs, &room);
+        // The setup's time on the wall: from the program's start to the runs (the first run's starting lines in it).
+        const Real setup_wall_ms = milliseconds_since(t_build);
+        Real build_wall_ms = 0.0;
         DeviceWalkTimes times;
         DeviceFieldTimes field_times;
         // post_check=1: the walks downloaded as well, and the host's post of the same walks compared with the
@@ -474,10 +530,16 @@ namespace {
                                  post_check && run == repeat ? &walks : nullptr);
             walks_ms = milliseconds_since(t0);
             nvtxRangePop();
+            if (run == 1) {
+                build_wall_ms = milliseconds_since(t_build);
+            }
             if (run < repeat) {
                 print_times(run, lines_ms, walks_ms, times, field_times);
             }
         }
+        std::printf("one build on the wall: setup %.1f ms (the first run's starting lines in it) + run 1 %.1f ms = "
+                    "%.1f ms\n",
+                    setup_wall_ms, build_wall_ms - setup_wall_ms, build_wall_ms);
         std::vector<std::shared_ptr<const BuiltFieldPart>> built(unified.cells.size()),
             host_built(unified.cells.size());
         for (std::size_t i = 0; i < walked.size(); ++i) {

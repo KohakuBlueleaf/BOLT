@@ -94,10 +94,8 @@ namespace bolt {
 
     }  // namespace
 
-    struct WalkStructures::Impl {
+    struct WalkPipeline::Impl {
         OptixDeviceContext context = nullptr;
-        DeviceBlock gas, handles;
-        std::vector<std::size_t> pieces;
         Real ms = 0;
         std::unique_ptr<Program> walk;
         ~Impl() {
@@ -106,6 +104,13 @@ namespace bolt {
                 optixDeviceContextDestroy(context);
             }
         }
+    };
+
+    struct WalkStructures::Impl {
+        const WalkPipeline::Impl* pipeline = nullptr;
+        DeviceBlock gas, handles;
+        std::vector<std::size_t> pieces;
+        Real ms = 0;
     };
 
     namespace {
@@ -194,15 +199,68 @@ namespace bolt {
             return pr;
         }
 
+        // The parameters of a launch of `walk` (the structures' handles at `handles`, `run`) put in the block `slot`
+        // on `stream`, copied from the host's memory (the call returns once they are taken).
+        void put_walks(const Program& walk, const void* handles, const dw::Run& run, int slot, cudaStream_t stream) {
+            const dw::WalkParams params{static_cast<const unsigned long long*>(handles), run};
+            check(cudaMemcpyAsync(walk.params.data + slot * PARAMS_STRIDE, &params, sizeof params,
+                                  cudaMemcpyHostToDevice, stream),
+                  "copy to the device");
+        }
+
+        // A launch of `walk` by `threads` threads, of the parameters in the block `slot`, on `stream`.
+        void launch(const Program& walk, int slot, int threads, cudaStream_t stream) {
+            check_optix(optixLaunch(walk.pipeline, stream,
+                                    reinterpret_cast<CUdeviceptr>(walk.params.data + slot * PARAMS_STRIDE),
+                                    sizeof(dw::WalkParams), &walk.sbt, static_cast<unsigned>(threads), 1, 1),
+                        "optixLaunch");
+        }
+
     }  // namespace
 
-    WalkStructures::WalkStructures(const std::vector<DeviceWalkCell>& jobs) : impl_(std::make_unique<Impl>()) {
+    WalkPipeline::WalkPipeline() : impl_(std::make_unique<Impl>()) {
         Impl& im = *impl_;
         const auto t0 = dw::Clock::now();
         check(cudaFree(nullptr), "cudaFree");
         check_optix(optixInit(), "optixInit");
         OptixDeviceContextOptions options{};
         check_optix(optixDeviceContextCreate(nullptr, &options, &im.context), "optixDeviceContextCreate");
+        im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk");
+        // The pipeline's first launch, which makes it ready on the device (a first launch's cost, taken here and not
+        // by a run): one thread, of a launch of no works.
+        cudaStream_t stream = nullptr;
+        check(cudaStreamCreate(&stream), "cudaStreamCreate");
+        put_walks(*im.walk, nullptr, dw::Run{}, 0, stream);
+        launch(*im.walk, 0, 1, stream);
+        check(cudaStreamSynchronize(stream), "the pipeline's first launch");
+        check(cudaStreamDestroy(stream), "cudaStreamDestroy");
+        im.ms = dw::ms_since(t0);
+    }
+
+    WalkPipeline::~WalkPipeline() = default;
+
+    std::size_t WalkPipeline::bytes() const {
+        return impl_->walk->records.size + impl_->walk->params.size;
+    }
+
+    Real WalkPipeline::setup_ms() const {
+        return impl_->ms;
+    }
+
+    unsigned WalkPipeline::raygen_stack() const {
+        return impl_->walk->raygen_stack;
+    }
+
+    unsigned WalkPipeline::continuation_stack() const {
+        return impl_->walk->continuation_stack;
+    }
+
+    WalkStructures::WalkStructures(const WalkPipeline& pipeline, const std::vector<DeviceWalkCell>& jobs)
+        : impl_(std::make_unique<Impl>()) {
+        Impl& im = *impl_;
+        im.pipeline = pipeline.impl_.get();
+        const OptixDeviceContext context = im.pipeline->context;
+        const auto t0 = dw::Clock::now();
         cudaStream_t stream = nullptr;
         check(cudaStreamCreate(&stream), "cudaStreamCreate");
         struct StreamOwner {
@@ -271,8 +329,7 @@ namespace bolt {
             in.triangleArray.flags = &geometry_flags;
             in.triangleArray.numSbtRecords = 1;
             OptixAccelBufferSizes sizes{};
-            check_optix(optixAccelComputeMemoryUsage(im.context, &build, &in, 1, &sizes),
-                        "optixAccelComputeMemoryUsage");
+            check_optix(optixAccelComputeMemoryUsage(context, &build, &in, 1, &sizes), "optixAccelComputeMemoryUsage");
             out_at[i] = out_size;
             out_bytes[i] = sizes.outputSizeInBytes;
             out_size += aligned(sizes.outputSizeInBytes);
@@ -291,10 +348,9 @@ namespace bolt {
             OptixAccelEmitDesc emit{};
             emit.type = OPTIX_PROPERTY_TYPE_COMPACTED_SIZE;
             emit.result = reinterpret_cast<CUdeviceptr>(compacted_sizes.data) + i * sizeof(std::size_t);
-            check_optix(optixAccelBuild(im.context, stream, &build, &inputs[i], 1,
-                                        reinterpret_cast<CUdeviceptr>(temp.data), temp_size,
-                                        reinterpret_cast<CUdeviceptr>(built.data) + out_at[i], out_bytes[i], &handle[i],
-                                        &emit, 1),
+            check_optix(optixAccelBuild(
+                            context, stream, &build, &inputs[i], 1, reinterpret_cast<CUdeviceptr>(temp.data), temp_size,
+                            reinterpret_cast<CUdeviceptr>(built.data) + out_at[i], out_bytes[i], &handle[i], &emit, 1),
                         "optixAccelBuild");
         }
         std::vector<std::size_t> compact(static_cast<std::size_t>(n_cells), 0);
@@ -318,7 +374,7 @@ namespace bolt {
             if (piece_counts[i] == 0) {
                 continue;
             }
-            check_optix(optixAccelCompact(im.context, stream, handle[i],
+            check_optix(optixAccelCompact(context, stream, handle[i],
                                           reinterpret_cast<CUdeviceptr>(im.gas.data) + compact_at[i], compact[i],
                                           &handle[i]),
                         "optixAccelCompact");
@@ -328,15 +384,6 @@ namespace bolt {
                               cudaMemcpyHostToDevice, stream),
               "copy to the device");
         check(cudaStreamSynchronize(stream), "the structures' compaction");
-
-        im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk");
-        // The pipeline's first launch, which makes it ready on the device (a first launch's cost, taken here and not
-        // by a run): one thread, of a launch of no works.
-        {
-            set_walks(dw::Run{}, 0, stream);
-            launch_walks(0, 1, stream);
-            check(cudaStreamSynchronize(stream), "the pipeline's first launch");
-        }
         im.ms = dw::ms_since(t0);
     }
 
@@ -352,19 +399,11 @@ namespace bolt {
 
     std::size_t WalkStructures::bytes() const {
         const Impl& im = *impl_;
-        return im.gas.size + im.handles.size + im.walk->records.size + im.walk->params.size;
+        return im.gas.size + im.handles.size;
     }
 
     Real WalkStructures::setup_ms() const {
         return impl_->ms;
-    }
-
-    unsigned WalkStructures::raygen_stack() const {
-        return impl_->walk->raygen_stack;
-    }
-
-    unsigned WalkStructures::continuation_stack() const {
-        return impl_->walk->continuation_stack;
     }
 
     int WalkStructures::resident_threads() const {
@@ -378,22 +417,12 @@ namespace bolt {
         return sms * std::min(threads, registers / WALK_REGISTERS);
     }
 
-    void WalkStructures::set_walks(const dw::Run& run, int slot, void* stream_in) const {
-        const Impl& im = *impl_;
-        const Program& pr = *im.walk;
-        // The parameters copied on the stream from the host's memory (the call returns once they are taken).
-        const dw::WalkParams params{reinterpret_cast<const unsigned long long*>(im.handles.data), run};
-        check(cudaMemcpyAsync(pr.params.data + slot * PARAMS_STRIDE, &params, sizeof params, cudaMemcpyHostToDevice,
-                              static_cast<cudaStream_t>(stream_in)),
-              "copy to the device");
+    void WalkStructures::set_walks(const dw::Run& run, int slot, void* stream) const {
+        put_walks(*impl_->pipeline->walk, impl_->handles.data, run, slot, static_cast<cudaStream_t>(stream));
     }
 
-    void WalkStructures::launch_walks(int slot, int threads, void* stream_in) const {
-        const Program& pr = *impl_->walk;
-        check_optix(optixLaunch(pr.pipeline, static_cast<cudaStream_t>(stream_in),
-                                reinterpret_cast<CUdeviceptr>(pr.params.data + slot * PARAMS_STRIDE),
-                                sizeof(dw::WalkParams), &pr.sbt, static_cast<unsigned>(threads), 1, 1),
-                    "optixLaunch");
+    void WalkStructures::launch_walks(int slot, int threads, void* stream) const {
+        launch(*impl_->pipeline->walk, slot, threads, static_cast<cudaStream_t>(stream));
     }
 
 }  // namespace bolt
