@@ -17,8 +17,8 @@ static_assert(std::is_same<OptixTraversableHandle, unsigned long long>::value, "
 
 namespace {
 
-    // The walk's `find` (march): nearest's piece and t over the cell S, traced. A hole's search again starts past
-    // the t the trace gave.
+    // The walk's `find` (march's search, walk_lines' one call): nearest's piece and t over the cell S, traced. A hole's
+    // search again starts past the t the trace gave.
     struct TracedNearest {
         __device__ int operator()(const Cell& S, V3 o, V3 d, int skip_a, int skip_b, Real* t, Real t_lo) const {
             const int cell = static_cast<int>(&S - params.run.cells);

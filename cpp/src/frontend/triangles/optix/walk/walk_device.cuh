@@ -492,33 +492,103 @@ namespace bolt::device_walk {
             return {S.in_grid, S.in_grid_start[c], S.in_grid_start[c + 1]};
         }
 
-        // `find(S, o, d, skip_a, skip_b, &t, t_lo)`: nearest's piece and t over the cell S (the OptiX programs'
-        // trace).
-        template <class Find>
-        __device__ Meeting march(const Run& R, const Cell& S, V3 o, V3 d, int skip_plane, const Find& find) {
-            RayExit ex;
-            if (!ray_exit(S, o, d, ex)) {
-                return absorbed(0.0);
-            }
-            const Real to_exit = real_max(Real(0.0), ex.distance);
-            // A partly covered surface of coverage 0 at the point is not there: look past it (one search in the loop,
-            // so that the OptiX programs hold one trace of it).
-            Real best, past = 0.0;
-            int hit, holes = 0;
-            for (;;) {
-                best = to_exit;
-                hit = find(S, o, d, skip_plane, -1, &best, past);
-                if (hit < 0 || there(R, S, hit, add(o, mul(best, d)))) {
-                    break;
+        // region_content.cpp's enter, leave and march, split at their one search for the nearest piece, so that the
+        // walk (walk_lines) holds one trace. `ask` is what a line decides before the search: SEARCH, with the exit's
+        // distance `to_exit` (the search's bound), or a meeting found without it: an entering line's in-face piece
+        // `piece` (MET_IN_FACE), the face a line leaving a face's piece goes out by (LEFT_BY_FACE), an absorption at
+        // distance 0 (ABSORBED_AT_ONCE). `holes` counts the alpha-tested surfaces looked past.
+        constexpr int SEARCH = 0, MET_IN_FACE = 1, LEFT_BY_FACE = 2, ABSORBED_AT_ONCE = 3;
+
+        // The line's origin of the search: the entering point on its face, or where it leaves from.
+        __device__ __forceinline__ V3 search_origin(const Cell& S, const Pending& p) {
+            return p.enter ? face_point(S.faces[p.face], p.st) : p.origin;
+        }
+        // The plane the search skips: the one of the piece a line leaves (none for an entering or a scattered line).
+        __device__ __forceinline__ int search_skip(const Cell& S, const Pending& p) {
+            return p.enter || p.scatter ? -1 : S.pieces[p.piece].plane;
+        }
+
+        __device__ int ask(const Run& R, const Cell& S, const Pending& p, int* piece, int* holes, Real* to_exit) {
+            const V3 o = search_origin(S, p);
+            if (p.enter) {
+                const InFaceRun run = in_face_run(S, p.face, p.st);
+                for (int j = run.first; j < run.last; ++j) {
+                    const int i = S.in_face[run.at ? run.at[j] : j];
+                    const Piece& pc = S.pieces[i];
+                    if (point_in_triangle_2d(p.st, pc.s0, pc.s1, pc.s2)) {
+                        if (!there(R, S, i, o)) {
+                            *holes += fine(S, i);
+                            continue;
+                        }
+                        *piece = i;
+                        return MET_IN_FACE;
+                    }
                 }
-                holes += fine(S, hit);
-                past = best;
+            } else if (!p.scatter) {
+                const Piece& pc = S.pieces[p.piece];
+                if (pc.face >= 0) {
+                    if (dot(p.direction, S.faces[pc.face].normal) > 0.0) {
+                        return LEFT_BY_FACE;
+                    }
+                    if (!(pc.flags & TWO_SIDED)) {
+                        return ABSORBED_AT_ONCE;
+                    }
+                }
             }
+            RayExit ex;
+            if (!ray_exit(S, o, p.direction, ex)) {
+                return ABSORBED_AT_ONCE;
+            }
+            *to_exit = real_max(Real(0.0), ex.distance);
+            return SEARCH;
+        }
+
+        // The meeting `ask` found without the search.
+        __device__ Meeting met_at_once(const Cell& S, const Pending& p, int outcome, int piece, int holes) {
+            if (outcome == MET_IN_FACE) {
+                Meeting m{};
+                m.kind = Kind::SURFACE;
+                m.distance = 0.0;
+                m.piece = piece;
+                m.back = false;
+                m.face = p.face;
+                m.st = p.st;
+                m.point = face_point(S.faces[p.face], p.st);
+                m.holes = holes;
+                m.board = fine(S, piece) != 0;
+                return m;
+            }
+            if (outcome == LEFT_BY_FACE) {
+                const int face = S.pieces[p.piece].face;
+                Meeting m{};
+                m.kind = Kind::EXIT;
+                m.distance = 0.0;
+                m.piece = -1;
+                m.face = face;
+                m.st = face_coords(S.faces[face], p.origin);
+                m.point = p.origin;
+                return m;
+            }
+            Meeting m = absorbed(0.0);
+            m.holes = holes;
+            return m;
+        }
+
+        // The meeting of the search's answer: the piece `hit` at `best` (one that is there), or at the exit (`hit`
+        // -1) a surface lying in the exit's face met from behind, or the exit. `asked` the holes `ask` counted,
+        // `holes` those the search looked past (an absorption keeps only the former, as enter's march does).
+        __device__ Meeting met_by_search(const Run& R, const Cell& S, V3 o, V3 d, int hit, Real best, int asked,
+                                         int holes) {
+            const auto absorbed_with = [&](Real distance) {
+                Meeting m = absorbed(distance);
+                m.holes = asked;
+                return m;
+            };
             if (hit >= 0) {
                 const Piece& pc = S.pieces[hit];
                 const bool back = dot(d, pc.m) > 0.0;
                 if (back && !(pc.flags & TWO_SIDED)) {
-                    return absorbed(best);
+                    return absorbed_with(best);
                 }
                 Meeting m{};
                 m.kind = Kind::SURFACE;
@@ -527,11 +597,14 @@ namespace bolt::device_walk {
                 m.back = back;
                 m.face = -1;
                 m.point = add(o, mul(best, d));
-                m.holes = holes;
+                m.holes = holes + asked;
                 m.board = fine(S, hit) != 0;
                 return m;
             }
-            // At the exit, a surface lying in that face is met from behind.
+            // The exit again (ask found it: the same numbers).
+            RayExit ex;
+            ray_exit(S, o, d, ex);
+            const Real to_exit = real_max(Real(0.0), ex.distance);
             const InFaceRun run = in_face_run(S, ex.face, ex.st);
             for (int j = run.first; j < run.last; ++j) {
                 const int i = S.in_face[run.at ? run.at[j] : j];
@@ -545,7 +618,7 @@ namespace bolt::device_walk {
                         continue;
                     }
                     if (!(pc.flags & TWO_SIDED)) {
-                        return absorbed(to_exit);
+                        return absorbed_with(to_exit);
                     }
                     Meeting m{};
                     m.kind = Kind::SURFACE;
@@ -555,7 +628,7 @@ namespace bolt::device_walk {
                     m.face = ex.face;
                     m.st = ex.st;
                     m.point = ex.point;
-                    m.holes = holes;
+                    m.holes = holes + asked;
                     m.board = fine(S, i) != 0;
                     return m;
                 }
@@ -567,61 +640,8 @@ namespace bolt::device_walk {
             m.face = ex.face;
             m.st = ex.st;
             m.point = ex.point;
-            m.holes = holes;
+            m.holes = holes + asked;
             return m;
-        }
-
-        template <class Find>
-        __device__ Meeting enter(const Run& R, const Cell& S, int face, V2 st, V3 d, const Find& find) {
-            const V3 q = face_point(S.faces[face], st);
-            int holes = 0;
-            const InFaceRun run = in_face_run(S, face, st);
-            for (int j = run.first; j < run.last; ++j) {
-                const int i = S.in_face[run.at ? run.at[j] : j];
-                const Piece& pc = S.pieces[i];
-                if (point_in_triangle_2d(st, pc.s0, pc.s1, pc.s2)) {
-                    if (!there(R, S, i, q)) {
-                        holes += fine(S, i);
-                        continue;
-                    }
-                    Meeting m{};
-                    m.kind = Kind::SURFACE;
-                    m.distance = 0.0;
-                    m.piece = i;
-                    m.back = false;
-                    m.face = face;
-                    m.st = st;
-                    m.point = q;
-                    m.holes = holes;
-                    m.board = fine(S, i) != 0;
-                    return m;
-                }
-            }
-            Meeting m = march(R, S, q, d, -1, find);
-            m.holes += holes;
-            return m;
-        }
-
-        template <class Find>
-        __device__ Meeting leave(const Run& R, const Cell& S, int piece, V3 from, V3 d, const Find& find) {
-            const Piece& pc = S.pieces[piece];
-            if (pc.face >= 0) {
-                const Face& fg = S.faces[pc.face];
-                if (dot(d, fg.normal) > 0.0) {
-                    Meeting m{};
-                    m.kind = Kind::EXIT;
-                    m.distance = 0.0;
-                    m.piece = -1;
-                    m.face = pc.face;
-                    m.st = face_coords(fg, from);
-                    m.point = from;
-                    return m;
-                }
-                if (!(pc.flags & TWO_SIDED)) {
-                    return absorbed(0.0);
-                }
-            }
-            return march(R, S, from, d, pc.plane, find);
         }
 
         // --- core/vec.hpp, core/frame.hpp, material/shading.cpp ---
@@ -1560,7 +1580,7 @@ namespace bolt::device_walk {
         // `index`, by its own stack; an event's line that finds the stack full goes to the next launch's queue. A
         // thread that finds the launch full parks what it holds (none if it had not begun) and ends. The thread adds
         // its in-entry's ledger and its starting lines' counts to the run's. `find` the search for the nearest piece
-        // (march).
+        // (march's), called at one place of the loop: the walk holds one trace.
         template <class Find> __device__ __forceinline__ void walk_lines(const Run& R, int index, const Find& find) {
             WalkState& W = *R.state;
             if (seen32(W.full) != 0) {
@@ -1575,13 +1595,13 @@ namespace bolt::device_walk {
             // The thread's in-entry, the starting line whose counts it adds up (-1: none), the in-entry's starting
             // lines not begun (next_line .. line_end - 1).
             int entry = 0, line = -1, next_line = 0, line_end = 0;
+            // The ledger's weights and its counts (a thread's counts are ints). Of the starting line only its number
+            // lives across the trace: its origin and weight are read again where they are used.
             Ledger L{};
+            int answers = 0, events = 0, draws = 0;
             int exits = 0, passes = 0, blocks = 0;
-            StartLine start{};
-            V3 start_weight{0.0, 0.0, 0.0};
-            Real floor = 0.0;
-            // No bool lives across the search (march): OptiX's compiler restored such values wrongly across a trace
-            // (Pending's flags are ints for the same reason).
+            // No bool lives across the trace: OptiX's compiler restored such values wrongly across a trace (Pending's
+            // flags are ints for the same reason).
             int full = 0;
             const auto end_line = [&]() {
                 if (line >= 0) {
@@ -1598,9 +1618,6 @@ namespace bolt::device_walk {
                 if (li != line) {
                     end_line();
                     line = li;
-                    start = R.lines[li];
-                    start_weight = V3{start.weight, start.weight, start.weight};
-                    floor = R.cut_weight * largest(start_weight);
                 }
             };
             if (R.queue_in == nullptr) {
@@ -1618,46 +1635,73 @@ namespace bolt::device_walk {
                     stack[top++] = it.line;
                 }
             }
+            // The line in hand (`cur`) and its search: whether it is open (`asking`), what `ask` decided (`outcome`,
+            // `piece`), the holes it counted (`asked`), those the search looked past and the t past which it looks
+            // again (a hole), and the exit's distance.
+            Pending cur;
+            int asking = 0, outcome = SEARCH, piece = -1, asked = 0, holes = 0;
+            Real past = 0.0, to_exit = 0.0;
+            // An iteration: a line taken (when none is in hand) and asked, the walk's one trace for a line that
+            // searches, and the meeting's events; a hole met keeps the line in hand to search past it.
             for (;;) {
-                if (full) {
-                    // The launch full: what the thread holds parked.
-                    for (int k = 0; k < top; ++k) {
-                        park(R, stack[k], entry, line, -1);
-                    }
-                    if (next_line < line_end) {
-                        park(R, Pending{}, entry, next_line, line_end - next_line);
-                    }
-                    break;
-                }
-                Pending cur;
-                if (top > 0) {
-                    cur = stack[--top];
-                } else if (next_line < line_end) {
-                    begin_line(next_line++);
-                    cur = Pending{};
-                    cur.origin = start.origin;
-                    cur.direction = start.direction;
-                    cur.weight = start_weight;
-                    cur.st = start.st;
-                    cur.key = start.key;
-                    cur.face = start.face;
-                    cur.piece = -1;
-                    cur.events = 0;
-                    cur.chain = 0;
-                    cur.enter = 1;
-                } else {
-                    break;
-                }
                 const Cell& S = R.cells[R.cell_of_entry[entry]];
-                const Meeting m = cur.enter     ? enter(R, S, cur.face, cur.st, cur.direction, find)
-                                  : cur.scatter ? march(R, S, cur.origin, cur.direction, -1, find)
-                                                : leave(R, S, cur.piece, cur.origin, cur.direction, find);
-                ++L.answers;
+                if (!asking) {
+                    if (full) {
+                        // The launch full: what the thread holds parked.
+                        for (int k = 0; k < top; ++k) {
+                            park(R, stack[k], entry, line, -1);
+                        }
+                        if (next_line < line_end) {
+                            park(R, Pending{}, entry, next_line, line_end - next_line);
+                        }
+                        break;
+                    }
+                    if (top > 0) {
+                        cur = stack[--top];
+                    } else if (next_line < line_end) {
+                        begin_line(next_line++);
+                        const StartLine start = R.lines[line];
+                        cur = Pending{};
+                        cur.origin = start.origin;
+                        cur.direction = start.direction;
+                        cur.weight = V3{start.weight, start.weight, start.weight};
+                        cur.st = start.st;
+                        cur.key = start.key;
+                        cur.face = start.face;
+                        cur.piece = -1;
+                        cur.events = 0;
+                        cur.chain = 0;
+                        cur.enter = 1;
+                    } else {
+                        break;
+                    }
+                    asked = 0;
+                    holes = 0;
+                    past = 0.0;
+                    outcome = ask(R, S, cur, &piece, &asked, &to_exit);
+                    asking = 1;
+                }
+                int hit = -1;
+                Real best = to_exit;
+                if (outcome == SEARCH) {
+                    hit = find(S, search_origin(S, cur), cur.direction, search_skip(S, cur), -1, &best, past);
+                    // A partly covered surface of coverage 0 at the point is not there: look past it.
+                    if (hit >= 0 && !there(R, S, hit, add(search_origin(S, cur), mul(best, cur.direction)))) {
+                        holes += fine(S, hit);
+                        past = best;
+                        continue;
+                    }
+                }
+                asking = 0;
+                const Meeting m = outcome == SEARCH ? met_by_search(R, S, search_origin(S, cur), cur.direction, hit,
+                                                                    best, asked, holes)
+                                                    : met_at_once(S, cur, outcome, piece, asked);
+                ++answers;
                 // The medium cuts the line where its flight ends before its first meeting: a scattering.
                 V3 from{0.0, 0.0, 0.0};
                 Real flight = REAL_INFINITY;
                 if (S.medium) {
-                    from = cur.enter ? face_point(S.faces[cur.face], cur.st) : cur.origin;
+                    from = search_origin(S, cur);
                     flight = flight_of(S, cur.key, from, cur.direction);
                 }
                 const bool scattered = S.medium && flight < m.distance;
@@ -1683,7 +1727,7 @@ namespace bolt::device_walk {
                             const unsigned long long slot = atomicAdd(R.exit_count, 1ULL);
                             if (slot >= R.exit_capacity) {
                                 // No room: the line unmet, parked as it was, and the launch full.
-                                --L.answers;
+                                --answers;
                                 passes -= m.holes;
                                 blocks -= m.board ? 1 : 0;
                                 atomicOr(&W.full, FULL_EXITS);
@@ -1695,8 +1739,8 @@ namespace bolt::device_walk {
                             x.direction = cur.direction;
                             x.weight = weight;
                             x.st = m.st;
-                            x.start = largest(start_weight);
-                            x.reach = length(sub(m.point, start.origin));
+                            x.start = R.lines[line].weight;
+                            x.reach = length(sub(m.point, R.lines[line].origin));
                             x.key = cur.key;
                             x.entry = entry;
                             x.seq = 0;
@@ -1733,7 +1777,7 @@ namespace bolt::device_walk {
                     }
                 }
                 // EVENT: the surface's (or the scattering's) ray lines and its field-law line (i = lines).
-                ++L.events;
+                ++events;
                 Met s;
                 Rough rough;
                 V3 at{0.0, 0.0, 0.0}, along{0.0, 0.0, 0.0};
@@ -1753,7 +1797,7 @@ namespace bolt::device_walk {
                 const std::uint64_t ev = static_cast<std::uint64_t>(cur.events);
                 for (int i = 0; i <= lines; ++i) {
                     const std::uint64_t key = mix64(cur.key ^ (ev << 20) ^ static_cast<std::uint64_t>(i));
-                    ++L.draws;
+                    ++draws;
                     const V2 u{keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_U),
                                keyed_uniform(key, 0, 0, PURPOSE_DIRECTION_V)};
                     Draw d;
@@ -1824,7 +1868,7 @@ namespace bolt::device_walk {
                 for (int k = 0; k < count; ++k) {
                     const Pending& c = children[k];
                     carried = add(carried, c.weight);
-                    if (largest(c.weight) <= floor || c.events >= R.max_events) {
+                    if (largest(c.weight) <= R.cut_weight * R.lines[line].weight || c.events >= R.max_events) {
                         L.cut = add(L.cut, c.weight);
                         continue;
                     }
@@ -1845,9 +1889,9 @@ namespace bolt::device_walk {
             add_v3(&G.cut, L.cut);
             add_v3(&G.lost, L.lost);
             add_v3(&G.unresolved, L.unresolved);
-            add_count(&G.answers, L.answers);
-            add_count(&G.events, L.events);
-            add_count(&G.draws, L.draws);
+            add_count(&G.answers, answers);
+            add_count(&G.events, events);
+            add_count(&G.draws, draws);
         }
 
     }  // namespace
