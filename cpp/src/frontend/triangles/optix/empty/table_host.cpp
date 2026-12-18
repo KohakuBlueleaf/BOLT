@@ -146,7 +146,7 @@ namespace bolt {
                 g.polygons = static_cast<int>(q.polygons.size());
                 g.shared = itf.parts[static_cast<std::size_t>(q.part)].shared ? 1 : 0;
                 for (const bolt::Polygon& poly : q.polygons) {
-                    if (poly.size() > static_cast<std::size_t>(FRAGMENT_ROOM)) {
+                    if (!g.shared && poly.size() > static_cast<std::size_t>(FRAGMENT_ROOM)) {
                         refuse("more vertices a piece's polygon than the kernels hold");
                     }
                     out.polygons.push_back(

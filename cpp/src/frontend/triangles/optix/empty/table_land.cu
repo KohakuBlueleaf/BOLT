@@ -143,6 +143,8 @@ namespace bolt::device_table {
             int rect_count;
             ColumnSums sums{};
             bool refused = false;
+            // The receivers its fragments were passed by.
+            int steps = 0;
 
             __device__ Landing(const TableScene& scene, const Batch& batch, const Room& r, int l)
                 : sc(scene), b(batch), leaf(batch.leaves[l]), room(r), at_leaf(l),
@@ -496,7 +498,6 @@ namespace bolt::device_table {
 
             // The fragments from `depth` pending ones (the last on top) to their ends.
             __device__ void run(int depth) {
-                int steps = 0;
                 while (depth > 0) {
                     Fragment f = room.pending[--depth];
                     V2 lo, hi;
@@ -632,41 +633,31 @@ namespace bolt::device_table {
                 }
             }
 
-            // The piece's polygons as the first fragments. False when there is no room for them.
-            __device__ int start() {
-                if (piece.polygons > room.most_pending) {
-                    return -1;
-                }
-                int depth = 0;
-                for (int q = piece.polygons - 1; q >= 0; --q) {
-                    const Loop& poly = sc.polygons[piece.polygon + q];
-                    Fragment& f = room.pending[depth];
+            // The piece's polygons, one after another; once the thread has worked long, the rest are others'.
+            __device__ void run_piece() {
+                for (int q = piece.polygon; q < piece.polygon + piece.polygons; ++q) {
+                    const Loop& poly = sc.polygons[q];
                     if (poly.vertices > FRAGMENT_ROOM) {
                         refused = true;
-                        continue;
+                        return;
                     }
+                    Fragment& f = room.pending[0];
                     for (int i = 0; i < poly.vertices; ++i) {
                         f.v[i] = sc.vertices[poly.vertex + i];
                     }
                     f.n = tidy(f.v, poly.vertices, sc.vertex_merge);
                     f.owner = -1;
                     f.next = 0;
-                    depth += f.n > 0 ? 1 : 0;
+                    if (f.n > 0) {
+                        run(1);
+                    }
                 }
-                return depth;
             }
         };
 
         __device__ void land_one(const TableScene& sc, const Batch& b, const Room& room, int l, const Fragment* f) {
             Landing landing(sc, b, room, l);
-            const bool held = landing.receive();
-            int depth = held ? 1 : -1;
-            if (held && f) {
-                room.pending[0] = *f;
-            } else if (held) {
-                depth = landing.start();
-            }
-            if (depth < 0) {
+            if (!landing.receive()) {
                 if (room.wide) {
                     atomicOr(&b.count->refused, REFUSED_RECEIVERS);
                 } else {
@@ -674,7 +665,12 @@ namespace bolt::device_table {
                 }
                 return;
             }
-            landing.run(depth);
+            if (f) {
+                room.pending[0] = *f;
+                landing.run(1);
+            } else {
+                landing.run_piece();
+            }
             landing.finish();
         }
 
