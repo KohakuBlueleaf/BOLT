@@ -1554,6 +1554,37 @@ namespace bolt::device_walk {
                 R.parked[at] = Item{p, entry, start, fresh, 0};
             }
         }
+        // Hands the thread's walk on to the next launch as it stands (Handed); 0 when its room is full.
+        __device__ int hand_on(const Run& R, const Pending* stack, int top, int entry, int line, int next_line,
+                               int line_end, const Ledger& L) {
+            WalkState& W = *R.state;
+            unsigned int first = 0;
+            if (top > 0) {
+                first = atomicAdd(&W.handed_lines, static_cast<unsigned int>(top));
+                if (first + static_cast<unsigned int>(top) > R.handed_lines_capacity) {
+                    return 0;
+                }
+            }
+            const unsigned int slot = atomicAdd(&W.handed, 1U);
+            if (slot >= R.handed_capacity) {
+                return 0;
+            }
+            for (int k = 0; k < top; ++k) {
+                R.handed_lines_out[first + k] = stack[k];
+            }
+            Handed& h = R.handed_out[slot];
+            h.absorbed = L.absorbed;
+            h.cut = L.cut;
+            h.lost = L.lost;
+            h.unresolved = L.unresolved;
+            h.entry = entry;
+            h.line = line;
+            h.next_line = next_line;
+            h.line_end = line_end;
+            h.top = top;
+            h.first = static_cast<int>(first);
+            return 1;
+        }
         __device__ __forceinline__ void add_real(Real* to, Real v) {
             if (v != 0.0) {
                 atomicAdd(to, v);
@@ -1576,16 +1607,18 @@ namespace bolt::device_walk {
         }
 
         // --- unified/build_field.cpp: walk ---
-        // The walk of the launch's work `index` (past the launch's works: none): the run's in-entry `index` (R.queue_in
-        // null) or the queued item `index`, by its own stack; an event's line that finds the stack full goes to the
-        // next launch's queue. A thread that finds the launch full parks what it holds (none if it had not begun) and
-        // ends. The thread adds its in-entry's ledger and its starting lines' counts to the run's. `find` the search
-        // for the nearest piece (march's), called at one place of the loop: the walk holds one trace.
+        // The walk of the launch's work `index` of `width` (past the launch's works: none): the run's in-entry `index`
+        // (R.queue_in null), or a walk handed on or a queued item, by its own stack; an event's line that finds the
+        // stack full goes to the next launch's queue, and a walk not handed on before that is still going after
+        // HAND_ON_TURNS turns is handed on to the next launch. A thread that finds the launch full parks what it holds
+        // (none if it had not begun) and ends. The thread adds its starting lines' counts and its in-entry's ledger's
+        // counts to the run's, and the ledger's weights when it ends the walk. `find` the search for the nearest piece
+        // (march's), called at one place of the loop: the walk holds one trace.
         template <class Find>
         __device__ __forceinline__ void walk_lines(const Run& R, int index, int width, const Find& find) {
             WalkState& W = *R.state;
-            // The launch's works: the lines the launch before queued, or those the host gives.
-            int works = R.works;
+            // The launch's works and, first among them, the walks handed on.
+            int works = R.works, handed_in = R.handed;
             if (R.before != nullptr) {
                 const WalkState& B = *R.before;
                 if (B.full != 0 || B.stopped != 0) {
@@ -1595,7 +1628,8 @@ namespace bolt::device_walk {
                     }
                     return;
                 }
-                works = static_cast<int>(min(B.queued, R.queue_capacity));
+                handed_in = static_cast<int>(min(B.handed, R.handed_capacity));
+                works = handed_in + static_cast<int>(min(B.queued, R.queue_capacity));
                 // The works' warps spread evenly over the launch's (and so over the SMs): a warp of 32 indices in
                 // `stride` walks 32 works.
                 const int need = (works + 31) / 32, stride = max(1, width / 32 / max(need, 1));
@@ -1649,8 +1683,23 @@ namespace bolt::device_walk {
                 entry = index;
                 next_line = R.line_start[index];
                 line_end = R.line_start[index + 1];
+            } else if (index < handed_in) {
+                // A walk handed on: its starting line's counts begin again from 0 (they are sums of ints).
+                const Handed& h = R.handed_in[index];
+                entry = h.entry;
+                line = h.line;
+                next_line = h.next_line;
+                line_end = h.line_end;
+                top = h.top;
+                for (int k = 0; k < top; ++k) {
+                    stack[k] = R.handed_lines_in[h.first + k];
+                }
+                L.absorbed = h.absorbed;
+                L.cut = h.cut;
+                L.lost = h.lost;
+                L.unresolved = h.unresolved;
             } else {
-                const Item it = R.queue_in[index];
+                const Item it = R.queue_in[index - handed_in];
                 entry = it.entry;
                 if (it.fresh >= 0) {
                     next_line = it.start;
@@ -1666,11 +1715,22 @@ namespace bolt::device_walk {
             Pending cur;
             int asking = 0, outcome = SEARCH, piece = -1, asked = 0, holes = 0;
             Real past = 0.0, to_exit = 0.0;
+            // The loop's turns so far, whether the thread may still hand its walk on, and whether it did.
+            int turns = 0, may_hand = R.queue_in == nullptr || index >= handed_in, handed = 0;
             // An iteration: a line taken (when none is in hand) and asked, the walk's one trace for a line that
             // searches, and the meeting's events; a hole met keeps the line in hand to search past it.
             for (;;) {
                 const Cell& S = R.cells[R.cell_of_entry[entry]];
+                ++turns;
                 if (!asking) {
+                    if (!full && may_hand && turns > HAND_ON_TURNS && (top > 0 || next_line < line_end)) {
+                        // The walk handed on, to be packed with the other long ones in the next launch.
+                        if (hand_on(R, stack, top, entry, line, next_line, line_end, L)) {
+                            handed = 1;
+                            break;
+                        }
+                        may_hand = 0;
+                    }
                     if (full) {
                         // The launch full: what the thread holds parked.
                         for (int k = 0; k < top; ++k) {
@@ -1907,13 +1967,15 @@ namespace bolt::device_walk {
                 }
                 L.absorbed = add(L.absorbed, sub(cur.weight, carried));
             }
-            // The counts added to the run's.
+            // The counts added to the run's; the ledger's weights by the thread that ends the walk.
             end_line();
             Ledger& G = R.ledgers[entry];
-            add_v3(&G.absorbed, L.absorbed);
-            add_v3(&G.cut, L.cut);
-            add_v3(&G.lost, L.lost);
-            add_v3(&G.unresolved, L.unresolved);
+            if (!handed) {
+                add_v3(&G.absorbed, L.absorbed);
+                add_v3(&G.cut, L.cut);
+                add_v3(&G.lost, L.lost);
+                add_v3(&G.unresolved, L.unresolved);
+            }
             add_count(&G.answers, answers);
             add_count(&G.events, events);
             add_count(&G.draws, draws);

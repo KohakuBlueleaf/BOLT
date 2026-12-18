@@ -172,15 +172,26 @@ namespace bolt::device_walk {
         int entry, start, fresh, unused;
     };
 
+    // The turns of its loop after which a walk still going is handed on to the next launch (once at most), where the
+    // long walks are packed in full warps spread over all the SMs: of the scheduling only, not of the results.
+    constexpr int HAND_ON_TURNS = 8;
+    // A thread's walk handed to the next launch as it stands (walk_lines): its ledger's weights so far, which the
+    // thread that takes it goes on adding to in the same order, its in-entry, its starting line, the in-entry's
+    // starting lines not begun (next_line .. line_end - 1) and its stack, `top` lines from `first` of the launch's
+    // handed lines. The room of the handed lines: HANDED_LINES a handed walk.
+    struct Handed {
+        V3 absorbed, cut, lost, unresolved;
+        int entry, line, next_line, line_end, top, first;
+    };
+    constexpr int HANDED_LINES = 4;
     // What the threads of a launch share: the lines put in the next launch's queue (past queue_capacity: not put), the
-    // lines parked, the works skipped, whether the launch was stopped (a launch before it full or stopped: it walked
-    // nothing) and whether it is full (FULL_*: a line found no room in the queue or the exits), the last on its own
-    // line of the cache.
+    // walks handed on and their lines (past their rooms: not handed), the lines parked, the works skipped, whether the
+    // launch is full (FULL_*: a line found no room in the queue or the exits), the last on its own line of the cache,
+    // and whether it was stopped (a launch before it full or stopped: it walked nothing).
     constexpr int FULL_EXITS = 1, FULL_QUEUE = 2;
     struct WalkState {
         unsigned long long queued;
-        unsigned int parked, skipped;
-        int stopped;
+        unsigned int handed, handed_lines, parked, skipped, stopped;
         alignas(128) int full;
     };
 
@@ -204,10 +215,17 @@ namespace bolt::device_walk {
         // starting lines of queue_in (walk_lines); the lines its stack has no room for go to queue_out for the
         // next launch. A launch is full when a line finds no room in queue_out or the exits: a thread then parks
         // what it holds (at most PARK_ROOM lines), and one not begun puts its work's index in `skipped`. A launch's
-        // works are the lines the launch before queued, counted from its state `before`; or, `before` null, `works`.
+        // works are the walks the launch before handed on (to handed_out and handed_lines_out) and the lines it
+        // queued, in that order, counted from its state `before`; or, `before` null, `works` of which `handed` handed
+        // on.
         WalkState* state;
         const WalkState* before;
-        int works;
+        int works, handed;
+        const Handed* handed_in;
+        Handed* handed_out;
+        const Pending* handed_lines_in;
+        Pending* handed_lines_out;
+        unsigned int handed_capacity, handed_lines_capacity;
         const Item* queue_in;
         Item* queue_out;
         unsigned long long queue_capacity;
