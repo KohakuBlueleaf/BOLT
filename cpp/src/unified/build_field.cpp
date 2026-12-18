@@ -768,6 +768,39 @@ namespace bolt {
         return out;
     }
 
+    FieldStarts field_starts(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts) {
+        if (counts.l_p < 1 || counts.l_d < 1) {
+            throw std::invalid_argument("field_starts: the counts must be at least 1");
+        }
+        const std::vector<int> rank = ranks(entries);
+        const int l_d = counts.l_d;
+        FieldStarts out;
+        out.strata_start.push_back(0);
+        out.fan_start.push_back(0);
+        for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+            const EntryPiece& pc = entries.pieces[p];
+            const FaceGeometry& face = cell.geometry.faces[static_cast<std::size_t>(pc.face)];
+            out.base.push_back(piece_stream(entries, p, counts.stream, rank[p]));
+            std::vector<FanTriangle> fan;
+            const std::vector<Stratum> strata = piece_strata(face, pc, counts.l_p, fan);
+            // The weight of a line as entry_lines makes it.
+            Real total = 0.0;
+            for (const Stratum& wp : strata) {
+                total += wp.weight;
+            }
+            for (const Stratum& wp : strata) {
+                const Real each = wp.weight / (total * l_d * l_d);
+                out.strata.push_back({wp.a, wp.b, wp.c, wp.x, wp.y, wp.k, each, wp.s, wp.of});
+            }
+            for (const FanTriangle& f : fan) {
+                out.fan.push_back({f.a, f.b, f.c, f.before, f.area});
+            }
+            out.strata_start.push_back(static_cast<int>(out.strata.size()));
+            out.fan_start.push_back(static_cast<int>(out.fan.size()));
+        }
+        return out;
+    }
+
     std::vector<Real> built_shares(const BuiltFieldPart& built, ShareSetting setting,
                                    const std::vector<Real>& receiver) {
         std::vector<Real> share(built.beam.size());

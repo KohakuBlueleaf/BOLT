@@ -2,8 +2,9 @@
 # single precision, the same walks as the host's (device_walks.hpp), the nearest piece traced by OptiX. It needs a
 # CUDA toolkit and the OptiX SDK's headers (OptiX_INSTALL_DIR, the directory that holds include/optix.h);
 # CMAKE_CUDA_ARCHITECTURES is the user's (89 when not given).
-# walk/: the walks (their arrays, the OptiX programs and structures, the in-face grids); post/: the field parts made
-# from the walked runs on the device; device_memory.hpp: the device blocks both use.
+# walk/: the walks (their arrays, the OptiX programs and structures, the in-face grids, the scene's inputs held on the
+# device, the starting lines drawn on the device); post/: the field parts made from the walked runs on the device;
+# device_memory.hpp: the device blocks both use.
 if(NOT OptiX_INSTALL_DIR)
     message(FATAL_ERROR "BOLT_WITH_GPU_BUILDER needs OptiX_INSTALL_DIR (the OptiX SDK, holding include/optix.h)")
 endif()
@@ -24,6 +25,8 @@ target_compile_options(bolt_optix_walk_programs PRIVATE
 
 add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_structures.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_inputs.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/walk/start_lines.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/in_face_grid.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/piece_grids.cu

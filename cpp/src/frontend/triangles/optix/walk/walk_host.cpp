@@ -1,6 +1,7 @@
-// The host side of the device walks: every cell's region, locator and lines as flat arrays
-// (walk_arrays.hpp) laid out in one block, one copy to the device, one launch over all
-// the cells' in-entries, one copy back, and the walks put back by cell in each in-entry's own order.
+// The host side of the device walks: the run's numbering, starting lines' plans and locator grids as flat arrays
+// (walk_arrays.hpp, start_lines.hpp) in one block beside the scene's inputs already on the device (walk_inputs.hpp),
+// one copy to the device, the starting lines drawn there, one launch over all the cells' in-entries, one copy back,
+// and the walks put back by cell in each in-entry's own order.
 #include <cuda_runtime.h>
 #include <nvtx3/nvToolsExt.h>
 
@@ -14,14 +15,13 @@
 #include <string>
 #include <vector>
 
-#include "../../surface_event.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/walk/device_walks.hpp"
+#include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
-#include "bolt/material/gltf.hpp"
-#include "bolt/scene/texture.hpp"
 #include "../device_memory.hpp"
-#include "in_face_grid.hpp"
+#include "resident_inputs.hpp"
+#include "start_lines.hpp"
 #include "walk_arrays.hpp"
 #include "walked_run.hpp"
 
@@ -38,253 +38,8 @@ namespace bolt {
         using dw::ms_since;
         using dw::Timer;
 
-        dw::V3 v3(Vec3 a) {
-            return {a.x, a.y, a.z};
-        }
         dw::V2 v2(Vec2 a) {
             return {a.x, a.y};
-        }
-
-        // The fourteen arrays of a cell, in the order they lie in the input block.
-        enum : int {
-            FACES,
-            PIECES,
-            PARENTS,
-            IN_FACE_START,
-            IN_FACE,
-            IN_GRIDS,
-            IN_GRID_START,
-            IN_GRID,
-            MATERIALS,
-            CELL_START,
-            CELL_PIECES,
-            ENTRY_PIECES,
-            POLYGON_START,
-            VERTICES,
-            ARRAYS
-        };
-
-        // One cell's arrays: their lengths, and where each lies in the input block.
-        struct CellPlace {
-            std::size_t count[ARRAYS] = {};
-            std::size_t at[ARRAYS] = {};
-        };
-
-        // Whether a point of the piece reads its triangle of the scene: a smooth triangle (its vertex normals), or a
-        // material with a texture (the texture coordinates) or a normal map (the tangents).
-        bool reads_parent(const Scene& scene, const Piece& pc) {
-            if (pc.triangle < 0) {
-                return false;
-            }
-            const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
-            return scene.triangles[static_cast<std::size_t>(pc.triangle)].smooth() || m.base_texture >= 0 ||
-                   m.opacity.texture >= 0 || m.coat.factor_texture >= 0 || m.coat.roughness_texture >= 0 ||
-                   m.normal.present();
-        }
-
-        CellPlace cell_counts(const DeviceWalkCell& job, const dw::InFaceGrids& grids) {
-            const RegionArrays& region = *job.region;
-            const CellGeometry& geometry = *job.geometry;
-            const CellEntries& entries = *job.entries;
-            CellPlace a;
-            std::size_t grid_cells = 0, in_face = 0, polygons = 0, vertices = 0;
-            for (const FaceGeometry& g : geometry.faces) {
-                grid_cells += static_cast<std::size_t>(g.grid.nu) * g.grid.nv;
-            }
-            for (const std::vector<int>& here : region.in_face) {
-                in_face += here.size();
-            }
-            std::size_t parents = 0;
-            for (const Piece& pc : region.pieces) {
-                parents += reads_parent(*region.scene, pc) ? 1 : 0;
-            }
-            for (const EntryPiece& pc : entries.pieces) {
-                polygons += pc.polygons.size();
-                for (const Polygon& poly : pc.polygons) {
-                    vertices += poly.size();
-                }
-            }
-            a.count[FACES] = geometry.faces.size();
-            a.count[PIECES] = region.pieces.size();
-            a.count[PARENTS] = parents;
-            a.count[IN_FACE_START] = region.in_face.size() + 1;
-            a.count[IN_FACE] = in_face;
-            a.count[IN_GRIDS] = grids.grids.size();
-            a.count[IN_GRID_START] = grids.start.size();
-            a.count[IN_GRID] = grids.at.size();
-            a.count[MATERIALS] = region.scene->materials.size();
-            a.count[CELL_START] = grid_cells + 1;
-            a.count[CELL_PIECES] = entries.pieces.size();
-            a.count[ENTRY_PIECES] = entries.pieces.size();
-            a.count[POLYGON_START] = polygons + 1;
-            a.count[VERTICES] = vertices;
-            return a;
-        }
-
-        // The device's kind of a material (walk_arrays.hpp), -1 for one it does not walk.
-        int device_kind(const Material& m) {
-            switch (detail::surface_kind(m)) {
-                case detail::SurfaceKind::LAMBERT:
-                    return dw::LAMBERT;
-                case detail::SurfaceKind::MIRROR:
-                    return dw::MIRROR;
-                case detail::SurfaceKind::GLASS:
-                    return dw::GLASS;
-                case detail::SurfaceKind::ROUGH:
-                    return dw::ROUGH;
-                case detail::SurfaceKind::FROSTED:
-                    return dw::FROSTED;
-            }
-            return -1;
-        }
-
-        // The most lines of weight above 0 an event of the cells' surfaces (or a scattering in their media) makes:
-        // the base's (a Lambert surface's field-law line, a mirror's reflection, a frosted dielectric's draw: one; a
-        // smooth dielectric's reflection and refraction, the metallic-roughness law's ray line and field-law line:
-        // two; the other field-law lines have weight 0), and a coat's lobe and a partly covered surface's straight
-        // line beside them; a scattering's one (a sharp lobe's field-law line has weight 0).
-        int weighted_lines(const std::vector<DeviceWalkCell>& jobs) {
-            int most = 1;
-            for (const DeviceWalkCell& job : jobs) {
-                for (const Piece& pc : job.region->pieces) {
-                    const Material& m = job.region->scene->materials[static_cast<std::size_t>(pc.material)];
-                    const int kind = device_kind(m);
-                    const detail::LineLayout layout = detail::line_layout(m);
-                    const int base = kind == dw::GLASS || kind == dw::ROUGH ? 2 : 1;
-                    most = std::max(most, base + (layout.coat ? 1 : 0) + (layout.straight ? 1 : 0));
-                }
-            }
-            return most;
-        }
-
-        // A material as the device reads it (walk_arrays.hpp).
-        dw::Material device_material(const Material& m) {
-            const detail::LineLayout layout = detail::line_layout(m);
-            dw::Material d{};
-            d.rho = v3(m.rho);
-            d.attenuation = v3(m.attenuation);
-            d.ior = m.ior;
-            d.metallic = m.metallic;
-            d.roughness = m.roughness;
-            d.kind = device_kind(m);
-            d.base_texture = m.base_texture;
-            d.alpha_mode = m.opacity.mode == AlphaMode::MASK    ? dw::ALPHA_MASK
-                           : m.opacity.mode == AlphaMode::BLEND ? dw::ALPHA_BLEND
-                                                                : dw::ALPHA_OPAQUE;
-            d.alpha_texture = m.opacity.texture;
-            d.alpha_cutoff = m.opacity.cutoff;
-            d.alpha_factor = m.opacity.factor;
-            d.coat_factor = m.coat.factor;
-            d.coat_roughness = m.coat.roughness;
-            d.coat_factor_texture = m.coat.factor_texture;
-            d.coat_roughness_texture = m.coat.roughness_texture;
-            d.normal_texture = m.normal.texture;
-            d.normal_scale = m.normal.scale;
-            d.base = layout.base;
-            d.coat_index = layout.coat_index;
-            d.straight_index = layout.straight_index;
-            d.lines = layout.n;
-            return d;
-        }
-
-        template <class T> T* at_in(char* block, const CellPlace& a, int which) {
-            return reinterpret_cast<T*>(block + a.at[which]);
-        }
-
-        // Writes one cell's arrays into the host's block at their places (indices the cell's own).
-        void write_cell(const DeviceWalkCell& job, const dw::InFaceGrids& grids, const CellPlace& a, char* block) {
-            const RegionArrays& region = *job.region;
-            const CellGeometry& geometry = *job.geometry;
-            const CellEntries& entries = *job.entries;
-            // The faces: the region's planes (ray_exit) and the cell's frames and grids (the locator).
-            dw::Face* faces = at_in<dw::Face>(block, a, FACES);
-            std::vector<int> face_first(geometry.faces.size());
-            int cells = 0;
-            for (std::size_t f = 0; f < geometry.faces.size(); ++f) {
-                const FaceGeometry& r = region.geometry.faces[f];
-                const FaceGeometry& g = geometry.faces[f];
-                const Frame frame = g.frame();
-                Vec2 lo, hi;
-                bounds(g.polygon, lo, hi);
-                faces[f] = {v3(r.origin), v3(r.eu), v3(r.ev), v3(r.normal()), v3(frame.t1), v3(frame.t2),
-                            v3(frame.m),  v2(lo),   v2(hi),   g.grid.nu,      g.grid.nv,    cells};
-                face_first[f] = cells;
-                cells += g.grid.nu * g.grid.nv;
-            }
-            // The locator: the entry pieces of each grid cell, in the entries' order (a counting sort), and their
-            // polygons.
-            int* cell_start = at_in<int>(block, a, CELL_START);
-            int* cell_pieces = at_in<int>(block, a, CELL_PIECES);
-            dw::EntryPiece* entry_pieces = at_in<dw::EntryPiece>(block, a, ENTRY_PIECES);
-            int* polygon_start = at_in<int>(block, a, POLYGON_START);
-            dw::V2* vertices = at_in<dw::V2>(block, a, VERTICES);
-            std::vector<int> grid_of(entries.pieces.size());
-            std::fill(cell_start, cell_start + a.count[CELL_START], 0);
-            int polygon = 0, vertex = 0;
-            polygon_start[0] = 0;
-            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
-                const EntryPiece& pc = entries.pieces[p];
-                const FaceGeometry& g = geometry.faces[static_cast<std::size_t>(pc.face)];
-                grid_of[p] = face_first[static_cast<std::size_t>(pc.face)] + pc.iu + g.grid.nu * pc.iv;
-                ++cell_start[grid_of[p] + 1];
-                entry_pieces[p] = {polygon, static_cast<int>(pc.polygons.size()), entries.in_group[p].first,
-                                   entries.out_group[p].first};
-                for (const Polygon& poly : pc.polygons) {
-                    for (const Vec2 v : poly) {
-                        vertices[vertex++] = v2(v);
-                    }
-                    polygon_start[++polygon] = vertex;
-                }
-            }
-            for (int i = 0; i < cells; ++i) {
-                cell_start[i + 1] += cell_start[i];
-            }
-            std::vector<int> next(cell_start, cell_start + cells);
-            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
-                cell_pieces[next[static_cast<std::size_t>(grid_of[p])]++] = static_cast<int>(p);
-            }
-            // The region's pieces (one that reads its triangle with the triangle's corners, normals, texture
-            // coordinates and tangents) and materials.
-            dw::Piece* pieces = at_in<dw::Piece>(block, a, PIECES);
-            dw::Parent* parents = at_in<dw::Parent>(block, a, PARENTS);
-            int parent = 0;
-            for (std::size_t i = 0; i < region.pieces.size(); ++i) {
-                const Piece& pc = region.pieces[i];
-                const Triangle& t = region.scene->triangles[static_cast<std::size_t>(pc.triangle)];
-                const char partial = region.partial.empty() ? 0 : region.partial[i];
-                const int flags = (pc.two_sided ? dw::TWO_SIDED : 0) | (pc.back_across ? dw::BACK_ACROSS : 0) |
-                                  (t.two_sided ? dw::TRIANGLE_TWO_SIDED : 0) | (partial != 0 ? dw::PARTIAL : 0) |
-                                  (partial == 2 ? dw::FINE : 0);
-                int here = -1;
-                if (reads_parent(*region.scene, pc)) {
-                    here = parent++;
-                    parents[here] = {v3(t.p[0]),       v3(t.p[1]),      v3(t.p[2]),       v3(t.normal[0]),
-                                     v3(t.normal[1]),  v3(t.normal[2]), v3(t.tangent[0]), v3(t.tangent[1]),
-                                     v3(t.tangent[2]), v2(t.uv[0]),     v2(t.uv[1]),      v2(t.uv[2]),
-                                     t.tangent_w[0],   t.tangent_w[1],  t.tangent_w[2],   t.smooth() ? 1 : 0};
-                }
-                pieces[i] = {v3(pc.p[0]),  v3(pc.p[1]),  v3(pc.p[2]),  v3(pc.frame.t1), v3(pc.frame.t2), v3(pc.frame.m),
-                             v2(pc.st[0]), v2(pc.st[1]), v2(pc.st[2]), pc.plane,        pc.face,         pc.material,
-                             flags,        here};
-            }
-            int* in_face_start = at_in<int>(block, a, IN_FACE_START);
-            int* in_face = at_in<int>(block, a, IN_FACE);
-            int k = 0;
-            in_face_start[0] = 0;
-            for (std::size_t f = 0; f < region.in_face.size(); ++f) {
-                for (const int i : region.in_face[f]) {
-                    in_face[k++] = i;
-                }
-                in_face_start[f + 1] = k;
-            }
-            std::copy(grids.grids.begin(), grids.grids.end(), at_in<dw::InGrid>(block, a, IN_GRIDS));
-            std::copy(grids.start.begin(), grids.start.end(), at_in<int>(block, a, IN_GRID_START));
-            std::copy(grids.at.begin(), grids.at.end(), at_in<int>(block, a, IN_GRID));
-            dw::Material* materials = at_in<dw::Material>(block, a, MATERIALS);
-            for (std::size_t i = 0; i < region.scene->materials.size(); ++i) {
-                const Material& m = region.scene->materials[i];
-                materials[i] = device_material(m);
-            }
         }
 
         template <class T> const T* on_device(char* base, std::size_t at) {
@@ -318,127 +73,100 @@ namespace bolt {
 
         // device_walk::walk_cells.
         void walk_run(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
-                      const FieldBuildCounts& counts, DeviceWalkTimes* times,
+                      const WalkInputs& inputs, const FieldBuildCounts& counts, DeviceWalkTimes* times,
                       const std::function<void(dw::WalkedRun&)>& then) {
             nvtxRangePushA("prepare the arrays");
             const auto t_prepare = Clock::now();
+            const dw::ResidentInputs& resident = inputs.arrays();
             const long n_cells = static_cast<long>(jobs.size());
-            if (structures.cells() != jobs.size()) {
+            if (structures.cells() != jobs.size() || inputs.cells() != jobs.size()) {
                 throw std::invalid_argument("device_walks: the structures are not of the run's cells");
             }
             for (std::size_t c = 0; c < jobs.size(); ++c) {
                 if (structures.pieces(c) != jobs[c].region->pieces.size()) {
                     throw std::invalid_argument("device_walks: the structures are not of the run's cells");
                 }
-            }
-            for (const DeviceWalkCell& job : jobs) {
-                const std::string refusal = device_walk_refusal(*job.region);
-                if (!refusal.empty()) {
-                    throw std::invalid_argument("device_walks: the device does not walk " + refusal);
-                }
-                if (job.region->geometry.faces.size() != job.geometry->faces.size()) {
-                    throw std::invalid_argument("device_walks: the region's faces are not the cell's");
-                }
-                if (job.lines->size() != static_cast<std::size_t>(job.entries->in_count())) {
-                    throw std::invalid_argument("device_walks: the lines are not one list an in-entry");
+                const FieldStarts* starts = jobs[c].starts;
+                if (!starts || starts->base.size() != jobs[c].entries->pieces.size()) {
+                    throw std::invalid_argument("device_walks: the starting lines' plans are not one an entry piece");
                 }
             }
-            // The run's numbering: cell c's in-entries from entry_first[c], their lines from line_start.
-            std::vector<int> entry_first(static_cast<std::size_t>(n_cells) + 1, 0);
-            for (long c = 0; c < n_cells; ++c) {
-                entry_first[static_cast<std::size_t>(c) + 1] =
-                    entry_first[static_cast<std::size_t>(c)] + jobs[static_cast<std::size_t>(c)].entries->in_count();
+            const int l_d = counts.l_d;
+            // The run's numbering: cell c's in-entries from entry_first[c], its entry pieces from piece_first[c],
+            // its strata and fan triangles from strata_first[c] and fan_first[c], its locator's grid cells from
+            // grid_first[c].
+            const std::size_t nc = static_cast<std::size_t>(n_cells);
+            std::vector<int> entry_first(nc + 1, 0), piece_first(nc + 1, 0), strata_first(nc + 1, 0),
+                fan_first(nc + 1, 0), grid_first(nc + 1, 0);
+            for (std::size_t c = 0; c < nc; ++c) {
+                const DeviceWalkCell& job = jobs[c];
+                int grid_cells = 0;
+                for (const FaceGeometry& g : job.geometry->faces) {
+                    grid_cells += g.grid.nu * g.grid.nv;
+                }
+                entry_first[c + 1] = entry_first[c] + job.entries->in_count();
+                piece_first[c + 1] = piece_first[c] + static_cast<int>(job.entries->pieces.size());
+                strata_first[c + 1] = strata_first[c] + static_cast<int>(job.starts->strata.size());
+                fan_first[c + 1] = fan_first[c] + static_cast<int>(job.starts->fan.size());
+                grid_first[c + 1] = grid_first[c] + grid_cells + 1;
             }
             const int n_entries = entry_first.back();
-            std::vector<int> line_start(static_cast<std::size_t>(n_entries) + 1, 0),
-                cell_of_entry(static_cast<std::size_t>(n_entries));
-            for (long c = 0; c < n_cells; ++c) {
-                const std::vector<std::vector<Line>>& lines = *jobs[static_cast<std::size_t>(c)].lines;
-                for (std::size_t i = 0; i < lines.size(); ++i) {
-                    const std::size_t e = static_cast<std::size_t>(entry_first[static_cast<std::size_t>(c)]) + i;
-                    line_start[e + 1] = line_start[e] + static_cast<int>(lines[i].size());
-                    cell_of_entry[e] = static_cast<int>(c);
-                }
-            }
-            const std::size_t n_lines = static_cast<std::size_t>(line_start.back());
-            // The scene's own numbers the surfaces read: its textures (where a material has one), the sRGB code's
-            // linear values, and the GGX lobe's tables (where a material has the metallic-roughness law or a coat).
-            const Scene* scene = jobs.empty() ? nullptr : jobs.front().region->scene.get();
-            bool textured = false, tabled = false;
-            for (const DeviceWalkCell& job : jobs) {
-                if (job.region->scene.get() != scene) {
-                    throw std::invalid_argument("device_walks: the cells are not of one scene");
-                }
-            }
-            if (scene) {
-                for (const Material& m : scene->materials) {
-                    textured = textured || m.base_texture >= 0 || m.opacity.texture >= 0 ||
-                               m.coat.factor_texture >= 0 || m.coat.roughness_texture >= 0 || m.normal.present();
-                    tabled = tabled || detail::surface_kind(m) == detail::SurfaceKind::ROUGH || m.coat.present();
-                }
-            }
-            const std::size_t n_textures = textured ? scene->textures.size() : 0;
-            std::size_t n_texels = 0;
-            for (std::size_t k = 0; k < n_textures; ++k) {
-                n_texels += scene->textures[k].image.bytes.size();
-            }
-            const RoughTableData tables =
-                tabled ? rough_table_data() : RoughTableData{0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-            const std::size_t table_nodes = static_cast<std::size_t>(tables.nodes);
-            // Each cell's grids of its in-face pieces and its arrays' lengths, in parallel (the arrays themselves are
-            // written once, into the block).
-            std::vector<CellPlace> places(static_cast<std::size_t>(n_cells));
-            std::vector<dw::InFaceGrids> grids(static_cast<std::size_t>(n_cells));
-#pragma omp parallel for schedule(dynamic, 1)
+            const std::size_t n_in = static_cast<std::size_t>(n_entries);
+            // By in-entry its lines' count (l_d^2 a stratum of its piece) and its cell, then the counts summed.
+            std::vector<int> line_start(n_in + 1, -1), cell_of_entry(n_in);
+            line_start[0] = 0;
+            bool foreign = false;
+#pragma omp parallel for schedule(dynamic, 1) reduction(|| : foreign)
             for (long c = 0; c < n_cells; ++c) {
                 const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
-                grids[static_cast<std::size_t>(c)] = dw::in_face_grids(job.region->pieces, job.region->in_face);
-                places[static_cast<std::size_t>(c)] = cell_counts(job, grids[static_cast<std::size_t>(c)]);
+                const FieldStarts& starts = *job.starts;
+                const int K = job.geometry->K, in_count = job.entries->in_count();
+                for (std::size_t p = 0; p < job.entries->pieces.size(); ++p) {
+                    const int n = (starts.strata_start[p + 1] - starts.strata_start[p]) * l_d * l_d;
+                    const int first = job.entries->in_group[p].first;
+                    for (int k = 0; k < K * K; ++k) {
+                        if (first + k < 0 || first + k >= in_count) {
+                            foreign = true;
+                            continue;
+                        }
+                        const std::size_t e =
+                            static_cast<std::size_t>(entry_first[static_cast<std::size_t>(c)] + first + k);
+                        line_start[e + 1] = n;
+                        cell_of_entry[e] = static_cast<int>(c);
+                    }
+                }
             }
-            // The input block: the run's arrays, then each cell's.
+            if (foreign) {
+                throw std::invalid_argument("device_walks: an entry piece's in-entries are not the cell's");
+            }
+            for (std::size_t e = 0; e < n_in; ++e) {
+                if (line_start[e + 1] < 0) {
+                    throw std::invalid_argument("device_walks: an in-entry has no starting lines' plan");
+                }
+                line_start[e + 1] += line_start[e];
+            }
+            const std::size_t n_lines = static_cast<std::size_t>(line_start.back());
+            // The input block: the run's arrays, the cells' locator grids; the lines last (drawn on the device, not
+            // copied).
+            const std::size_t n_pieces = static_cast<std::size_t>(piece_first.back());
             Layout in;
-            const std::size_t at_cells = in.place<dw::Cell>(static_cast<std::size_t>(n_cells));
-            const std::size_t at_cell_of = in.place<int>(cell_of_entry.size());
-            const std::size_t at_line_start = in.place<int>(line_start.size());
+            const std::size_t at_cells = in.place<dw::Cell>(nc);
+            const std::size_t at_cell_of = in.place<int>(n_in);
+            const std::size_t at_line_start = in.place<int>(n_in + 1);
+            const std::size_t at_line_pieces = in.place<dw::LinePiece>(n_pieces);
+            const std::size_t at_strata = in.place<dw::LineStratum>(static_cast<std::size_t>(strata_first.back()));
+            const std::size_t at_fan = in.place<dw::LineFan>(static_cast<std::size_t>(fan_first.back()));
+            const std::size_t at_cell_start = in.place<int>(static_cast<std::size_t>(grid_first.back()));
+            const std::size_t at_cell_pieces = in.place<int>(n_pieces);
+            const std::size_t up_size = in.size;
             const std::size_t at_lines = in.place<dw::StartLine>(n_lines);
-            const std::size_t at_textures = in.place<dw::Texture>(n_textures);
-            const std::size_t at_texels = in.place<unsigned char>(n_texels);
-            const std::size_t at_srgb = in.place<Real>(textured ? 256 : 0);
-            std::size_t at_table[6] = {};
-            const std::size_t table_size[6] = {table_nodes * table_nodes,
-                                               table_nodes * table_nodes,
-                                               table_nodes,
-                                               table_nodes,
-                                               table_nodes * table_nodes,
-                                               table_nodes};
-            const Real* table_of[6] = {tables.a1,    tables.a5,         tables.mean1,
-                                       tables.mean5, tables.cumulative, tables.total};
-            for (int k = 0; k < 6; ++k) {
-                at_table[k] = in.place<Real>(table_size[k]);
-            }
-            for (CellPlace& a : places) {
-                a.at[FACES] = in.place<dw::Face>(a.count[FACES]);
-                a.at[PIECES] = in.place<dw::Piece>(a.count[PIECES]);
-                a.at[PARENTS] = in.place<dw::Parent>(a.count[PARENTS]);
-                a.at[IN_FACE_START] = in.place<int>(a.count[IN_FACE_START]);
-                a.at[IN_FACE] = in.place<int>(a.count[IN_FACE]);
-                a.at[IN_GRIDS] = in.place<dw::InGrid>(a.count[IN_GRIDS]);
-                a.at[IN_GRID_START] = in.place<int>(a.count[IN_GRID_START]);
-                a.at[IN_GRID] = in.place<int>(a.count[IN_GRID]);
-                a.at[MATERIALS] = in.place<dw::Material>(a.count[MATERIALS]);
-                a.at[CELL_START] = in.place<int>(a.count[CELL_START]);
-                a.at[CELL_PIECES] = in.place<int>(a.count[CELL_PIECES]);
-                a.at[ENTRY_PIECES] = in.place<dw::EntryPiece>(a.count[ENTRY_PIECES]);
-                a.at[POLYGON_START] = in.place<int>(a.count[POLYGON_START]);
-                a.at[VERTICES] = in.place<dw::V2>(a.count[VERTICES]);
-            }
             // The output block: by line, by entry, the exits' count.
             Layout out;
             const std::size_t at_exits_after = out.place<int>(n_lines);
             const std::size_t at_landed = out.place<dw::V3>(n_lines);
             const std::size_t at_passes = out.place<int>(n_lines);
             const std::size_t at_blocks = out.place<int>(n_lines);
-            const std::size_t at_ledgers = out.place<dw::Ledger>(static_cast<std::size_t>(n_entries));
+            const std::size_t at_ledgers = out.place<dw::Ledger>(n_in);
             const std::size_t at_count = out.place<unsigned long long>(1);
             const Real prepare_arrays_ms = ms_since(t_prepare);
             nvtxRangePop();
@@ -446,83 +174,87 @@ namespace bolt {
             const auto t_device = Clock::now();
             HostBlock host_in;
             DeviceBlock dev_in, dev_out, dev_exits;
-            host_in.allocate(in.size);
+            host_in.allocate(up_size);
             dev_in.allocate(in.size);
             dev_out.allocate(out.size);
             const Real device_alloc_ms = ms_since(t_device);
 
-            // Fill the input block (the cells' device pointers point into dev_in).
+            // Fill the input block (the cells' device pointers point into the resident block and dev_in).
             nvtxRangePushA("fill the input block");
             const auto t_fill = Clock::now();
             dw::Cell* cells = reinterpret_cast<dw::Cell*>(host_in.data + at_cells);
-            dw::StartLine* starts = reinterpret_cast<dw::StartLine*>(host_in.data + at_lines);
-            std::memcpy(host_in.data + at_cell_of, cell_of_entry.data(), cell_of_entry.size() * sizeof(int));
-            std::memcpy(host_in.data + at_line_start, line_start.data(), line_start.size() * sizeof(int));
-            {
-                dw::Texture* textures = reinterpret_cast<dw::Texture*>(host_in.data + at_textures);
-                long long first = 0;
-                for (std::size_t k = 0; k < n_textures; ++k) {
-                    const Texture& t = scene->textures[k];
-                    const auto wrap = [](Wrap w) {
-                        return w == Wrap::CLAMP    ? dw::WRAP_CLAMP
-                               : w == Wrap::MIRROR ? dw::WRAP_MIRROR
-                                                   : dw::WRAP_REPEAT;
-                    };
-                    textures[k] = {first,          t.image.width,  t.image.height,   t.image.channels,
-                                   wrap(t.wrap_u), wrap(t.wrap_v), t.nearest ? 1 : 0};
-                    if (!t.image.bytes.empty()) {
-                        std::memcpy(host_in.data + at_texels + first, t.image.bytes.data(), t.image.bytes.size());
-                    }
-                    first += static_cast<long long>(t.image.bytes.size());
-                }
-                if (textured) {
-                    Real* srgb = reinterpret_cast<Real*>(host_in.data + at_srgb);
-                    for (int k = 0; k < 256; ++k) {
-                        srgb[k] = srgb_to_linear(k);
-                    }
-                }
-                for (int k = 0; k < 6; ++k) {
-                    if (table_size[k] > 0) {
-                        std::memcpy(host_in.data + at_table[k], table_of[k], table_size[k] * sizeof(Real));
-                    }
-                }
+            dw::LinePiece* line_pieces = reinterpret_cast<dw::LinePiece*>(host_in.data + at_line_pieces);
+            dw::LineStratum* strata = reinterpret_cast<dw::LineStratum*>(host_in.data + at_strata);
+            dw::LineFan* fan = reinterpret_cast<dw::LineFan*>(host_in.data + at_fan);
+            std::memcpy(host_in.data + at_cell_of, cell_of_entry.data(), n_in * sizeof(int));
+            std::memcpy(host_in.data + at_line_start, line_start.data(), (n_in + 1) * sizeof(int));
+            std::vector<int> thread_first(nc + 1, 0);
+            for (std::size_t c = 0; c < nc; ++c) {
+                const int K = jobs[c].geometry->K;
+                thread_first[c + 1] = thread_first[c] + static_cast<int>(jobs[c].entries->pieces.size()) * K * K;
             }
 #pragma omp parallel for schedule(dynamic, 1)
             for (long c = 0; c < n_cells; ++c) {
-                const CellPlace& a = places[static_cast<std::size_t>(c)];
-                const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
-                write_cell(job, grids[static_cast<std::size_t>(c)], a, host_in.data);
-                dw::Cell& d = cells[c];
-                d.faces = on_device<dw::Face>(dev_in.data, a.at[FACES]);
-                d.face_count = static_cast<int>(a.count[FACES]);
-                d.K = job.geometry->K;
-                d.pieces = on_device<dw::Piece>(dev_in.data, a.at[PIECES]);
-                d.parents = on_device<dw::Parent>(dev_in.data, a.at[PARENTS]);
-                d.origin = v3(job.region->origin);
-                d.medium = job.region->medium ? 1 : 0;
-                d.sharp = job.region->medium_sharp ? 1 : 0;
-                d.sigma = job.region->medium_sigma;
-                d.g = job.region->medium_g;
-                d.albedo = v3(job.region->medium_albedo);
-                d.in_face_start = on_device<int>(dev_in.data, a.at[IN_FACE_START]);
-                d.in_face = on_device<int>(dev_in.data, a.at[IN_FACE]);
-                d.in_grids = on_device<dw::InGrid>(dev_in.data, a.at[IN_GRIDS]);
-                d.in_grid_start = on_device<int>(dev_in.data, a.at[IN_GRID_START]);
-                d.in_grid = on_device<int>(dev_in.data, a.at[IN_GRID]);
-                d.materials = on_device<dw::Material>(dev_in.data, a.at[MATERIALS]);
-                d.cell_start = on_device<int>(dev_in.data, a.at[CELL_START]);
-                d.cell_pieces = on_device<int>(dev_in.data, a.at[CELL_PIECES]);
-                d.entry_pieces = on_device<dw::EntryPiece>(dev_in.data, a.at[ENTRY_PIECES]);
-                d.polygon_start = on_device<int>(dev_in.data, a.at[POLYGON_START]);
-                d.vertices = on_device<dw::V2>(dev_in.data, a.at[VERTICES]);
-                const std::vector<std::vector<Line>>& lines = *job.lines;
-                for (std::size_t i = 0; i < lines.size(); ++i) {
-                    const std::size_t e = static_cast<std::size_t>(entry_first[static_cast<std::size_t>(c)]) + i;
-                    std::size_t li = static_cast<std::size_t>(line_start[e]);
-                    for (const Line& l : lines[i]) {
-                        starts[li++] = {v3(l.origin), v3(l.direction), v2(l.st), l.weight.x, l.face, l.key};
-                    }
+                const std::size_t cc = static_cast<std::size_t>(c);
+                const DeviceWalkCell& job = jobs[cc];
+                const CellGeometry& geometry = *job.geometry;
+                const CellEntries& entries = *job.entries;
+                const FieldStarts& starts = *job.starts;
+                const int K = geometry.K;
+                // The starting lines' plans: by entry piece, its stream's base, strata and fan (run-wide).
+                for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                    const EntryPiece& pc = entries.pieces[p];
+                    dw::LinePiece& d = line_pieces[static_cast<std::size_t>(piece_first[cc]) + p];
+                    d.base = starts.base[p];
+                    d.K = K;
+                    d.face = pc.face;
+                    d.line_face = resident.line_face_first[cc] + pc.face;
+                    d.in_first = entry_first[cc] + entries.in_group[p].first;
+                    d.strata_first = strata_first[cc] + starts.strata_start[p];
+                    d.strata_count = starts.strata_start[p + 1] - starts.strata_start[p];
+                    d.fan_first = fan_first[cc] + starts.fan_start[p];
+                    d.fan_count = starts.fan_start[p + 1] - starts.fan_start[p];
+                    d.thread_first = thread_first[cc] + static_cast<int>(p) * K * K;
                 }
+                for (std::size_t i = 0; i < starts.strata.size(); ++i) {
+                    const StartStratum& t = starts.strata[i];
+                    strata[static_cast<std::size_t>(strata_first[cc]) + i] = {v2(t.a), v2(t.b), v2(t.c), t.x, t.y,
+                                                                              t.k,     t.each,  t.s,     t.of};
+                }
+                for (std::size_t i = 0; i < starts.fan.size(); ++i) {
+                    const StartFan& f = starts.fan[i];
+                    fan[static_cast<std::size_t>(fan_first[cc]) + i] = {v2(f.a), v2(f.b), v2(f.c), f.before, f.area};
+                }
+                // The locator: the entry pieces of each grid cell, in the entries' order (a counting sort).
+                int* cell_start = reinterpret_cast<int*>(host_in.data + at_cell_start) + grid_first[cc];
+                int* cell_pieces = reinterpret_cast<int*>(host_in.data + at_cell_pieces) + piece_first[cc];
+                const int grid_cells = grid_first[cc + 1] - grid_first[cc] - 1;
+                std::vector<int> face_first(geometry.faces.size()), grid_of(entries.pieces.size());
+                int at = 0;
+                for (std::size_t f = 0; f < geometry.faces.size(); ++f) {
+                    face_first[f] = at;
+                    at += geometry.faces[f].grid.nu * geometry.faces[f].grid.nv;
+                }
+                std::fill(cell_start, cell_start + grid_cells + 1, 0);
+                for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                    const EntryPiece& pc = entries.pieces[p];
+                    const FaceGeometry& g = geometry.faces[static_cast<std::size_t>(pc.face)];
+                    grid_of[p] = face_first[static_cast<std::size_t>(pc.face)] + pc.iu + g.grid.nu * pc.iv;
+                    ++cell_start[grid_of[p] + 1];
+                }
+                for (int i = 0; i < grid_cells; ++i) {
+                    cell_start[i + 1] += cell_start[i];
+                }
+                std::vector<int> next(cell_start, cell_start + grid_cells);
+                for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                    cell_pieces[next[static_cast<std::size_t>(grid_of[p])]++] = static_cast<int>(p);
+                }
+                dw::Cell d = resident.cells[cc];
+                d.cell_start =
+                    on_device<int>(dev_in.data, at_cell_start + static_cast<std::size_t>(grid_first[cc]) * sizeof(int));
+                d.cell_pieces = on_device<int>(dev_in.data, at_cell_pieces + static_cast<std::size_t>(piece_first[cc]) *
+                                                                                 sizeof(int));
+                cells[c] = d;
             }
             const Real fill_ms = ms_since(t_fill);
             nvtxRangePop();
@@ -536,9 +268,25 @@ namespace bolt {
             } stream_owner{stream};
             Timer upload, walk;
             check(cudaEventRecord(upload.begin, stream), "cudaEventRecord");
-            check(cudaMemcpyAsync(dev_in.data, host_in.data, in.size, cudaMemcpyHostToDevice, stream),
+            check(cudaMemcpyAsync(dev_in.data, host_in.data, up_size, cudaMemcpyHostToDevice, stream),
                   "copy to the device");
             check(cudaEventRecord(upload.end, stream), "cudaEventRecord");
+            // The starting lines, drawn on the device.
+            Timer draw;
+            check(cudaEventRecord(draw.begin, stream), "cudaEventRecord");
+            dw::LineDraw line_draw{};
+            line_draw.pieces = on_device<dw::LinePiece>(dev_in.data, at_line_pieces);
+            line_draw.piece_count = static_cast<int>(n_pieces);
+            line_draw.threads = thread_first.back();
+            line_draw.l_d = l_d;
+            line_draw.strata = on_device<dw::LineStratum>(dev_in.data, at_strata);
+            line_draw.fan = on_device<dw::LineFan>(dev_in.data, at_fan);
+            line_draw.faces = resident.line_faces;
+            line_draw.line_start = on_device<int>(dev_in.data, at_line_start);
+            line_draw.lines = reinterpret_cast<dw::StartLine*>(dev_in.data + at_lines);
+            dw::draw_start_lines(line_draw, stream);
+            check(cudaGetLastError(), "the starting lines");
+            check(cudaEventRecord(draw.end, stream), "cudaEventRecord");
 
             dw::Run run{};
             run.cells = on_device<dw::Cell>(dev_in.data, at_cells);
@@ -552,15 +300,15 @@ namespace bolt {
             run.raise_fraction = numerics().shading_raise_fraction;
             run.raise_height = numerics().shading_raise_height;
             run.alpha_min = numerics().rough_alpha_min;
-            run.textures = on_device<dw::Texture>(dev_in.data, at_textures);
-            run.texels = on_device<unsigned char>(dev_in.data, at_texels);
-            run.srgb = on_device<Real>(dev_in.data, at_srgb);
-            run.a1 = on_device<Real>(dev_in.data, at_table[0]);
-            run.a5 = on_device<Real>(dev_in.data, at_table[1]);
-            run.mean1 = on_device<Real>(dev_in.data, at_table[2]);
-            run.mean5 = on_device<Real>(dev_in.data, at_table[3]);
-            run.cumulative = on_device<Real>(dev_in.data, at_table[4]);
-            run.total = on_device<Real>(dev_in.data, at_table[5]);
+            run.textures = resident.textures;
+            run.texels = resident.texels;
+            run.srgb = resident.srgb;
+            run.a1 = resident.tables[0];
+            run.a5 = resident.tables[1];
+            run.mean1 = resident.tables[2];
+            run.mean5 = resident.tables[3];
+            run.cumulative = resident.tables[4];
+            run.total = resident.tables[5];
             run.lines = on_device<dw::StartLine>(dev_in.data, at_lines);
             run.line_start = on_device<int>(dev_in.data, at_line_start);
             run.exit_count = reinterpret_cast<unsigned long long*>(dev_out.data + at_count);
@@ -578,7 +326,7 @@ namespace bolt {
             // holds at most (C - 1) (max_events - 1) + 1 lines. A walk again writes all its in-entry's exits anew
             // (marked with its launch) and its ledger and lines' counts over the earlier ones; the exits of an earlier
             // launch of an in-entry walked again are left out at the unpack.
-            const int most_lines = weighted_lines(jobs);
+            const int most_lines = resident.most_lines;
             const int bound = (most_lines - 1) * (std::max(counts.max_events, 1) - 1) + 1;
             DeviceBlock dev_tiers, dev_stacks;
             const std::size_t n_e = static_cast<std::size_t>(n_entries);
@@ -759,6 +507,7 @@ namespace bolt {
                 times->device += device_alloc_ms + alloc_ms + run_ms;
                 times->allocate += device_alloc_ms + alloc_ms;
                 times->upload += upload.elapsed();
+                times->lines += draw.elapsed();
                 times->walk += walk.elapsed();
                 times->tiers = std::max(times->tiers, run.tier + 1);
                 times->walked_again += static_cast<long>(walked_again);
@@ -896,17 +645,18 @@ namespace bolt {
         }
 
         void walk_cells(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
-                        const FieldBuildCounts& counts, DeviceWalkTimes* times,
+                        const WalkInputs& inputs, const FieldBuildCounts& counts, DeviceWalkTimes* times,
                         const std::function<void(WalkedRun&)>& then) {
-            walk_run(jobs, structures, counts, times, then);
+            walk_run(jobs, structures, inputs, counts, times, then);
         }
 
     }  // namespace device_walk
 
     std::vector<FieldWalks> device_walks(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
-                                         const FieldBuildCounts& counts, DeviceWalkTimes* times) {
+                                         const WalkInputs& inputs, const FieldBuildCounts& counts,
+                                         DeviceWalkTimes* times) {
         std::vector<FieldWalks> walks;
-        dw::walk_cells(jobs, structures, counts, times,
+        dw::walk_cells(jobs, structures, inputs, counts, times,
                        [&](dw::WalkedRun& w) { walks = dw::download_walks(w, times); });
         return walks;
     }

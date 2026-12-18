@@ -13,12 +13,14 @@
 
 namespace bolt {
 
+    class WalkInputs;
     class WalkStructures;
 
     // The time of each part of the calls of device_walks, in milliseconds (the device's own clock for
     // upload, walk and download; the host's for the others), and the exits made.
     struct DeviceWalkTimes {
-        Real upload = 0.0, walk = 0.0, download = 0.0;
+        // The device's: the run's arrays up, the starting lines drawn, the walks, the walks down.
+        Real upload = 0.0, lines = 0.0, walk = 0.0, download = 0.0;
         // The host's parts: the flat arrays made (prepare), the device's memory and stream made and freed
         // (device), the walks put back by in-entry (unpack).
         Real prepare = 0.0, device = 0.0, unpack = 0.0;
@@ -47,20 +49,21 @@ namespace bolt {
     // "" when the device walks the region, else what of its content it does not walk.
     std::string device_walk_refusal(const RegionArrays& region);
 
-    // One cell to walk: its region's arrays, its geometry and entries (its locator's), its starting lines
-    // (field_start_lines). All must outlive the call.
+    // One cell to walk: its region's arrays, its geometry and entries (its locator's), its starting lines' plan
+    // (field_starts: the lines are drawn on the device). All must outlive the call.
     struct DeviceWalkCell {
         const RegionArrays* region = nullptr;
         const CellGeometry* geometry = nullptr;
         const CellEntries* entries = nullptr;
-        const std::vector<std::vector<Line>>* lines = nullptr;
+        const FieldStarts* starts = nullptr;
     };
 
     // The walks of every cell's lines, by cell, in one launch over all their in-entries, traced against `structures`
-    // (made from the same cells, in the same order). Throws
+    // and reading `inputs` (both made from the same cells, in the same order). Throws
     // std::invalid_argument for a region device_walk_refusal refuses and std::runtime_error for a device
     // error.
     std::vector<FieldWalks> device_walks(const std::vector<DeviceWalkCell>& cells, const WalkStructures& structures,
-                                         const FieldBuildCounts& counts, DeviceWalkTimes* times = nullptr);
+                                         const WalkInputs& inputs, const FieldBuildCounts& counts,
+                                         DeviceWalkTimes* times = nullptr);
 
 }  // namespace bolt

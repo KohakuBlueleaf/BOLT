@@ -49,60 +49,100 @@ namespace bolt {
         HostPost host_post(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts) {
             HostPost h;
             const long n_cells = static_cast<long>(jobs.size());
-            int piece_first = 0, out_first = 0, pooled_first = 0, own_first = 0, entry_first = 0, cut_first = 0;
-            long long table_first = 0;
-            for (long c = 0; c < n_cells; ++c) {
-                const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
-                const CellEntries& entries = *job.entries;
-                const int faces = static_cast<int>(job.geometry->faces.size());
-                const int slots = faces + 1, classes = 2 + faces;
+            const std::size_t nc = static_cast<std::size_t>(n_cells);
+            // By cell: its pieces' start grids' sides, its start cuts and outcome tables in all (the cells in
+            // parallel); then the run's numbering of the cells one after another.
+            std::vector<std::vector<int>> sides(nc);
+            std::vector<long long> cell_cuts(nc, 0), cell_tables(nc, 0);
+            for (std::size_t c = 0; c < nc; ++c) {
+                const int classes = 2 + static_cast<int>(jobs[c].geometry->faces.size());
                 if (classes > dw::MAX_CLASSES) {
                     throw std::invalid_argument("device_fields: a cell has more faces than the device's tables hold");
                 }
-                const int n_pieces = static_cast<int>(entries.pieces.size());
-                h.cells.push_back({piece_first, out_first, pooled_first, own_first, slots, classes});
-                for (const EntryRef& r : entries.in_ref) {
-                    h.in_piece.push_back(piece_first + r.piece);
-                    h.in_square.push_back(r.square);
-                }
-                for (const EntryRef& r : entries.out_ref) {
-                    h.out_piece.push_back(piece_first + r.piece);
-                    h.out_square.push_back(r.square);
-                }
+            }
+#pragma omp parallel for schedule(dynamic, 1)
+            for (long c = 0; c < n_cells; ++c) {
+                const std::size_t cc = static_cast<std::size_t>(c);
+                const DeviceWalkCell& job = jobs[cc];
+                const CellEntries& entries = *job.entries;
+                const FieldStarts& starts = *job.starts;
+                const int classes = 2 + static_cast<int>(job.geometry->faces.size());
                 const int K = job.geometry->K;
-                for (int p = 0; p < n_pieces; ++p) {
-                    const EntryPiece& pc = entries.pieces[static_cast<std::size_t>(p)];
-                    const int first = entries.in_group[static_cast<std::size_t>(p)].first;
+                sides[cc].resize(entries.pieces.size());
+                for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
                     // The piece's strata: its in-entries' lines over l_d^2 (entry_lines).
-                    const std::size_t strata = (*job.lines)[static_cast<std::size_t>(first)].size() /
-                                               static_cast<std::size_t>(counts.l_d * counts.l_d);
+                    const int strata = starts.strata_start[p + 1] - starts.strata_start[p];
                     const int side =
                         grid_side(static_cast<Real>(K) * K * static_cast<Real>(strata) * counts.l_d * counts.l_d, 4);
+                    sides[cc][p] = side;
+                    cell_cuts[cc] += 2 * (side - 1);
+                    cell_tables[cc] += 4LL * side * side * classes;
+                }
+            }
+            std::vector<int> piece_first(nc + 1, 0), out_first(nc + 1, 0), pooled_first(nc + 1, 0),
+                own_first(nc + 1, 0), entry_first(nc + 1, 0);
+            std::vector<long long> cut_first(nc + 1, 0), table_first(nc + 1, 0);
+            for (std::size_t c = 0; c < nc; ++c) {
+                const CellEntries& entries = *jobs[c].entries;
+                const int slots = static_cast<int>(jobs[c].geometry->faces.size()) + 1;
+                const int n_pieces = static_cast<int>(entries.pieces.size());
+                piece_first[c + 1] = piece_first[c] + n_pieces;
+                out_first[c + 1] = out_first[c] + entries.out_count();
+                entry_first[c + 1] = entry_first[c] + entries.in_count();
+                pooled_first[c + 1] = pooled_first[c] + n_pieces * slots;
+                own_first[c + 1] = own_first[c] + entries.out_count() * slots;
+                cut_first[c + 1] = cut_first[c] + cell_cuts[c];
+                table_first[c + 1] = table_first[c] + cell_tables[c];
+            }
+            if (table_first.back() > 2147483647LL || cut_first.back() > 2147483647LL) {
+                throw std::invalid_argument("device_fields: the run's outcome tables outgrow an int's numbering");
+            }
+            h.cells.resize(nc);
+            h.pieces.resize(static_cast<std::size_t>(piece_first.back()));
+            h.in_piece.resize(static_cast<std::size_t>(entry_first.back()));
+            h.in_square.resize(h.in_piece.size());
+            h.out_piece.resize(static_cast<std::size_t>(out_first.back()));
+            h.out_square.resize(h.out_piece.size());
+#pragma omp parallel for schedule(dynamic, 1)
+            for (long c = 0; c < n_cells; ++c) {
+                const std::size_t cc = static_cast<std::size_t>(c);
+                const CellEntries& entries = *jobs[cc].entries;
+                const int faces = static_cast<int>(jobs[cc].geometry->faces.size());
+                const int slots = faces + 1, classes = 2 + faces;
+                h.cells[cc] = {piece_first[cc], out_first[cc], pooled_first[cc], own_first[cc], slots, classes};
+                for (std::size_t i = 0; i < entries.in_ref.size(); ++i) {
+                    const EntryRef& r = entries.in_ref[i];
+                    const std::size_t e = static_cast<std::size_t>(entry_first[cc]) + i;
+                    h.in_piece[e] = piece_first[cc] + r.piece;
+                    h.in_square[e] = r.square;
+                }
+                for (std::size_t i = 0; i < entries.out_ref.size(); ++i) {
+                    const EntryRef& r = entries.out_ref[i];
+                    const std::size_t o = static_cast<std::size_t>(out_first[cc]) + i;
+                    h.out_piece[o] = piece_first[cc] + r.piece;
+                    h.out_square[o] = r.square;
+                }
+                long long cut = cut_first[cc], table = table_first[cc];
+                for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                    const EntryPiece& pc = entries.pieces[p];
+                    const int side = sides[cc][p];
                     dw::PostPiece d{};
                     d.area = pc.area;
                     d.face = pc.face;
                     d.cell = static_cast<int>(c);
-                    d.in_first = entry_first + first;
+                    d.in_first = entry_first[cc] + entries.in_group[p].first;
                     d.start_side = side;
-                    d.start_cut = cut_first;
-                    d.table_first = static_cast<int>(table_first);
-                    h.pieces.push_back(d);
-                    cut_first += 2 * (side - 1);
-                    table_first += 4LL * side * side * classes;
+                    d.start_cut = static_cast<int>(cut);
+                    d.table_first = static_cast<int>(table);
+                    h.pieces[static_cast<std::size_t>(piece_first[cc]) + p] = d;
+                    cut += 2 * (side - 1);
+                    table += 4LL * side * side * classes;
                 }
-                piece_first += n_pieces;
-                out_first += entries.out_count();
-                entry_first += entries.in_count();
-                pooled_first += n_pieces * slots;
-                own_first += entries.out_count() * slots;
             }
-            if (table_first > 2147483647LL) {
-                throw std::invalid_argument("device_fields: the run's outcome tables outgrow an int's numbering");
-            }
-            h.tables = table_first;
-            h.pooled = pooled_first;
-            h.own = own_first;
-            h.start_cuts = cut_first;
+            h.tables = table_first.back();
+            h.pooled = pooled_first.back();
+            h.own = own_first.back();
+            h.start_cuts = static_cast<int>(cut_first.back());
             return h;
         }
 
@@ -133,8 +173,9 @@ namespace bolt {
     }  // namespace
 
     std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
-                                              const FieldBuildCounts& counts, DeviceWalkTimes* times,
-                                              DeviceFieldTimes* field_times, std::vector<FieldWalks>* walks) {
+                                              const WalkInputs& inputs, const FieldBuildCounts& counts,
+                                              DeviceWalkTimes* times, DeviceFieldTimes* field_times,
+                                              std::vector<FieldWalks>* walks) {
         DeviceFieldTimes ft;
         nvtxRangePushA("post: host arrays");
         auto t0 = Clock::now();
@@ -466,7 +507,7 @@ namespace bolt {
                 times->exits += exit_count;
             }
         };
-        dw::walk_cells(jobs, structures, counts, times, post);
+        dw::walk_cells(jobs, structures, inputs, counts, times, post);
         if (field_times) {
             *field_times = ft;
         }

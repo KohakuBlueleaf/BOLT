@@ -31,6 +31,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
+#include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
 #include "bolt/frontend/triangles/scene_unified.hpp"
 #include "bolt/scene/named_scenes.hpp"
@@ -223,14 +224,15 @@ namespace {
         if (run > 0) {
             std::printf("run %ld: ", run);
         }
-        std::printf(
-            "time (ms): start lines %.2f | device fields %.2f (prepare %.2f, post arrays %.2f, device %.2f "
-            "[allocate %.2f, upload %.2f, kernel %.2f], post upload %.2f, sort %.2f, post kernels 1 %.2f, sync F "
-            "%.2f [side down %.2f, grids %.2f, up %.2f], post kernels 2 %.2f, product down %.2f, by cell %.2f) "
-            "| total %.2f\n",
-            lines_ms, walks_ms, times.prepare, ft.host_arrays, times.device, times.allocate, times.upload, times.walk,
-            ft.upload, ft.sort, ft.before_grids, ft.grids_download + ft.grids_host + ft.grids_upload, ft.grids_download,
-            ft.grids_host, ft.grids_upload, ft.after_grids, ft.product_download, ft.assemble, lines_ms + walks_ms);
+        std::printf("time (ms): start lines %.2f | device fields %.2f (prepare %.2f, post arrays %.2f, device %.2f "
+                    "[allocate %.2f, upload %.2f, draw lines %.2f, kernel %.2f], post upload %.2f, sort %.2f, post "
+                    "kernels 1 %.2f, sync F "
+                    "%.2f [side down %.2f, grids %.2f, up %.2f], post kernels 2 %.2f, product down %.2f, by cell %.2f) "
+                    "| total %.2f\n",
+                    lines_ms, walks_ms, times.prepare, ft.host_arrays, times.device, times.allocate, times.upload,
+                    times.lines, times.walk, ft.upload, ft.sort, ft.before_grids,
+                    ft.grids_download + ft.grids_host + ft.grids_upload, ft.grids_download, ft.grids_host,
+                    ft.grids_upload, ft.after_grids, ft.product_download, ft.assemble, lines_ms + walks_ms);
     }
 
     int program_main(int argc, char** argv) {
@@ -309,7 +311,7 @@ namespace {
         const Real device_ms = device ? device_start() : 0.0;
         nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).
-        const auto print_setup = [&](const WalkStructures* structures) {
+        const auto print_setup = [&](const WalkStructures* structures, const WalkInputs* inputs) {
             std::printf(
                 "scene %s: %zu regions, %zu triangles; lp %d ld %d events %d stream %llu; setup %.1f ms, device "
                 "start %.1f ms",
@@ -320,6 +322,10 @@ namespace {
                             "continuation %u B)",
                             structures->setup_ms(), static_cast<double>(structures->bytes()) / 1048576.0,
                             structures->raygen_stack(), structures->continuation_stack());
+            }
+            if (inputs) {
+                std::printf(", walk inputs %.1f ms, %.1f MB", inputs->setup_ms(),
+                            static_cast<double>(inputs->bytes()) / 1048576.0);
             }
             std::printf("\n");
         };
@@ -362,25 +368,28 @@ namespace {
             }
         }
         const long n_walked = static_cast<long>(walked.size());
-        // The regions' arrays and the starting lines of every cell walked, the cells in parallel.
+        // The regions' arrays of every cell walked (the scene's: made once, as the walks' structures are).
         std::vector<RegionArrays> regions(walked.size());
-        std::vector<std::vector<std::vector<Line>>> lines(walked.size());
+#pragma omp parallel for schedule(dynamic, 1)
+        for (long i = 0; i < n_walked; ++i) {
+            regions[static_cast<std::size_t>(i)] = unified.regions[walked[static_cast<std::size_t>(i)]].arrays();
+        }
+        // The starting lines' plans of every cell walked, the cells in parallel (the lines are drawn on the device).
+        std::vector<FieldStarts> starts(walked.size());
         const auto start_lines = [&]() {
             nvtxRangePushA("start lines");
             const auto s0 = Clock::now();
 #pragma omp parallel for schedule(dynamic, 1)
             for (long i = 0; i < n_walked; ++i) {
                 const std::size_t c = walked[static_cast<std::size_t>(i)];
-                regions[static_cast<std::size_t>(i)] = unified.regions[c].arrays();
-                lines[static_cast<std::size_t>(i)] =
-                    field_start_lines(unified.cells[c], assembled.cell_entries[c], counts);
+                starts[static_cast<std::size_t>(i)] = field_starts(unified.cells[c], assembled.cell_entries[c], counts);
             }
             nvtxRangePop();
             return milliseconds_since(s0);
         };
         Real lines_ms = start_lines();
         if (!device) {
-            print_setup(nullptr);
+            print_setup(nullptr, nullptr);
             nvtxRangePushA("host builder");
             t0 = Clock::now();
             std::vector<long> answers;
@@ -425,13 +434,17 @@ namespace {
         std::vector<DeviceWalkCell> jobs;
         for (std::size_t i = 0; i < walked.size(); ++i) {
             const std::size_t c = walked[i];
-            jobs.push_back({&regions[i], &unified.cells[c].geometry, &assembled.cell_entries[c], &lines[i]});
+            jobs.push_back({&regions[i], &unified.cells[c].geometry, &assembled.cell_entries[c], &starts[i]});
         }
         // The walks' OptiX structures and pipeline, made once from the cells' regions (the same pieces every run).
         nvtxRangePushA("setup: walk structures");
         const WalkStructures structures(jobs);
         nvtxRangePop();
-        print_setup(&structures);
+        // The walks' inputs of the scene (the regions, entry pieces, faces, materials, textures, tables), made once.
+        nvtxRangePushA("setup: walk inputs");
+        const WalkInputs inputs(jobs);
+        nvtxRangePop();
+        print_setup(&structures, &inputs);
         DeviceWalkTimes times;
         DeviceFieldTimes field_times;
         // post_check=1: the walks downloaded as well, and the host's post of the same walks compared with the
@@ -450,7 +463,7 @@ namespace {
             walks.clear();
             t0 = Clock::now();
             nvtxRangePushA("device fields");
-            made = device_fields(jobs, structures, counts, &times, &field_times,
+            made = device_fields(jobs, structures, inputs, counts, &times, &field_times,
                                  post_check && run == repeat ? &walks : nullptr);
             walks_ms = milliseconds_since(t0);
             nvtxRangePop();

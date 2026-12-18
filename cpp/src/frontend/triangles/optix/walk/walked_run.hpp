@@ -34,9 +34,9 @@ namespace bolt::device_walk {
         std::size_t* peak = nullptr;
     };
 
-    // Walks the cells against `structures` (device_walks' checks and tiers) and calls `then` with the walks on the
-    // device.
-    void walk_cells(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
+    // Walks the cells against `structures`, reading `inputs` (device_walks' checks and tiers), and calls `then` with
+    // the walks on the device.
+    void walk_cells(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures, const WalkInputs& inputs,
                     const FieldBuildCounts& counts, DeviceWalkTimes* times,
                     const std::function<void(WalkedRun&)>& then);
 
