@@ -500,6 +500,7 @@ namespace {
     struct Ctx {
         std::uint64_t stream, sample, path;  // path: the hash of the path's own key rounds (key_path)
         float dropped = 0.0f;
+        float capped = 0.0f;  // the weight the cap of events cut
     };
 
     // The sample's value L of a pixel is added to the launch's partial sums as its difference to the pixel's reference
@@ -1628,6 +1629,31 @@ namespace {
         ev.along = le.along;
         ev.cut = le.cut;
         const int k = st.k;
+        if (params.max_events > 0 && k >= params.max_events) {
+            // The line that left the last event, followed for its straight hit of an emitter, the sky or a disc only,
+            // weighted against the connection's density (13.1): the cap ends the events, not the pair. Nothing else of
+            // it counts.
+            if (le.passage.sharp == 0 && st.combined) {
+                if (le.kind == SURFACE) {
+                    const Event hit = surface_event(le.piece, le.point, le.back);
+                    if (hit.kind == SURFACE) {
+                        const float pl = light_pdf(hit, st.from_point);
+                        const float cw = st.walk_pdf * st.walk_pdf / (st.walk_pdf * st.walk_pdf + pl * pl);
+                        st.L = st.L + (cw * st.weight) * hit.emitted;
+                    }
+                } else if (le.kind == SINK) {
+                    for (int l = 0; l < lamp_count(); ++l) {
+                        if (lamp_delta(l)) {
+                            continue;
+                        }
+                        const float pl = lamp_pdf(l, le.along);
+                        const float w = st.walk_pdf * st.walk_pdf / (st.walk_pdf * st.walk_pdf + pl * pl);
+                        st.L = st.L + (w * st.weight) * lamp_radiance(l, le.along);
+                    }
+                }
+            }
+            return false;
+        }
         // The keyed numbers of this event: the path's rounds were made once at the sample's start, the event's round
         // once here, then one round a number (the same values as keyed_uniform(stream, sample, k, purpose), bit for
         // bit).
@@ -1771,6 +1797,12 @@ namespace {
                 }
             }
         }
+        if (!ended && params.max_events > 0 && k == params.max_events - 1) {
+            // The last event: it has taken its direct light. A Lambert path stops here; a path of the law goes on for
+            // one line (above).
+            c.capped += maxc(st.weight);
+            ended = lambert;
+        }
         Resume next_resume;
         float next_branch_u = 0.0f;
         if (!ended) {
@@ -1819,6 +1851,7 @@ namespace {
 extern "C" __global__ void __raygen__control() {
     unsigned segments = 0;
     unsigned long long finished = 0;
+    float capped = 0.0f;                   // the weight the cap of events cut
     unsigned pixel = 0, sample_index = 0;  // the work item the thread is on
     const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
 
@@ -1927,6 +1960,11 @@ extern "C" __global__ void __raygen__control() {
                     }
                 }
             }
+            if (!ended && params.max_events > 0 && k == params.max_events - 1) {
+                // The last event has taken its direct light: the path stops here.
+                capped += maxc(weight);
+                ended = true;
+            }
             if (ended) {
                 path_ended = true;
             } else {
@@ -1947,6 +1985,9 @@ extern "C" __global__ void __raygen__control() {
     }
     atomicAdd(params.segments, static_cast<unsigned long long>(segments));
     atomicAdd(params.paths, finished);
+    if (capped != 0.0f) {
+        atomicAdd(params.cut, capped);
+    }
 }
 
 #else
@@ -2232,6 +2273,9 @@ extern "C" __global__ void __raygen__control() {
     atomicAdd(params.paths, finished);
     if (c.dropped != 0.0f) {
         atomicAdd(params.dropped, c.dropped);
+    }
+    if (c.capped != 0.0f) {
+        atomicAdd(params.cut, c.capped);
     }
 }
 

@@ -113,7 +113,9 @@ namespace bolt::optix_control {
         unsigned work_samples;  // the samples of this launch
         unsigned work_total;    // the count of work items of this launch
         int roulette_from;      // the roulette's N: the first N events of a path never end by it
-        int sharp_cut;          // sharp_cut_: the count of sharp events a passage may hold
+        int max_events;  // the most events a path has: the last takes its direct light, nothing goes on from it (0: no
+                         // cap)
+        int sharp_cut;   // sharp_cut_: the count of sharp events a passage may hold
         float bend_cosine, raise_fraction, raise_height;  // numerics' shading members
         float rough_alpha_min;
         const float* ref;  // per pixel and channel: the value the samples' differences are taken from (set after the

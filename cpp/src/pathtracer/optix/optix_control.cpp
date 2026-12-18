@@ -588,6 +588,7 @@ namespace bolt {
         cam.height = scene.camera.height;
         im.params.sharp_cut = tracer.sharp_cut();
         im.params.roulette_from = ROULETTE_FROM_DEFAULT;
+        im.params.max_events = EVENTS_DEFAULT;
         im.params.rough_alpha_min = static_cast<Real>(numerics().rough_alpha_min);
         im.params.bend_cosine = static_cast<Real>(numerics().shading_bend_cosine);
         im.params.raise_fraction = static_cast<Real>(numerics().shading_raise_fraction);
@@ -825,6 +826,10 @@ namespace bolt {
 
     void OptixControl::set_roulette_from(int n) {
         impl_->params.roulette_from = n;
+    }
+
+    void OptixControl::set_max_events(int n) {
+        impl_->params.max_events = n;
     }
 
     namespace {

@@ -49,6 +49,11 @@ namespace bolt {
         // The roulette's N (docs/implementation.md 7): the first N events of a path never end by it (default 0).
         void set_roulette_from(int n);
 
+        // The most events a path has (default EVENTS_DEFAULT; 0: no cap): the camera's hit is event 1, the last event
+        // still takes its direct light and nothing goes on from it (a glTF-law event's line is still followed for its
+        // straight hit of an emitter, as in the CPU estimator).
+        void set_max_events(int n);
+
         OptixSums sums() const;
 
     private:
