@@ -37,11 +37,11 @@ namespace bolt::device_walk {
             exits_of[e] = exits;
         }
 
-        // By exit: one of its starting line's places in the in-entry's order (the line's exits in the order they
-        // reach it; numbered_exits sorts them).
-        __global__ void place_exits(Run R, long long made, const int* entry_first, int* taken, int* order) {
+        // By exit (the threads of the exits' room, those below the count the walks made): one of its starting line's
+        // places in the in-entry's order (the line's exits in the order they reach it; numbered_exits sorts them).
+        __global__ void place_exits(Run R, const int* entry_first, int* taken, int* order) {
             const long long k = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
-            if (k >= made) {
+            if (k >= static_cast<long long>(min(*R.exit_count, R.exit_capacity))) {
                 return;
             }
             const Exit& x = R.exits[k];
@@ -92,7 +92,7 @@ namespace bolt::device_walk {
         struct OrderLayout {
             Layout layout;
             std::size_t at_exits = 0, at_taken = 0, at_first = 0, at_order = 0, at_temp = 0;
-            OrderLayout(std::size_t entries, std::size_t lines, std::size_t made) {
+            OrderLayout(std::size_t entries, std::size_t lines, std::size_t room) {
                 std::size_t scan_bytes = 0;
                 check(cub::DeviceScan::ExclusiveSum(nullptr, scan_bytes, static_cast<int*>(nullptr),
                                                     static_cast<int*>(nullptr), entries + 1),
@@ -100,19 +100,19 @@ namespace bolt::device_walk {
                 at_exits = layout.place<int>(entries + 1);
                 at_taken = layout.place<int>(lines);
                 at_first = layout.place<int>(entries + 1);
-                at_order = layout.place<int>(made);
+                at_order = layout.place<int>(room);
                 at_temp = layout.place<char>(scan_bytes);
             }
         };
 
     }  // namespace
 
-    std::size_t order_bytes(std::size_t entries, std::size_t lines, std::size_t made) {
-        return OrderLayout(entries, lines, made).layout.size;
+    std::size_t order_bytes(std::size_t entries, std::size_t lines, std::size_t room) {
+        return OrderLayout(entries, lines, room).layout.size;
     }
 
-    std::size_t order_exits(const Run& run, std::size_t lines, unsigned long long made, cudaStream_t s) {
-        const std::size_t n = static_cast<std::size_t>(made);
+    std::size_t order_exits(const Run& run, std::size_t lines, std::size_t room, cudaStream_t s) {
+        const std::size_t n = room;
         const std::size_t n_e = static_cast<std::size_t>(run.entries);
         const OrderLayout o(n_e, lines, n);
         // Ordered on the stream (cudaFree would wait for the whole device), from the device's pool.
@@ -132,7 +132,7 @@ namespace bolt::device_walk {
         check(cub::DeviceScan::ExclusiveSum(b + o.at_temp, bytes, exits_of, entry_first, n_e + 1, s),
               "the exits' scan");
         if (n > 0) {
-            place_exits<<<blocks_of(m), THREADS, 0, s>>>(run, m, entry_first, taken, order);
+            place_exits<<<blocks_of(m), THREADS, 0, s>>>(run, entry_first, taken, order);
         }
         number_exits<<<blocks_of(static_cast<long long>(n_e)), THREADS, 0, s>>>(run, order, entry_first);
         check(cudaGetLastError(), "the exits' order");

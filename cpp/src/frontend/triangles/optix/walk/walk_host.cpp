@@ -642,18 +642,13 @@ namespace bolt {
                 seen = issued;
                 alloc_ms += ms_since(t_alloc);
             }
-            // The launches after the last one walked nothing; every exit below the room written.
-            {
-                unsigned long long count = 0;
-                check(cudaMemcpyAsync(&count, run.exit_count, sizeof count, cudaMemcpyDeviceToHost, stream),
-                      "copy from the device");
-                check(cudaStreamSynchronize(stream), "the walks");
-                made = std::min<unsigned long long>(count, capacity);
-            }
-            // Each in-entry's exits put in order, its lines' counts made running sums; then the queues let go.
+            // The launches after the last one walked nothing; every exit below the room written, their count on the
+            // device (a launch that found the room full was read above): the exits are put in order behind them on
+            // the stream, and the work that follows behind that, the host not waiting.
             run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
-            held(dw::order_exits(run, n_lines, made, stream));
+            held(dw::order_exits(run, n_lines, capacity, stream));
             check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
+            // The queues let go on the stream (their memory taken again only by work behind the walks).
             queue_a.release();
             queue_b.release();
             handed_a.release();
@@ -662,7 +657,6 @@ namespace bolt {
             lines_b.release();
             dev_parked.release();
             dev_skipped.release();
-            check(cudaStreamSynchronize(stream), "the walks");
             const Real run_ms = ms_since(t_run);
             dw::WalkedRun walked;
             walked.jobs = &jobs;
@@ -674,7 +668,15 @@ namespace bolt {
             walked.lines = n_lines;
             walked.run = run;
             walked.exits = reinterpret_cast<const dw::Exit*>(dev_exits.data);
-            walked.made = made;
+            walked.exit_room = capacity;
+            walked.made_count = run.exit_count;
+            // The count on the host: read behind the exits' order (the device's work up to it put on the stream
+            // without a wait), then waited for.
+            check(cudaMemcpyAsync(seen_states.data, run.exit_count, sizeof(unsigned long long), cudaMemcpyDeviceToHost,
+                                  stream),
+                  "copy from the device");
+            check(cudaStreamSynchronize(stream), "the walks");
+            std::memcpy(&walked.made, seen_states.data, sizeof walked.made);
             walked.out = dev_out.data;
             walked.out_size = out.size;
             walked.held = dev_in.size + dev_out.size + dev_exits.size + dev_state.size;
@@ -683,15 +685,17 @@ namespace bolt {
                 times->prepare += prepare_arrays_ms + fill_ms;
                 times->device += device_alloc_ms + alloc_ms + run_ms;
                 times->allocate += device_alloc_ms + alloc_ms;
-                times->upload += upload.elapsed();
-                times->lines += draw.elapsed();
-                times->walk += walk.elapsed();
                 times->launches = std::max(times->launches, launches);
                 times->threads = n_entries;
                 times->queued_most = std::max(times->queued_most, static_cast<long>(queued_most));
             }
             then(walked);
+            // The device's times, once the walks have ended (the work behind them may not have waited).
+            check(cudaEventSynchronize(walk.end), "the walks");
             if (times) {
+                times->upload += upload.elapsed();
+                times->lines += draw.elapsed();
+                times->walk += walk.elapsed();
                 times->device_bytes = std::max<long long>(times->device_bytes, static_cast<long long>(peak));
             }
         }
@@ -706,7 +710,11 @@ namespace bolt {
             const std::vector<int>& line_start = w.line_start;
             const std::vector<int>& cell_of_entry = w.cell_of_entry;
             const long n_cells = static_cast<long>(w.jobs->size());
-            const unsigned long long made = w.made;
+            // The exits' count, the walks waited for.
+            unsigned long long made = 0;
+            check(cudaMemcpyAsync(&made, w.made_count, sizeof made, cudaMemcpyDeviceToHost, w.stream),
+                  "copy from the device");
+            check(cudaStreamSynchronize(w.stream), "the walks");
             const auto at_out = [&](const void* p) {
                 return static_cast<std::size_t>(static_cast<const char*>(p) - w.out);
             };

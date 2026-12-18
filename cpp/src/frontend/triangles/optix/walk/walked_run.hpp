@@ -21,20 +21,26 @@ namespace bolt::device_walk {
         int entries = 0;
         std::size_t lines = 0;
         // The device's arrays: the run as launched (its cells, lines, lines' counts and ledgers), the exits made
-        // (`made` of them, unordered; each knows its place in its in-entry, `seq`).
+        // (unordered; each knows its place in its in-entry, `seq`) in a room of `exit_room`, their count on the device
+        // (made_count, at most exit_room; the host has not read it: the work that follows is put on `stream` behind
+        // the walks and reads it there, or reads it after a wait on the stream).
         Run run{};
         const Exit* exits = nullptr;
+        std::size_t exit_room = 0;
+        const unsigned long long* made_count = nullptr;
+        // The count read on the host after the walks and their order have ended (the one wait of the hand-over, for
+        // a post that sizes and launches by it; one that reads made_count does not need it).
+        unsigned long long made = 0;
         // The block of the lines' counts and the ledgers (run.exits_after to run.ledgers lie in it).
         const char* out = nullptr;
         std::size_t out_size = 0;
-        unsigned long long made = 0;
         // The device's memory the walk holds, and the most held at once (the work that follows adds its own).
         std::size_t held = 0;
         std::size_t* peak = nullptr;
     };
 
     // Walks the cells against `structures`, reading `inputs` (device_walks' checks), and calls `then` with the walks
-    // on the device.
+    // put on the run's stream, not waited for: `then` puts its work behind them on the same stream.
     void walk_cells(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures, const WalkInputs& inputs,
                     const FieldBuildCounts& counts, DeviceWalkTimes* times,
                     const std::function<void(WalkedRun&)>& then);
@@ -42,11 +48,11 @@ namespace bolt::device_walk {
     // The walks by cell (build_field_part's FieldWalks), each in-entry's exits in their order (`seq`).
     std::vector<FieldWalks> download_walks(WalkedRun& run, DeviceWalkTimes* times);
 
-    // After the walks of `run` (`made` exits, `lines` starting lines): each in-entry's exits numbered (`seq`) by
-    // starting line, then key; the lines' exits, passes and blocks made running sums, the landed weight summed in
-    // that order, each ledger's exits counted. Gives the device's memory it held, in bytes (order_bytes: the same for
-    // `entries` in-entries).
-    std::size_t order_exits(const Run& run, std::size_t lines, unsigned long long made, cudaStream_t stream);
-    std::size_t order_bytes(std::size_t entries, std::size_t lines, std::size_t made);
+    // After the walks of `run` (`lines` starting lines; its exits in a room of `room`, their count on the device,
+    // run.exit_count): each in-entry's exits numbered (`seq`) by starting line, then key; the lines' exits, passes and
+    // blocks made running sums, the landed weight summed in that order, each ledger's exits counted. Gives the
+    // device's memory it held, in bytes (order_bytes: the same for `entries` in-entries).
+    std::size_t order_exits(const Run& run, std::size_t lines, std::size_t room, cudaStream_t stream);
+    std::size_t order_bytes(std::size_t entries, std::size_t lines, std::size_t room);
 
 }  // namespace bolt::device_walk
