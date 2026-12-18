@@ -140,12 +140,13 @@ namespace bolt::device_walk {
             check(cudaMallocHost(reinterpret_cast<void**>(&data), std::max<std::size_t>(bytes, 1)), "cudaMallocHost");
         }
     };
-    // `n` events of the device without timing, destroyed with their owner.
+    // `n` events of the device (timed or not), destroyed with their owner.
     struct Events {
         std::vector<cudaEvent_t> events;
-        explicit Events(int n) : events(static_cast<std::size_t>(n), nullptr) {
+        explicit Events(int n, bool timed = false) : events(static_cast<std::size_t>(n), nullptr) {
             for (cudaEvent_t& e : events) {
-                check(cudaEventCreateWithFlags(&e, cudaEventDisableTiming), "cudaEventCreate");
+                check(cudaEventCreateWithFlags(&e, timed ? cudaEventDefault : cudaEventDisableTiming),
+                      "cudaEventCreate");
             }
         }
         Events(const Events&) = delete;

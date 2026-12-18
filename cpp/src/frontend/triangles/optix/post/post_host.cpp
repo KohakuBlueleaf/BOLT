@@ -1,22 +1,30 @@
-// The host side of the field parts made on the device: the post's work arrays from the device's kept pool after the
-// walks (its inputs are the scene's, post_inputs.cpp), the pooled grids' room between the device's two passes (their
-// totals down, the grids made on the device), and the product, made on the device in the host's types, brought down
-// through the host's page-locked slots in turn and appended by cell to each cell's part.
+// The host side of the field parts made on the device. Beside the walks, on a thread of its own: the run's numbering
+// of the cells, pieces and entries, copied up on a second stream, where the pieces' sub-cells and start grids are made
+// from the walk's polygons (piece_grids.cu) while the walks run. Once walked, the whole post is put on the walks'
+// stream with no wait of the host: its work arrays and the product's room from the device's kept pool, the pooled grids
+// in a room bounded before their sides are known (made again in their exact room, rarely, when outgrown). The host
+// waits once, for the in-entries' starts; the product, made on the device in the host's types, comes down through
+// page-locked slots in turn and is appended by cell to each cell's part.
 #include <cuda_runtime.h>
 #include <nvtx3/nvToolsExt.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstring>
+#include <exception>
 #include <functional>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
-#include "bolt/frontend/triangles/optix/post/post_inputs.hpp"
+#include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
+#include "bolt/unified/ray_share.hpp"
 #include "../device_memory.hpp"
 #include "post_arrays.hpp"
-#include "resident_post.hpp"
+#include "../walk/resident_inputs.hpp"
 #include "../walk/walked_run.hpp"
 
 namespace bolt {
@@ -26,9 +34,259 @@ namespace bolt {
         namespace dw = device_walk;
         using dw::check;
         using dw::Clock;
+        using dw::HostBlock;
         using dw::Layout;
         using dw::ms_since;
         using dw::PoolBlock;
+
+        // The slots of the product's way down and the bytes of each: a slot is copied into while the host appends
+        // from the others.
+        constexpr int DOWN_SLOTS = 4;
+        constexpr std::size_t SLOT_BYTES = std::size_t{2} << 20;
+
+        // The post's arrays the host makes: by cell its numbering and counts; by piece, in-entry and out-entry
+        // (run-wide) what the device reads; the start grids' cuts' number.
+        struct HostPost {
+            std::vector<dw::PostCell> cells;
+            std::vector<dw::PostPiece> pieces;
+            std::vector<int> in_piece, in_square, out_piece, out_square;
+            int start_cuts = 0;
+            long long tables = 0;
+            int pooled = 0, own = 0;
+        };
+
+        // The side of the grid a piece's lines start in: from its in-entries' lines (entry_lines: l_d^2 a stratum).
+        int start_side(const DeviceWalkCell& job, std::size_t piece, const FieldBuildCounts& counts) {
+            const std::vector<int>& first = job.starts->strata_start;
+            const int strata = first[piece + 1] - first[piece], K = job.geometry->K;
+            return grid_side(static_cast<Real>(K) * K * static_cast<Real>(strata) * counts.l_d * counts.l_d, 4);
+        }
+
+        HostPost host_post(const std::vector<DeviceWalkCell>& jobs, const FieldBuildCounts& counts) {
+            HostPost h;
+            const long n_cells = static_cast<long>(jobs.size());
+            const std::size_t nc = static_cast<std::size_t>(n_cells);
+            // By cell: its pieces' start grids' sides, its start cuts and outcome tables in all; then the run's
+            // numbering of the cells (on one thread: the walks' host work runs beside it).
+            std::vector<std::vector<int>> sides(nc);
+            std::vector<long long> cell_cuts(nc, 0), cell_tables(nc, 0);
+            for (std::size_t c = 0; c < nc; ++c) {
+                const int classes = 2 + static_cast<int>(jobs[c].geometry->faces.size());
+                if (classes > dw::MAX_CLASSES) {
+                    throw std::invalid_argument("device_fields: a cell has more faces than the device's tables hold");
+                }
+            }
+            for (long c = 0; c < n_cells; ++c) {
+                const std::size_t cc = static_cast<std::size_t>(c);
+                const DeviceWalkCell& job = jobs[cc];
+                const CellEntries& entries = *job.entries;
+                const int classes = 2 + static_cast<int>(job.geometry->faces.size());
+                sides[cc].resize(entries.pieces.size());
+                for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                    const int side = start_side(job, p, counts);
+                    sides[cc][p] = side;
+                    cell_cuts[cc] += 2 * (side - 1);
+                    cell_tables[cc] += 4LL * side * side * classes;
+                }
+            }
+            std::vector<int> piece_first(nc + 1, 0), out_first(nc + 1, 0), pooled_first(nc + 1, 0),
+                own_first(nc + 1, 0), entry_first(nc + 1, 0);
+            std::vector<long long> cut_first(nc + 1, 0), table_first(nc + 1, 0);
+            for (std::size_t c = 0; c < nc; ++c) {
+                const CellEntries& entries = *jobs[c].entries;
+                const int slots = static_cast<int>(jobs[c].geometry->faces.size()) + 1;
+                const int n_pieces = static_cast<int>(entries.pieces.size());
+                piece_first[c + 1] = piece_first[c] + n_pieces;
+                out_first[c + 1] = out_first[c] + entries.out_count();
+                entry_first[c + 1] = entry_first[c] + entries.in_count();
+                pooled_first[c + 1] = pooled_first[c] + n_pieces * slots;
+                own_first[c + 1] = own_first[c] + entries.out_count() * slots;
+                cut_first[c + 1] = cut_first[c] + cell_cuts[c];
+                table_first[c + 1] = table_first[c] + cell_tables[c];
+            }
+            if (table_first.back() > 2147483647LL || cut_first.back() > 2147483647LL) {
+                throw std::invalid_argument("device_fields: the run's outcome tables outgrow an int's numbering");
+            }
+            h.cells.resize(nc);
+            h.pieces.resize(static_cast<std::size_t>(piece_first.back()));
+            h.in_piece.resize(static_cast<std::size_t>(entry_first.back()));
+            h.in_square.resize(h.in_piece.size());
+            h.out_piece.resize(static_cast<std::size_t>(out_first.back()));
+            h.out_square.resize(h.out_piece.size());
+            for (long c = 0; c < n_cells; ++c) {
+                const std::size_t cc = static_cast<std::size_t>(c);
+                const CellEntries& entries = *jobs[cc].entries;
+                const int faces = static_cast<int>(jobs[cc].geometry->faces.size());
+                const int slots = faces + 1, classes = 2 + faces;
+                h.cells[cc] = {piece_first[cc], out_first[cc], pooled_first[cc], own_first[cc], slots, classes};
+                for (std::size_t i = 0; i < entries.in_ref.size(); ++i) {
+                    const EntryRef& r = entries.in_ref[i];
+                    const std::size_t e = static_cast<std::size_t>(entry_first[cc]) + i;
+                    h.in_piece[e] = piece_first[cc] + r.piece;
+                    h.in_square[e] = r.square;
+                }
+                for (std::size_t i = 0; i < entries.out_ref.size(); ++i) {
+                    const EntryRef& r = entries.out_ref[i];
+                    const std::size_t o = static_cast<std::size_t>(out_first[cc]) + i;
+                    h.out_piece[o] = piece_first[cc] + r.piece;
+                    h.out_square[o] = r.square;
+                }
+                long long cut = cut_first[cc], table = table_first[cc];
+                for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                    const EntryPiece& pc = entries.pieces[p];
+                    const int side = sides[cc][p];
+                    dw::PostPiece d{};
+                    d.area = pc.area;
+                    d.face = pc.face;
+                    d.cell = static_cast<int>(c);
+                    d.in_first = entry_first[cc] + entries.in_group[p].first;
+                    d.start_side = side;
+                    d.start_cut = static_cast<int>(cut);
+                    d.table_first = static_cast<int>(table);
+                    h.pieces[static_cast<std::size_t>(piece_first[cc]) + p] = d;
+                    cut += 2 * (side - 1);
+                    table += 4LL * side * side * classes;
+                }
+            }
+            h.tables = table_first.back();
+            h.pooled = pooled_first.back();
+            h.own = own_first.back();
+            h.start_cuts = static_cast<int>(cut_first.back());
+            return h;
+        }
+
+        // The run's counts the post's blocks are laid out by.
+        struct PostCounts {
+            std::size_t cells = 0, entries = 0, outs = 0, pieces = 0, start_cuts = 0;
+            long long tables = 0;
+            int pooled = 0, own = 0;
+        };
+
+        PostCounts counts_of(const HostPost& h) {
+            PostCounts n;
+            n.cells = h.cells.size();
+            n.entries = h.in_piece.size();
+            n.outs = h.out_piece.size();
+            n.pieces = h.pieces.size();
+            n.start_cuts = static_cast<std::size_t>(h.start_cuts);
+            n.tables = h.tables;
+            n.pooled = h.pooled;
+            n.own = h.own;
+            return n;
+        }
+
+        // The run's inputs of the post on the device: the numbering and the pieces up, the walk's cells (read by the
+        // pieces' grids only), the start grids' cuts (made on the device).
+        struct InBlock {
+            Layout in;
+            std::size_t at_cells, at_pieces, at_in_piece, at_in_square, at_out_piece, at_out_square, at_walk_cells, up,
+                at_cuts;
+            explicit InBlock(const PostCounts& n) {
+                at_cells = in.place<dw::PostCell>(n.cells);
+                at_pieces = in.place<dw::PostPiece>(n.pieces);
+                at_in_piece = in.place<int>(n.entries);
+                at_in_square = in.place<int>(n.entries);
+                at_out_piece = in.place<int>(n.outs);
+                at_out_square = in.place<int>(n.outs);
+                at_walk_cells = in.place<dw::Cell>(n.cells);
+                up = in.size;
+                at_cuts = in.place<Real>(n.start_cuts);
+            }
+        };
+
+        // The post's work arrays (zeroed before the post), for `made` exits of the walks.
+        struct WorkBlock {
+            Layout work;
+            std::size_t at_exit_start, at_order, at_tables, at_fine, at_entry, at_hand_start, at_psum, at_psq, at_side,
+                at_cut_first, at_bin_first, at_own_has, at_own_slot, at_outgrown, scratch_bytes, at_scratch;
+            WorkBlock(const PostCounts& n, std::size_t made) {
+                const std::size_t n_e = n.entries;
+                const std::size_t n_pooled = static_cast<std::size_t>(n.pooled),
+                                  n_own = static_cast<std::size_t>(n.own);
+                at_exit_start = work.place<int>(n_e + 1);
+                at_order = work.place<int>(made);
+                at_tables = work.place<Real>(static_cast<std::size_t>(n.tables));
+                at_fine = work.place<unsigned int>(4 * n.pieces);
+                at_entry = work.place<dw::EntryProduct>(n_e);
+                at_hand_start = work.place<int>(n_e + 1);
+                at_psum = work.place<Real>(n_pooled);
+                at_psq = work.place<Real>(n_pooled);
+                at_side = work.place<int>(n_pooled);
+                at_cut_first = work.place<long long>(n_pooled + 1);
+                at_bin_first = work.place<long long>(n_pooled + 1);
+                at_own_has = work.place<int>(n_own + 1);
+                at_own_slot = work.place<int>(n_own + 1);
+                at_outgrown = work.place<int>(1);
+                scratch_bytes = std::max(dw::post_scan_bytes(std::max(static_cast<int>(n_e), n.own)),
+                                         dw::pooled_scan_bytes(n.pooled));
+                at_scratch = work.place<char>(scratch_bytes);
+            }
+        };
+
+        // The pooled grids' cuts and measures (`room` each), their counts (`room`), the own sums and the cells'
+        // totals (zeroed: from `up` to `at_p_exits`), the hand-on lists and the product (written whole), for at
+        // most `made` exits: an own beam with lines has a field-law exit, as has each place of a hand-on list.
+        struct GridBlock {
+            Layout grid;
+            std::size_t at_grid_cuts, at_measure, up, at_bins, at_bin_sum, at_bin_square, at_own, at_totals, at_p_exits,
+                at_hand_out, at_hand_value, at_p_beam, at_p_beam_side, at_p_absorbed, at_p_cut, at_p_lost,
+                at_p_unresolved, at_p_column_se, at_p_rays, at_p_answers, at_p_spread, at_p_spread_noise, at_p_fine,
+                at_p_fine_noise, at_p_holes, at_p_side;
+            GridBlock(const PostCounts& n, std::size_t room, std::size_t made) {
+                const std::size_t n_e = n.entries;
+                const std::size_t n_pooled = static_cast<std::size_t>(n.pooled),
+                                  n_own = static_cast<std::size_t>(n.own);
+                at_grid_cuts = grid.place<Real>(room);
+                at_measure = grid.place<Real>(room);
+                up = grid.size;
+                at_bins = grid.place<Real>(room);
+                at_bin_sum = grid.place<Real>(n_pooled);
+                at_bin_square = grid.place<Real>(n_pooled);
+                at_own = grid.place<Real>(dw::OWN_SUMS * std::min(n_own, made));
+                at_totals = grid.place<unsigned long long>(dw::CELL_TOTALS * n.cells);
+                at_p_exits = grid.place<dw::ProductExit>(made);
+                at_hand_out = grid.place<int>(made);
+                at_hand_value = grid.place<Real>(made);
+                at_p_beam = grid.place<dw::ProductBeam>(n_own);
+                at_p_beam_side = grid.place<int>(n_own);
+                at_p_absorbed = grid.place<dw::V3>(n_e);
+                at_p_cut = grid.place<dw::V3>(n_e);
+                at_p_lost = grid.place<dw::V3>(n_e);
+                at_p_unresolved = grid.place<dw::V3>(n_e);
+                at_p_column_se = grid.place<dw::V3>(n_e);
+                at_p_rays = grid.place<int>(n_e);
+                at_p_answers = grid.place<long long>(n_e);
+                at_p_spread = grid.place<Real>(n_e);
+                at_p_spread_noise = grid.place<Real>(n_e);
+                at_p_fine = grid.place<Real>(n_e);
+                at_p_fine_noise = grid.place<Real>(n_e);
+                at_p_holes = grid.place<Real>(n_e);
+                at_p_side = grid.place<int>(n_e);
+            }
+        };
+
+        // The room of the pooled grids' cuts and of their cells for at most `made` exits: a beam's grid has side^2
+        // <= max(4, n_eff / CHI_SQUARE_MIN_EXPECTED) cells (grid_side) and 2 (side - 1) <= side^2 cuts, its n_eff is
+        // at most its field-law exits, and the beams with exits are at most min(pooled, made) (n_eff's rounding is
+        // the device's to catch: grid_totals).
+        std::size_t grid_room(const PostCounts& n, std::size_t made) {
+            const std::size_t beams = std::min(static_cast<std::size_t>(n.pooled), made);
+            return 4 * beams + static_cast<std::size_t>(std::ceil(static_cast<Real>(made) / CHI_SQUARE_MIN_EXPECTED));
+        }
+
+        // The walks' first room of exits (walk_host.cpp: two a starting line and 1024).
+        std::size_t first_exits(const std::vector<DeviceWalkCell>& jobs, int l_d) {
+            std::size_t lines = 0;
+            for (const DeviceWalkCell& job : jobs) {
+                const FieldStarts& starts = *job.starts;
+                const std::size_t K = static_cast<std::size_t>(job.geometry->K);
+                for (std::size_t p = 0; p + 1 < starts.strata_start.size(); ++p) {
+                    lines += static_cast<std::size_t>(starts.strata_start[p + 1] - starts.strata_start[p]) *
+                             static_cast<std::size_t>(l_d * l_d) * K * K;
+                }
+            }
+            return 2 * lines + 1024;
+        }
 
         // The device's product lies as the host's types do (copied byte for byte).
         static_assert(sizeof(dw::ProductExit) == sizeof(BuiltExit) &&
@@ -48,76 +306,11 @@ namespace bolt {
             return reinterpret_cast<T*>(base + at);
         }
 
-        // The post's work arrays (zeroed before the post), for `made` exits of the walks.
-        struct WorkBlock {
-            Layout work;
-            std::size_t at_exit_start, at_order, at_tables, at_fine, at_entry, at_hand_start, at_psum, at_psq, at_side,
-                at_cut_first, at_bin_first, at_own_has, at_own_slot, scratch_bytes, at_scratch;
-            WorkBlock(const dw::ResidentPost& r, std::size_t made) {
-                const std::size_t n_e = static_cast<std::size_t>(r.entries);
-                const std::size_t n_pooled = static_cast<std::size_t>(r.pooled),
-                                  n_own = static_cast<std::size_t>(r.own);
-                at_exit_start = work.place<int>(n_e + 1);
-                at_order = work.place<int>(made);
-                at_tables = work.place<Real>(static_cast<std::size_t>(r.tables));
-                at_fine = work.place<unsigned int>(4 * static_cast<std::size_t>(r.pieces_count));
-                at_entry = work.place<dw::EntryProduct>(n_e);
-                at_hand_start = work.place<int>(n_e + 1);
-                at_psum = work.place<Real>(n_pooled);
-                at_psq = work.place<Real>(n_pooled);
-                at_side = work.place<int>(n_pooled);
-                at_cut_first = work.place<long long>(n_pooled + 1);
-                at_bin_first = work.place<long long>(n_pooled + 1);
-                at_own_has = work.place<int>(n_own + 1);
-                at_own_slot = work.place<int>(n_own + 1);
-                scratch_bytes =
-                    std::max(dw::post_scan_bytes(std::max(r.entries, r.own)), dw::pooled_scan_bytes(r.pooled));
-                at_scratch = work.place<char>(scratch_bytes);
+        template <class T> void put(char* block, std::size_t at, const std::vector<T>& v) {
+            if (!v.empty()) {
+                std::memcpy(block + at, v.data(), v.size() * sizeof(T));
             }
-        };
-
-        // The pooled grids' cuts and measures (made on the device), their counts, the own sums and the cells' totals
-        // (zeroed: from `up` to `at_p_exits`), the hand-on lists and the product (written whole), for the counts the
-        // device gave after its first pass.
-        struct GridBlock {
-            Layout grid;
-            std::size_t at_grid_cuts, at_measure, up, at_bins, at_bin_sum, at_bin_square, at_own, at_totals, at_p_exits,
-                at_hand_out, at_hand_value, at_p_beam, at_p_beam_side, at_p_absorbed, at_p_cut, at_p_lost,
-                at_p_unresolved, at_p_column_se, at_p_rays, at_p_answers, at_p_spread, at_p_spread_noise, at_p_fine,
-                at_p_fine_noise, at_p_holes, at_p_side;
-            GridBlock(const dw::ResidentPost& r, std::size_t cuts_total, std::size_t bins_total, std::size_t own_lines,
-                      std::size_t n_x, std::size_t n_hands) {
-                const std::size_t n_e = static_cast<std::size_t>(r.entries);
-                const std::size_t n_pooled = static_cast<std::size_t>(r.pooled),
-                                  n_own = static_cast<std::size_t>(r.own);
-                at_grid_cuts = grid.place<Real>(cuts_total);
-                at_measure = grid.place<Real>(bins_total);
-                up = grid.size;
-                at_bins = grid.place<Real>(bins_total);
-                at_bin_sum = grid.place<Real>(n_pooled);
-                at_bin_square = grid.place<Real>(n_pooled);
-                at_own = grid.place<Real>(dw::OWN_SUMS * own_lines);
-                at_totals = grid.place<unsigned long long>(dw::CELL_TOTALS * r.host_cells.size());
-                at_p_exits = grid.place<dw::ProductExit>(n_x);
-                at_hand_out = grid.place<int>(n_hands);
-                at_hand_value = grid.place<Real>(n_hands);
-                at_p_beam = grid.place<dw::ProductBeam>(n_own);
-                at_p_beam_side = grid.place<int>(n_own);
-                at_p_absorbed = grid.place<dw::V3>(n_e);
-                at_p_cut = grid.place<dw::V3>(n_e);
-                at_p_lost = grid.place<dw::V3>(n_e);
-                at_p_unresolved = grid.place<dw::V3>(n_e);
-                at_p_column_se = grid.place<dw::V3>(n_e);
-                at_p_rays = grid.place<int>(n_e);
-                at_p_answers = grid.place<long long>(n_e);
-                at_p_spread = grid.place<Real>(n_e);
-                at_p_spread_noise = grid.place<Real>(n_e);
-                at_p_fine = grid.place<Real>(n_e);
-                at_p_fine_noise = grid.place<Real>(n_e);
-                at_p_holes = grid.place<Real>(n_e);
-                at_p_side = grid.place<int>(n_e);
-            }
-        };
+        }
 
         // An array of the product on the device: its element's bytes, where each cell's part starts (cells + 1
         // places, in elements), and the cell's vector it goes to (room made for `n`; `n` elements appended).
@@ -161,11 +354,11 @@ namespace bolt {
                 std::size_t done = 0;
                 while (done < count) {
                     at = (at + 63) / 64 * 64;
-                    if (at + size > dw::SLOT_BYTES) {
+                    if (at + size > SLOT_BYTES) {
                         slots.emplace_back();
                         at = 0;
                     }
-                    const std::size_t n = std::min(count - done, (dw::SLOT_BYTES - at) / size);
+                    const std::size_t n = std::min(count - done, (SLOT_BYTES - at) / size);
                     slots.back().push_back({a, done, n, at});
                     at += n * size;
                     done += n;
@@ -176,66 +369,186 @@ namespace bolt {
             }
             return slots;
         }
+        // What the thread beside the walks makes: the post's arrays, their block on the device (copied up on the
+        // second stream, the pieces' grids made there, `ready` recorded after), the host's room of the in-entries'
+        // starts and the cells' totals, its page-locked slots of the product's way down.
+        struct Prep {
+            HostPost h;
+            PoolBlock block;
+            std::size_t device_bytes = 0;
+            std::vector<int> exit_start, hand_start;
+            std::vector<unsigned long long> totals;
+            int outgrown = 0;
+            dw::PinnedBlock down;
+            const dw::PostCell* cells = nullptr;
+            const dw::PostPiece* pieces = nullptr;
+            const int *in_piece = nullptr, *in_square = nullptr, *out_piece = nullptr, *out_square = nullptr;
+            const Real* start_cuts = nullptr;
+            Real slots_ms = 0.0, host_ms = 0.0, upload_ms = 0.0;
+            std::exception_ptr error;
+            explicit Prep(cudaStream_t side) : block(side) {}
+        };
+
+        void prepare(Prep& prep, const std::vector<DeviceWalkCell>& jobs, const WalkInputs& inputs,
+                     const FieldBuildCounts& counts, cudaStream_t side, cudaEvent_t ready) {
+            // First, while the walks' host work comes before their launches: the page-locked slots.
+            nvtxRangePushA("post: slots");
+            auto t0 = Clock::now();
+            prep.down.allocate(DOWN_SLOTS * SLOT_BYTES);
+            prep.slots_ms = ms_since(t0);
+            nvtxRangePop();
+            nvtxRangePushA("post: host arrays");
+            t0 = Clock::now();
+            prep.h = host_post(jobs, counts);
+            const HostPost& h = prep.h;
+            prep.host_ms = ms_since(t0);
+            nvtxRangePop();
+            nvtxRangePushA("post: upload");
+            t0 = Clock::now();
+            const dw::ResidentInputs& walk = inputs.arrays();
+            if (walk.cells.size() != jobs.size()) {
+                throw std::invalid_argument("device_fields: the walks' inputs are not of these cells");
+            }
+            const PostCounts n = counts_of(h);
+            const InBlock ib(n);
+            HostBlock host_in;
+            host_in.allocate(ib.up);
+            put(host_in.data, ib.at_cells, h.cells);
+            put(host_in.data, ib.at_pieces, h.pieces);
+            put(host_in.data, ib.at_in_piece, h.in_piece);
+            put(host_in.data, ib.at_in_square, h.in_square);
+            put(host_in.data, ib.at_out_piece, h.out_piece);
+            put(host_in.data, ib.at_out_square, h.out_square);
+            put(host_in.data, ib.at_walk_cells, walk.cells);
+            prep.block.allocate(ib.in.size);
+            prep.device_bytes = prep.block.size;
+            char* const b = prep.block.data;
+            check(cudaMemcpyAsync(b, host_in.data, ib.up, cudaMemcpyHostToDevice, side), "copy to the device");
+            dw::Post p{};
+            p.cells = in_block<dw::Cell>(b, ib.at_walk_cells);
+            p.post_cells = in_block<dw::PostCell>(b, ib.at_cells);
+            p.cell_count = static_cast<int>(n.cells);
+            p.pieces = in_block<dw::PostPiece>(b, ib.at_pieces);
+            p.piece_count = static_cast<int>(n.pieces);
+            dw::post_pieces(p, in_block<dw::PostPiece>(b, ib.at_pieces), in_block<Real>(b, ib.at_cuts), side);
+            check(cudaGetLastError(), "the pieces' grids");
+            check(cudaEventRecord(ready, side), "cudaEventRecord");
+            prep.cells = p.post_cells;
+            prep.pieces = p.pieces;
+            prep.in_piece = in_block<int>(b, ib.at_in_piece);
+            prep.in_square = in_block<int>(b, ib.at_in_square);
+            prep.out_piece = in_block<int>(b, ib.at_out_piece);
+            prep.out_square = in_block<int>(b, ib.at_out_square);
+            prep.start_cuts = in_block<Real>(b, ib.at_cuts);
+            prep.exit_start.resize(n.entries + 1);
+            prep.hand_start.resize(n.entries + 1);
+            prep.totals.resize(dw::CELL_TOTALS * n.cells);
+            // The copy up done before host_in is freed.
+            check(cudaStreamSynchronize(side), "the post's arrays");
+            prep.upload_ms = ms_since(t0);
+            nvtxRangePop();
+        }
 
     }  // namespace
 
     WalkRoom reserve_device_fields(const std::vector<DeviceWalkCell>& cells, const WalkStructures& structures,
-                                   const PostInputs& post, const FieldBuildCounts& counts) {
+                                   const FieldBuildCounts& counts) {
         const auto t0 = Clock::now();
         WalkRoom room = reserve_device_walks(cells, structures, counts);
-        // The post's blocks for the walks' first room of exits (walk_host.cpp: two a starting line and 1024; the
-        // pooled grids, own sums and hand-on lists, whose sizes the device gives, are not counted), taken while the
-        // walks' room is held so that the pool keeps both.
-        std::size_t lines = 0;
+        // The post's blocks for the walks' first room of exits, taken while the walks' room is held so that the pool
+        // keeps both: its inputs, its work arrays, its grids' and product's room.
+        PostCounts n;
+        n.cells = cells.size();
         for (const DeviceWalkCell& job : cells) {
-            const FieldStarts& starts = *job.starts;
-            const std::size_t K = static_cast<std::size_t>(job.geometry->K);
-            for (std::size_t p = 0; p + 1 < starts.strata_start.size(); ++p) {
-                lines += static_cast<std::size_t>(starts.strata_start[p + 1] - starts.strata_start[p]) *
-                         static_cast<std::size_t>(counts.l_d * counts.l_d) * K * K;
+            const CellEntries& entries = *job.entries;
+            const int slots = static_cast<int>(job.geometry->faces.size()) + 1, classes = slots + 1;
+            n.entries += static_cast<std::size_t>(entries.in_count());
+            n.outs += static_cast<std::size_t>(entries.out_count());
+            n.pieces += entries.pieces.size();
+            n.pooled += static_cast<int>(entries.pieces.size()) * slots;
+            n.own += entries.out_count() * slots;
+            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                const int side = start_side(job, p, counts);
+                n.start_cuts += static_cast<std::size_t>(2 * (side - 1));
+                n.tables += 4LL * side * side * classes;
             }
         }
-        const std::size_t exits = 2 * lines + 1024;
-        const dw::ResidentPost& r = post.arrays();
-        const std::size_t post_bytes = WorkBlock(r, exits).work.size + GridBlock(r, 0, 0, 0, exits, 0).grid.size;
+        const std::size_t made = first_exits(cells, counts.l_d);
+        const std::size_t sizes[] = {InBlock(n).in.size, WorkBlock(n, made).work.size,
+                                     GridBlock(n, grid_room(n, made), made).grid.size};
         cudaStream_t stream = nullptr;
         check(cudaStreamCreate(&stream), "cudaStreamCreate");
         {
-            PoolBlock walks(stream), after(stream);
+            PoolBlock walks(stream), in(stream), work(stream), grid(stream);
             walks.allocate(room.bytes);
-            after.allocate(post_bytes);
+            in.allocate(sizes[0]);
+            work.allocate(sizes[1]);
+            grid.allocate(sizes[2]);
+            room.bytes += in.size + work.size + grid.size;
         }
         check(cudaStreamSynchronize(stream), "the post's room");
         check(cudaStreamDestroy(stream), "cudaStreamDestroy");
-        room.bytes += post_bytes;
         room.ms = ms_since(t0);
         return room;
     }
 
     std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
-                                              const WalkInputs& inputs, const PostInputs& post_inputs,
-                                              const FieldBuildCounts& counts, DeviceWalkTimes* times,
-                                              DeviceFieldTimes* field_times, std::vector<FieldWalks>* walks) {
+                                              const WalkInputs& inputs, const FieldBuildCounts& counts,
+                                              DeviceWalkTimes* times, DeviceFieldTimes* field_times,
+                                              std::vector<FieldWalks>* walks) {
         DeviceFieldTimes ft;
-        const dw::ResidentPost& r = post_inputs.arrays();
-        if (r.host_cells.size() != jobs.size()) {
-            throw std::invalid_argument("device_fields: the post's inputs are not of these cells");
-        }
+        // The second stream (not waiting for the device's default one) and the thread beside the walks.
+        cudaStream_t side = nullptr;
+        check(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking), "cudaStreamCreate");
+        struct SideOwner {
+            cudaStream_t s;
+            ~SideOwner() { cudaStreamDestroy(s); }
+        } side_owner{side};
+        const dw::Events ready(1);
+        Prep prep(side);
+        std::thread beside([&]() {
+            try {
+                prepare(prep, jobs, inputs, counts, side, ready[0]);
+            } catch (...) {
+                prep.error = std::current_exception();
+            }
+        });
+        struct Joiner {
+            std::thread& t;
+            ~Joiner() {
+                if (t.joinable()) {
+                    t.join();
+                }
+            }
+        } joiner{beside};
         std::vector<BuiltFieldPart> built(jobs.size());
         const auto post = [&](dw::WalkedRun& w) {
             const cudaStream_t stream = w.stream;
             ft.walk_device_bytes = static_cast<long long>(*w.peak);
+            auto t0 = Clock::now();
+            beside.join();
+            ft.prep_wait = ms_since(t0);
+            if (prep.error) {
+                std::rethrow_exception(prep.error);
+            }
+            const HostPost& h = prep.h;
+            ft.slots = prep.slots_ms;
+            ft.host_arrays = prep.host_ms;
+            ft.upload = prep.upload_ms;
+            const PostCounts n = counts_of(h);
             const int n_entries = w.entries;
             const std::size_t n_e = static_cast<std::size_t>(n_entries);
-            if (n_entries != r.entries) {
-                throw std::invalid_argument("device_fields: the post's inputs are not of these cells");
+            if (n_e != n.entries) {
+                throw std::invalid_argument("device_fields: the post's arrays are not the walks'");
             }
-            const auto sync = [&](const char* what) { check(cudaStreamSynchronize(stream), what); };
-            // The post's work arrays from the kept pool, zeroed.
-            nvtxRangePushA("post: upload");
-            auto t0 = Clock::now();
-            const WorkBlock wb(r, static_cast<std::size_t>(w.made));
-            PoolBlock dev_work(stream);
+            // The whole post on the walks' stream after the second stream's work: its blocks from the kept pool (the
+            // grids' room bounded), the kernels, the in-entries' starts, the cells' totals and the grids' flag down.
+            nvtxRangePushA("post: put on the stream");
+            check(cudaStreamWaitEvent(stream, ready[0], 0), "cudaStreamWaitEvent");
+            // The exits' number stays on the device: the post is laid out and launched for the walks' room of them.
+            const std::size_t made = static_cast<std::size_t>(w.run.exit_capacity);
+            const WorkBlock wb(n, made);
+            PoolBlock dev_work(stream), dev_grid(stream);
             dev_work.allocate(wb.work.size);
             check(cudaMemsetAsync(dev_work.data, 0, wb.work.size, stream), "cudaMemset");
             char* const ww = dev_work.data;
@@ -243,7 +556,7 @@ namespace bolt {
             p.cells = w.run.cells;
             p.cell_of_entry = w.run.cell_of_entry;
             p.entries = n_entries;
-            p.line_count = static_cast<long long>(w.lines);
+            p.line_room = static_cast<long long>(w.lines);
             p.lines = w.run.lines;
             p.line_start = w.run.line_start;
             p.exits_after = w.run.exits_after;
@@ -252,17 +565,18 @@ namespace bolt {
             p.blocks_after = w.run.blocks_after;
             p.ledgers = w.run.ledgers;
             p.made = w.exits;
-            p.made_count = static_cast<long long>(w.made);
-            p.post_cells = r.cells;
-            p.cell_count = static_cast<int>(r.host_cells.size());
-            p.pieces = r.pieces;
-            p.piece_count = r.pieces_count;
-            p.in_piece = r.in_piece;
-            p.in_square = r.in_square;
-            p.out_piece = r.out_piece;
-            p.out_square = r.out_square;
-            p.start_cuts = r.start_cuts;
-            p.start_cut_count = r.start_cut_count;
+            p.made_count = w.run.exit_count;
+            p.made_room = static_cast<long long>(made);
+            p.post_cells = prep.cells;
+            p.cell_count = static_cast<int>(n.cells);
+            p.pieces = prep.pieces;
+            p.piece_count = static_cast<int>(n.pieces);
+            p.in_piece = prep.in_piece;
+            p.in_square = prep.in_square;
+            p.out_piece = prep.out_piece;
+            p.out_square = prep.out_square;
+            p.start_cuts = prep.start_cuts;
+            p.start_cut_count = static_cast<int>(n.start_cuts);
             p.hand_on = counts.hand_on == HandOn::NONE ? 0 : counts.hand_on == HandOn::BOUND ? 1 : 2;
             p.exit_start = in_block<int>(ww, wb.at_exit_start);
             p.order = in_block<int>(ww, wb.at_order);
@@ -270,141 +584,137 @@ namespace bolt {
             p.fine = in_block<unsigned int>(ww, wb.at_fine);
             p.entry = in_block<dw::EntryProduct>(ww, wb.at_entry);
             p.hand_start = in_block<int>(ww, wb.at_hand_start);
-            p.pooled_count = r.pooled;
+            p.pooled_count = n.pooled;
             p.pooled_sum = in_block<Real>(ww, wb.at_psum);
             p.pooled_square = in_block<Real>(ww, wb.at_psq);
             p.side = in_block<int>(ww, wb.at_side);
             p.cut_first = in_block<long long>(ww, wb.at_cut_first);
             p.bin_first = in_block<long long>(ww, wb.at_bin_first);
-            p.own_count = r.own;
+            p.own_count = n.own;
             p.own_has = in_block<int>(ww, wb.at_own_has);
             p.own_slot = in_block<int>(ww, wb.at_own_slot);
+            p.outgrown = in_block<int>(ww, wb.at_outgrown);
             void* scratch = ww + wb.at_scratch;
             const std::size_t scratch_bytes = wb.scratch_bytes;
-            ft.upload = ms_since(t0);
-            nvtxRangePop();
-            // The exits by in-entry, and their number.
-            nvtxRangePushA("post: exits by in-entry");
-            t0 = Clock::now();
+            // The grids' room (`room` cuts and cells) and the product's, their places given to the post.
+            const auto grid_block = [&](std::size_t room) {
+                const GridBlock gb(n, room, made);
+                dev_grid.allocate(gb.grid.size);
+                check(cudaMemsetAsync(dev_grid.data + gb.up, 0, gb.at_p_exits - gb.up, stream), "cudaMemset");
+                char* const pw = dev_grid.data;
+                p.grid_room = static_cast<long long>(room);
+                p.cuts = in_block<Real>(pw, gb.at_grid_cuts);
+                p.measure = in_block<Real>(pw, gb.at_measure);
+                p.bins = in_block<Real>(pw, gb.at_bins);
+                p.bin_sum = in_block<Real>(pw, gb.at_bin_sum);
+                p.bin_square = in_block<Real>(pw, gb.at_bin_square);
+                p.own = in_block<Real>(pw, gb.at_own);
+                p.hand_out = in_block<int>(pw, gb.at_hand_out);
+                p.hand_value = in_block<Real>(pw, gb.at_hand_value);
+                dw::Product& pd = p.product;
+                pd.exits = in_block<dw::ProductExit>(pw, gb.at_p_exits);
+                pd.beam = in_block<dw::ProductBeam>(pw, gb.at_p_beam);
+                pd.beam_side = in_block<int>(pw, gb.at_p_beam_side);
+                pd.absorbed = in_block<dw::V3>(pw, gb.at_p_absorbed);
+                pd.cut = in_block<dw::V3>(pw, gb.at_p_cut);
+                pd.lost = in_block<dw::V3>(pw, gb.at_p_lost);
+                pd.unresolved = in_block<dw::V3>(pw, gb.at_p_unresolved);
+                pd.column_se = in_block<dw::V3>(pw, gb.at_p_column_se);
+                pd.rays = in_block<int>(pw, gb.at_p_rays);
+                pd.answers = in_block<long long>(pw, gb.at_p_answers);
+                pd.spread = in_block<Real>(pw, gb.at_p_spread);
+                pd.spread_noise = in_block<Real>(pw, gb.at_p_spread_noise);
+                pd.fine = in_block<Real>(pw, gb.at_p_fine);
+                pd.fine_noise = in_block<Real>(pw, gb.at_p_fine_noise);
+                pd.holes = in_block<Real>(pw, gb.at_p_holes);
+                pd.side = in_block<int>(pw, gb.at_p_side);
+                pd.totals = in_block<unsigned long long>(pw, gb.at_totals);
+            };
+            grid_block(grid_room(n, made));
+            const dw::Events marks(5, true), starts_down(1);
+            const auto mark = [&](std::size_t k) { check(cudaEventRecord(marks[k], stream), "cudaEventRecord"); };
+            const auto down_starts = [&]() {
+                check(cudaMemcpyAsync(prep.exit_start.data(), p.exit_start, (n_e + 1) * sizeof(int),
+                                      cudaMemcpyDeviceToHost, stream),
+                      "copy from the device");
+                check(cudaMemcpyAsync(prep.hand_start.data(), p.hand_start, (n_e + 1) * sizeof(int),
+                                      cudaMemcpyDeviceToHost, stream),
+                      "copy from the device");
+                check(cudaMemcpyAsync(prep.totals.data(), p.product.totals,
+                                      dw::CELL_TOTALS * n.cells * sizeof(unsigned long long), cudaMemcpyDeviceToHost,
+                                      stream),
+                      "copy from the device");
+                check(cudaMemcpyAsync(&prep.outgrown, p.outgrown, sizeof(int), cudaMemcpyDeviceToHost, stream),
+                      "copy from the device");
+                check(cudaEventRecord(starts_down[0], stream), "cudaEventRecord");
+            };
+            mark(0);
             dw::post_sort(p, scratch, scratch_bytes, stream);
-            check(cudaGetLastError(), "the exits' sort");
-            int exit_count = 0;
-            check(cudaMemcpyAsync(&exit_count, p.exit_start + n_entries, sizeof(int), cudaMemcpyDeviceToHost, stream),
-                  "copy from the device");
-            sync("the exits' sort");
-            p.exit_count = exit_count;
-            ft.sort = ms_since(t0);
-            nvtxRangePop();
-            nvtxRangePushA("post: before the grids");
-            t0 = Clock::now();
+            mark(1);
             dw::post_before_grids(p, scratch, scratch_bytes, stream);
             dw::post_grid_places(p, scratch, scratch_bytes, stream);
-            check(cudaGetLastError(), "the post's first kernels");
-            sync("the post's first kernels");
-            ft.before_grids = ms_since(t0);
-            nvtxRangePop();
-            // The pooled grids: their totals down, their room made, the grids made on the device.
-            nvtxRangePushA("post: grids down");
-            t0 = Clock::now();
-            const std::size_t n_pooled = static_cast<std::size_t>(r.pooled), n_own = static_cast<std::size_t>(r.own);
-            long long cuts_total = 0, bins_total = 0;
-            check(
-                cudaMemcpyAsync(&cuts_total, p.cut_first + n_pooled, sizeof(long long), cudaMemcpyDeviceToHost, stream),
-                "copy from the device");
-            check(
-                cudaMemcpyAsync(&bins_total, p.bin_first + n_pooled, sizeof(long long), cudaMemcpyDeviceToHost, stream),
-                "copy from the device");
-            int hand_count = 0;
-            check(cudaMemcpyAsync(&hand_count, p.hand_start + n_entries, sizeof(int), cudaMemcpyDeviceToHost, stream),
-                  "copy from the device");
-            int own_lines = 0;
-            check(cudaMemcpyAsync(&own_lines, p.own_slot + n_own, sizeof(int), cudaMemcpyDeviceToHost, stream),
-                  "copy from the device");
-            sync("the grids' sides");
-            ft.grids_download = ms_since(t0);
-            nvtxRangePop();
-            nvtxRangePushA("post: grids up");
-            t0 = Clock::now();
-            const std::size_t n_x = static_cast<std::size_t>(exit_count),
-                              n_hands = static_cast<std::size_t>(hand_count);
-            const GridBlock gb(r, static_cast<std::size_t>(cuts_total), static_cast<std::size_t>(bins_total),
-                               static_cast<std::size_t>(own_lines), n_x, n_hands);
-            PoolBlock dev_grid(stream);
-            dev_grid.allocate(gb.grid.size);
-            check(cudaMemsetAsync(dev_grid.data + gb.up, 0, gb.at_p_exits - gb.up, stream), "cudaMemset");
-            ft.grids_upload = ms_since(t0);
-            nvtxRangePop();
-            char* const pw = dev_grid.data;
-            p.cuts = in_block<Real>(pw, gb.at_grid_cuts);
-            p.measure = in_block<Real>(pw, gb.at_measure);
-            p.pooled_cut_count = cuts_total;
-            nvtxRangePushA("post: grids on the device");
-            t0 = Clock::now();
+            mark(2);
             dw::post_grids(p, stream);
-            check(cudaGetLastError(), "the pooled grids");
-            sync("the pooled grids");
-            ft.grids_host = ms_since(t0);
+            mark(3);
+            dw::post_after_grids(p, stream);
+            mark(4);
+            check(cudaGetLastError(), "the post's kernels");
             nvtxRangePop();
-            p.bins = in_block<Real>(pw, gb.at_bins);
-            p.bin_sum = in_block<Real>(pw, gb.at_bin_sum);
-            p.bin_square = in_block<Real>(pw, gb.at_bin_square);
-            p.own = in_block<Real>(pw, gb.at_own);
-            p.hand_out = in_block<int>(pw, gb.at_hand_out);
-            p.hand_value = in_block<Real>(pw, gb.at_hand_value);
-            dw::Product& pd = p.product;
-            pd.exits = in_block<dw::ProductExit>(pw, gb.at_p_exits);
-            pd.beam = in_block<dw::ProductBeam>(pw, gb.at_p_beam);
-            pd.beam_side = in_block<int>(pw, gb.at_p_beam_side);
-            pd.absorbed = in_block<dw::V3>(pw, gb.at_p_absorbed);
-            pd.cut = in_block<dw::V3>(pw, gb.at_p_cut);
-            pd.lost = in_block<dw::V3>(pw, gb.at_p_lost);
-            pd.unresolved = in_block<dw::V3>(pw, gb.at_p_unresolved);
-            pd.column_se = in_block<dw::V3>(pw, gb.at_p_column_se);
-            pd.rays = in_block<int>(pw, gb.at_p_rays);
-            pd.answers = in_block<long long>(pw, gb.at_p_answers);
-            pd.spread = in_block<Real>(pw, gb.at_p_spread);
-            pd.spread_noise = in_block<Real>(pw, gb.at_p_spread_noise);
-            pd.fine = in_block<Real>(pw, gb.at_p_fine);
-            pd.fine_noise = in_block<Real>(pw, gb.at_p_fine_noise);
-            pd.holes = in_block<Real>(pw, gb.at_p_holes);
-            pd.side = in_block<int>(pw, gb.at_p_side);
-            pd.totals = in_block<unsigned long long>(pw, gb.at_totals);
-            const std::size_t post_bytes = dev_work.size + dev_grid.size;
+            // The host's one wait for the device's post: the starts' copies to the host's (pageable) memory return
+            // once done.
+            nvtxRangePushA("post: wait");
+            t0 = Clock::now();
+            down_starts();
+            check(cudaEventSynchronize(starts_down[0]), "the post's kernels");
+            if (prep.outgrown) {
+                // The grids made again in their exact room (their totals down), pass 2 and the product after them.
+                ++ft.outgrown;
+                long long totals[2] = {0, 0};
+                check(cudaMemcpy(&totals[0], p.cut_first + n.pooled, sizeof(long long), cudaMemcpyDeviceToHost),
+                      "copy from the device");
+                check(cudaMemcpy(&totals[1], p.bin_first + n.pooled, sizeof(long long), cudaMemcpyDeviceToHost),
+                      "copy from the device");
+                grid_block(static_cast<std::size_t>(std::max(totals[0], totals[1])));
+                check(cudaMemsetAsync(p.outgrown, 0, sizeof(int), stream), "cudaMemset");
+                dw::post_grids(p, stream);
+                dw::post_after_grids(p, stream);
+                check(cudaGetLastError(), "the post's kernels");
+                down_starts();
+                check(cudaEventSynchronize(starts_down[0]), "the post's kernels");
+            }
+            ft.product_download = ms_since(t0);
+            nvtxRangePop();
+            const auto between = [&](std::size_t a, std::size_t b) {
+                Real ms = 0.0;
+                check(cudaEventElapsedTime(&ms, marks[a], marks[b]), "cudaEventElapsedTime");
+                return ms;
+            };
+            ft.sort = between(0, 1);
+            ft.before_grids = between(1, 2);
+            ft.grids = between(2, 3);
+            ft.after_grids = between(3, 4);
+            const std::size_t post_bytes = prep.device_bytes + dev_work.size + dev_grid.size;
             *w.peak = std::max(*w.peak, w.held + post_bytes);
             ft.device_bytes = static_cast<long long>(post_bytes);
-            nvtxRangePushA("post: after the grids");
-            t0 = Clock::now();
-            dw::post_after_grids(p, stream);
-            check(cudaGetLastError(), "the post's second kernels");
-            sync("the post's second kernels");
-            ft.after_grids = ms_since(t0);
-            nvtxRangePop();
-            // The product down: the in-entries' starts and the cells' totals into the page-locked room, then the
-            // product's arrays through its slots in turn, each slot's pieces appended by cell while the device copies
-            // into the others.
-            nvtxRangePushA("post: product down");
+            const dw::Product& pd = p.product;
+            const std::size_t n_own = static_cast<std::size_t>(n.own);
+            // The product down through the page-locked slots in turn, each slot's pieces appended by cell while the
+            // device copies into the others.
+            nvtxRangePushA("post: by cell");
             t0 = Clock::now();
             const long n_cells = static_cast<long>(jobs.size());
             const std::size_t nc = jobs.size();
-            check(cudaMemcpyAsync(r.exit_start, p.exit_start, (n_e + 1) * sizeof(int), cudaMemcpyDeviceToHost, stream),
-                  "copy from the device");
-            check(cudaMemcpyAsync(r.hand_start, p.hand_start, (n_e + 1) * sizeof(int), cudaMemcpyDeviceToHost, stream),
-                  "copy from the device");
-            check(cudaMemcpyAsync(r.totals, pd.totals, dw::CELL_TOTALS * nc * sizeof(unsigned long long),
-                                  cudaMemcpyDeviceToHost, stream),
-                  "copy from the device");
-            dw::Events starts_down(1), slot_down(dw::DOWN_SLOTS);
-            check(cudaEventRecord(starts_down[0], stream), "cudaEventRecord");
+            dw::Events slot_down(DOWN_SLOTS);
             // By cell where its part of each array starts: by in-entry, by exit, by hand-on entry, by own beam.
             std::vector<std::size_t> by_entry(nc + 1), by_exit(nc + 1), by_hand(nc + 1), by_key(nc + 1);
             for (std::size_t c = 0; c <= nc; ++c) {
                 by_entry[c] = static_cast<std::size_t>(w.entry_first[c]);
-                by_key[c] = c < nc ? static_cast<std::size_t>(r.host_cells[c].own_first) : n_own;
+                by_key[c] = c < nc ? static_cast<std::size_t>(h.cells[c].own_first) : n_own;
             }
-            // The arrays' slots are planned on their lengths; the cells' parts of exits and hand-on lists are known
-            // once the starts are down.
-            by_exit[nc] = n_x;
-            by_hand[nc] = n_hands;
+            for (std::size_t c = 0; c <= nc; ++c) {
+                by_exit[c] = static_cast<std::size_t>(prep.exit_start[by_entry[c]]);
+                by_hand[c] = static_cast<std::size_t>(prep.hand_start[by_entry[c]]);
+            }
             std::vector<DownArray> arrays;
             arrays.push_back(down_array(pd.exits, by_exit, [](BuiltFieldPart& b) -> auto& { return b.exits; }));
             arrays.push_back(down_array(p.hand_out, by_hand, [](BuiltFieldPart& b) -> auto& { return b.hand_out; }));
@@ -432,26 +742,17 @@ namespace bolt {
             arrays.push_back(down_array(pd.side, by_entry, [](BuiltFieldPart& b) -> auto& { return b.in_side; }));
             const std::vector<std::vector<DownPiece>> slots = down_slots(arrays);
             const auto copy_slot = [&](std::size_t k) {
-                char* const to = r.slots + (k % dw::DOWN_SLOTS) * dw::SLOT_BYTES;
+                char* const to = prep.down.data + (k % DOWN_SLOTS) * SLOT_BYTES;
                 for (const DownPiece& piece : slots[k]) {
                     const DownArray& a = arrays[piece.array];
                     check(cudaMemcpyAsync(to + piece.at, a.from + piece.first * a.size, piece.count * a.size,
                                           cudaMemcpyDeviceToHost, stream),
                           "copy from the device");
                 }
-                check(cudaEventRecord(slot_down[k % dw::DOWN_SLOTS], stream), "cudaEventRecord");
+                check(cudaEventRecord(slot_down[k % DOWN_SLOTS], stream), "cudaEventRecord");
             };
-            for (std::size_t k = 0; k < std::min<std::size_t>(dw::DOWN_SLOTS, slots.size()); ++k) {
+            for (std::size_t k = 0; k < std::min<std::size_t>(DOWN_SLOTS, slots.size()); ++k) {
                 copy_slot(k);
-            }
-            check(cudaEventSynchronize(starts_down[0]), "the in-entries' starts");
-            ft.product_download = ms_since(t0);
-            nvtxRangePop();
-            nvtxRangePushA("post: by cell");
-            t0 = Clock::now();
-            for (std::size_t c = 0; c < nc; ++c) {
-                arrays[0].first[c] = static_cast<std::size_t>(r.exit_start[by_entry[c]]);
-                arrays[1].first[c] = arrays[2].first[c] = static_cast<std::size_t>(r.hand_start[by_entry[c]]);
             }
             // Each cell's vectors given their room, one after another (the host's memory taken, not touched: its
             // pages are first touched by the appends, in parallel).
@@ -470,11 +771,11 @@ namespace bolt {
                 BuiltFieldPart& b = built[cc];
                 const std::size_t e0 = by_entry[cc], e1 = by_entry[cc + 1];
                 for (std::size_t e = e0; e <= e1; ++e) {
-                    b.exit_start.push_back(r.exit_start[e] - r.exit_start[e0]);
-                    b.hand_start.push_back(r.hand_start[e] - r.hand_start[e0]);
+                    b.exit_start.push_back(prep.exit_start[e] - prep.exit_start[e0]);
+                    b.hand_start.push_back(prep.hand_start[e] - prep.hand_start[e0]);
                 }
-                b.slots = r.host_cells[cc].slots;
-                const unsigned long long* t = r.totals + dw::CELL_TOTALS * cc;
+                b.slots = h.cells[cc].slots;
+                const unsigned long long* t = prep.totals.data() + dw::CELL_TOTALS * cc;
                 b.total_rays = static_cast<long>(t[0]);
                 b.total_answers = static_cast<long>(t[1]);
                 b.total_events = static_cast<long>(t[2]);
@@ -488,8 +789,8 @@ namespace bolt {
             };
             std::vector<Task> tasks;
             for (std::size_t k = 0; k < slots.size(); ++k) {
-                check(cudaEventSynchronize(slot_down[k % dw::DOWN_SLOTS]), "the product's slot");
-                const char* const from = r.slots + (k % dw::DOWN_SLOTS) * dw::SLOT_BYTES;
+                check(cudaEventSynchronize(slot_down[k % DOWN_SLOTS]), "the product's slot");
+                const char* const from = prep.down.data + (k % DOWN_SLOTS) * SLOT_BYTES;
                 tasks.clear();
                 for (const DownPiece& piece : slots[k]) {
                     const DownArray& a = arrays[piece.array];
@@ -510,17 +811,20 @@ namespace bolt {
                     const Task& task = tasks[static_cast<std::size_t>(i)];
                     arrays[task.array].append(built[task.cell], task.data, task.count);
                 }
-                if (k + dw::DOWN_SLOTS < slots.size()) {
-                    copy_slot(k + dw::DOWN_SLOTS);
+                if (k + DOWN_SLOTS < slots.size()) {
+                    copy_slot(k + DOWN_SLOTS);
                 }
             }
             ft.assemble = ms_since(t0);
             nvtxRangePop();
+            // The post's inputs given back on the walks' stream, after the post.
+            prep.block.stream = stream;
+            prep.block.release();
             if (walks) {
                 *walks = dw::download_walks(w, times);
             }
             if (times && !walks) {
-                times->exits += exit_count;
+                times->exits += prep.exit_start[n_e];
             }
         };
         dw::walk_cells(jobs, structures, inputs, counts, times, post);
