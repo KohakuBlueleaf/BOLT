@@ -10,7 +10,7 @@ writes the run's cost (`..._cost.txt`). The pictures and numbers below are those
 **The reference.** The cell-free path tracer: it traces the scene's own triangles and materials with no cell, with the
 roulette from the third event. `render_control SCENE WIDTH HEIGHT SAMPLES [cam=...] --batch=BASE --first-sample=N` makes
 a batch on the CPU (`BASE.npy`, the mean; `BASE_sumsq.npy`; `BASE_samples.txt`) and `render_control_optix` the same
-batches on an NVIDIA GPU, with the same estimator and keyed numbers; batches with different first samples are
+batches on an NVIDIA GPU (with `BASE_m2.npy`, the sum of the squared differences to the mean, for `BASE_sumsq.npy`), with the same estimator and keyed numbers; batches with different first samples are
 independent and `read_combine` adds them into one picture with the standard error of each pixel. The references of the
 table are 4096 samples a pixel at 1920 x 1080, stored per scene and size as `<scene>_gpu.npy` with
 `<scene>_gpu_error.npy` in `<REF>/<scene>_1920x1080/` (the two dining cameras each have a folder of their own);

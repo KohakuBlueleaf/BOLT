@@ -41,9 +41,12 @@ chain links it. What uses it, from outside `pathtracer/`:
 `pathtracer/optix/` (CMake option `BOLT_WITH_OPTIX`, off by default; `-DOptiX_INSTALL_DIR=<the OptiX SDK>`) realises the
 control's estimator on NVIDIA GPUs with OptiX, in single precision on the device: the same estimator and the same keyed
 numbers as the CPU control, so a picture of the same samples agrees with `render_control` to single precision (the
-certificate: `render_control_optix` against `render_control.fp64` on the same samples; it is built on the double-precision libraries and needs `-DBOLT_RESEARCH_FP64=ON`). The program `render_control_optix`
-takes the arguments of `render_control` that it can (`--batch`, `--first-sample`, `--roulette-from`, `--device`) and
-writes the same batch files (and `BASE_roulette.txt`), so `read_combine` adds them to the CPU's. It refuses by name a
+certificate: `render_control_optix` against `render_control.fp64` on the same samples). It is built on the single-precision libraries: the sums
+are single precision too (a launch's samples of a pixel are added as differences to the mean of the first launch, the launches' partials
+are added as compensated sums of two singles, and the spread is the sum of the squared differences to the mean). The program
+`render_control_optix` takes the arguments of `render_control` that it can (`--batch`, `--first-sample`, `--roulette-from`,
+`--device`) and writes the batch files with `BASE_m2.npy` (that sum of squared differences) where `render_control` writes
+`BASE_sumsq.npy` (and `BASE_roulette.txt`); `read_combine` adds both kinds, and the CPU's, with compensated sums. It refuses by name a
 scene it does not read (a medium, a transmitting surface other than the smooth dielectric, more than 8 lamps without
 geometry). The device module is found at the path the build compiled in, or at `BOLT_OPTIX_PTX_FILE`.
 

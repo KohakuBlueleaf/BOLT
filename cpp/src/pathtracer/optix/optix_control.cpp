@@ -25,6 +25,7 @@
 #include "bolt/material/gltf.hpp"
 #include "bolt/pathtracer/control.hpp"
 #include "bolt/pathtracer/optix/device_scene.h"
+#include "bolt/pathtracer/optix/merge_partials.h"
 #include "bolt/scene/texture.hpp"
 
 namespace bolt {
@@ -60,10 +61,10 @@ namespace bolt {
         }
 
         float3 to3(Vec3 v) {
-            return make_float3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
+            return make_float3(static_cast<Real>(v.x), static_cast<Real>(v.y), static_cast<Real>(v.z));
         }
         float4 to4(Vec3 v) {
-            return make_float4(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z), 0.0f);
+            return make_float4(static_cast<Real>(v.x), static_cast<Real>(v.y), static_cast<Real>(v.z), 0.0f);
         }
 
         // The triangles of the scene's materials that are used.
@@ -168,17 +169,19 @@ namespace bolt {
         OptixTraversableHandle handle = 0;
         std::vector<void*> allocations;
         LaunchParams params{};
-        double* d_sum = nullptr;
-        double* d_sumsq = nullptr;
-        double* d_cut = nullptr;
-        double* d_dropped = nullptr;
+        // Per pixel and channel (3 a pixel): the reference, this launch's partial sums, and the totals (two singles
+        // each).
+        float *d_ref = nullptr, *d_part_d = nullptr, *d_part_d2 = nullptr;
+        float *d_total_d_hi = nullptr, *d_total_d_lo = nullptr, *d_total_d2_hi = nullptr, *d_total_d2_lo = nullptr;
+        float *d_cut = nullptr, *d_dropped = nullptr;  // this launch's
         unsigned long long* d_paths = nullptr;
         unsigned long long* d_segments = nullptr;
         CUdeviceptr d_params = 0;
         long samples = 0;
-        double seconds = 0.0;
-        double per_sample_seconds = 0.0;
-        double steady_seconds = 0.0;
+        Real seconds = 0.0;
+        Real per_sample_seconds = 0.0;
+        Real steady_seconds = 0.0;
+        Real cut_hi = 0.0, cut_lo = 0.0, dropped_hi = 0.0, dropped_lo = 0.0;  // the launches' stops, a compensated sum
         unsigned long long steady_segments = 0, segments_before = 0;
         int launches = 0;
         int features = 0;
@@ -221,14 +224,14 @@ namespace bolt {
             const Triangle& t = scene.triangles[i];
             for (std::size_t k = 0; k < 3; ++k) {
                 corners[3 * i + k] = to4(t.p[k]);
-                uvs[3 * i + k] = make_float2(static_cast<float>(t.uv[k].x), static_cast<float>(t.uv[k].y));
+                uvs[3 * i + k] = make_float2(static_cast<Real>(t.uv[k].x), static_cast<Real>(t.uv[k].y));
                 if (t.smooth()) {
                     normals[3 * i + k] = to4(t.normal[k]);
                 }
                 if (t.has_tangent()) {
                     tangents[3 * i + k] =
-                        make_float4(static_cast<float>(t.tangent[k].x), static_cast<float>(t.tangent[k].y),
-                                    static_cast<float>(t.tangent[k].z), static_cast<float>(t.tangent_w[k]));
+                        make_float4(static_cast<Real>(t.tangent[k].x), static_cast<Real>(t.tangent[k].y),
+                                    static_cast<Real>(t.tangent[k].z), static_cast<Real>(t.tangent_w[k]));
                     tangent_flag[i] = 1;
                 }
             }
@@ -302,23 +305,23 @@ namespace bolt {
             d.rho = to3(x.rho);
             d.emitted = to3(x.emitted);
             d.attenuation = to3(x.attenuation);
-            d.ior = static_cast<float>(x.ior);
-            d.opacity_cutoff = static_cast<float>(x.opacity.cutoff);
-            d.opacity_factor = static_cast<float>(x.opacity.factor);
+            d.ior = static_cast<Real>(x.ior);
+            d.opacity_cutoff = static_cast<Real>(x.opacity.cutoff);
+            d.opacity_factor = static_cast<Real>(x.opacity.factor);
             d.opacity_mode = x.opacity.mode == AlphaMode::MASK ? 1 : x.opacity.mode == AlphaMode::BLEND ? 2 : 0;
             d.opacity_texture = x.opacity.texture;
             d.base_texture = x.base_texture;
             d.mirror = is_sharp(x) ? 1 : 0;
             d.smooth_glass = is_smooth_dielectric(x) ? 1 : 0;
             d.rough_law = x.gltf && !is_smooth_dielectric(x) ? 1 : 0;
-            d.metallic = static_cast<float>(x.metallic);
-            d.roughness = static_cast<float>(x.roughness);
-            d.coat_factor = static_cast<float>(x.coat.factor);
-            d.coat_roughness = static_cast<float>(x.coat.roughness);
+            d.metallic = static_cast<Real>(x.metallic);
+            d.roughness = static_cast<Real>(x.roughness);
+            d.coat_factor = static_cast<Real>(x.coat.factor);
+            d.coat_roughness = static_cast<Real>(x.coat.roughness);
             d.coat_factor_texture = x.coat.factor_texture;
             d.coat_roughness_texture = x.coat.roughness_texture;
             d.normal_texture = x.normal.present() ? x.normal.texture : -1;
-            d.normal_scale = static_cast<float>(x.normal.scale);
+            d.normal_scale = static_cast<Real>(x.normal.scale);
         }
         std::vector<DevTexture> texs(scene.textures.size());
         std::vector<unsigned> texels;  // one RGBA8 word a texel (grey replicated, alpha 255 where the image has none)
@@ -345,14 +348,14 @@ namespace bolt {
                 texels.push_back(r | (g << 8) | (bl << 16) | (a << 24));
             }
         }
-        std::vector<float> srgb(256);
+        std::vector<Real> srgb(256);
         for (int k = 0; k < 256; ++k) {
-            srgb[static_cast<std::size_t>(k)] = static_cast<float>(srgb_to_linear(k));
+            srgb[static_cast<std::size_t>(k)] = static_cast<Real>(srgb_to_linear(k));
         }
         // The emitters of the connection.
-        std::vector<float> light_cdf;
+        std::vector<Real> light_cdf;
         for (Real c : tracer.light_cdf()) {
-            light_cdf.push_back(static_cast<float>(c));
+            light_cdf.push_back(static_cast<Real>(c));
         }
         ds.light_count = static_cast<int>(tracer.light_triangles().size());
         // The lamps with no geometry.
@@ -362,19 +365,19 @@ namespace bolt {
         }
         std::vector<DevSpot> spots;
         for (const SpotLamp& s : scene.spots) {
-            spots.push_back({to3(s.position), to3(s.axis), to3(s.intensity), static_cast<float>(s.inner_angle),
-                             static_cast<float>(s.outer_angle)});
+            spots.push_back({to3(s.position), to3(s.axis), to3(s.intensity), static_cast<Real>(s.inner_angle),
+                             static_cast<Real>(s.outer_angle)});
         }
         std::vector<DevDirectional> dirs;
         for (const DirectionalLamp& d : scene.directionals) {
-            dirs.push_back({to3(d.direction), to3(d.irradiance), static_cast<float>(d.half_angle)});
+            dirs.push_back({to3(d.direction), to3(d.irradiance), static_cast<Real>(d.half_angle)});
         }
-        std::vector<float> sky_rgb, sky_cdf;
+        std::vector<Real> sky_rgb, sky_cdf;
         for (Real v : scene.sky.rgb) {
-            sky_rgb.push_back(static_cast<float>(v));
+            sky_rgb.push_back(static_cast<Real>(v));
         }
         for (Real v : tracer.lamps().sky_cdf()) {
-            sky_cdf.push_back(static_cast<float>(v));
+            sky_cdf.push_back(static_cast<Real>(v));
         }
         for (std::size_t i = 0; i < n; ++i) {
             float3 lo = make_float3(corners[3 * i].x, corners[3 * i].y, corners[3 * i].z), hi = lo;
@@ -394,25 +397,25 @@ namespace bolt {
             if (mates[i].empty()) {
                 continue;
             }
-            const double lo[3] = {tri_box[2 * i].x, tri_box[2 * i].y, tri_box[2 * i].z};
-            const double hi[3] = {tri_box[2 * i + 1].x, tri_box[2 * i + 1].y, tri_box[2 * i + 1].z};
+            const Real lo[3] = {tri_box[2 * i].x, tri_box[2 * i].y, tri_box[2 * i].z};
+            const Real hi[3] = {tri_box[2 * i + 1].x, tri_box[2 * i + 1].y, tri_box[2 * i + 1].z};
             unsigned long long mask = 0ull;
             for (int k : mates[i]) {
-                const double mlo[3] = {tri_box[2 * k].x, tri_box[2 * k].y, tri_box[2 * k].z};
-                const double mhi[3] = {tri_box[2 * k + 1].x, tri_box[2 * k + 1].y, tri_box[2 * k + 1].z};
-                double big = 0.0;
+                const Real mlo[3] = {tri_box[2 * k].x, tri_box[2 * k].y, tri_box[2 * k].z};
+                const Real mhi[3] = {tri_box[2 * k + 1].x, tri_box[2 * k + 1].y, tri_box[2 * k + 1].z};
+                Real big = 0.0;
                 for (int a = 0; a < 3; ++a) {
                     big = std::max({big, std::abs(lo[a]), std::abs(hi[a]), std::abs(mlo[a]), std::abs(mhi[a])});
                 }
-                const double margin = 2.0e-4 * (1.0 + big);
+                const Real margin = 2.0e-4 * (1.0 + big);
                 int c0[3], c1[3];
                 for (int a = 0; a < 3; ++a) {
-                    const double ext = hi[a] - lo[a];
+                    const Real ext = hi[a] - lo[a];
                     if (!(ext > 0.0)) {
                         c0[a] = c1[a] = 0;
                         continue;
                     }
-                    auto cell = [&](double v) {
+                    auto cell = [&](Real v) {
                         return std::min(3, std::max(0, static_cast<int>(std::floor((v - lo[a]) / ext * 4.0))));
                     };
                     c0[a] = cell(mlo[a] - margin);
@@ -437,25 +440,25 @@ namespace bolt {
                 continue;
             }
             constexpr int G = 16;
-            const double lo[3] = {tri_box[2 * i].x, tri_box[2 * i].y, tri_box[2 * i].z};
-            const double hi[3] = {tri_box[2 * i + 1].x, tri_box[2 * i + 1].y, tri_box[2 * i + 1].z};
+            const Real lo[3] = {tri_box[2 * i].x, tri_box[2 * i].y, tri_box[2 * i].z};
+            const Real hi[3] = {tri_box[2 * i + 1].x, tri_box[2 * i + 1].y, tri_box[2 * i + 1].z};
             std::vector<std::vector<int>> cells(static_cast<std::size_t>(G) * G * G);
             for (int k : mates[i]) {  // ascending
-                const double mlo[3] = {tri_box[2 * k].x, tri_box[2 * k].y, tri_box[2 * k].z};
-                const double mhi[3] = {tri_box[2 * k + 1].x, tri_box[2 * k + 1].y, tri_box[2 * k + 1].z};
-                double big = 0.0;
+                const Real mlo[3] = {tri_box[2 * k].x, tri_box[2 * k].y, tri_box[2 * k].z};
+                const Real mhi[3] = {tri_box[2 * k + 1].x, tri_box[2 * k + 1].y, tri_box[2 * k + 1].z};
+                Real big = 0.0;
                 for (int a = 0; a < 3; ++a) {
                     big = std::max({big, std::abs(lo[a]), std::abs(hi[a]), std::abs(mlo[a]), std::abs(mhi[a])});
                 }
-                const double margin = 2.0e-4 * (1.0 + big);
+                const Real margin = 2.0e-4 * (1.0 + big);
                 int c0[3], c1[3];
                 for (int a = 0; a < 3; ++a) {
-                    const double ext = hi[a] - lo[a];
+                    const Real ext = hi[a] - lo[a];
                     if (!(ext > 0.0)) {
                         c0[a] = c1[a] = 0;
                         continue;
                     }
-                    auto cell = [&](double v) {
+                    auto cell = [&](Real v) {
                         return std::min(G - 1, std::max(0, static_cast<int>(std::floor((v - lo[a]) / ext * G))));
                     };
                     c0[a] = cell(mlo[a] - margin);
@@ -494,9 +497,9 @@ namespace bolt {
         {
             const RoughTableData rt = rough_table_data();
             auto table = [&](const Real* p, std::size_t count) {
-                std::vector<float> v(count);
+                std::vector<Real> v(count);
                 for (std::size_t k = 0; k < count; ++k) {
-                    v[k] = static_cast<float>(p[k]);
+                    v[k] = static_cast<Real>(p[k]);
                 }
                 return v;
             };
@@ -572,16 +575,16 @@ namespace bolt {
         cam.forward = to3(scene.camera.forward);
         cam.right = to3(scene.camera.right);
         cam.up = to3(scene.camera.up);
-        cam.tan_half_x = static_cast<float>(scene.camera.tan_half_x);
-        cam.tan_half_y = static_cast<float>(scene.camera.tan_half_y);
+        cam.tan_half_x = static_cast<Real>(scene.camera.tan_half_x);
+        cam.tan_half_y = static_cast<Real>(scene.camera.tan_half_y);
         cam.width = scene.camera.width;
         cam.height = scene.camera.height;
         im.params.sharp_cut = tracer.sharp_cut();
         im.params.roulette_from = ROULETTE_FROM_DEFAULT;
-        im.params.rough_alpha_min = static_cast<float>(numerics().rough_alpha_min);
-        im.params.bend_cosine = static_cast<float>(numerics().shading_bend_cosine);
-        im.params.raise_fraction = static_cast<float>(numerics().shading_raise_fraction);
-        im.params.raise_height = static_cast<float>(numerics().shading_raise_height);
+        im.params.rough_alpha_min = static_cast<Real>(numerics().rough_alpha_min);
+        im.params.bend_cosine = static_cast<Real>(numerics().shading_bend_cosine);
+        im.params.raise_fraction = static_cast<Real>(numerics().shading_raise_fraction);
+        im.params.raise_height = static_cast<Real>(numerics().shading_raise_height);
 
         // The acceleration structure over the triangles.
         CUdeviceptr vertices = reinterpret_cast<CUdeviceptr>(ds.corners);
@@ -740,20 +743,23 @@ namespace bolt {
 
         // The sums.
         const std::size_t pixels = static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height);
-        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_sum), 3 * pixels * sizeof(double)), "sum");
-        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_sumsq), 3 * pixels * sizeof(double)), "sumsq");
-        check_cuda(cudaMemset(im.d_sum, 0, 3 * pixels * sizeof(double)), "sum");
-        check_cuda(cudaMemset(im.d_sumsq, 0, 3 * pixels * sizeof(double)), "sumsq");
-        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_cut), sizeof(double)), "cut");
-        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_dropped), sizeof(double)), "dropped");
+        const std::size_t values = 3 * pixels;
+        for (float** buffer : {&im.d_ref, &im.d_part_d, &im.d_part_d2, &im.d_total_d_hi, &im.d_total_d_lo,
+                               &im.d_total_d2_hi, &im.d_total_d2_lo}) {
+            check_cuda(cudaMalloc(reinterpret_cast<void**>(buffer), values * sizeof(Real)), "sums");
+            check_cuda(cudaMemset(*buffer, 0, values * sizeof(Real)), "sums");
+        }
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_cut), sizeof(Real)), "cut");
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_dropped), sizeof(Real)), "dropped");
         check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_paths), sizeof(unsigned long long)), "paths");
         check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_segments), sizeof(unsigned long long)), "segments");
-        check_cuda(cudaMemset(im.d_cut, 0, sizeof(double)), "cut");
-        check_cuda(cudaMemset(im.d_dropped, 0, sizeof(double)), "dropped");
+        check_cuda(cudaMemset(im.d_cut, 0, sizeof(Real)), "cut");
+        check_cuda(cudaMemset(im.d_dropped, 0, sizeof(Real)), "dropped");
         check_cuda(cudaMemset(im.d_paths, 0, sizeof(unsigned long long)), "paths");
         check_cuda(cudaMemset(im.d_segments, 0, sizeof(unsigned long long)), "segments");
-        im.params.sum = im.d_sum;
-        im.params.sumsq = im.d_sumsq;
+        im.params.ref = im.d_ref;
+        im.params.part_d = im.d_part_d;
+        im.params.part_d2 = im.d_part_d2;
         im.params.cut = im.d_cut;
         im.params.dropped = im.d_dropped;
         im.params.paths = im.d_paths;
@@ -769,8 +775,10 @@ namespace bolt {
         for (void* p : im.allocations) {
             cudaFree(p);
         }
-        cudaFree(im.d_sum);
-        cudaFree(im.d_sumsq);
+        for (float* buffer : {im.d_ref, im.d_part_d, im.d_part_d2, im.d_total_d_hi, im.d_total_d_lo, im.d_total_d2_hi,
+                              im.d_total_d2_lo}) {
+            cudaFree(buffer);
+        }
         cudaFree(im.d_cut);
         cudaFree(im.d_dropped);
         cudaFree(im.d_paths);
@@ -801,8 +809,20 @@ namespace bolt {
         impl_->params.roulette_from = n;
     }
 
-    void OptixControl::render(int first_sample, int samples, double launch_seconds) {
+    namespace {
+
+        // A compensated sum of singles (Neumaier): `hi` the sum, `lo` what the additions' roundings left out.
+        void add_compensated(Real& hi, Real& lo, Real x) {
+            const Real t = hi + x;
+            lo += std::abs(hi) >= std::abs(x) ? (hi - t) + x : (x - t) + hi;
+            hi = t;
+        }
+
+    }  // namespace
+
+    void OptixControl::render(int first_sample, int samples, Real launch_seconds) {
         Impl& im = *impl_;
+        const std::size_t pixels = static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height);
         int done = 0;
         while (done < samples) {
             int batch = 1;
@@ -815,22 +835,39 @@ namespace bolt {
             check_cuda(cudaMemcpy(reinterpret_cast<void*>(im.d_params), &im.params, sizeof(LaunchParams),
                                   cudaMemcpyHostToDevice),
                        "params");
+            check_cuda(cudaMemset(im.d_cut, 0, sizeof(Real)), "cut");
+            check_cuda(cudaMemset(im.d_dropped, 0, sizeof(Real)), "dropped");
+            unsigned long long paths_before = 0;
+            check_cuda(cudaMemcpy(&paths_before, im.d_paths, sizeof(paths_before), cudaMemcpyDeviceToHost), "paths");
             const auto t0 = std::chrono::steady_clock::now();
             check_optix(optixLaunch(im.pipeline, nullptr, im.d_params, sizeof(LaunchParams), &im.sbt,
                                     static_cast<unsigned>(im.width), static_cast<unsigned>(im.height), 1),
                         "optixLaunch");
+            merge_partials(3 * pixels, im.samples == 0, static_cast<Real>(batch), im.d_ref, im.d_part_d, im.d_part_d2,
+                           im.d_total_d_hi, im.d_total_d_lo, im.d_total_d2_hi, im.d_total_d2_lo);
             check_cuda(cudaDeviceSynchronize(), "launch");
-            const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
             im.seconds += secs;
-            unsigned long long seg_now = 0;
+            unsigned long long seg_now = 0, paths_now = 0;
+            Real cut = 0.0, dropped = 0.0;
             check_cuda(cudaMemcpy(&seg_now, im.d_segments, sizeof(seg_now), cudaMemcpyDeviceToHost), "segments");
+            check_cuda(cudaMemcpy(&paths_now, im.d_paths, sizeof(paths_now), cudaMemcpyDeviceToHost), "paths");
+            check_cuda(cudaMemcpy(&cut, im.d_cut, sizeof(cut), cudaMemcpyDeviceToHost), "cut");
+            check_cuda(cudaMemcpy(&dropped, im.d_dropped, sizeof(dropped), cudaMemcpyDeviceToHost), "dropped");
+            if (paths_now - paths_before !=
+                static_cast<unsigned long long>(pixels) * static_cast<unsigned long long>(batch)) {
+                throw std::runtime_error("a launch finished " + std::to_string(paths_now - paths_before) +
+                                         " paths, not " + std::to_string(pixels * static_cast<std::size_t>(batch)));
+            }
+            add_compensated(im.cut_hi, im.cut_lo, cut);
+            add_compensated(im.dropped_hi, im.dropped_lo, dropped);
             if (im.launches > 0) {
                 im.steady_seconds += secs;
                 im.steady_segments += seg_now - im.segments_before;
             }
             im.segments_before = seg_now;
             ++im.launches;
-            im.per_sample_seconds = secs / batch;
+            im.per_sample_seconds = secs / static_cast<Real>(batch);
             done += batch;
             im.samples += batch;
         }
@@ -843,18 +880,34 @@ namespace bolt {
         out.height = im.height;
         out.samples = im.samples;
         const std::size_t count = 3 * static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height);
-        out.sum.resize(count);
-        out.sumsq.resize(count);
-        check_cuda(cudaMemcpy(out.sum.data(), im.d_sum, count * sizeof(double), cudaMemcpyDeviceToHost), "sum");
-        check_cuda(cudaMemcpy(out.sumsq.data(), im.d_sumsq, count * sizeof(double), cudaMemcpyDeviceToHost), "sumsq");
-        check_cuda(cudaMemcpy(&out.cut, im.d_cut, sizeof(double), cudaMemcpyDeviceToHost), "cut");
-        check_cuda(cudaMemcpy(&out.dropped, im.d_dropped, sizeof(double), cudaMemcpyDeviceToHost), "dropped");
+        std::vector<Real> ref(count), d_hi(count), d_lo(count), d2_hi(count), d2_lo(count);
+        auto fetch = [&](std::vector<Real>& to, const float* from, const char* what) {
+            check_cuda(cudaMemcpy(to.data(), from, count * sizeof(Real), cudaMemcpyDeviceToHost), what);
+        };
+        fetch(ref, im.d_ref, "ref");
+        fetch(d_hi, im.d_total_d_hi, "totals");
+        fetch(d_lo, im.d_total_d_lo, "totals");
+        fetch(d2_hi, im.d_total_d2_hi, "totals");
+        fetch(d2_lo, im.d_total_d2_lo, "totals");
+        // The samples' mean is the reference plus the mean difference; the sum of the squared differences to the mean
+        // is the sum of the squares of the differences to the reference less n times the square of their mean.
+        const Real n = static_cast<Real>(im.samples);
+        out.mean.resize(count);
+        out.m2.resize(count);
+        for (std::size_t k = 0; k < count; ++k) {
+            const Real sd = d_hi[k] + d_lo[k], sd2 = d2_hi[k] + d2_lo[k];
+            out.mean[k] = ref[k] + sd / n;
+            out.m2[k] = sd2 - sd * sd / n;
+        }
+        out.cut = im.cut_hi + im.cut_lo;
+        out.dropped = im.dropped_hi + im.dropped_lo;
         check_cuda(cudaMemcpy(&out.paths, im.d_paths, sizeof(unsigned long long), cudaMemcpyDeviceToHost), "paths");
         check_cuda(cudaMemcpy(&out.segments, im.d_segments, sizeof(unsigned long long), cudaMemcpyDeviceToHost),
                    "segments");
         out.seconds = im.seconds;
         out.steady_seconds = im.steady_seconds;
         out.steady_segments = im.steady_segments;
+        out.launches = im.launches;
         return out;
     }
 

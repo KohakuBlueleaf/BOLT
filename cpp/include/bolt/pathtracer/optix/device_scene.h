@@ -112,11 +112,13 @@ namespace bolt::optix_control {
         int sharp_cut;              // sharp_cut_: the count of sharp events a passage may hold
         float bend_cosine, raise_fraction, raise_height;  // numerics' shading members
         float rough_alpha_min;
-        double* sum;                   // per pixel and channel: the sum of the samples
-        double* sumsq;                 // per pixel and channel: the sum of their squares
-        double* cut;                   // one: the weight the stop of the sharp chains absorbed
-        double* dropped;               // one: the weight of the branches dropped at smooth normals
-        unsigned long long* paths;     // one: the paths started
+        const float* ref;  // per pixel and channel: the value the samples' differences are taken from (set after the
+                           // first launch)
+        float* part_d;     // per pixel and channel: this launch's sum of (sample - ref), in single precision
+        float* part_d2;    // per pixel and channel: this launch's sum of (sample - ref)^2
+        float* cut;        // one: this launch's weight the stop of the sharp chains absorbed
+        float* dropped;    // one: this launch's weight of the branches dropped at smooth normals
+        unsigned long long* paths;     // one: the paths finished
         unsigned long long* segments;  // one: the segments traced
     };
 

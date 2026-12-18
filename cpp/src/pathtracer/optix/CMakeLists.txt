@@ -1,6 +1,5 @@
 # pathtracer/optix: the second realisation of the reference tracer, on NVIDIA OptiX (docs/implementation.md 7):
-# optional (BOLT_WITH_OPTIX), its host side is built with the double-precision real type (the scene is made in double, as the control reads it, and converted to single
-# precision for the device). It needs a CUDA toolkit and the OptiX
+# optional (BOLT_WITH_OPTIX), built on the single-precision libraries (Real is float on the host and the device alike). It needs a CUDA toolkit and the OptiX
 # SDK's headers at OptiX_INSTALL_DIR (given by the user; no SDK file is in this repository).
 enable_language(CUDA)
 find_package(CUDAToolkit REQUIRED)
@@ -36,15 +35,22 @@ foreach(mask IN LISTS BOLT_OPTIX_VARIANT_MASKS)
 endforeach()
 
 # The host side.
-add_library(bolt_pathtracer_optix STATIC ${BOLT_ROOT}/src/pathtracer/optix/optix_control.cpp)
+add_library(bolt_pathtracer_optix STATIC ${BOLT_ROOT}/src/pathtracer/optix/optix_control.cpp
+            ${BOLT_ROOT}/src/pathtracer/optix/merge_partials.cu)
+target_include_directories(bolt_pathtracer_optix PRIVATE ${BOLT_ROOT}/include)
+# Single precision is single everywhere: a literal without a suffix is a float, and no product is fused into a sum (the compensated
+# sums rely on every rounding being made).
+target_compile_options(bolt_pathtracer_optix PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fsingle-precision-constant -ffp-contract=off>
+                       $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false -Xcompiler=-Wno-pedantic>)
 target_include_directories(bolt_pathtracer_optix PUBLIC ${OptiX_INSTALL_DIR}/include)
 target_compile_definitions(bolt_pathtracer_optix PRIVATE BOLT_OPTIX_VARIANTS="${BOLT_OPTIX_VARIANTS}")
-target_link_libraries(bolt_pathtracer_optix PUBLIC bolt_pathtracer_fp64 CUDA::cudart)
+target_link_libraries(bolt_pathtracer_optix PUBLIC bolt_pathtracer_fp32 CUDA::cudart)
 foreach(mask IN LISTS BOLT_OPTIX_VARIANT_MASKS)
     add_dependencies(bolt_pathtracer_optix bolt_optix_programs_${mask})
 endforeach()
 
 add_executable(render_control_optix ${BOLT_ROOT}/apps/pathtracer/render_control_optix.cpp)
 set_target_properties(render_control_optix PROPERTIES OUTPUT_NAME render_control_optix)
-target_link_libraries(render_control_optix PRIVATE bolt_pathtracer_optix bolt_io_fp64 bolt_scene_fp64 bolt_core_fp64)
+target_compile_options(render_control_optix PRIVATE -fsingle-precision-constant -ffp-contract=off)
+target_link_libraries(render_control_optix PRIVATE bolt_pathtracer_optix bolt_io_fp32 bolt_scene_fp32 bolt_core_fp32)
 target_compile_definitions(render_control_optix PRIVATE BOLT_OUT_DIR="${BOLT_ROOT}/out")

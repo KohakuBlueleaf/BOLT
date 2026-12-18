@@ -495,8 +495,22 @@ namespace {
 
     struct Ctx {
         std::uint64_t stream, sample;
-        double dropped = 0.0;
+        float dropped = 0.0f;
     };
+
+    // The sample's value L of a pixel is added to the launch's partial sums as its difference to the pixel's reference
+    // (the host sets the reference to the mean of the first launch, so the differences are of the size of the noise and
+    // their squares do not cancel).
+    __device__ __forceinline__ void book_sample(std::size_t pixel, float3 L) {
+        const float dx = L.x - params.ref[3 * pixel], dy = L.y - params.ref[3 * pixel + 1],
+                    dz = L.z - params.ref[3 * pixel + 2];
+        params.part_d[3 * pixel] += dx;
+        params.part_d[3 * pixel + 1] += dy;
+        params.part_d[3 * pixel + 2] += dz;
+        params.part_d2[3 * pixel] += dx * dx;
+        params.part_d2[3 * pixel + 1] += dy * dy;
+        params.part_d2[3 * pixel + 2] += dz * dz;
+    }
 
 #ifndef BOLT_LEAN_BODY
     // The surface event of triangle i met at p (pathtracer/control.cpp event()).
@@ -1602,7 +1616,7 @@ namespace {
         const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
         // the weight a chain of sharp events was stopped with is booked
         if (ev.cut > 0.0f) {
-            atomicAdd(params.cut, static_cast<double>(ev.cut));
+            atomicAdd(params.cut, ev.cut);
         }
         const Passage& ps = ev.passage;
         st.L = st.L + st.weight * ps.emitted;
@@ -1913,12 +1927,7 @@ extern "C" __global__ void __raygen__control() {
         if (path_ended) {
             const std::size_t pixel =
                 static_cast<std::size_t>(optixGetLaunchIndex().y) * params.camera.width + optixGetLaunchIndex().x;
-            params.sum[3 * pixel] += L.x;
-            params.sum[3 * pixel + 1] += L.y;
-            params.sum[3 * pixel + 2] += L.z;
-            params.sumsq[3 * pixel] += static_cast<double>(L.x) * L.x;
-            params.sumsq[3 * pixel + 1] += static_cast<double>(L.y) * L.y;
-            params.sumsq[3 * pixel + 2] += static_cast<double>(L.z) * L.z;
+            book_sample(pixel, L);
             ++sample_index;
             k = -1;
         }
@@ -2207,19 +2216,14 @@ extern "C" __global__ void __raygen__control() {
         }
         if (path_ended) {
             const float3 v = st.L;
-            params.sum[3 * pixel] += v.x;
-            params.sum[3 * pixel + 1] += v.y;
-            params.sum[3 * pixel + 2] += v.z;
-            params.sumsq[3 * pixel] += static_cast<double>(v.x) * v.x;
-            params.sumsq[3 * pixel + 1] += static_cast<double>(v.y) * v.y;
-            params.sumsq[3 * pixel + 2] += static_cast<double>(v.z) * v.z;
+            book_sample(pixel, v);
             ++sample_index;
             new_sample = true;
         }
     }
     atomicAdd(params.segments, segments);
     atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
-    if (c.dropped != 0.0) {
+    if (c.dropped != 0.0f) {
         atomicAdd(params.dropped, c.dropped);
     }
 }
