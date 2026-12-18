@@ -34,6 +34,11 @@ namespace bolt {
 
     namespace {
 
+        // The reference of the sums (merge_partials.h) is the mean of the first launch, and again the mean of the
+        // samples when their count first reaches this: an early sample can be far from the mean, and the sums of
+        // squared differences to it would then hold its square many times.
+        constexpr int REFERENCE_SAMPLES = 8;
+
         // The features a scene can hold, the bits of the module variants (device_programs.cu F_*).
         constexpr int FEATURE_LAW = 1, FEATURE_TEX = 2, FEATURE_SHARP = 4, FEATURE_COVER = 8, FEATURE_LAMPS = 16,
                       FEATURE_MATES = 32;
@@ -862,8 +867,11 @@ namespace bolt {
             const auto t0 = std::chrono::steady_clock::now();
             check_optix(optixLaunch(im.pipeline, nullptr, im.d_params, sizeof(LaunchParams), &im.sbt, im.threads, 1, 1),
                         "optixLaunch");
-            merge_partials(3 * pixels, im.samples == 0, static_cast<Real>(batch), im.d_ref, im.d_part_d, im.d_part_d2,
-                           im.d_total_d_hi, im.d_total_d_lo, im.d_total_d2_hi, im.d_total_d2_lo);
+            merge_partials(3 * pixels,
+                           im.samples == 0 ||
+                               (im.samples < REFERENCE_SAMPLES && im.samples + batch >= REFERENCE_SAMPLES),
+                           static_cast<Real>(im.samples + batch), im.d_ref, im.d_part_d, im.d_part_d2, im.d_total_d_hi,
+                           im.d_total_d_lo, im.d_total_d2_hi, im.d_total_d2_lo);
             check_cuda(cudaDeviceSynchronize(), "launch");
             const Real secs = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
             im.seconds += secs;

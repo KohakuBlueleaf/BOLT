@@ -13,45 +13,43 @@ namespace bolt::optix_control {
             hi = t;
         }
 
-        __global__ void merge_kernel(std::size_t count, bool first, float samples, float* ref, float* part_d,
+        __global__ void merge_kernel(std::size_t count, bool rebase, float samples, float* ref, float* part_d,
                                      float* part_d2, float* d_hi, float* d_lo, float* d2_hi, float* d2_lo) {
             const std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
             if (i >= count) {
                 return;
             }
-            const float sd = part_d[i], sd2 = part_d2[i];
+            float h = d_hi[i], l = d_lo[i], h2 = d2_hi[i], l2 = d2_lo[i];
+            add_compensated(h, l, part_d[i]);
+            add_compensated(h2, l2, part_d2[i]);
             part_d[i] = 0.0f;
             part_d2[i] = 0.0f;
-            if (first) {
-                // The partials were taken against a reference of 0: sd = sum x, sd2 = sum x^2. The reference becomes
-                // the mean c; the sums against c are sum (x - c) = sd - n c (what the rounding of c leaves) and sum (x
-                // - c)^2 = sd2 - c (2 sd - n c).
-                const float c = sd / samples;
+            if (rebase) {
+                // The reference moves to the mean of the samples so far, c = ref + sum / n. The sums against the old
+                // reference become sums against c: sum (x - c) = sum - n delta (what the rounding of c leaves) and sum
+                // (x - c)^2 = sum2 - delta (2 sum - n delta), with delta = c - ref.
+                const float sum = h + l, sum2 = h2 + l2;
+                const float c = ref[i] + sum / samples;
+                const float delta = c - ref[i];
                 ref[i] = c;
-                d_hi[i] = fmaf(-samples, c, sd);
-                d_lo[i] = 0.0f;
-                d2_hi[i] = sd2 - c * (2.0f * sd - samples * c);
-                d2_lo[i] = 0.0f;
-                return;
+                h = fmaf(-samples, delta, sum);
+                l = 0.0f;
+                h2 = sum2 - delta * (2.0f * sum - samples * delta);
+                l2 = 0.0f;
             }
-            float h = d_hi[i], l = d_lo[i];
-            add_compensated(h, l, sd);
             d_hi[i] = h;
             d_lo[i] = l;
-            h = d2_hi[i];
-            l = d2_lo[i];
-            add_compensated(h, l, sd2);
-            d2_hi[i] = h;
-            d2_lo[i] = l;
+            d2_hi[i] = h2;
+            d2_lo[i] = l2;
         }
 
     }  // namespace
 
-    void merge_partials(std::size_t count, bool first, float samples, float* ref, float* part_d, float* part_d2,
+    void merge_partials(std::size_t count, bool rebase, float samples, float* ref, float* part_d, float* part_d2,
                         float* total_d_hi, float* total_d_lo, float* total_d2_hi, float* total_d2_lo) {
         const unsigned block = 256;
         const unsigned blocks = static_cast<unsigned>((count + block - 1) / block);
-        merge_kernel<<<blocks, block>>>(count, first, samples, ref, part_d, part_d2, total_d_hi, total_d_lo,
+        merge_kernel<<<blocks, block>>>(count, rebase, samples, ref, part_d, part_d2, total_d_hi, total_d_lo,
                                         total_d2_hi, total_d2_lo);
     }
 
