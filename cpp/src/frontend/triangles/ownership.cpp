@@ -325,33 +325,92 @@ namespace bolt {
             for (std::size_t i = 0; i < s.triangles.size(); ++i) {
                 by_plane[plane[i]].push_back(static_cast<int>(i));
             }
-            for (const auto& [g, members] : by_plane) {
+            // The box of every triangle, grown so that two triangles of one plane whose boxes are apart do not overlap
+            // in it, whichever of the two normals the plane is taken with.
+            struct Box {
+                std::array<Real, 3> lo, hi;
+            };
+            const std::size_t n = s.triangles.size();
+            std::vector<Box> box(n);
+            Real size = 0.0;
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto& p = s.triangles[i].p;
+                box[i] = {{std::min({p[0].x, p[1].x, p[2].x}), std::min({p[0].y, p[1].y, p[2].y}),
+                           std::min({p[0].z, p[1].z, p[2].z})},
+                          {std::max({p[0].x, p[1].x, p[2].x}), std::max({p[0].y, p[1].y, p[2].y}),
+                           std::max({p[0].z, p[1].z, p[2].z})}};
+                for (std::size_t k = 0; k < 3; ++k) {
+                    size = std::max({size, std::abs(box[i].lo[k]), std::abs(box[i].hi[k])});
+                }
+            }
+            const Real grown = 2 * numerics().plane_group_distance * size;
+            for (Box& b : box) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    b.lo[k] -= grown;
+                    b.hi[k] += grown;
+                }
+            }
+            auto overlap = [&](int a, int b) {
+                const auto& ta = s.triangles[static_cast<std::size_t>(a)].p;
+                const auto& tb = s.triangles[static_cast<std::size_t>(b)].p;
+                const Frame fa = triangle_frame(ta);
+                if (dot(triangle_frame(tb).m, fa.m) <= 0.0) {
+                    return false;  // facing the other way: each just behind its plane
+                }
+                auto flat = [&](const std::array<Vec3, 3>& t) {
+                    Polygon q;
+                    for (const Vec3& v : t) {
+                        q.push_back({dot(v - ta[0], fa.t1), dot(v - ta[0], fa.t2)});
+                    }
+                    return counter_clockwise(q);
+                };
+                const Polygon pa = flat(ta), pb = flat(tb);
+                return area(intersect_convex(pa, pb)) > numerics().surface_twice_overlap * std::min(area(pa), area(pb));
+            };
+            for (auto& [g, members] : by_plane) {
+                // The pairs whose boxes meet, by a sweep along the longest side of the plane's box.
+                Box all = box[static_cast<std::size_t>(members[0])];
+                for (const int i : members) {
+                    const Box& b = box[static_cast<std::size_t>(i)];
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        all.lo[k] = std::min(all.lo[k], b.lo[k]);
+                        all.hi[k] = std::max(all.hi[k], b.hi[k]);
+                    }
+                }
+                std::size_t axis = 0;
+                for (std::size_t k = 1; k < 3; ++k) {
+                    if (all.hi[k] - all.lo[k] > all.hi[axis] - all.lo[axis]) {
+                        axis = k;
+                    }
+                }
+                std::sort(members.begin(), members.end(), [&](int a, int b) {
+                    const Real x = box[static_cast<std::size_t>(a)].lo[axis],
+                               y = box[static_cast<std::size_t>(b)].lo[axis];
+                    return x < y || (x == y && a < b);
+                });
+                std::pair<int, int> first{-1, -1};
                 for (std::size_t a = 0; a < members.size(); ++a) {
-                    const auto& ta = s.triangles[static_cast<std::size_t>(members[a])].p;
-                    const Frame fa = triangle_frame(ta);
-                    auto flat = [&](const std::array<Vec3, 3>& t) {
-                        Polygon q;
-                        for (const Vec3& v : t) {
-                            q.push_back({dot(v - ta[0], fa.t1), dot(v - ta[0], fa.t2)});
-                        }
-                        return counter_clockwise(q);
-                    };
-                    const Polygon pa = flat(ta);
+                    const Box& ba = box[static_cast<std::size_t>(members[a])];
                     for (std::size_t b = a + 1; b < members.size(); ++b) {
-                        const auto& tb = s.triangles[static_cast<std::size_t>(members[b])].p;
-                        if (dot(triangle_frame(tb).m, fa.m) <= 0.0) {
-                            continue;  // facing the other way: each just behind its plane
+                        const Box& bb = box[static_cast<std::size_t>(members[b])];
+                        if (bb.lo[axis] > ba.hi[axis]) {
+                            break;
                         }
-                        const Polygon pb = flat(tb);
-                        const Real overlap = area(intersect_convex(pa, pb));
-                        if (overlap > numerics().surface_twice_overlap * std::min(area(pa), area(pb))) {
-                            throw std::invalid_argument("scene " + s.name + ": triangles " +
-                                                        std::to_string(members[a]) + " and " +
-                                                        std::to_string(members[b]) +
-                                                        " lie in one plane, face the same way and overlap: one "
-                                                        "surface given twice");
+                        bool apart = false;
+                        for (std::size_t k = 0; k < 3; ++k) {
+                            apart = apart || bb.lo[k] > ba.hi[k] || ba.lo[k] > bb.hi[k];
+                        }
+                        const std::pair<int, int> pair = std::minmax({members[a], members[b]});
+                        if (!apart && (first.first < 0 || pair < first) && overlap(pair.first, pair.second)) {
+                            first = pair;
                         }
                     }
+                }
+                if (first.first >= 0) {
+                    throw std::invalid_argument("scene " + s.name + ": triangles " + std::to_string(first.first) +
+                                                " and " + std::to_string(first.second) +
+                                                " lie in one plane, face the same way and overlap: one "
+                                                "surface given twice");
                 }
             }
         }
