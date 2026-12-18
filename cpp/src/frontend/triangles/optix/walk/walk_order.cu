@@ -108,9 +108,16 @@ namespace bolt::device_walk {
                           at_keys = layout.place<std::uint64_t>(2 * n), at_order = layout.place<int>(2 * n),
                           at_lines = layout.place<unsigned int>(2 * n),
                           at_temp = layout.place<char>(std::max({key_bytes, line_bytes, scan_bytes}));
-        DeviceBlock scratch;
-        scratch.allocate(layout.size);
-        char* b = scratch.data;
+        // Ordered on the stream (cudaFree would wait for the whole device), from the device's pool, which keeps what
+        // it was given between runs.
+        int device = 0;
+        cudaMemPool_t pool = nullptr;
+        check(cudaGetDevice(&device), "cudaGetDevice");
+        check(cudaDeviceGetDefaultMemPool(&pool, device), "cudaDeviceGetDefaultMemPool");
+        unsigned long long keep = ~0ULL;
+        check(cudaMemPoolSetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &keep), "cudaMemPoolSetAttribute");
+        char* b = nullptr;
+        check(cudaMallocAsync(reinterpret_cast<void**>(&b), layout.size, s), "cudaMallocAsync");
         int* exits_of = reinterpret_cast<int*>(b + at_exits);
         int* entry_first = reinterpret_cast<int*>(b + at_first);
         std::uint64_t* keys = reinterpret_cast<std::uint64_t*>(b + at_keys);
@@ -138,6 +145,7 @@ namespace bolt::device_walk {
         }
         sum_landed<<<blocks_of(static_cast<long long>(n_e)), THREADS, 0, s>>>(run, order, entry_first);
         check(cudaGetLastError(), "the exits' order");
+        check(cudaFreeAsync(b, s), "cudaFreeAsync");
         check(cudaStreamSynchronize(s), "the exits' order");
         return layout.size;
     }

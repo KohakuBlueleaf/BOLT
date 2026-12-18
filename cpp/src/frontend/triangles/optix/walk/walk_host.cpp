@@ -708,14 +708,15 @@ namespace bolt {
                 room(works);
                 alloc_ms += ms_since(t_alloc);
             }
-            // The queues let go; each in-entry's exits put in order, its lines' counts made running sums.
+            // Each in-entry's exits put in order, its lines' counts made running sums; then the queues let go (after
+            // the walk's time: cudaFree waits for the whole device).
+            run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
+            held(dw::order_exits(run, n_lines, made, stream));
+            check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
             dev_queue_in.allocate(0);
             dev_queue_out.allocate(0);
             dev_parked.allocate(0);
             dev_skipped.allocate(0);
-            run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
-            held(dw::order_exits(run, n_lines, made, stream));
-            check(cudaEventRecord(walk.end, stream), "cudaEventRecord");
             check(cudaStreamSynchronize(stream), "the walks");
             const Real run_ms = ms_since(t_run);
             dw::WalkedRun walked;
