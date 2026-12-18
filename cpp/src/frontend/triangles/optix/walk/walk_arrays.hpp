@@ -45,7 +45,7 @@ namespace bolt::device_walk {
     // The most lines an event draws: the base's ray lines, a coat's lobe, a partly covered surface's straight line
     // and the field-law line (a metallic-roughness or a smooth dielectric's surface with a coat or a coverage: 4).
     constexpr int MAX_CHILDREN = 4;
-    // The room of a thread's own stack of pending lines: a line that finds it full waits in the run's queue instead.
+    // The room of a thread's own stack of pending lines: a line that finds it full goes to the next launch's queue.
     constexpr int LOCAL_PENDING = 8;
 
     // A piece of the region in the cell's frame (frontend/triangles/ownership.hpp, Piece).
@@ -165,25 +165,21 @@ namespace bolt::device_walk {
         int enter, back, mixed, one_line, scatter;
     };
 
-    // A line waiting in the run's queue for a thread: its pending state, its in-entry and starting line (run-wide);
+    // A line waiting in a launch's queue for a thread: its pending state, its in-entry and starting line (run-wide);
     // `fresh` >= 0: instead the starting lines start .. start + fresh - 1, none begun (the pending state unwritten).
     struct alignas(16) Item {
         Pending line;
         int entry, start, fresh, unused;
     };
 
-    // The state the threads of a launch share, each counter on its own line of the cache: the queue's positions taken
-    // and put (a ring of queue_capacity, slot p's turn in queue_turn: p + 1 once put, p + capacity once taken), the
-    // next in-entry not begun, and why the launch stopped (STOP_*) with the lines it parked
-    // and the most lines queued at once.
-    constexpr int STOP_EXITS = 1, STOP_QUEUE = 2;
+    // What the threads of a launch share: the lines put in the next launch's queue (past queue_capacity: not put), the
+    // lines parked, the works skipped, and whether the launch is full (FULL_*: a line found no room in the queue or
+    // the exits), the last on its own line of the cache.
+    constexpr int FULL_EXITS = 1, FULL_QUEUE = 2;
     struct WalkState {
-        alignas(128) unsigned long long head;
-        alignas(128) unsigned long long tail;
-        alignas(128) int next_entry;
-        alignas(128) int stop;
-        unsigned int parked;
-        unsigned long long peak;
+        unsigned long long queued;
+        unsigned int parked, skipped;
+        alignas(128) int full;
     };
 
     // One run: every in-entry of every cell (numbered run-wide), its lines, and what the walks write.
@@ -202,15 +198,17 @@ namespace bolt::device_walk {
         const unsigned char* texels;
         const Real* srgb;
         const Real *a1, *a5, *mean1, *mean5, *cumulative, *total;
-        // The walk: every thread of the launch takes its work from its own stack, its in-entry's next starting
-        // line, the queue, the next in-entry not begun, until it finds none (walk_lines). Lines past the room
-        // of the queue or the exits stop the launch: its threads park what they hold (at most PARK_ROOM lines
-        // each) and the host grows the room and launches again.
+        // The walk: a launch's thread walks one work, an in-entry (the first launch, queue_in null) or a line or
+        // starting lines of queue_in (walk_lines); the lines its stack has no room for go to queue_out for the
+        // next launch. A launch is full when a line finds no room in queue_out or the exits: a thread then parks
+        // what it holds (at most PARK_ROOM lines), and one not begun puts its work's index in `skipped`.
         WalkState* state;
-        Item* queue;
-        unsigned long long* queue_turn;
+        const Item* queue_in;
+        Item* queue_out;
         unsigned long long queue_capacity;
         Item* parked;
+        unsigned int park_capacity;
+        int* skipped;
         const StartLine* lines;
         const int* line_start;  // entries + 1, run-wide line numbers
         Exit* exits;
@@ -225,7 +223,7 @@ namespace bolt::device_walk {
         Ledger* ledgers;
     };
 
-    // The most lines a thread parks when its launch stops: its stack, an event's lines, the line it met, its
+    // The most lines a thread parks when its launch is full: its stack, an event's lines, the line it met, its
     // in-entry's starting lines not begun.
     constexpr int PARK_ROOM = LOCAL_PENDING + MAX_CHILDREN + 2;
 

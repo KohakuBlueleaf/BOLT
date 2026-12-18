@@ -40,7 +40,7 @@ namespace bolt {
         }
 
         // The registers a thread of the walks' programs holds at most (fixed, so the threads an SM holds at once are
-        // known: walk_threads).
+        // known: resident_threads).
         constexpr int WALK_REGISTERS = 128;
 
         struct Record {
@@ -358,7 +358,7 @@ namespace bolt {
         return impl_->walk->continuation_stack;
     }
 
-    int WalkStructures::walk_threads() const {
+    int WalkStructures::resident_threads() const {
         int device = 0, sms = 0, threads = 0, registers = 0;
         check(cudaGetDevice(&device), "cudaGetDevice");
         check(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device), "cudaDeviceGetAttribute");

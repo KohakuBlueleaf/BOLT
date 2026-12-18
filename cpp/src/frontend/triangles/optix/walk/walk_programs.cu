@@ -1,6 +1,6 @@
 // The device programs of the walks on OptiX (walk_structures.hpp, launch_walks): the launch's threads walk the run's
-// in-entries by walk_device.cuh's walk_lines, the nearest piece found by OptiX's trace against the cell's acceleration
-// structure (optix_trace.cuh).
+// in-entries or the queued lines by walk_device.cuh's walk_lines, the nearest piece found by OptiX's trace against the
+// cell's acceleration structure (optix_trace.cuh).
 #include <type_traits>
 
 #include "optix_trace.cuh"
@@ -32,9 +32,9 @@ namespace {
 
 }  // namespace
 
-// Every launch index a persistent thread of the walks (walk_lines): the module holds one copy of the walk.
+// Every launch index a work of the walks (walk_lines): the module holds one copy of the walk.
 extern "C" __global__ void __raygen__walk() {
-    walk_lines(params.run, TracedNearest{});
+    walk_lines(params.run, static_cast<int>(optixGetLaunchIndex().x), TracedNearest{});
 }
 
 extern "C" __global__ void __anyhit__skip_planes() {

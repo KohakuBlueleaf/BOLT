@@ -1,9 +1,9 @@
 // The builder's walks of a triangle region's cell on an NVIDIA GPU (CUDA and OptiX): the walks of
-// build_field_part (unified/build_field.hpp) over the region's ray part, by persistent device threads sharing
-// the in-entries and their lines (OptiX's programs, the nearest piece traced against the cell's structure:
-// walk_structures.hpp), by the same rule with the same keyed numbers, given back as the walks build_field_part takes
-// (FieldWalks), every cell of a run in one launch. Optional (CMake option BOLT_WITH_GPU_BUILDER), single precision; it
-// refuses by name a region whose content it does not walk.
+// build_field_part (unified/build_field.hpp) over the region's ray part, by a device thread an in-entry, the lines
+// its stack has no room for walked by later launches (OptiX's programs, the nearest piece traced against the cell's
+// structure: walk_structures.hpp), by the same rule with the same keyed numbers, given back as the walks
+// build_field_part takes (FieldWalks), every cell of a run in one launch. Optional (CMake option
+// BOLT_WITH_GPU_BUILDER), single precision; it refuses by name a region whose content it does not walk.
 #pragma once
 #include <string>
 #include <vector>
@@ -25,8 +25,8 @@ namespace bolt {
         // Of `device`: the memory allocated (the device's and the host's blocks).
         Real allocate = 0.0;
         long exits = 0;
-        // The launches of the walks (1, and one more each time the queue's or the exits' room was grown), their
-        // threads, and the most lines in the queue at once.
+        // The launches of the walks (1, and one more while lines are queued), the first's threads, and the most lines
+        // a launch queued.
         int launches = 0, threads = 0;
         long queued_most = 0;
         // The most memory of the device a call held at once (its input and output, the exits, the queue, the exits'

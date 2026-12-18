@@ -1513,83 +1513,31 @@ namespace bolt::device_walk {
             return d;
         }
 
-        // --- the queue of lines (walk_lines) ---
+        // --- the queues of lines (walk_lines) ---
         // A value other threads write, read from the device's memory as it stands (acquire: OptiX's programs saw a
-        // plain or a relaxed load's stale value), and a turn written once the slot's line is (release).
-        __device__ __forceinline__ unsigned long long seen64(const unsigned long long& v) {
-            unsigned long long x;
-            asm volatile("ld.acquire.gpu.global.u64 %0, [%1];" : "=l"(x) : "l"(&v) : "memory");
-            return x;
-        }
+        // plain or a relaxed load's stale value).
         __device__ __forceinline__ int seen32(const int& v) {
             int x;
             asm volatile("ld.acquire.gpu.global.s32 %0, [%1];" : "=r"(x) : "l"(&v) : "memory");
             return x;
         }
-        __device__ __forceinline__ void put_turn(unsigned long long* at, unsigned long long v) {
-            asm volatile("st.release.gpu.global.u64 [%0], %1;" : : "l"(at), "l"(v) : "memory");
-        }
-        // Puts `it` in the queue (a bounded ring of turns, every slot taken in its turn); 0 when the queue is full.
+        // Puts `it` in the queue of the next launch; 0 when the queue is full (the launch full).
         __device__ int queue_put(const Run& R, const Item& it) {
             WalkState& W = *R.state;
-            const unsigned long long mask = R.queue_capacity - 1;
-            unsigned long long pos = seen64(W.tail);
-            for (;;) {
-                const long long ahead = static_cast<long long>(seen64(R.queue_turn[pos & mask]) - pos);
-                if (ahead == 0) {
-                    const unsigned long long was = atomicCAS(&W.tail, pos, pos + 1);
-                    if (was == pos) {
-                        break;
-                    }
-                    pos = was;
-                } else if (ahead < 0) {
-                    // The slot's line of the last turn not yet taken out: the ring is full, or about to be (no
-                    // thread waits for another).
-                    return 0;
-                } else {
-                    pos = seen64(W.tail);
-                }
+            const unsigned long long slot = atomicAdd(&W.queued, 1ULL);
+            if (slot >= R.queue_capacity) {
+                atomicOr(&W.full, FULL_QUEUE);
+                return 0;
             }
-            const int4* from = reinterpret_cast<const int4*>(&it);
-            int4* to = reinterpret_cast<int4*>(R.queue + (pos & mask));
-            for (int k = 0; k < static_cast<int>(sizeof(Item) / sizeof(int4)); ++k) {
-                __stcg(to + k, from[k]);
-            }
-            put_turn(R.queue_turn + (pos & mask), pos + 1);
-            atomicMax(&W.peak, pos + 1 - seen64(W.head));
-            return 1;
-        }
-        // Takes the queue's first line into `it`; 0 when none is ready.
-        __device__ int queue_take(const Run& R, Item* it) {
-            WalkState& W = *R.state;
-            const unsigned long long mask = R.queue_capacity - 1;
-            unsigned long long pos = seen64(W.head);
-            for (;;) {
-                const long long ahead = static_cast<long long>(seen64(R.queue_turn[pos & mask]) - (pos + 1));
-                if (ahead == 0) {
-                    const unsigned long long was = atomicCAS(&W.head, pos, pos + 1);
-                    if (was == pos) {
-                        break;
-                    }
-                    pos = was;
-                } else if (ahead < 0) {
-                    return 0;
-                } else {
-                    pos = seen64(W.head);
-                }
-            }
-            __threadfence();
-            const int4* from = reinterpret_cast<const int4*>(R.queue + (pos & mask));
-            int4* to = reinterpret_cast<int4*>(it);
-            for (int k = 0; k < static_cast<int>(sizeof(Item) / sizeof(int4)); ++k) {
-                to[k] = __ldcg(from + k);
-            }
-            put_turn(R.queue_turn + (pos & mask), pos + R.queue_capacity);
+            R.queue_out[slot] = it;
             return 1;
         }
         // A line (`fresh` -1), or `fresh` starting lines not begun, kept for the next launch.
         __device__ void park(const Run& R, const Pending& p, int entry, int start, int fresh) {
-            R.parked[atomicAdd(&R.state->parked, 1U)] = Item{p, entry, start, fresh, 0};
+            const unsigned int at = atomicAdd(&R.state->parked, 1U);
+            if (at < R.park_capacity) {
+                R.parked[at] = Item{p, entry, start, fresh, 0};
+            }
         }
         __device__ __forceinline__ void add_real(Real* to, Real v) {
             if (v != 0.0) {
@@ -1613,19 +1561,25 @@ namespace bolt::device_walk {
         }
 
         // --- unified/build_field.cpp: walk ---
-        // The walks of the run's in-entries by the launch's threads: each takes its next line from its own stack,
-        // else its in-entry's next starting line, else the queue, else the next in-entry not begun, and stops when
-        // it finds none. An event's line that finds the stack full goes to the queue, for any thread. A thread adds its
-        // in-entry's ledger and its starting line's counts, and adds them to the run's once it turns to another. `find`
-        // the search for the nearest piece (march).
-        template <class Find> __device__ __forceinline__ void walk_lines(const Run& R, const Find& find) {
+        // The walk of the launch's work `index`: the run's in-entry `index` (R.queue_in null) or the queued item
+        // `index`, by its own stack; an event's line that finds the stack full goes to the next launch's queue. A
+        // thread that finds the launch full parks what it holds (none if it had not begun) and ends. The thread adds
+        // its in-entry's ledger and its starting lines' counts to the run's. `find` the search for the nearest piece
+        // (march).
+        template <class Find> __device__ __forceinline__ void walk_lines(const Run& R, int index, const Find& find) {
             WalkState& W = *R.state;
+            if (seen32(W.full) != 0) {
+                // The launch full before the thread began: its work kept as it was.
+                const unsigned int at = atomicAdd(&W.skipped, 1U);
+                R.skipped[at] = index;
+                return;
+            }
             Pending stack[LOCAL_PENDING];
             Pending children[MAX_CHILDREN];
             int top = 0;
-            // The in-entry whose ledger the thread adds up and the starting line whose counts it adds up (-1: none),
-            // the in-entry's starting lines not begun (next_line .. line_end - 1).
-            int entry = -1, line = -1, next_line = 0, line_end = 0;
+            // The thread's in-entry, the starting line whose counts it adds up (-1: none), the in-entry's starting
+            // lines not begun (next_line .. line_end - 1).
+            int entry = 0, line = -1, next_line = 0, line_end = 0;
             Ledger L{};
             int exits = 0, passes = 0, blocks = 0;
             StartLine start{};
@@ -1645,21 +1599,6 @@ namespace bolt::device_walk {
                 blocks = 0;
                 line = -1;
             };
-            const auto end_entry = [&]() {
-                end_line();
-                if (entry >= 0) {
-                    Ledger& G = R.ledgers[entry];
-                    add_v3(&G.absorbed, L.absorbed);
-                    add_v3(&G.cut, L.cut);
-                    add_v3(&G.lost, L.lost);
-                    add_v3(&G.unresolved, L.unresolved);
-                    add_count(&G.answers, L.answers);
-                    add_count(&G.events, L.events);
-                    add_count(&G.draws, L.draws);
-                }
-                L = Ledger{};
-                entry = -1;
-            };
             const auto begin_line = [&](int li) {
                 if (li != line) {
                     end_line();
@@ -1669,17 +1608,31 @@ namespace bolt::device_walk {
                     floor = R.cut_weight * largest(start_weight);
                 }
             };
+            if (R.queue_in == nullptr) {
+                entry = index;
+                next_line = R.line_start[index];
+                line_end = R.line_start[index + 1];
+            } else {
+                const Item it = R.queue_in[index];
+                entry = it.entry;
+                if (it.fresh >= 0) {
+                    next_line = it.start;
+                    line_end = it.start + it.fresh;
+                } else {
+                    begin_line(it.start);
+                    stack[top++] = it.line;
+                }
+            }
             for (;;) {
-                if (full || seen32(W.stop) != 0) {
-                    // The launch stopped: what the thread holds parked.
+                if (full) {
+                    // The launch full: what the thread holds parked.
                     for (int k = 0; k < top; ++k) {
                         park(R, stack[k], entry, line, -1);
                     }
                     if (next_line < line_end) {
                         park(R, Pending{}, entry, next_line, line_end - next_line);
                     }
-                    end_entry();
-                    return;
+                    break;
                 }
                 Pending cur;
                 if (top > 0) {
@@ -1698,36 +1651,7 @@ namespace bolt::device_walk {
                     cur.chain = 0;
                     cur.enter = 1;
                 } else {
-                    Item it;
-                    int got = queue_take(R, &it);
-                    if (!got && seen32(W.next_entry) < R.entries) {
-                        const int e = atomicAdd(&W.next_entry, 1);
-                        if (e < R.entries) {
-                            it.entry = e;
-                            it.start = R.line_start[e];
-                            it.fresh = R.line_start[e + 1] - it.start;
-                            got = 1;
-                        }
-                    }
-                    if (!got) {
-                        // No work left for it: the counts added, and gone. A thread that puts a line in the queue
-                        // looks at the queue before it goes, so the last one finds it empty; none waits for another
-                        // (OptiX's threads of a warp do not take turns: a waiting thread would hold its warp's
-                        // others).
-                        end_entry();
-                        return;
-                    }
-                    if (it.entry != entry) {
-                        end_entry();
-                        entry = it.entry;
-                    }
-                    if (it.fresh >= 0) {
-                        next_line = it.start;
-                        line_end = it.start + it.fresh;
-                        continue;
-                    }
-                    begin_line(it.start);
-                    cur = it.line;
+                    break;
                 }
                 const Cell& S = R.cells[R.cell_of_entry[entry]];
                 const Meeting m = cur.enter     ? enter(R, S, cur.face, cur.st, cur.direction, find)
@@ -1763,11 +1687,11 @@ namespace bolt::device_walk {
                         } else {
                             const unsigned long long slot = atomicAdd(R.exit_count, 1ULL);
                             if (slot >= R.exit_capacity) {
-                                // No room: the line unmet, parked as it was, and the launch stopped.
+                                // No room: the line unmet, parked as it was, and the launch full.
                                 --L.answers;
                                 passes -= m.holes;
                                 blocks -= m.board ? 1 : 0;
-                                atomicOr(&W.stop, STOP_EXITS);
+                                atomicOr(&W.full, FULL_EXITS);
                                 park(R, cur, entry, line, -1);
                                 full = 1;
                                 continue;
@@ -1912,14 +1836,23 @@ namespace bolt::device_walk {
                     if (top < LOCAL_PENDING) {
                         stack[top++] = c;
                     } else if (full || !queue_put(R, Item{c, entry, line, -1, 0})) {
-                        // The queue full: the line parked and the launch stopped.
+                        // The queue full: the line parked.
                         full = 1;
-                        atomicOr(&W.stop, STOP_QUEUE);
                         park(R, c, entry, line, -1);
                     }
                 }
                 L.absorbed = add(L.absorbed, sub(cur.weight, carried));
             }
+            // The counts added to the run's.
+            end_line();
+            Ledger& G = R.ledgers[entry];
+            add_v3(&G.absorbed, L.absorbed);
+            add_v3(&G.cut, L.cut);
+            add_v3(&G.lost, L.lost);
+            add_v3(&G.unresolved, L.unresolved);
+            add_count(&G.answers, L.answers);
+            add_count(&G.events, L.events);
+            add_count(&G.draws, L.draws);
         }
 
     }  // namespace
