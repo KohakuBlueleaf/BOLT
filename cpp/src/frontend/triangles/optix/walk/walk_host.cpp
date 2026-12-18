@@ -338,28 +338,7 @@ namespace bolt {
             nvtxRangePop();
 
             const auto t_run = Clock::now();
-            Timer upload, walk;
-            check(cudaEventRecord(upload.begin, stream), "cudaEventRecord");
-            check(cudaMemcpyAsync(dev_in.data, host_in.data, up_size, cudaMemcpyHostToDevice, stream),
-                  "copy to the device");
-            check(cudaEventRecord(upload.end, stream), "cudaEventRecord");
-            // The starting lines, drawn on the device.
-            Timer draw;
-            check(cudaEventRecord(draw.begin, stream), "cudaEventRecord");
-            dw::LineDraw line_draw{};
-            line_draw.pieces = on_device<dw::LinePiece>(dev_in.data, at_line_pieces);
-            line_draw.piece_count = static_cast<int>(n_pieces);
-            line_draw.threads = thread_first.back();
-            line_draw.l_d = l_d;
-            line_draw.strata = on_device<dw::LineStratum>(dev_in.data, at_strata);
-            line_draw.fan = on_device<dw::LineFan>(dev_in.data, at_fan);
-            line_draw.faces = resident.line_faces;
-            line_draw.line_start = on_device<int>(dev_in.data, at_line_start);
-            line_draw.lines = reinterpret_cast<dw::StartLine*>(dev_in.data + at_lines);
-            dw::draw_start_lines(line_draw, stream);
-            check(cudaGetLastError(), "the starting lines");
-            check(cudaEventRecord(draw.end, stream), "cudaEventRecord");
-
+            Timer upload, draw, walk;
             dw::Run run{};
             run.cells = on_device<dw::Cell>(dev_in.data, at_cells);
             run.cell_of_entry = on_device<int>(dev_in.data, at_cell_of);
@@ -504,6 +483,28 @@ namespace bolt {
                 set_launches(0, n_in, 0, 0, true);
                 alloc_ms += ms_since(t_alloc);
             }
+            // The input block up and the starting lines drawn, put on the stream once the host has made the
+            // launches ready: the launches follow them on the device with no wait for the host.
+            check(cudaEventRecord(upload.begin, stream), "cudaEventRecord");
+            check(cudaMemcpyAsync(dev_in.data, host_in.data, up_size, cudaMemcpyHostToDevice, stream),
+                  "copy to the device");
+            check(cudaEventRecord(upload.end, stream), "cudaEventRecord");
+            // The starting lines, drawn on the device.
+            check(cudaEventRecord(draw.begin, stream), "cudaEventRecord");
+            dw::LineDraw line_draw{};
+            line_draw.pieces = on_device<dw::LinePiece>(dev_in.data, at_line_pieces);
+            line_draw.piece_count = static_cast<int>(n_pieces);
+            line_draw.threads = thread_first.back();
+            line_draw.l_d = l_d;
+            line_draw.strata = on_device<dw::LineStratum>(dev_in.data, at_strata);
+            line_draw.fan = on_device<dw::LineFan>(dev_in.data, at_fan);
+            line_draw.faces = resident.line_faces;
+            line_draw.line_start = on_device<int>(dev_in.data, at_line_start);
+            line_draw.lines = reinterpret_cast<dw::StartLine*>(dev_in.data + at_lines);
+            dw::draw_start_lines(line_draw, stream);
+            check(cudaGetLastError(), "the starting lines");
+            check(cudaEventRecord(draw.end, stream), "cudaEventRecord");
+
             // The lines' counts and the ledgers are sums the threads add to.
             check(cudaMemsetAsync(dev_out.data, 0, out.size, stream), "cudaMemset");
             check(cudaEventRecord(walk.begin, stream), "cudaEventRecord");
