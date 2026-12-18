@@ -14,10 +14,10 @@ namespace bolt::device_table {
     using device_walk::V3;
 
     // The kernels' room: the vertices of a face, of a fragment, and of a polygon being clipped; the squares of a face;
-    // the pending fragments a thread holds itself; the receivers it splits fragments by after the last fragment was
-    // taken, before it hands what it still holds on; the most threads that split.
+    // the pending fragments a warp holds itself; the receivers it splits fragments by after the last fragment was
+    // taken, before it hands what it still holds on; the most warps that split.
     constexpr int FACE_ROOM = 8, FRAGMENT_ROOM = 24, CLIP_ROOM = 40, SQUARE_ROOM = 64;
-    constexpr int PENDING_ROOM = 12, LATE_SPLITS = 32, SPLIT_THREADS = 24 * 1024;
+    constexpr int PENDING_ROOM = 12, LATE_SPLITS = 32, SPLIT_WARPS = 24 * 48;
     // The most parts a node's size may stand for along a coordinate (table.cpp's NODE_CAP).
     constexpr int NODE_CAP = 16;
     // A direction square is tested as PARTS x PARTS parts (reach.cpp's).
