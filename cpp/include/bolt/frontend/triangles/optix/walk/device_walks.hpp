@@ -50,22 +50,20 @@ namespace bolt {
     // "" when the device walks the region, else what of its content it does not walk.
     std::string device_walk_refusal(const RegionArrays& region);
 
-    // One cell to walk: its region's arrays, its geometry and entries (its locator's), its starting lines' plan
-    // on the host (field_starts: device_fields' post reads its strata's counts; the walks plan theirs on the device).
-    // All must outlive the call.
+    // One cell to walk: its region's arrays, its geometry and entries (its locator's). All must
+    // outlive the call.
     struct DeviceWalkCell {
         const RegionArrays* region = nullptr;
         const CellGeometry* geometry = nullptr;
         const CellEntries* entries = nullptr;
-        const FieldStarts* starts = nullptr;
     };
 
     // The device's memory a run of device_walks or device_fields over `cells` takes for its walks (its arrays, the
     // first room of its exits and queues, the exits' order), taken once from the device's pool and given back to it,
-    // which keeps it: the runs take it again without asking the device's driver. Gives the bytes set aside and the
-    // time taken, in milliseconds of the host's clock.
+    // which keeps it: the runs take it again without asking the device's driver. Gives the bytes set aside, the exits
+    // they hold and the time taken, in milliseconds of the host's clock.
     struct WalkRoom {
-        std::size_t bytes = 0;
+        std::size_t bytes = 0, exits = 0;
         Real ms = 0.0;
     };
     WalkRoom reserve_device_walks(const std::vector<DeviceWalkCell>& cells, const WalkStructures& structures,

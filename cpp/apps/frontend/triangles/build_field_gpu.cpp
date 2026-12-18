@@ -222,19 +222,19 @@ namespace {
     }
 
     // A run's stage times (run 0: the one run, printed as before; else "run N: " ahead).
-    void print_times(long run, Real lines_ms, Real walks_ms, const DeviceWalkTimes& times, const DeviceFieldTimes& ft) {
+    void print_times(long run, Real walks_ms, const DeviceWalkTimes& times, const DeviceFieldTimes& ft) {
         if (run > 0) {
             std::printf("run %ld: ", run);
         }
-        std::printf("time (ms): start lines %.2f | device fields %.2f (prepare %.2f, device %.2f [allocate %.2f, "
+        std::printf("time (ms): device fields %.2f (prepare %.2f, device %.2f [allocate %.2f, "
                     "plan lines %.2f, draw lines %.2f, kernel %.2f], beside the walks: post slots %.2f, post arrays "
                     "%.2f, post upload %.2f; "
                     "post wait %.2f, sort %.2f, post kernels 1 %.2f, grids %.2f, post kernels 2 %.2f, product down "
                     "%.2f, by cell %.2f%s) | total %.2f\n",
-                    lines_ms, walks_ms, times.prepare, times.device, times.allocate, times.plan, times.lines,
-                    times.walk, ft.slots, ft.host_arrays, ft.upload, ft.prep_wait, ft.sort, ft.before_grids, ft.grids,
+                    walks_ms, times.prepare, times.device, times.allocate, times.plan, times.lines, times.walk,
+                    ft.slots, ft.host_arrays, ft.upload, ft.prep_wait, ft.sort, ft.before_grids, ft.grids,
                     ft.after_grids, ft.product_download, ft.assemble, ft.outgrown ? ", grids outgrew their room" : "",
-                    lines_ms + walks_ms);
+                    walks_ms);
     }
 
     int program_main(int argc, char** argv) {
@@ -404,22 +404,7 @@ namespace {
         for (long i = 0; i < n_walked; ++i) {
             regions[static_cast<std::size_t>(i)] = unified.regions[walked[static_cast<std::size_t>(i)]].arrays();
         }
-        // The starting lines' plans of every cell walked, the cells in parallel (the lines are drawn on the device).
-        std::vector<FieldStarts> starts(walked.size());
-        const auto start_lines = [&]() {
-            nvtxRangePushA("start lines");
-            const auto s0 = Clock::now();
-#pragma omp parallel for schedule(dynamic, 1)
-            for (long i = 0; i < n_walked; ++i) {
-                const std::size_t c = walked[static_cast<std::size_t>(i)];
-                starts[static_cast<std::size_t>(i)] = field_starts(unified.cells[c], assembled.cell_entries[c], counts);
-            }
-            nvtxRangePop();
-            return milliseconds_since(s0);
-        };
-        Real lines_ms = 0.0;
         if (!device) {
-            lines_ms = start_lines();
             print_setup(nullptr, nullptr, nullptr);
             nvtxRangePushA("host builder");
             t0 = Clock::now();
@@ -446,11 +431,10 @@ namespace {
                                        : answers[static_cast<std::size_t>(q * static_cast<double>(answers.size() - 1))];
             };
             std::printf("host only: cells built %ld, in-entries %ld, exits %ld, events %ld; answers an in-entry: mean "
-                        "%.2f, median %ld, p90 %ld, p99 %ld, max %ld, total %ld; start lines %.2f ms, host builder "
-                        "%.2f ms\n",
+                        "%.2f, median %ld, p90 %ld, p99 %ld, max %ld, total %ld; host builder %.2f ms\n",
                         n_walked, entries, exits, events,
                         answers.empty() ? 0.0 : static_cast<double>(total) / static_cast<double>(answers.size()),
-                        at(0.5), at(0.9), at(0.99), at(1.0), total, lines_ms, host_ms);
+                        at(0.5), at(0.9), at(0.99), at(1.0), total, host_ms);
             return 0;
         }
         for (std::size_t i = 0; i < walked.size(); ++i) {
@@ -465,7 +449,7 @@ namespace {
         std::vector<DeviceWalkCell> jobs;
         for (std::size_t i = 0; i < walked.size(); ++i) {
             const std::size_t c = walked[i];
-            jobs.push_back({&regions[i], &unified.cells[c].geometry, &assembled.cell_entries[c], &starts[i]});
+            jobs.push_back({&regions[i], &unified.cells[c].geometry, &assembled.cell_entries[c]});
         }
         // The device's start and the walks' pipeline waited for.
         nvtxRangePushA("setup: wait for the device's start");
@@ -476,8 +460,6 @@ namespace {
         }
         waited_ms = milliseconds_since(t0);
         nvtxRangePop();
-        // The starting lines' plans on the host, which the post reads its strata's counts from.
-        lines_ms = start_lines();
         // On a thread of their own (the device builds them) the walks' OptiX structures, made once from the cells'
         // regions (the same pieces every run), and the device's memory of a run's walks and post, set aside from the
         // device's pool once, beside the walks' inputs.
@@ -507,7 +489,7 @@ namespace {
         }
         const WalkStructures& structures = *made_structures;
         print_setup(&structures, &inputs, &room);
-        // The setup's time on the wall: from the program's start to the runs (the first run's starting lines in it).
+        // The setup's time on the wall: from the program's start to the runs.
         const Real setup_wall_ms = milliseconds_since(t_build);
         Real build_wall_ms = 0.0;
         DeviceWalkTimes times;
@@ -520,9 +502,6 @@ namespace {
         Real walks_ms = 0.0;
         // The runs before the last: their times printed, their products dropped.
         for (long run = 1; run <= repeat; ++run) {
-            if (run > 1) {
-                lines_ms = start_lines();
-            }
             times = DeviceWalkTimes{};
             field_times = DeviceFieldTimes{};
             walks.clear();
@@ -536,10 +515,10 @@ namespace {
                 build_wall_ms = milliseconds_since(t_build);
             }
             if (run < repeat) {
-                print_times(run, lines_ms, walks_ms, times, field_times);
+                print_times(run, walks_ms, times, field_times);
             }
         }
-        std::printf("one build on the wall: setup %.1f ms (the first run's starting lines in it) + run 1 %.1f ms = "
+        std::printf("one build on the wall: setup %.1f ms + run 1 %.1f ms = "
                     "%.1f ms\n",
                     setup_wall_ms, build_wall_ms - setup_wall_ms, build_wall_ms);
         std::vector<std::shared_ptr<const BuiltFieldPart>> built(unified.cells.size()),
@@ -647,7 +626,7 @@ namespace {
             "lines a launch queued at most %ld; device memory %.1f MB\n",
             walked_cells, entries_total, lines_total, times.exits, times.launches, times.threads, times.queued_most,
             static_cast<double>(times.device_bytes) / 1048576.0);
-        print_times(repeat > 1 ? repeat : 0, lines_ms, walks_ms, times, field_times);
+        print_times(repeat > 1 ? repeat : 0, walks_ms, times, field_times);
         std::printf("device memory: the walks %.1f MB; walks and post %.1f MB, of which the post %.1f MB\n",
                     static_cast<double>(field_times.walk_device_bytes) / 1048576.0,
                     static_cast<double>(times.device_bytes) / 1048576.0,

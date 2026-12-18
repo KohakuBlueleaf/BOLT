@@ -1529,13 +1529,16 @@ namespace bolt::device_walk {
         }
 
         // --- the queues of lines (walk_lines) ---
-        // A value other threads write, read from the device's memory as it stands (acquire: OptiX's programs saw a
-        // plain or a relaxed load's stale value).
+#if 0
+       // The full rooms' recovery (walk_arrays.hpp).
+       // A value other threads write, read from the device's memory as it stands (acquire: OptiX's programs saw a
+       // plain or a relaxed load's stale value).
         __device__ __forceinline__ int seen32(const int& v) {
             int x;
             asm volatile("ld.acquire.gpu.global.s32 %0, [%1];" : "=r"(x) : "l"(&v) : "memory");
             return x;
         }
+#endif
         // Puts `it` in the queue of the next launch; 0 when the queue is full (the launch full).
         __device__ int queue_put(const Run& R, const Item& it) {
             WalkState& W = *R.state;
@@ -1547,13 +1550,16 @@ namespace bolt::device_walk {
             R.queue_out[slot] = it;
             return 1;
         }
-        // A line (`fresh` -1), or `fresh` starting lines not begun, kept for the next launch.
+#if 0
+       // The full rooms' recovery (walk_arrays.hpp).
+       // A line (`fresh` -1), or `fresh` starting lines not begun, kept for the next launch.
         __device__ void park(const Run& R, const Pending& p, int entry, int start, int fresh) {
             const unsigned int at = atomicAdd(&R.state->parked, 1U);
             if (at < R.park_capacity) {
                 R.parked[at] = Item{p, entry, start, fresh, 0};
             }
         }
+#endif
         // Hands the thread's walk on to the next launch as it stands (Handed); 0 when its room is full.
         __device__ int hand_on(const Run& R, const Pending* stack, int top, int entry, int line, int next_line,
                                int line_end, const Ledger& L) {
@@ -1610,10 +1616,10 @@ namespace bolt::device_walk {
         // The walk of the launch's work `index` of `width` (past the launch's works: none): the run's in-entry `index`
         // (R.queue_in null), or a walk handed on or a queued item, by its own stack; an event's line that finds the
         // stack full goes to the next launch's queue, and a walk not handed on before that is still going after
-        // HAND_ON_TURNS turns is handed on to the next launch. A thread that finds the launch full parks what it holds
-        // (none if it had not begun) and ends. The thread adds its starting lines' counts and its in-entry's ledger's
-        // counts to the run's, and the ledger's weights when it ends the walk. `find` the search for the nearest piece
-        // (march's), called at one place of the loop: the walk holds one trace.
+        // HAND_ON_TURNS turns is handed on to the next launch. A line that finds no room in the queue or the exits is
+        // lost and the launch marked full (walk_arrays.hpp: the host throws). The thread adds its starting lines'
+        // counts and its in-entry's ledger's counts to the run's, and the ledger's weights when it ends the walk.
+        // `find` the search for the nearest piece (march's), called at one place of the loop: the walk holds one trace.
         template <class Find>
         __device__ __forceinline__ void walk_lines(const Run& R, int index, int width, const Find& find) {
             WalkState& W = *R.state;
@@ -1621,6 +1627,8 @@ namespace bolt::device_walk {
             int works = R.works, handed_in = R.handed;
             if (R.before != nullptr) {
                 const WalkState& B = *R.before;
+#if 0
+                // The full rooms' recovery (walk_arrays.hpp).
                 if (B.full != 0 || B.stopped != 0) {
                     // A launch before full: this one stopped, the host to go on from that one.
                     if (index == 0) {
@@ -1628,6 +1636,7 @@ namespace bolt::device_walk {
                     }
                     return;
                 }
+#endif
                 handed_in = static_cast<int>(min(B.handed, R.handed_capacity));
                 works = handed_in + static_cast<int>(min(B.queued, R.queue_capacity));
                 // The works' warps spread evenly over the launch's (and so over the SMs): a warp of 32 indices in
@@ -1642,12 +1651,15 @@ namespace bolt::device_walk {
             if (index >= works) {
                 return;
             }
+#if 0
+            // The full rooms' recovery (walk_arrays.hpp).
             if (seen32(W.full) != 0) {
                 // The launch full before the thread began: its work kept as it was.
                 const unsigned int at = atomicAdd(&W.skipped, 1U);
                 R.skipped[at] = index;
                 return;
             }
+#endif
             Pending stack[LOCAL_PENDING];
             Pending children[MAX_CHILDREN];
             int top = 0;
@@ -1659,9 +1671,12 @@ namespace bolt::device_walk {
             Ledger L{};
             int answers = 0, events = 0, draws = 0;
             int exits = 0, passes = 0, blocks = 0;
-            // No bool lives across the trace: OptiX's compiler restored such values wrongly across a trace (Pending's
-            // flags are ints for the same reason).
+#if 0
+       // The full rooms' recovery (walk_arrays.hpp).
+       // No bool lives across the trace: OptiX's compiler restored such values wrongly across a trace (Pending's
+       // flags are ints for the same reason).
             int full = 0;
+#endif
             const auto end_line = [&]() {
                 if (line >= 0) {
                     add_int(R.exits_after + line, exits);
@@ -1723,7 +1738,7 @@ namespace bolt::device_walk {
                 const Cell& S = R.cells[R.cell_of_entry[entry]];
                 ++turns;
                 if (!asking) {
-                    if (!full && may_hand && turns > HAND_ON_TURNS && (top > 0 || next_line < line_end)) {
+                    if (may_hand && turns > HAND_ON_TURNS && (top > 0 || next_line < line_end)) {
                         // The walk handed on, to be packed with the other long ones in the next launch.
                         if (hand_on(R, stack, top, entry, line, next_line, line_end, L)) {
                             handed = 1;
@@ -1731,6 +1746,8 @@ namespace bolt::device_walk {
                         }
                         may_hand = 0;
                     }
+#if 0
+                    // The full rooms' recovery (walk_arrays.hpp).
                     if (full) {
                         // The launch full: what the thread holds parked.
                         for (int k = 0; k < top; ++k) {
@@ -1741,6 +1758,7 @@ namespace bolt::device_walk {
                         }
                         break;
                     }
+#endif
                     if (top > 0) {
                         cur = stack[--top];
                     } else if (next_line < line_end) {
@@ -1811,7 +1829,9 @@ namespace bolt::device_walk {
                         } else {
                             const unsigned long long slot = atomicAdd(R.exit_count, 1ULL);
                             if (slot >= R.exit_capacity) {
-                                // No room: the line unmet, parked as it was, and the launch full.
+#if 0
+       // The full rooms' recovery (walk_arrays.hpp).
+       // No room: the line unmet, parked as it was, and the launch full.
                                 --answers;
                                 passes -= m.holes;
                                 blocks -= m.board ? 1 : 0;
@@ -1819,6 +1839,10 @@ namespace bolt::device_walk {
                                 park(R, cur, entry, line, -1);
                                 full = 1;
                                 continue;
+#else
+                                atomicOr(&W.full, FULL_EXITS);
+                                continue;
+#endif
                             }
                             Exit x;
                             x.direction = cur.direction;
@@ -1959,11 +1983,18 @@ namespace bolt::device_walk {
                     }
                     if (top < LOCAL_PENDING) {
                         stack[top++] = c;
+#if 0
+                    // The full rooms' recovery (walk_arrays.hpp).
                     } else if (full || !queue_put(R, Item{c, entry, line, -1, 0})) {
                         // The queue full: the line parked.
                         full = 1;
                         park(R, c, entry, line, -1);
                     }
+#else
+                    } else {
+                        queue_put(R, Item{c, entry, line, -1, 0});
+                    }
+#endif
                 }
                 L.absorbed = add(L.absorbed, sub(cur.weight, carried));
             }

@@ -25,17 +25,14 @@ namespace bolt::device_walk {
         std::size_t lines = 0;
         // The device's arrays: the run as launched (its cells, lines, lines' counts and ledgers), the exits made
         // (unordered; each knows its place in its in-entry, `seq`) in a room of `exit_room`, their count on the device
-        // (made_count, at most exit_room; the host has not read it: the work that follows is put on `stream` behind
-        // the walks and reads it there, or reads it after a wait on the stream).
+        // (made_count, at most exit_room): the host has not read it, the work that follows reads it on `stream`
+        // behind the walks.
         Run run{};
         const Exit* exits = nullptr;
         // On the device, every cell's entry pieces in turn, their starting lines' plans (each its count of strata).
         const LinePiece* line_pieces = nullptr;
         std::size_t exit_room = 0;
         const unsigned long long* made_count = nullptr;
-        // The count read on the host after the walks and their order have ended (the one wait of the hand-over, for
-        // a post that sizes and launches by it; one that reads made_count does not need it).
-        unsigned long long made = 0;
         // The block of the lines' counts and the ledgers (run.exits_after to run.ledgers lie in it).
         const char* out = nullptr;
         std::size_t out_size = 0;

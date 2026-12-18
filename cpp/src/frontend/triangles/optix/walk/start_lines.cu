@@ -1,4 +1,4 @@
-// The starting lines on the device: their plans (build_field.cpp's field_starts), then build_field.cpp's entry_lines,
+// The starting lines on the device: their plans (build_field.cpp's piece_strata), then build_field.cpp's entry_lines,
 // stratum_point, triangle_map and squares.hpp's face_square_direction, one thread an in-entry, each operation as the
 // host writes it and in its order (no fused multiply-adds: --fmad=false; a double constant's product rounded to a Real
 // where the host's is), but the cosine and sine, the device's own (real_trig.cuh), which differ from the host's by
@@ -156,7 +156,7 @@ namespace bolt::device_walk {
         // build_field.cpp: the key of a piece's rays (piece_stream).
         constexpr std::uint64_t FIELD_STREAM = 2ULL << 60;
 
-        // A piece's plan (piece_strata and field_starts' weights), each operation as the host writes it and in its
+        // A piece's plan (piece_strata and entry_lines' weights), each operation as the host writes it and in its
         // order: counted (`fill` false: the counts only) or written from the starts given.
         __device__ void plan_piece(const LinePlan& d, int i, bool fill) {
             const PlanPiece& pp = d.pieces[i];

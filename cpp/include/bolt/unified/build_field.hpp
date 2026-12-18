@@ -166,31 +166,9 @@ namespace bolt {
     std::vector<std::vector<Line>> field_start_lines(const UnifiedCell& cell, const CellEntries& entries,
                                                      const FieldBuildCounts& counts);
 
-    // The starting lines of a cell before they are drawn (field_start_lines' inputs, for a realisation that draws
-    // them elsewhere): by entry piece, its stream's base, its strata (each with the weight of each of its lines) and
-    // the fan of triangles its strata of equal area are cut along. In-entry k of piece p draws, from the stream
-    // mix64(base[p] ^ k), the l_d^2 lines of each stratum in turn.
-    struct StartStratum {
-        // A sub-cell (x, y) of k x k of the triangle (a, b, c); k = 0: the s-th of `of` strata of equal area along
-        // the fan.
-        Vec2 a, b, c;
-        int x = 0, y = 0, k = 1;
-        // The weight of each of the stratum's lines.
-        Real each = 0.0;
-        int s = 0, of = 0;
-    };
-    struct StartFan {
-        Vec2 a, b, c;
-        Real before = 0.0, area = 0.0;
-    };
-    struct FieldStarts {
-        std::vector<std::uint64_t> base;
-        // By piece, where its strata and its fan start (pieces + 1 each).
-        std::vector<int> strata_start, fan_start;
-        std::vector<StartStratum> strata;
-        std::vector<StartFan> fan;
-    };
-    FieldStarts field_starts(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts);
+    // The strata of each entry piece's starting positions (l_d^2 lines each, of every in-entry of the piece), for a
+    // realisation that draws the lines elsewhere.
+    std::vector<int> field_strata(const CellGeometry& geometry, const CellEntries& entries, int l_p);
 
     // The walks of a cell's starting lines (field_start_lines'), made by another realisation of build_field_part's
     // walk (the same rule, the same keyed numbers), as flat arrays: in-entry e's lines are [line_start[e],

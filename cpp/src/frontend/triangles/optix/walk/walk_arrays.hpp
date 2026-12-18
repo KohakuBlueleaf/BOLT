@@ -185,13 +185,23 @@ namespace bolt::device_walk {
     };
     constexpr int HANDED_LINES = 4;
     // What the threads of a launch share: the lines put in the next launch's queue (past queue_capacity: not put), the
-    // walks handed on and their lines (past their rooms: not handed), the lines parked, the works skipped, whether the
-    // launch is full (FULL_*: a line found no room in the queue or the exits), the last on its own line of the cache,
-    // and whether it was stopped (a launch before it full or stopped: it walked nothing).
+    // walks handed on and their lines (past their rooms: not handed), and whether the launch is full (FULL_*: a line
+    // found no room in the queue or the exits, and is lost: the host then throws), on its own line of the cache.
+    //
+    // The full rooms' recovery is disabled (the `#if 0` blocks that name it, here, in walk_device.cuh and in
+    // walk_host.cpp). With it a full launch loses nothing: its threads park the lines they hold, a thread not begun
+    // keeps its work, the launches after it stop, and the host grows the full room and launches what was kept. The 82
+    // scenes measured at l_p = l_d = 1 never filled a room (the nearest: 639147 exits of 640768, and a queue at 6.1%),
+    // and the recovery holds room for the parked lines in every run. Bring it back (every block together) if a run
+    // ends with the error of a full room: other scenes, a larger l_p or l_d, or smaller first rooms.
     constexpr int FULL_EXITS = 1, FULL_QUEUE = 2;
     struct WalkState {
         unsigned long long queued;
-        unsigned int handed, handed_lines, parked, skipped, stopped;
+        unsigned int handed, handed_lines;
+#if 0
+        // The full rooms' recovery (walk_arrays.hpp).
+        unsigned int parked, skipped, stopped;
+#endif
         alignas(128) int full;
     };
 
@@ -213,8 +223,7 @@ namespace bolt::device_walk {
         const Real *a1, *a5, *mean1, *mean5, *cumulative, *total;
         // The walk: a launch's thread walks one work, an in-entry (the first launch, queue_in null) or a line or
         // starting lines of queue_in (walk_lines); the lines its stack has no room for go to queue_out for the
-        // next launch. A launch is full when a line finds no room in queue_out or the exits: a thread then parks
-        // what it holds (at most PARK_ROOM lines), and one not begun puts its work's index in `skipped`. A launch's
+        // next launch. A launch is full when a line finds no room in queue_out or the exits. A launch's
         // works are the walks the launch before handed on (to handed_out and handed_lines_out) and the lines it
         // queued, in that order, counted from its state `before`; or, `before` null, `works` of which `handed` handed
         // on.
@@ -229,9 +238,14 @@ namespace bolt::device_walk {
         const Item* queue_in;
         Item* queue_out;
         unsigned long long queue_capacity;
+#if 0
+       // The full rooms' recovery (walk_arrays.hpp).
+       // A full launch's threads park what they hold (at most PARK_ROOM lines); one not begun puts its work's index in
+       // `skipped`.
         Item* parked;
         unsigned int park_capacity;
         int* skipped;
+#endif
         const StartLine* lines;
         const int* line_start;  // entries + 1, run-wide line numbers
         Exit* exits;
@@ -246,9 +260,12 @@ namespace bolt::device_walk {
         Ledger* ledgers;
     };
 
+#if 0
+    // The full rooms' recovery (walk_arrays.hpp).
     // The most lines a thread parks when its launch is full: its stack, an event's lines, the line it met, its
     // in-entry's starting lines not begun.
     constexpr int PARK_ROOM = LOCAL_PENDING + MAX_CHILDREN + 2;
+#endif
 
     // What a launch of the walks' OptiX programs reads (walk_programs.cu): the cells' acceleration structures
     // (OptiX's traversable handles, 0 for a cell without pieces) and the run.

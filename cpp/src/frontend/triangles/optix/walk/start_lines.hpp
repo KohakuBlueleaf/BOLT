@@ -1,5 +1,5 @@
 // The starting lines drawn on the device (private to frontend/triangles/optix): field_start_lines' lines, drawn by
-// one thread an in-entry from the cells' plans (field_starts: by entry piece its stream's base, strata and fan), by
+// one thread an in-entry from the cells' plans (LinePlan: by entry piece its stream's base, strata and fan), by
 // the same arithmetic in the same order, into the run's array of lines (walk_arrays.hpp, StartLine).
 #pragma once
 #include <cuda_runtime.h>
@@ -17,7 +17,7 @@ namespace bolt::device_walk {
         V3 t1, t2, m;
     };
 
-    // A stratum and a fan triangle of a piece's positions (unified/build_field.hpp, StartStratum and StartFan).
+    // A stratum and a fan triangle of a piece's positions (build_field.cpp, Stratum and FanTriangle).
     struct LineStratum {
         V2 a, b, c;
         int x, y, k;
@@ -71,7 +71,7 @@ namespace bolt::device_walk {
         int strata, fan, lines, over;
     };
 
-    // The starting lines' plans made on the device (build_field.cpp's field_starts, piece_strata, grid_cell_area
+    // The starting lines' plans made on the device (build_field.cpp's piece_strata, grid_cell_area
     // and piece_stream, each piece by a thread): what they read (the pieces, their cells and faces, the counts); the
     // rooms of the strata, fan triangles and lines; by piece where its strata and fan triangles start, by in-entry
     // where its lines do (one more each), the totals; the pieces, strata and fans made.

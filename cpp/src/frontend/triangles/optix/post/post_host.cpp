@@ -56,9 +56,7 @@ namespace bolt {
         };
 
         // The side of the grid a piece's lines start in: from its in-entries' lines (entry_lines: l_d^2 a stratum).
-        int start_side(const DeviceWalkCell& job, std::size_t piece, const FieldBuildCounts& counts) {
-            const std::vector<int>& first = job.starts->strata_start;
-            const int strata = first[piece + 1] - first[piece], K = job.geometry->K;
+        int start_side(int strata, int K, const FieldBuildCounts& counts) {
             return grid_side(static_cast<Real>(K) * K * static_cast<Real>(strata) * counts.l_d * counts.l_d, 4);
         }
 
@@ -81,9 +79,10 @@ namespace bolt {
                 const DeviceWalkCell& job = jobs[cc];
                 const CellEntries& entries = *job.entries;
                 const int classes = 2 + static_cast<int>(job.geometry->faces.size());
+                const std::vector<int> strata = field_strata(*job.geometry, entries, counts.l_p);
                 sides[cc].resize(entries.pieces.size());
                 for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
-                    const int side = start_side(job, p, counts);
+                    const int side = start_side(strata[p], job.geometry->K, counts);
                     sides[cc][p] = side;
                     cell_cuts[cc] += 2 * (side - 1);
                     cell_tables[cc] += 4LL * side * side * classes;
@@ -272,20 +271,6 @@ namespace bolt {
             return 4 * beams + static_cast<std::size_t>(std::ceil(static_cast<Real>(made) / CHI_SQUARE_MIN_EXPECTED));
         }
 
-        // The walks' first room of exits (walk_host.cpp: two a starting line and 1024).
-        std::size_t first_exits(const std::vector<DeviceWalkCell>& jobs, int l_d) {
-            std::size_t lines = 0;
-            for (const DeviceWalkCell& job : jobs) {
-                const FieldStarts& starts = *job.starts;
-                const std::size_t K = static_cast<std::size_t>(job.geometry->K);
-                for (std::size_t p = 0; p + 1 < starts.strata_start.size(); ++p) {
-                    lines += static_cast<std::size_t>(starts.strata_start[p + 1] - starts.strata_start[p]) *
-                             static_cast<std::size_t>(l_d * l_d) * K * K;
-                }
-            }
-            return 2 * lines + 1024;
-        }
-
         // The device's product lies as the host's types do (copied byte for byte).
         static_assert(sizeof(dw::ProductExit) == sizeof(BuiltExit) &&
                       offsetof(dw::ProductExit, out) == offsetof(BuiltExit, out) &&
@@ -464,13 +449,12 @@ namespace bolt {
             n.pieces += entries.pieces.size();
             n.pooled += static_cast<int>(entries.pieces.size()) * slots;
             n.own += entries.out_count() * slots;
-            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
-                const int side = start_side(job, p, counts);
-                n.start_cuts += static_cast<std::size_t>(2 * (side - 1));
-                n.tables += 4LL * side * side * classes;
-            }
+            // The start grids' sides at most: of the most strata a piece.
+            const long long side = start_side(static_cast<int>(dw::most_strata(counts.l_p)), job.geometry->K, counts);
+            n.start_cuts += entries.pieces.size() * static_cast<std::size_t>(2 * (side - 1));
+            n.tables += static_cast<long long>(entries.pieces.size()) * 4 * side * side * classes;
         }
-        const std::size_t made = first_exits(cells, counts.l_d);
+        const std::size_t made = room.exits;
         const std::size_t sizes[] = {InBlock(n).in.size, WorkBlock(n, made).work.size,
                                      GridBlock(n, grid_room(n, made), made).grid.size};
         cudaStream_t stream = nullptr;

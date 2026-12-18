@@ -1,7 +1,7 @@
-// The host side of the device walks: the run's numbering, starting lines' plans and locator grids as flat arrays
-// (walk_arrays.hpp, start_lines.hpp) in one block beside the scene's inputs already on the device (walk_inputs.hpp),
-// one copy to the device, the starting lines drawn there, a launch over all the cells' in-entries and one over each
-// queue of their lines after, one copy back, and the walks put back by cell in each in-entry's own order.
+// The host side of the device walks: the device's memory of a run (walk_arrays.hpp, start_lines.hpp) beside the scene's
+// inputs already on the device (walk_inputs.hpp), the starting lines planned and drawn there, a launch over all the
+// cells' in-entries and one over each queue of their lines after, the exits put in order; then, when asked for, the
+// walks copied back and put by cell in each in-entry's own order.
 #include <cuda_runtime.h>
 #include <nvtx3/nvToolsExt.h>
 
@@ -198,34 +198,38 @@ namespace bolt {
             // as its works can be and reading their count from the state of the one before (two states, two queues
             // and two rooms of handed walks and their lines, by turns); the host reads each launch's state when it ends
             // and stops when a launch queued and handed on nothing. A launch is full when a line finds no room in the
-            // queue or the exits: a thread running then parks what it holds (PARK_ROOM lines at most, of
-            // `resident_threads` threads at most), a thread not begun keeps its work, the launches after it walk
-            // nothing, and the host grows the full room twice as large and gives the next launch the handed and kept
-            // walks and the queued and parked lines: nothing is walked twice or lost. The queue starts with room for a
-            // line an eighth of the in-entries, the handed walks as many (a walk that finds their room full goes on),
-            // the exits with two a line.
-            const int resident_threads = structures.resident_threads();
-            const unsigned int park_capacity = static_cast<unsigned int>(resident_threads) * dw::PARK_ROOM;
-            PoolBlock dev_state(stream), dev_parked(stream), dev_skipped(stream), queue_a(stream), queue_b(stream),
-                handed_a(stream), handed_b(stream), lines_a(stream), lines_b(stream);
+            // queue or the exits: the run is then refused with an error (the recovery that grew the room and walked
+            // on is disabled: walk_arrays.hpp). The queue has room for a line an eighth of the in-entries, the handed
+            // walks as many (a walk that finds their room full goes on), the exits two a line.
+#if 0
+            // The full rooms' recovery (walk_arrays.hpp).
+            const unsigned int park_capacity =
+                static_cast<unsigned int>(structures.resident_threads()) * dw::PARK_ROOM;
+            PoolBlock dev_parked(stream), dev_skipped(stream);
+            dev_parked.allocate(park_capacity * sizeof(dw::Item));
+#endif
+            PoolBlock dev_state(stream), queue_a(stream), queue_b(stream), handed_a(stream), handed_b(stream),
+                lines_a(stream), lines_b(stream);
             PoolBlock* const queues[2] = {&queue_a, &queue_b};
             PoolBlock* const handed[2] = {&handed_a, &handed_b};
             PoolBlock* const handed_lines[2] = {&lines_a, &lines_b};
             dev_state.allocate(2 * sizeof(dw::WalkState));
-            dev_parked.allocate(park_capacity * sizeof(dw::Item));
             std::size_t queue_capacity = first_queue(n_in);
             const std::size_t handed_capacity = first_queue(n_in), lines_capacity = dw::HANDED_LINES * handed_capacity;
             dw::WalkState* const states = reinterpret_cast<dw::WalkState*>(dev_state.data);
+#if 0
+            // The full rooms' recovery (walk_arrays.hpp).
             run.parked = reinterpret_cast<dw::Item*>(dev_parked.data);
             run.park_capacity = park_capacity;
+#endif
             run.handed_capacity = static_cast<unsigned int>(handed_capacity);
             run.handed_lines_capacity = static_cast<unsigned int>(lines_capacity);
             // The most memory of the device the call holds at once.
             std::size_t peak = 0;
             const auto held = [&](std::size_t besides) {
-                peak = std::max(peak, dev_in.size + dev_out.size + dev_exits.size + dev_state.size + dev_parked.size +
-                                          dev_skipped.size + queue_a.size + queue_b.size + handed_a.size +
-                                          handed_b.size + lines_a.size + lines_b.size + besides);
+                peak = std::max(peak, dev_in.size + dev_out.size + dev_exits.size + dev_state.size + queue_a.size +
+                                          queue_b.size + handed_a.size + handed_b.size + lines_a.size + lines_b.size +
+                                          besides);
             };
             // The exits' room: `made` of `capacity` written.
             unsigned long long made = 0;
@@ -262,7 +266,6 @@ namespace bolt {
             // `given_lines` lines; the first reads the in-entries).
             const auto set_launches = [&](int p, std::size_t given, std::size_t given_handed, std::size_t given_lines,
                                           bool first) {
-                const std::size_t widest = std::max(given, queue_capacity + handed_capacity);
                 for (int k = 0; k < 2; ++k) {
                     const std::size_t read = k == 1 - p && !first ? given - given_handed : 0;
                     at_least(*queues[k], std::max(queue_capacity, read) * sizeof(dw::Item));
@@ -270,12 +273,18 @@ namespace bolt {
                     at_least(*handed_lines[k],
                              std::max(lines_capacity, k == 1 - p ? given_lines : 0) * sizeof(dw::Pending));
                 }
-                at_least(dev_skipped, widest * sizeof(int));
+#if 0
+                // The full rooms' recovery (walk_arrays.hpp).
+                at_least(dev_skipped, std::max(given, queue_capacity + handed_capacity) * sizeof(int));
+#endif
                 held(0);
                 run.exits = reinterpret_cast<dw::Exit*>(dev_exits.data);
                 run.exit_capacity = capacity;
                 run.queue_capacity = queue_capacity;
+#if 0
+                // The full rooms' recovery (walk_arrays.hpp).
                 run.skipped = reinterpret_cast<int*>(dev_skipped.data);
+#endif
                 for (int k = 0; k < WalkStructures::WALK_SLOTS; ++k) {
                     const int q = k < 2 ? k : p;
                     dw::Run r = run;
@@ -293,12 +302,11 @@ namespace bolt {
                 }
             };
             // The host's page-locked copies of the launches' states, and an event at each launch's end, by turns.
-            // Then the totals of the starting lines' plans, and the exits' count.
+            // Then the totals of the starting lines' plans.
             dw::PinnedBlock seen_states;
             Layout seen_layout;
             const std::size_t at_states = seen_layout.place<dw::WalkState>(LAUNCHES_AHEAD),
-                              at_seen_totals = seen_layout.place<dw::PlanTotals>(1),
-                              at_seen_count = seen_layout.place<unsigned long long>(1);
+                              at_seen_totals = seen_layout.place<dw::PlanTotals>(1);
             seen_states.allocate(seen_layout.size);
             const dw::PlanTotals* const seen_totals =
                 reinterpret_cast<const dw::PlanTotals*>(seen_states.data + at_seen_totals);
@@ -360,11 +368,16 @@ namespace bolt {
             int launches = 1;
             unsigned long long queued_most = 0;
             // Launches put on the stream (`issued`, the next of parity issued % 2) and read by the host (`seen`); the
-            // works of the launch `seen` (of them handed walks, of `works_lines` lines), and whether the next put is
-            // one the host gives.
+            // works of the launch `seen`, and whether the next put is one the host gives.
             long issued = 0, seen = 0;
-            std::size_t works = n_in, works_handed = 0, works_lines = 0;
-            bool given = true, first = true, done = false;
+            std::size_t works = n_in;
+            bool given = true, done = false;
+#if 0
+            // The full rooms' recovery (walk_arrays.hpp).
+            // Of `works` the handed walks, their lines, and whether the launch `seen` is the first.
+            std::size_t works_handed = 0, works_lines = 0;
+            bool first = true;
+#endif
             while (!done) {
                 while (issued < seen + LAUNCHES_AHEAD) {
                     const int p = static_cast<int>(issued % 2);
@@ -388,22 +401,31 @@ namespace bolt {
                     return totals;
                 }
                 const dw::WalkState state = seen_state[at];
+#if 0
+                // The full rooms' recovery (walk_arrays.hpp).
                 const int pf = static_cast<int>(seen % 2);
+                const std::size_t put_lines = std::min<std::size_t>(state.handed_lines, lines_capacity);
+#endif
                 ++seen;
+#if 0
+                // The full rooms' recovery (walk_arrays.hpp).
                 if (state.parked > park_capacity) {
                     throw std::runtime_error(
                         "the walks parked more lines than the room of the threads running at once");
                 }
+#endif
                 queued_most = std::max(queued_most, state.queued);
                 const std::size_t put = std::min<std::size_t>(state.queued, queue_capacity);
                 const std::size_t put_handed = std::min<std::size_t>(state.handed, handed_capacity);
-                const std::size_t put_lines = std::min<std::size_t>(state.handed_lines, lines_capacity);
                 if (state.full == 0) {
                     // The next launch's works: the handed walks and the queued lines.
                     works = put + put_handed;
+#if 0
+                    // The full rooms' recovery (walk_arrays.hpp).
                     works_handed = put_handed;
                     works_lines = put_lines;
                     first = false;
+#endif
                     if (works == 0) {
                         done = true;
                     } else {
@@ -411,8 +433,18 @@ namespace bolt {
                     }
                     continue;
                 }
-                // Full: the launches after it stopped; every exit below the room written; the handed and kept walks,
-                // and the queued, parked and kept lines, the next launch's works.
+                // Full: lines were lost. The launches put after it end before their memory goes.
+                check(cudaStreamSynchronize(stream), "the walks");
+                throw std::runtime_error(
+                    std::string("device_walks: the walks outgrew their room of ") +
+                    (state.full & dw::FULL_EXITS
+                         ? "exits (" + std::to_string(capacity) + ", two a starting line)"
+                         : "queued lines (" + std::to_string(queue_capacity) + ", an eighth of the in-entries)") +
+                    "; the recovery that grows it is disabled (walk_arrays.hpp)");
+#if 0
+       // The full rooms' recovery (walk_arrays.hpp).
+       // Full: the launches after it stopped; every exit below the room written; the handed and kept walks,
+       // and the queued, parked and kept lines, the next launch's works.
                 const auto t_alloc = Clock::now();
                 unsigned long long count = 0;
                 check(cudaMemcpyAsync(&count, run.exit_count, sizeof count, cudaMemcpyDeviceToHost, stream),
@@ -501,6 +533,7 @@ namespace bolt {
                 ++launches;
                 seen = issued;
                 alloc_ms += ms_since(t_alloc);
+#endif
             }
             // The launches after the last one walked nothing; every exit below the room written, their count on the
             // device (a launch that found the room full was read above): the exits are put in order behind them on
@@ -517,8 +550,11 @@ namespace bolt {
             handed_b.release();
             lines_a.release();
             lines_b.release();
+#if 0
+            // The full rooms' recovery (walk_arrays.hpp).
             dev_parked.release();
             dev_skipped.release();
+#endif
             const Real run_ms = ms_since(t_run);
             dw::WalkedRun walked;
             walked.jobs = &jobs;
@@ -532,13 +568,6 @@ namespace bolt {
             walked.exits = reinterpret_cast<const dw::Exit*>(dev_exits.data);
             walked.exit_room = capacity;
             walked.made_count = run.exit_count;
-            // The count on the host: read behind the exits' order (the device's work up to it put on the stream
-            // without a wait), then waited for.
-            check(cudaMemcpyAsync(seen_states.data + at_seen_count, run.exit_count, sizeof(unsigned long long),
-                                  cudaMemcpyDeviceToHost, stream),
-                  "copy from the device");
-            check(cudaStreamSynchronize(stream), "the walks");
-            std::memcpy(&walked.made, seen_states.data + at_seen_count, sizeof walked.made);
             walked.out = dev_out.data;
             walked.out_size = out.size;
             walked.held = dev_in.size + dev_out.size + dev_exits.size + dev_state.size;
@@ -733,8 +762,8 @@ namespace bolt {
         return walks;
     }
 
-    WalkRoom reserve_device_walks(const std::vector<DeviceWalkCell>& cells, const WalkStructures& structures,
-                                  const FieldBuildCounts& counts) {
+    WalkRoom reserve_device_walks(const std::vector<DeviceWalkCell>& cells,
+                                  [[maybe_unused]] const WalkStructures& structures, const FieldBuildCounts& counts) {
         const auto t0 = Clock::now();
         std::size_t entries = 0, pieces = 0, fan = 0;
         for (const DeviceWalkCell& job : cells) {
@@ -744,17 +773,20 @@ namespace bolt {
         }
         const RunExtent x = most_extent(entries, pieces, fan, counts);
         const RunBlocks blocks(x);
-        const std::size_t exits = first_exits(x.lines),
-                          parked = static_cast<std::size_t>(structures.resident_threads()) * dw::PARK_ROOM;
+        const std::size_t exits = first_exits(x.lines);
         // The run's blocks as it takes them, each rounded up to 64 KiB (room for the pool's alignment of a block): its
-        // input and output blocks, its exits' first room, its two states, parked lines, skipped works, its two queues,
+        // input and output blocks, its exits' first room, its two states, its two queues,
         // its two rooms of handed walks and of their lines, and the exits' order.
         const std::size_t sizes[] = {blocks.in.size,
                                      blocks.out.size,
                                      exits * sizeof(dw::Exit),
                                      2 * sizeof(dw::WalkState),
-                                     parked * sizeof(dw::Item),
+#if 0
+                                     // The full rooms' recovery (walk_arrays.hpp).
+                                     static_cast<std::size_t>(structures.resident_threads()) * dw::PARK_ROOM *
+                                         sizeof(dw::Item),
                                      std::max(x.entries, 2 * first_queue(x.entries)) * sizeof(int),
+#endif
                                      first_queue(x.entries) * sizeof(dw::Item),
                                      first_queue(x.entries) * sizeof(dw::Item),
                                      first_queue(x.entries) * sizeof(dw::Handed),
@@ -764,6 +796,7 @@ namespace bolt {
                                      dw::order_bytes(x.entries, x.lines, exits)};
         constexpr std::size_t GRANULE = std::size_t{64} << 10;
         WalkRoom room;
+        room.exits = exits;
         for (const std::size_t b : sizes) {
             room.bytes += (b + GRANULE - 1) / GRANULE * GRANULE;
         }
