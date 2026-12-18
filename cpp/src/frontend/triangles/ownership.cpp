@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 #include "bolt/frontend/triangles/guard.hpp"
 #include "bolt/frontend/triangles/primitive.hpp"
@@ -257,9 +259,12 @@ namespace bolt {
         // plane_group_grid (larger) next to theirs hold every candidate; the greedy
         // rule over them is the one over all pairs (the same groups).
         const Real cell = numerics().plane_group_grid;
-        auto key = [&](Vec3 v) {
-            return std::array<long, 3>{std::lround(std::floor(v.x / cell)), std::lround(std::floor(v.y / cell)),
-                                       std::lround(std::floor(v.z / cell))};
+        const auto index = [&](Real x) { return static_cast<std::int64_t>(std::floor(x / cell)); };
+        // The cell's three numbers in one: 21 bits each, more than 2 / plane_group_grid needs in either type.
+        const auto key = [](std::int64_t x, std::int64_t y, std::int64_t z) {
+            constexpr std::int64_t HALF = std::int64_t(1) << 20;
+            return static_cast<std::uint64_t>(x + HALF) << 42 | static_cast<std::uint64_t>(y + HALF) << 21 |
+                   static_cast<std::uint64_t>(z + HALF);
         };
         // The triangles of a cell, by the offset of their first corner along the cell's own normal: those of one plane
         // lie next to each other.
@@ -267,9 +272,10 @@ namespace bolt {
             Vec3 m;
             std::vector<std::pair<Real, int>> offsets;
         };
-        std::map<std::array<long, 3>, Normals> by_normal;
+        std::unordered_map<std::uint64_t, Normals> by_normal;
+        by_normal.reserve(n);
         for (std::size_t i = 0; i < n; ++i) {
-            Normals& c = by_normal[key(frames[i].m)];
+            Normals& c = by_normal[key(index(frames[i].m.x), index(frames[i].m.y), index(frames[i].m.z))];
             if (c.offsets.empty()) {
                 c.m = frames[i].m;
             }
@@ -300,11 +306,10 @@ namespace bolt {
                 }
             };
             for (const Vec3 v : {m, -1.0 * m}) {
-                const std::array<long, 3> k = key(v);
-                for (long a = -1; a <= 1; ++a) {
-                    for (long b = -1; b <= 1; ++b) {
-                        for (long d = -1; d <= 1; ++d) {
-                            const auto it = by_normal.find({k[0] + a, k[1] + b, k[2] + d});
+                for (std::int64_t a = index(v.x) - 1; a <= index(v.x) + 1; ++a) {
+                    for (std::int64_t b = index(v.y) - 1; b <= index(v.y) + 1; ++b) {
+                        for (std::int64_t d = index(v.z) - 1; d <= index(v.z) + 1; ++d) {
+                            const auto it = by_normal.find(key(a, b, d));
                             if (it == by_normal.end()) {
                                 continue;
                             }
