@@ -14,17 +14,18 @@ namespace bolt {
         // Over the batches of out-entries: the nodes, their landings, the sums by entry with their way down.
         Real nodes = 0.0, land = 0.0, sums = 0.0;
         Real total = 0.0;
-        // The batches made, of them those that outgrew a buffer and were made again smaller; the launches of landings.
-        int batches = 0, outgrown = 0, launches = 0;
-        // The nodes landed, of them those with many receivers; the fragments handed on to a later launch.
-        long long leaves = 0, wide = 0, handed_on = 0;
+        // The batches made, of them those that outgrew a buffer and were made again smaller, the chunks of nodes that
+        // did; the launches of landings.
+        int batches = 0, outgrown = 0, halved = 0, launches = 0;
+        // The nodes landed, their fragments and the pieces these may meet; the fragments handed on to a later launch.
+        long long leaves = 0, fragments = 0, pairs = 0, handed_on = 0;
         // The most memory of the device the table held, in bytes (the kernels' own stacks apart).
         long long device_bytes = 0;
     };
 
     // The table of `itf` with the s x s rule and the tolerance c, as empty_table(itf, s, c) (no cover; of the counts
     // only the directions and the values). Throws std::runtime_error, saying which, for an interface that has more
-    // than the kernels' room: directions a side, vertices a polygon, receivers a node.
+    // than the kernels' room: directions a side, vertices a polygon.
     EmptyTable device_empty_table(const Interface& itf, int s, Real c, DeviceTableTimes* times = nullptr);
 
 }  // namespace bolt

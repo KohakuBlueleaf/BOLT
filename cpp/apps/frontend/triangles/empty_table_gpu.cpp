@@ -143,11 +143,12 @@ namespace {
             DeviceTableTimes tm;
             device = device_empty_table(itf, s, c, &tm);
             std::printf("run %d (ms): total %.1f = flatten %.1f, upload %.1f, reach %.1f, nodes %.1f, land %.1f, sums "
-                        "%.1f and the rest; batches %d (outgrown %d), launches %d, nodes landed %lld (wide %lld), "
+                        "%.1f and the rest; batches %d (outgrown %d, chunks %d), launches %d, nodes landed %lld "
+                        "(fragments %lld, pairs %lld), "
                         "fragments handed on %lld, entries %zu, device memory %.0f MB\n",
                         run, tm.total, tm.flatten, tm.upload, tm.reach, tm.nodes, tm.land, tm.sums, tm.batches,
-                        tm.outgrown, tm.launches, tm.leaves, tm.wide, tm.handed_on, device.G.vals.size(),
-                        static_cast<Real>(tm.device_bytes) / 1048576);
+                        tm.outgrown, tm.halved, tm.launches, tm.leaves, tm.fragments, tm.pairs, tm.handed_on,
+                        device.G.vals.size(), static_cast<Real>(tm.device_bytes) / 1048576);
             std::fflush(stdout);
         }
         if (integer("cpu", 0) != 0) {

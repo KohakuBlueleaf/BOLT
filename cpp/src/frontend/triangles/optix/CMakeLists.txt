@@ -34,6 +34,8 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_reach.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_nodes.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_receive.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_split.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_land.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_sums.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_host.cpp)

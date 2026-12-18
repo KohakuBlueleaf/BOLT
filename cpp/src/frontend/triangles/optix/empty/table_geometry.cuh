@@ -299,6 +299,16 @@ namespace bolt::device_table {
             }
         };
 
+        // The half-plane where an affine function (value + grad . (st - at)) is at least 0; 1 everywhere, -1 nowhere.
+        __device__ int positive(Real value, V2 grad, V2 at, HalfPlane* h) {
+            const Real g2 = dot(grad, grad);
+            if (g2 == 0) {
+                return value > 0 ? 1 : -1;
+            }
+            *h = {grad, at - (value / g2) * grad};
+            return 0;
+        }
+
         // A place of an array of `room` taken with the others of `n`, or -1 (the buffer full, marked).
         __device__ __forceinline__ int take(int* counter, int n, int room, Counters* count, int full) {
             const int at = atomicAdd(counter, n);

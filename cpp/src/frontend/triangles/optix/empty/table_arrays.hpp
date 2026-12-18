@@ -1,5 +1,6 @@
 // The flat arrays of the empty space's table on the device (private to frontend/triangles/optix): plain structures read
-// by the host side (table_host.cpp) and the kernels (table_reach.cu, table_nodes.cu, table_land.cu, table_sums.cu).
+// by the host side (table_host.cpp) and the kernels (table_reach.cu, table_nodes.cu, table_receive.cu,
+// table_split.cu, table_land.cu, table_sums.cu).
 #pragma once
 #include <cuda_runtime.h>
 
@@ -13,12 +14,10 @@ namespace bolt::device_table {
     using device_walk::V3;
 
     // The kernels' room: the vertices of a face, of a fragment, and of a polygon being clipped; the squares of a face;
-    // the receivers and the pending fragments a thread holds itself; those a thread of the wide nodes holds.
+    // the pending fragments a thread holds itself; the receivers it splits fragments by after the last fragment was
+    // taken, before it hands what it still holds on; the most threads that split.
     constexpr int FACE_ROOM = 8, FRAGMENT_ROOM = 24, CLIP_ROOM = 40, SQUARE_ROOM = 64;
-    constexpr int OWN_RECEIVERS = 24, OWN_PENDING = 12, WIDE_RECEIVERS = 320, WIDE_PENDING = 64;
-    // The receivers a thread passes its fragments by before it hands the pending ones on, and the threads of a launch
-    // of wide nodes.
-    constexpr int OWN_STEPS = 64, WIDE_STEPS = 512, WIDE_THREADS = 4096;
+    constexpr int PENDING_ROOM = 12, LATE_SPLITS = 32, SPLIT_THREADS = 24 * 1024;
     // The most parts a node's size may stand for along a coordinate (table.cpp's NODE_CAP).
     constexpr int NODE_CAP = 16;
     // A direction square is tested as PARTS x PARTS parts (reach.cpp's).
@@ -94,16 +93,38 @@ namespace bolt::device_table {
         V2 v[FRAGMENT_ROOM];
         int n, owner, next;
     };
-    // A fragment handed on to the next launch.
+    // A fragment handed on to the next launch, with its node of the chunk.
     struct Handed {
         Fragment f;
-        int leaf;
+        int node;
     };
+    // A face that a node's direction meets: its shadow along the direction on the sender's plane, its depth there, and
+    // the place of its squares' weights once a fragment lands on it (-1 before).
     struct Receiver {
         V2 shadow[FACE_ROOM];
         V2 lo, hi, grad;
         Real depth;
-        int n, face, meet;
+        int n, face, meet, weights;
+    };
+    // What the stages of a landing read of its node: the direction, the mean offset of its sub-directions, its
+    // receivers (the first one's place and their number).
+    struct NodeInfo {
+        V3 d;
+        V2 mean, at;
+        int piece, receivers, receiver;
+    };
+    // A fragment at its end: its node (of the chunk), its owner's place among the receivers (-1: the sink), its
+    // vertices' place. From the carry on: its share and moment, the map back from the receiving face, what landed.
+    struct Done {
+        int node, owner, vertex, n;
+        Real share, depth, area, there_area, det, landed;
+        V2 moment, x0, xu, xv, y0, yu, yv, landed_moment;
+        int state;
+    };
+    constexpr int LANDS = 0, ALL_SUNK = 1, ALL_LOST = 2;
+    // A landing fragment and a piece its box meets.
+    struct Pair {
+        int done, piece;
     };
     // What a column's landings add up to besides its entries.
     struct ColumnSums {
@@ -118,27 +139,39 @@ namespace bolt::device_table {
     };
 
     // What the kernels count, and what stops a batch (a buffer full) or the whole table (a room too small).
+    // Those after `refused` are a chunk's.
     struct Counters {
-        int nodes, leaves, wide, handed, handed_wide, used, full, refused;
+        int nodes, leaves, used, full, refused;
+        int handed, taken, done, vertices, weights, pairs;
     };
-    constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_HANDED = 4, FULL_SLOTS = 8;
-    constexpr int REFUSED_VERTICES = 1, REFUSED_RECEIVERS = 2, REFUSED_PENDING = 4;
+    constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_SLOTS = 4, FULL_CHUNK = 8;
+    constexpr int REFUSED_VERTICES = 1;
 
     // A batch's buffers.
     struct Batch {
         Node *nodes, *next;
         Leaf* leaves;
-        int* wide;
         Handed *handed, *handed_next;
         Slot* slots;
         ColumnSums* sums;
         // By column of the batch and class (the faces it can meet, then the sink): the landed shares of its quarters.
         Real* classes;
-        Receiver* wide_receivers;
-        Fragment* wide_pending;
         Counters* count;
         int node_room, leaf_room, handed_room, slot_mask;
         int column, columns, class_count;
+        // The chunk of leaves being landed, and the lists from stage to stage.
+        int first, chunk;
+        int *receiver_counts, *receiver_first;
+        NodeInfo* info;
+        Receiver* receivers;
+        Done* done;
+        V2 *vertices, *there;
+        // By (node, receiver) landed on: the receiver, its squares' weights (3 a square), the squares hit.
+        int* weighed;
+        Real* weights;
+        unsigned long long* hits;
+        Pair* pairs;
+        int done_room, vertex_room, weight_room, pair_room, square_count;
     };
 
     // The columns' faces and regions: meet_first and region_first hold the counts' running sums (columns + 1 each), the
@@ -150,12 +183,18 @@ namespace bolt::device_table {
     // in batch.leaves.
     void first_nodes(const TableScene& scene, const Batch& batch, cudaStream_t s);
     void divide_nodes(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
-    // The landings: of `n` nodes from the first of the batch's leaves, of `n` handed on fragments, and the same of the
-    // wide nodes.
-    void land_leaves(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
-    void land_handed(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
-    void land_wide(const TableScene& scene, const Batch& batch, int first, int n, cudaStream_t s);
-    void land_wide_handed(const TableScene& scene, const Batch& batch, int first, int n, cudaStream_t s);
+    // The landings of a chunk of leaves, a stage after the other; until add_landings nothing is added to the sums, so a
+    // chunk whose lists outgrow their room is made again smaller. The number of receivers of each node, and the
+    // receivers (table_receive.cu); the pieces cut by them to fragments, from the nodes or the handed on fragments
+    // (table_split.cu); the fragments carried to the faces they land on with the pieces they may meet, the weights of
+    // the squares there, the overlaps added by entry, and the rest added by column (table_land.cu).
+    void count_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s);
+    void list_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s);
+    void split_fragments(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s);
+    void carry_fragments(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
+    void weigh_squares(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
+    void add_overlaps(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
+    void add_landings(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     // The table emptied, and its entries in the order (column, entry): the keys, then the five values of each.
     void clear_sums(const Batch& batch, cudaStream_t s);
     std::size_t sort_bytes(int room);

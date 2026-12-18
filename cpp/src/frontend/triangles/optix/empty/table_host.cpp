@@ -1,6 +1,7 @@
 // The host's side of the empty space's table on the device (device_table.hpp): the interface as flat arrays, the
 // batches of out-entries with their buffers, and the table put together from the batches' entries.
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <map>
 #include <stdexcept>
@@ -26,8 +27,12 @@ namespace bolt {
         using device_walk::PoolBlock;
 
         // The buffers of a batch, in elements; a batch that outgrows one is made again with half its out-entries.
-        constexpr int NODE_ROOM = 1 << 22, LEAF_ROOM = 1 << 22, HANDED_ROOM = 1 << 19, SLOT_ROOM = 1 << 22,
+        constexpr int NODE_ROOM = 1 << 22, LEAF_ROOM = 1 << 22, HANDED_ROOM = 1 << 18, SLOT_ROOM = 1 << 22,
                       ENTRY_ROOM = 3 << 20, CLASS_ROOM = 1 << 22;
+        // Those of a chunk of nodes, whose landings are made together; a chunk that outgrows one is made again with
+        // half its nodes.
+        constexpr int CHUNK_ROOM = 1 << 18, RECEIVER_ROOM = 3 << 20, DONE_ROOM = 1 << 21, VERTEX_ROOM = 3 << 22,
+                      PAIR_ROOM = 3 << 21, WEIGHT_SQUARES = 1 << 24;
         // The first batch's out-entries, and the share of a buffer the next batch is sized to fill.
         constexpr int FIRST_COLUMNS = 1 << 14;
         constexpr Real FILL = 0.6;
@@ -380,13 +385,18 @@ namespace bolt {
         // The batches' buffers.
         Array<Node> nodes(dev), next(dev);
         Array<Leaf> leaves(dev);
-        Array<int> wide(dev), at(dev), at_alt(dev);
+        Array<int> at(dev), at_alt(dev), receiver_counts(dev), receiver_first(dev), weighed(dev);
         Array<Handed> handed(dev), handed_next(dev);
         Array<Slot> slots(dev);
         Array<ColumnSums> sums(dev);
         Array<Real> classes(dev), values(dev), spread(dev);
-        Array<Receiver> wide_receivers(dev);
-        Array<Fragment> wide_pending(dev);
+        Array<NodeInfo> info(dev);
+        Array<Receiver> receivers(dev);
+        Array<Done> done(dev);
+        Array<V2> fragment_vertices(dev), there(dev);
+        Array<Real> weights(dev);
+        Array<unsigned long long> hits(dev);
+        Array<Pair> pairs(dev);
         Array<Counters> counters(dev);
         Array<unsigned long long> keys(dev), keys_alt(dev);
         Array<char> scratch(dev);
@@ -394,7 +404,6 @@ namespace bolt {
         b.nodes = nodes.make(NODE_ROOM);
         b.next = next.make(NODE_ROOM);
         b.leaves = leaves.make(LEAF_ROOM);
-        b.wide = wide.make(LEAF_ROOM);
         b.handed = handed.make(HANDED_ROOM);
         b.handed_next = handed_next.make(HANDED_ROOM);
         b.slots = slots.make(SLOT_ROOM);
@@ -404,6 +413,26 @@ namespace bolt {
         b.leaf_room = LEAF_ROOM;
         b.handed_room = HANDED_ROOM;
         b.slot_mask = SLOT_ROOM - 1;
+        b.receiver_counts = receiver_counts.make(CHUNK_ROOM + 1);
+        b.receiver_first = receiver_first.make(CHUNK_ROOM + 1);
+        b.info = info.make(CHUNK_ROOM);
+        b.receivers = receivers.make(RECEIVER_ROOM);
+        b.done = done.make(DONE_ROOM);
+        b.vertices = fragment_vertices.make(VERTEX_ROOM);
+        b.there = there.make(VERTEX_ROOM);
+        b.pairs = pairs.make(PAIR_ROOM);
+        b.square_count = 0;
+        for (const Cell& cell : flat_itf.regions) {
+            b.square_count = std::max(b.square_count, cell.K * cell.K);
+        }
+        b.weight_room = WEIGHT_SQUARES / b.square_count;
+        b.weighed = weighed.make(static_cast<std::size_t>(b.weight_room) * 2);
+        b.weights =
+            weights.make(static_cast<std::size_t>(b.weight_room) * 3 * static_cast<std::size_t>(b.square_count));
+        b.hits = hits.make(static_cast<std::size_t>(b.weight_room));
+        b.done_room = DONE_ROOM;
+        b.vertex_room = VERTEX_ROOM;
+        b.pair_room = PAIR_ROOM;
         b.sums = sums.make(static_cast<std::size_t>(columns));
         spread.make(static_cast<std::size_t>(columns));
         keys.make(ENTRY_ROOM);
@@ -419,14 +448,63 @@ namespace bolt {
             download(dev, &seen, b.count, 1);
             dev.wait();
             if (seen.refused != 0) {
-                refuse((seen.refused & REFUSED_VERTICES) != 0 ? "more vertices a fragment than the kernels hold"
-                                                              : "more receivers a node than the kernels hold");
+                refuse("more vertices a fragment than the kernels hold");
             }
         };
         const auto empty = [&](int* counter) {
             check(cudaMemsetAsync(counter, 0, sizeof(int), dev.stream), "a count emptied");
         };
+        // The landings of the nodes [b.first, b.first + b.chunk); false when the chunk outgrew a list, with nothing of
+        // it added to the sums.
+        const auto land_chunk = [&]() {
+            check(cudaMemsetAsync(&b.count->handed, 0, sizeof(Counters) - offsetof(Counters, handed), dev.stream),
+                  "a chunk's counts emptied");
+            int receiver_total = 0;
+            count_receivers(sc, b, dev.stream);
+            download(dev, &receiver_total, b.receiver_first + b.chunk, 1);
+            dev.wait();
+            if (receiver_total > RECEIVER_ROOM) {
+                return false;
+            }
+            list_receivers(sc, b, dev.stream);
+            split_fragments(sc, b, b.chunk, false, dev.stream);
+            read();
+            tm.launches += 3;
+            while (seen.full == 0 && seen.handed > 0) {
+                const int n = seen.handed;
+                tm.handed_on += n;
+                std::swap(b.handed, b.handed_next);
+                empty(&b.count->handed);
+                empty(&b.count->taken);
+                split_fragments(sc, b, n, true, dev.stream);
+                read();
+                ++tm.launches;
+            }
+            if (seen.full != 0) {
+                return false;
+            }
+            if (seen.done == 0) {
+                return true;
+            }
+            carry_fragments(sc, b, seen.done, dev.stream);
+            read();
+            ++tm.launches;
+            if (seen.full != 0) {
+                return false;
+            }
+            if (seen.pairs > 0) {
+                weigh_squares(sc, b, seen.weights, dev.stream);
+                add_overlaps(sc, b, seen.pairs, dev.stream);
+            }
+            add_landings(sc, b, seen.done, dev.stream);
+            read();
+            tm.launches += 3;
+            tm.fragments += seen.done;
+            tm.pairs += seen.pairs;
+            return true;
+        };
         std::vector<Taken> parts;
+        int chunk = CHUNK_ROOM;
         int size = FIRST_COLUMNS;
         for (int column = 0; column < columns;) {
             size = std::max(1, std::min(size, columns - column));
@@ -462,43 +540,28 @@ namespace bolt {
             if (seen.full == 0) {
                 t0 = Clock::now();
                 clear_sums(b, dev.stream);
-                land_leaves(sc, b, made, dev.stream);
-                ++tm.launches;
-                read();
-                tm.wide += seen.full == 0 ? seen.wide : 0;
-                const int wide_count = seen.wide;
-                int wide_done = 0;
-                // The handed on fragments and the wide nodes, launch after launch, until none is left.
-                while (seen.full == 0 && (seen.handed > 0 || seen.handed_wide > 0 || wide_done < wide_count)) {
-                    const int own_n = seen.handed, wide_n = seen.handed_wide;
-                    tm.handed_on += own_n + wide_n;
-                    std::swap(b.handed, b.handed_next);
-                    empty(&b.count->handed);
-                    empty(&b.count->handed_wide);
-                    if (own_n > 0) {
-                        land_handed(sc, b, own_n, dev.stream);
-                        ++tm.launches;
-                    }
-                    // The wide threads' room is taken by one launch at a time, in the stream's order.
-                    for (int i = 0; i < wide_n; i += WIDE_THREADS) {
-                        if (!wide_receivers.get()) {
-                            break;
+                for (int first = 0; first < made && seen.full == 0;) {
+                    b.first = first;
+                    b.chunk = std::min(chunk, made - first);
+                    if (land_chunk()) {
+                        first += b.chunk;
+                        // A list at most half full: the next chunk may be larger.
+                        if (seen.done < DONE_ROOM / 2 && seen.pairs < PAIR_ROOM / 2 &&
+                            seen.weights < b.weight_room / 2) {
+                            chunk = std::min(CHUNK_ROOM, chunk + chunk / 4 + 1);
                         }
-                        land_wide_handed(sc, b, i, std::min(WIDE_THREADS, wide_n - i), dev.stream);
-                        ++tm.launches;
+                        continue;
                     }
-                    if (wide_done < wide_count) {
-                        if (!wide_receivers.get()) {
-                            b.wide_receivers =
-                                wide_receivers.make(static_cast<std::size_t>(WIDE_THREADS) * WIDE_RECEIVERS);
-                            b.wide_pending = wide_pending.make(static_cast<std::size_t>(WIDE_THREADS) * WIDE_PENDING);
-                        }
-                        const int n = std::min(WIDE_THREADS, wide_count - wide_done);
-                        land_wide(sc, b, wide_done, n, dev.stream);
-                        ++tm.launches;
-                        wide_done += n;
+                    if ((seen.full & FULL_SLOTS) != 0) {
+                        break;
                     }
-                    read();
+                    if (b.chunk == 1) {
+                        refuse("more fragments a node than the lists hold");
+                    }
+                    ++tm.halved;
+                    chunk = b.chunk / 2;
+                    empty(&b.count->full);
+                    seen.full = 0;
                 }
                 tm.land += ms_since(t0);
             }
