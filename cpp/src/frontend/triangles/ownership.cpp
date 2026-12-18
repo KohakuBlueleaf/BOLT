@@ -252,8 +252,16 @@ namespace bolt {
         const std::size_t n = s.triangles.size();
         std::vector<int> group(n, -1);
         std::vector<Frame> frames(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            frames[i] = triangle_frame(s.triangles[i].p);
+#pragma omp parallel if (n > 1024)
+        {
+            {
+                guard::CellScope cell;
+#pragma omp for schedule(static)
+                for (std::size_t i = 0; i < n; ++i) {
+                    frames[i] = triangle_frame(s.triangles[i].p);
+                }
+            }
+            guard::flush();
         }
         // Candidates by normal: |m_i . m_j| >= 1 - plane_group_normal puts m_j within
         // sqrt(2 plane_group_normal) of m_i or of -m_i, so the cells of a grid of
@@ -271,19 +279,38 @@ namespace bolt {
         // lie next to each other.
         struct Normals {
             Vec3 m;
-            std::vector<std::pair<Real, int>> offsets;
+            // Its triangles: those of `offsets` from begin to end.
+            std::size_t begin = 0, end = 0;
         };
-        std::unordered_map<std::uint64_t, Normals> by_normal;
-        by_normal.reserve(n);
+        std::unordered_map<std::uint64_t, int> number_of;
+        number_of.reserve(n);
+        std::vector<Normals> normals;
+        std::vector<int> cell_of(n);
         for (std::size_t i = 0; i < n; ++i) {
-            Normals& c = by_normal[key(index(frames[i].m.x), index(frames[i].m.y), index(frames[i].m.z))];
-            if (c.offsets.empty()) {
-                c.m = frames[i].m;
+            const Vec3 m = frames[i].m;
+            const auto [at, made] =
+                number_of.try_emplace(key(index(m.x), index(m.y), index(m.z)), static_cast<int>(normals.size()));
+            if (made) {
+                normals.push_back({m});
             }
-            c.offsets.push_back({dot(s.triangles[i].p[0], c.m), static_cast<int>(i)});
+            cell_of[i] = at->second;
+            ++normals[static_cast<std::size_t>(at->second)].end;
         }
-        for (auto& [k, c] : by_normal) {
-            std::sort(c.offsets.begin(), c.offsets.end());
+        std::size_t total = 0;
+        for (Normals& c : normals) {
+            c.begin = total;
+            total += c.end;
+            c.end = c.begin;
+        }
+        std::vector<std::pair<Real, int>> offsets(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            Normals& c = normals[static_cast<std::size_t>(cell_of[i])];
+            offsets[c.end++] = {dot(s.triangles[i].p[0], c.m), static_cast<int>(i)};
+        }
+        const auto at_offset = [&](std::size_t i) { return offsets.begin() + static_cast<std::ptrdiff_t>(i); };
+#pragma omp parallel for schedule(dynamic, 64) if (n > 1024)
+        for (std::size_t k = 0; k < normals.size(); ++k) {
+            std::sort(at_offset(normals[k].begin), at_offset(normals[k].end));
         }
         // The largest distance of two corners: the diagonal of the cube of side 2 size.
         const Real diagonal = 2 * std::sqrt(Real(3)) * size;
@@ -310,17 +337,17 @@ namespace bolt {
                 for (std::int64_t a = index(v.x) - 1; a <= index(v.x) + 1; ++a) {
                     for (std::int64_t b = index(v.y) - 1; b <= index(v.y) + 1; ++b) {
                         for (std::int64_t d = index(v.z) - 1; d <= index(v.z) + 1; ++d) {
-                            const auto it = by_normal.find(key(a, b, d));
-                            if (it == by_normal.end()) {
+                            const auto it = number_of.find(key(a, b, d));
+                            if (it == number_of.end()) {
                                 continue;
                             }
                             // A corner within tol of the plane of i has an offset within this of o's (the normals
                             // differ by v - c.m; the second tol is for the rounding of the offsets).
-                            const Normals& c = it->second;
+                            const Normals& c = normals[static_cast<std::size_t>(it->second)];
                             const Real at = dot(o, c.m), window = 2 * tol + diagonal * length(v - c.m);
-                            for (auto q = std::lower_bound(c.offsets.begin(), c.offsets.end(),
+                            for (auto q = std::lower_bound(at_offset(c.begin), at_offset(c.end),
                                                            std::pair<Real, int>{at - window, -1});
-                                 q != c.offsets.end() && q->first <= at + window; ++q) {
+                                 q != at_offset(c.end) && q->first <= at + window; ++q) {
                                 take(static_cast<std::size_t>(q->second));
                             }
                         }
