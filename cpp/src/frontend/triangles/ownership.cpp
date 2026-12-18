@@ -307,50 +307,59 @@ namespace bolt {
         return group;
     }
 
+    namespace {
+
+        // refuse_invalid with the scene's plane_groups.
+        void refuse_invalid(const Scene& s, const std::vector<int>& plane) {
+            guard::CellScope scope;
+            for (std::size_t m = 0; m < s.materials.size(); ++m) {
+                const Colour r = s.materials[m].rho;
+                for (const Real v : {r.x, r.y, r.z}) {
+                    if (!(v >= 0.0 && v < 1.0)) {
+                        throw std::invalid_argument("scene " + s.name + ": material " + std::to_string(m) +
+                                                    " has an albedo outside [0, 1) (" + std::to_string(v) + ")");
+                    }
+                }
+            }
+            std::map<int, std::vector<int>> by_plane;
+            for (std::size_t i = 0; i < s.triangles.size(); ++i) {
+                by_plane[plane[i]].push_back(static_cast<int>(i));
+            }
+            for (const auto& [g, members] : by_plane) {
+                for (std::size_t a = 0; a < members.size(); ++a) {
+                    const auto& ta = s.triangles[static_cast<std::size_t>(members[a])].p;
+                    const Frame fa = triangle_frame(ta);
+                    auto flat = [&](const std::array<Vec3, 3>& t) {
+                        Polygon q;
+                        for (const Vec3& v : t) {
+                            q.push_back({dot(v - ta[0], fa.t1), dot(v - ta[0], fa.t2)});
+                        }
+                        return counter_clockwise(q);
+                    };
+                    const Polygon pa = flat(ta);
+                    for (std::size_t b = a + 1; b < members.size(); ++b) {
+                        const auto& tb = s.triangles[static_cast<std::size_t>(members[b])].p;
+                        if (dot(triangle_frame(tb).m, fa.m) <= 0.0) {
+                            continue;  // facing the other way: each just behind its plane
+                        }
+                        const Polygon pb = flat(tb);
+                        const Real overlap = area(intersect_convex(pa, pb));
+                        if (overlap > numerics().surface_twice_overlap * std::min(area(pa), area(pb))) {
+                            throw std::invalid_argument("scene " + s.name + ": triangles " +
+                                                        std::to_string(members[a]) + " and " +
+                                                        std::to_string(members[b]) +
+                                                        " lie in one plane, face the same way and overlap: one "
+                                                        "surface given twice");
+                        }
+                    }
+                }
+            }
+        }
+
+    }  // namespace
+
     void refuse_invalid(const Scene& s) {
-        guard::CellScope scope;
-        for (std::size_t m = 0; m < s.materials.size(); ++m) {
-            const Colour r = s.materials[m].rho;
-            for (const Real v : {r.x, r.y, r.z}) {
-                if (!(v >= 0.0 && v < 1.0)) {
-                    throw std::invalid_argument("scene " + s.name + ": material " + std::to_string(m) +
-                                                " has an albedo outside [0, 1) (" + std::to_string(v) + ")");
-                }
-            }
-        }
-        const std::vector<int> plane = plane_groups(s);
-        std::map<int, std::vector<int>> by_plane;
-        for (std::size_t i = 0; i < s.triangles.size(); ++i) {
-            by_plane[plane[i]].push_back(static_cast<int>(i));
-        }
-        for (const auto& [g, members] : by_plane) {
-            for (std::size_t a = 0; a < members.size(); ++a) {
-                const auto& ta = s.triangles[static_cast<std::size_t>(members[a])].p;
-                const Frame fa = triangle_frame(ta);
-                auto flat = [&](const std::array<Vec3, 3>& t) {
-                    Polygon q;
-                    for (const Vec3& v : t) {
-                        q.push_back({dot(v - ta[0], fa.t1), dot(v - ta[0], fa.t2)});
-                    }
-                    return counter_clockwise(q);
-                };
-                const Polygon pa = flat(ta);
-                for (std::size_t b = a + 1; b < members.size(); ++b) {
-                    const auto& tb = s.triangles[static_cast<std::size_t>(members[b])].p;
-                    if (dot(triangle_frame(tb).m, fa.m) <= 0.0) {
-                        continue;  // facing the other way: each just behind its plane
-                    }
-                    const Polygon pb = flat(tb);
-                    const Real overlap = area(intersect_convex(pa, pb));
-                    if (overlap > numerics().surface_twice_overlap * std::min(area(pa), area(pb))) {
-                        throw std::invalid_argument("scene " + s.name + ": triangles " + std::to_string(members[a]) +
-                                                    " and " + std::to_string(members[b]) +
-                                                    " lie in one plane, face the same way and overlap: one "
-                                                    "surface given twice");
-                    }
-                }
-            }
-        }
+        refuse_invalid(s, plane_groups(s));
     }
 
     void refuse_overlapping_regions(const Scene& s) {
@@ -461,9 +470,9 @@ namespace bolt {
 
     Ownership own_scene(const Scene& s) {
         refuse_overlapping_regions(s);
-        refuse_invalid(s);
         guard::CellScope scope;
         const std::vector<int> plane = plane_groups(s);
+        refuse_invalid(s, plane);
         const std::vector<RegionPlanes> planes = canonical_planes(s);
         std::vector<Real> thickness;
         for (const Region& r : s.regions) {
