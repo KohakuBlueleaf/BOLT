@@ -41,7 +41,7 @@ target_include_directories(bolt_pathtracer_optix PRIVATE ${BOLT_ROOT}/include)
 # Single precision is single everywhere: a literal without a suffix is a float, and no product is fused into a sum (the compensated
 # sums rely on every rounding being made).
 target_compile_options(bolt_pathtracer_optix PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fsingle-precision-constant -ffp-contract=off>
-                       $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false -Xcompiler=-Wno-pedantic>)
+                       $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false -Wno-pedantic>)
 target_include_directories(bolt_pathtracer_optix PUBLIC ${OptiX_INSTALL_DIR}/include)
 target_compile_definitions(bolt_pathtracer_optix PRIVATE BOLT_OPTIX_VARIANTS="${BOLT_OPTIX_VARIANTS}")
 target_link_libraries(bolt_pathtracer_optix PUBLIC bolt_pathtracer_fp32 CUDA::cudart)

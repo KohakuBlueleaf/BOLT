@@ -14,7 +14,11 @@
 //     the event's connections in memory, touched once an event. It stays because the lanes of a warp must be at the
 //     same trace site when lines differ in length: a body that follows each line in a loop of its own leaves most lanes
 //     waiting for the longest line, and ran 1.1 to 3 times slower on the scenes with glass, mirrors and coverage.
-// What a variant does not use is not declared in it.
+// The launch: its threads (as many as the device holds at once) take (pixel, sample) work items from a counter,
+// pixel-major, until none is left, so that a thread whose path ended early goes on and no sample waits for the slowest
+// lane of its warp; a finished sample is added to its pixel's launch partials by atomic adds (single precision, as
+// differences to the pixel's reference), and the host adds the partials of the launches with compensated sums
+// (merge_partials.cu). What a variant does not use is not declared in it.
 #include <optix.h>
 
 #include "bolt/pathtracer/optix/device_scene.h"
@@ -494,22 +498,36 @@ namespace {
     };
 
     struct Ctx {
-        std::uint64_t stream, sample;
+        std::uint64_t stream, sample, path;  // path: the hash of the path's own key rounds (key_path)
         float dropped = 0.0f;
     };
 
     // The sample's value L of a pixel is added to the launch's partial sums as its difference to the pixel's reference
     // (the host sets the reference to the mean of the first launch, so the differences are of the size of the noise and
-    // their squares do not cancel).
+    // their squares do not cancel). Threads of one launch may finish samples of one pixel at once: the partials are
+    // atomic adds.
     __device__ __forceinline__ void book_sample(std::size_t pixel, float3 L) {
         const float dx = L.x - params.ref[3 * pixel], dy = L.y - params.ref[3 * pixel + 1],
                     dz = L.z - params.ref[3 * pixel + 2];
-        params.part_d[3 * pixel] += dx;
-        params.part_d[3 * pixel + 1] += dy;
-        params.part_d[3 * pixel + 2] += dz;
-        params.part_d2[3 * pixel] += dx * dx;
-        params.part_d2[3 * pixel + 1] += dy * dy;
-        params.part_d2[3 * pixel + 2] += dz * dz;
+        atomicAdd(params.part_d + 3 * pixel, dx);
+        atomicAdd(params.part_d + 3 * pixel + 1, dy);
+        atomicAdd(params.part_d + 3 * pixel + 2, dz);
+        atomicAdd(params.part_d2 + 3 * pixel, dx * dx);
+        atomicAdd(params.part_d2 + 3 * pixel + 1, dy * dy);
+        atomicAdd(params.part_d2 + 3 * pixel + 2, dz * dz);
+    }
+
+    // The next (pixel, sample) of the launch's work, by a counter: pixel-major, so that the threads of a warp that take
+    // work together are on one pixel (the same camera ray, the same first surfaces) and its samples. False where none
+    // is left. Every item is given to one thread once.
+    __device__ __forceinline__ bool next_work(unsigned& pixel, unsigned& sample) {
+        const unsigned item = atomicAdd(params.work, 1u);
+        if (item >= params.work_total) {
+            return false;
+        }
+        pixel = item / params.work_samples;
+        sample = item - pixel * params.work_samples;
+        return true;
     }
 
 #ifndef BOLT_LEAN_BODY
@@ -1609,10 +1627,14 @@ namespace {
         ev.passage = le.passage;
         ev.along = le.along;
         ev.cut = le.cut;
-        auto u = [&](int event, std::uint64_t purpose) {
-            return kuni(c.stream, c.sample, static_cast<std::uint64_t>(event), purpose);
-        };
         const int k = st.k;
+        // The keyed numbers of this event: the path's rounds were made once at the sample's start, the event's round
+        // once here, then one round a number (the same values as keyed_uniform(stream, sample, k, purpose), bit for
+        // bit).
+        const std::uint64_t he = key_event(c.path, static_cast<std::uint64_t>(k));
+        auto u = [&](std::uint64_t purpose) { return key_number(he, purpose); };
+        const float3 from_point = st.from_point;
+        const int left_piece = st.left_piece;
         const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
         // the weight a chain of sharp events was stopped with is booked
         if (ev.cut > 0.0f) {
@@ -1640,11 +1662,11 @@ namespace {
             return false;
         }
         // A surface in the plane of the event the line left, facing the other way: the walk's own hit (docs 2).
-        const bool gap = k > 0 && ps.sharp == 0 && st.left_piece >= 0 && plane_of(st.left_piece) == plane_of(ev.piece);
+        const bool gap = k > 0 && ps.sharp == 0 && left_piece >= 0 && plane_of(left_piece) == plane_of(ev.piece);
         if (k == 0 || ps.sharp > 0 || gap) {
             st.L = st.L + st.weight * ev.emitted;
         } else if (st.combined && ps.sharp == 0) {
-            const float pl = light_pdf(ev, st.from_point);
+            const float pl = light_pdf(ev, from_point);
             const float cw = st.walk_pdf * st.walk_pdf / (st.walk_pdf * st.walk_pdf + pl * pl);
             st.L = st.L + (cw * st.weight) * ev.emitted;
         }
@@ -1663,7 +1685,7 @@ namespace {
         int shadow_piece = -1;
         if (area > 0.0f) {
             const LightPoint lp =
-                light(u(k, PURPOSE_EMITTER), make_float2(u(k, PURPOSE_EMITTER_U), u(k, PURPOSE_EMITTER_V)), ev.point);
+                light(u(PURPOSE_EMITTER), make_float2(u(PURPOSE_EMITTER_U), u(PURPOSE_EMITTER_V)), ev.point);
             if (lp.weight > 0.0f) {
                 const float3 wn = lp.direction;
                 float cos_p = 0.0f;
@@ -1692,9 +1714,9 @@ namespace {
         for (int l = 0; l < lamp_count(); ++l) {
             const bool delta = lamp_delta(l);
             const std::uint64_t slot = (static_cast<std::uint64_t>(l + 1) << 32) | static_cast<std::uint64_t>(k);
-            const LampDraw ld = lamp_toward(l, ev.point,
-                                            make_float2(kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_U),
-                                                        kuni(c.stream, c.sample, slot, PURPOSE_EMITTER_V)));
+            const std::uint64_t hs = key_event(c.path, slot);
+            const LampDraw ld = lamp_toward(
+                l, ev.point, make_float2(key_number(hs, PURPOSE_EMITTER_U), key_number(hs, PURPOSE_EMITTER_V)));
             if (!(ld.value.x > 0.0f || ld.value.y > 0.0f || ld.value.z > 0.0f)) {
                 continue;
             }
@@ -1730,7 +1752,7 @@ namespace {
             st.weight = st.weight * ev.rho;
         } else {
             const Scatter sc =
-                scatter(law, wo, u(k, PURPOSE_LOBE), make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
+                scatter(law, wo, u(PURPOSE_LOBE), make_float2(u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)));
             if (!(sc.pdf > 0.0f)) {
                 ended = true;
             } else {
@@ -1742,7 +1764,7 @@ namespace {
         if (!ended) {
             const float q = roulette_survival(st.roulette, maxc(st.weight));
             if (q < 1.0f) {
-                if (!(u(k, PURPOSE_ROULETTE) < q)) {
+                if (!(u(PURPOSE_ROULETTE) < q)) {
                     ended = true;
                 } else {
                     st.weight = (1.0f / q) * st.weight;
@@ -1754,7 +1776,7 @@ namespace {
         if (!ended) {
             if (lambert) {
                 const Frame3 f = frame_of(piece);
-                d = lambert_direction(f, back, make_float2(u(k, PURPOSE_DIRECTION_U), u(k, PURPOSE_DIRECTION_V)));
+                d = lambert_direction(f, back, make_float2(u(PURPOSE_DIRECTION_U), u(PURPOSE_DIRECTION_V)));
                 st.combined = false;
             } else {
                 st.combined = true;
@@ -1762,7 +1784,7 @@ namespace {
                 st.walk_pdf = next_pdf;
             }
             next_resume = resume_from(ev, d);
-            next_branch_u = u(k + 1, PURPOSE_BRANCH);
+            next_branch_u = key_number(key_event(c.path, static_cast<std::uint64_t>(k + 1)), PURPOSE_BRANCH);
         }
         cn.pend = pend;
         cn.has_shadow = has_shadow;
@@ -1793,18 +1815,11 @@ namespace {
 // lives across a trace is kept to what the trace's answer needs (the hand-in lists it): what can be read again after
 // the trace (the material, the frame, the pixel's key, the sample's number) is read again, and the direction waits for
 // the connection's answer. The same estimator and the same keyed numbers as the general body, in the same order.
-#define LEAN_STREAM()                                                                                                  \
-    (static_cast<std::uint64_t>(optixGetLaunchIndex().y) * static_cast<std::uint64_t>(params.camera.width) +           \
-     static_cast<std::uint64_t>(optixGetLaunchIndex().x))
 #define LEAN_SAMPLE() static_cast<std::uint64_t>(params.first_sample + sample_index)
 extern "C" __global__ void __raygen__control() {
-    {
-        const uint3 idx0 = optixGetLaunchIndex();
-        if (static_cast<int>(idx0.x) >= params.camera.width || static_cast<int>(idx0.y) >= params.camera.height) {
-            return;
-        }
-    }
     unsigned segments = 0;
+    unsigned long long finished = 0;
+    unsigned pixel = 0, sample_index = 0;  // the work item the thread is on
     const float area = params.scene.light_count > 0 ? params.scene.light_cdf[params.scene.light_count - 1] : 0.0f;
 
     float3 L = make_float3(0, 0, 0), weight = make_float3(1, 1, 1);
@@ -1812,12 +1827,11 @@ extern "C" __global__ void __raygen__control() {
     int k = -1, left_piece = -1;  // k < 0: the next sample starts
     float3 o = make_float3(0, 0, 0), d = make_float3(0, 0, 1);
     Resume from;
-    int sample_index = 0;
     while (true) {
-        // What is read again after a trace comes from the launch index and the sample's number, not from registers
+        // What is read again after a trace comes from the work item's two numbers (pixel, sample), not from registers
         // kept.
         if (k < 0) {
-            if (sample_index >= params.samples) {
+            if (!next_work(pixel, sample_index)) {
                 break;
             }
             L = make_float3(0, 0, 0);
@@ -1826,7 +1840,7 @@ extern "C" __global__ void __raygen__control() {
             k = 0;
             left_piece = -1;
             const DevCamera& cam = params.camera;
-            const int pi = static_cast<int>(optixGetLaunchIndex().x), pj = static_cast<int>(optixGetLaunchIndex().y);
+            const int pj = static_cast<int>(pixel) / cam.width, pi = static_cast<int>(pixel) - pj * cam.width;
             const float xx = (2.0f * (pi + 0.5f) / cam.width - 1.0f) * cam.tan_half_x;
             const float yy = (2.0f * (pj + 0.5f) / cam.height - 1.0f) * cam.tan_half_y;
             o = cam.eye;
@@ -1848,7 +1862,8 @@ extern "C" __global__ void __raygen__control() {
             const float3 point = o + t * d;
             // The keyed numbers of this event: the rounds over the stream and the sample, then over the event, once; a
             // number is then one round (the same values as keyed_uniform(stream, sample, k, purpose), bit for bit).
-            const std::uint64_t he = key_event(key_path(LEAN_STREAM(), LEAN_SAMPLE()), static_cast<std::uint64_t>(k));
+            const std::uint64_t he =
+                key_event(key_path(static_cast<std::uint64_t>(pixel), LEAN_SAMPLE()), static_cast<std::uint64_t>(k));
             // A surface in the plane of the event the line left, facing the other way: the walk's own hit (docs 2).
             const bool gap = k > 0 && left_piece >= 0 && plane_of(left_piece) == plane_of(i);
             if (k == 0 || gap) {
@@ -1925,30 +1940,20 @@ extern "C" __global__ void __raygen__control() {
             }
         }
         if (path_ended) {
-            const std::size_t pixel =
-                static_cast<std::size_t>(optixGetLaunchIndex().y) * params.camera.width + optixGetLaunchIndex().x;
             book_sample(pixel, L);
-            ++sample_index;
+            ++finished;
             k = -1;
         }
     }
     atomicAdd(params.segments, static_cast<unsigned long long>(segments));
-    atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
+    atomicAdd(params.paths, finished);
 }
 
 #else
 extern "C" __global__ void __raygen__control() {
-    const uint3 idx = optixGetLaunchIndex();
-    const int pi = static_cast<int>(idx.x), pj = static_cast<int>(idx.y);
-    if (pi >= params.camera.width || pj >= params.camera.height) {
-        return;
-    }
-    const std::size_t pixel = static_cast<std::size_t>(pj) * params.camera.width + pi;
-    const std::uint64_t stream = static_cast<std::uint64_t>(pj) * static_cast<std::uint64_t>(params.camera.width) +
-                                 static_cast<std::uint64_t>(pi);
+    unsigned pixel = 0, sample_index = 0;  // the work item the thread is on
     Ctx c;
-    c.stream = stream;
-    unsigned long long segments = 0;
+    unsigned long long segments = 0, finished = 0;
 
     const DevCamera& cam = params.camera;
 
@@ -1971,14 +1976,16 @@ extern "C" __global__ void __raygen__control() {
     int drawn = 0, rouletted = 0;
     float run = 0.0f, keep = 1.0f, left = 0.0f;
     int lamp_m = 0;
-    int sample_index = 0;
     bool new_sample = true;
     while (true) {
         if (new_sample) {
-            if (sample_index >= params.samples) {
+            if (!next_work(pixel, sample_index)) {
                 break;
             }
+            const int pj = static_cast<int>(pixel) / cam.width, pi = static_cast<int>(pixel) - pj * cam.width;
+            c.stream = pixel;
             c.sample = static_cast<std::uint64_t>(params.first_sample + sample_index);
+            c.path = key_path(c.stream, c.sample);
             st.L = make_float3(0, 0, 0);
             st.weight = make_float3(1, 1, 1);
             st.roulette = Roulette();
@@ -1997,7 +2004,7 @@ extern "C" __global__ void __raygen__control() {
                 d = normalize(cam.forward + xx * cam.right - yy * cam.up);
             }
             from = Resume();
-            branch = kuni(c.stream, c.sample, 0, PURPOSE_BRANCH);
+            branch = key_number(key_event(c.path, 0), PURPOSE_BRANCH);
             carried = 1.0f;
             target = -1;
             target_piece = -1;
@@ -2217,12 +2224,12 @@ extern "C" __global__ void __raygen__control() {
         if (path_ended) {
             const float3 v = st.L;
             book_sample(pixel, v);
-            ++sample_index;
+            ++finished;
             new_sample = true;
         }
     }
     atomicAdd(params.segments, segments);
-    atomicAdd(params.paths, static_cast<unsigned long long>(params.samples));
+    atomicAdd(params.paths, finished);
     if (c.dropped != 0.0f) {
         atomicAdd(params.dropped, c.dropped);
     }

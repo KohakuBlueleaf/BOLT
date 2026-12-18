@@ -106,10 +106,14 @@ namespace bolt::optix_control {
     struct LaunchParams {
         DevScene scene;
         DevCamera camera;
-        std::uint64_t handle;       // the traversable
-        int first_sample, samples;  // the samples of this launch: first_sample .. first_sample + samples - 1
-        int roulette_from;          // the roulette's N: the first N events of a path never end by it
-        int sharp_cut;              // sharp_cut_: the count of sharp events a passage may hold
+        std::uint64_t handle;  // the traversable
+        int first_sample;  // the launch's work items are (pixel, sample) for the samples first_sample, first_sample +
+                           // 1, ...
+        unsigned* work;    // one: the next work item to give (pixel-major: item = pixel * work_samples + sample)
+        unsigned work_samples;  // the samples of this launch
+        unsigned work_total;    // the count of work items of this launch
+        int roulette_from;      // the roulette's N: the first N events of a path never end by it
+        int sharp_cut;          // sharp_cut_: the count of sharp events a passage may hold
         float bend_cosine, raise_fraction, raise_height;  // numerics' shading members
         float rough_alpha_min;
         const float* ref;  // per pixel and channel: the value the samples' differences are taken from (set after the

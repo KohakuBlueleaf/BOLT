@@ -175,6 +175,8 @@ namespace bolt {
         float *d_total_d_hi = nullptr, *d_total_d_lo = nullptr, *d_total_d2_hi = nullptr, *d_total_d2_lo = nullptr;
         float *d_cut = nullptr, *d_dropped = nullptr;  // this launch's
         unsigned long long* d_paths = nullptr;
+        unsigned* d_work = nullptr;  // the launch's work counter
+        unsigned threads = 0;        // the threads of a launch: as many as the device holds at once
         unsigned long long* d_segments = nullptr;
         CUdeviceptr d_params = 0;
         long samples = 0;
@@ -749,6 +751,7 @@ namespace bolt {
             check_cuda(cudaMalloc(reinterpret_cast<void**>(buffer), values * sizeof(Real)), "sums");
             check_cuda(cudaMemset(*buffer, 0, values * sizeof(Real)), "sums");
         }
+        check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_work), sizeof(unsigned)), "work");
         check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_cut), sizeof(Real)), "cut");
         check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_dropped), sizeof(Real)), "dropped");
         check_cuda(cudaMalloc(reinterpret_cast<void**>(&im.d_paths), sizeof(unsigned long long)), "paths");
@@ -757,6 +760,15 @@ namespace bolt {
         check_cuda(cudaMemset(im.d_dropped, 0, sizeof(Real)), "dropped");
         check_cuda(cudaMemset(im.d_paths, 0, sizeof(unsigned long long)), "paths");
         check_cuda(cudaMemset(im.d_segments, 0, sizeof(unsigned long long)), "segments");
+        im.params.work = im.d_work;
+        {
+            // The threads of a launch take work until none is left: enough to fill the device, however many it holds at
+            // once.
+            int sms = 0, per_sm = 0;
+            check_cuda(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device), "SM count");
+            check_cuda(cudaDeviceGetAttribute(&per_sm, cudaDevAttrMaxThreadsPerMultiProcessor, device), "threads");
+            im.threads = static_cast<unsigned>(sms) * static_cast<unsigned>(per_sm);
+        }
         im.params.ref = im.d_ref;
         im.params.part_d = im.d_part_d;
         im.params.part_d2 = im.d_part_d2;
@@ -782,6 +794,7 @@ namespace bolt {
         cudaFree(im.d_cut);
         cudaFree(im.d_dropped);
         cudaFree(im.d_paths);
+        cudaFree(im.d_work);
         cudaFree(im.d_segments);
         cudaFree(reinterpret_cast<void*>(im.d_params));
         cudaFree(reinterpret_cast<void*>(im.gas_buffer));
@@ -830,18 +843,24 @@ namespace bolt {
                 batch = std::max(1, static_cast<int>(launch_seconds / im.per_sample_seconds));
             }
             batch = std::min(batch, samples - done);
+            // The work counter is an unsigned: a launch holds at most the samples whose items (and the threads' last,
+            // failed takes) fit.
+            const unsigned long long limit =
+                (0xFFFFFFFFull - 2ull * im.threads) / static_cast<unsigned long long>(pixels);
+            batch = static_cast<int>(std::min<unsigned long long>(static_cast<unsigned long long>(batch), limit));
             im.params.first_sample = first_sample + done;
-            im.params.samples = batch;
+            im.params.work_samples = static_cast<unsigned>(batch);
+            im.params.work_total = static_cast<unsigned>(pixels) * static_cast<unsigned>(batch);
             check_cuda(cudaMemcpy(reinterpret_cast<void*>(im.d_params), &im.params, sizeof(LaunchParams),
                                   cudaMemcpyHostToDevice),
                        "params");
+            check_cuda(cudaMemset(im.d_work, 0, sizeof(unsigned)), "work");
             check_cuda(cudaMemset(im.d_cut, 0, sizeof(Real)), "cut");
             check_cuda(cudaMemset(im.d_dropped, 0, sizeof(Real)), "dropped");
             unsigned long long paths_before = 0;
             check_cuda(cudaMemcpy(&paths_before, im.d_paths, sizeof(paths_before), cudaMemcpyDeviceToHost), "paths");
             const auto t0 = std::chrono::steady_clock::now();
-            check_optix(optixLaunch(im.pipeline, nullptr, im.d_params, sizeof(LaunchParams), &im.sbt,
-                                    static_cast<unsigned>(im.width), static_cast<unsigned>(im.height), 1),
+            check_optix(optixLaunch(im.pipeline, nullptr, im.d_params, sizeof(LaunchParams), &im.sbt, im.threads, 1, 1),
                         "optixLaunch");
             merge_partials(3 * pixels, im.samples == 0, static_cast<Real>(batch), im.d_ref, im.d_part_d, im.d_part_d2,
                            im.d_total_d_hi, im.d_total_d_lo, im.d_total_d2_hi, im.d_total_d2_lo);
