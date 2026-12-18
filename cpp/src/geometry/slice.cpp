@@ -114,11 +114,23 @@ namespace bolt {
         return index;
     }
 
+    bool box_meets(const MeshIndex& index, std::size_t k, Vec3 lo, Vec3 hi) {
+        const Vec3 a = index.lo[k], b = index.hi[k];
+        return a.x <= hi.x && lo.x <= b.x && a.y <= hi.y && lo.y <= b.y && a.z <= hi.z && lo.z <= b.z;
+    }
+
     ConvexSet blocked_set(const MeshIndex& index, const PlaneCoords& plane) {
+        return blocked_set(index, plane, {-INFINITY, -INFINITY, -INFINITY}, {INFINITY, INFINITY, INFINITY});
+    }
+
+    ConvexSet blocked_set(const MeshIndex& index, const PlaneCoords& plane, Vec3 box_lo, Vec3 box_hi) {
         const Vec3 n = plane.unit_normal();
         const Real tol = numerics().slice_on_plane * std::max(length(plane.eu), length(plane.ev));
         ConvexSet out;
         for (std::size_t k = 0; k < index.meshes.size(); ++k) {
+            if (!box_meets(index, k, box_lo, box_hi)) {
+                continue;
+            }
             // A mesh whose box lies wholly beyond the plane's tolerance on one side has
             // every vertex there: no section at +0 or -0.
             Real lo = INFINITY, hi = -INFINITY;

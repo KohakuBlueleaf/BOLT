@@ -1,14 +1,37 @@
 #include "bolt/frontend/triangles/blocked.hpp"
 
+#include <algorithm>
+#include <cmath>
+
+#include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
 
 namespace bolt {
+
+    namespace {
+
+        // The box of a face of the region, widened as the meshes' boxes are.
+        void face_box(const Region& region, int f, Vec3* lo, Vec3* hi) {
+            *lo = {INFINITY, INFINITY, INFINITY};
+            *hi = {-INFINITY, -INFINITY, -INFINITY};
+            for (const Vec3& p : region.polygon(f)) {
+                *lo = {std::min(lo->x, p.x), std::min(lo->y, p.y), std::min(lo->z, p.z)};
+                *hi = {std::max(hi->x, p.x), std::max(hi->y, p.y), std::max(hi->z, p.z)};
+            }
+            const Real w = numerics().mesh_box_pad * std::max({hi->x - lo->x, hi->y - lo->y, hi->z - lo->z});
+            *lo = *lo - Vec3{w, w, w};
+            *hi = *hi + Vec3{w, w, w};
+        }
+
+    }  // namespace
 
     std::vector<ConvexSet> blocked_sets(const MeshIndex& meshes, const Region& region) {
         std::vector<ConvexSet> out;
         for (int f = 0; f < region.face_count(); ++f) {
             const RegionFace rf = region.face(f);
-            out.push_back(intersect(blocked_set(meshes, PlaneCoords{rf.origin, rf.eu, rf.ev}),
+            Vec3 lo, hi;
+            face_box(region, f, &lo, &hi);
+            out.push_back(intersect(blocked_set(meshes, PlaneCoords{rf.origin, rf.eu, rf.ev}, lo, hi),
                                     ConvexSet{face_polygon_st(region, f)}));
         }
         return out;
@@ -30,6 +53,11 @@ namespace bolt {
                 continue;
             }
             for (int f = 0; f < region.face_count(); ++f) {
+                Vec3 lo, hi;
+                face_box(region, f, &lo, &hi);
+                if (!box_meets(meshes, k, lo, hi)) {
+                    continue;
+                }
                 const RegionFace rf = region.face(f);
                 // The mesh's box (widened) on one side of the face's plane: no section.
                 bool above = true, below = true;
