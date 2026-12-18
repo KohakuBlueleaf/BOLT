@@ -4,7 +4,7 @@
 # CMAKE_CUDA_ARCHITECTURES is the user's (89 when not given).
 # walk/: the walks (their arrays, the OptiX programs and structures, the in-face grids, the scene's inputs held on the
 # device, the starting lines drawn on the device); post/: the field parts made from the walked runs on the device;
-# device_memory.hpp: the device blocks both use.
+# empty/: the empty space's table (backend/empty's) made on the device; device_memory.hpp: the device blocks all use.
 if(NOT OptiX_INSTALL_DIR)
     message(FATAL_ERROR "BOLT_WITH_GPU_BUILDER needs OptiX_INSTALL_DIR (the OptiX SDK, holding include/optix.h)")
 endif()
@@ -31,7 +31,12 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_order.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/piece_grids.cu
-            ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_host.cpp)
+            ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_reach.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_nodes.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_land.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_sums.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_host.cpp)
 target_include_directories(bolt_frontend_triangles_optix_fp32 PUBLIC ${BOLT_ROOT}/include)
 target_include_directories(bolt_frontend_triangles_optix_fp32 PRIVATE ${OptiX_INSTALL_DIR}/include)
 # The project's warnings for the host sources (nvcc's own host pass writes line markers -Wpedantic refuses).
@@ -43,9 +48,14 @@ target_compile_options(bolt_frontend_triangles_optix_fp32 PRIVATE
 target_compile_definitions(bolt_frontend_triangles_optix_fp32 PRIVATE
                            BOLT_OPTIX_WALK_PTX="$<TARGET_OBJECTS:bolt_optix_walk_programs>")
 add_dependencies(bolt_frontend_triangles_optix_fp32 bolt_optix_walk_programs)
-target_link_libraries(bolt_frontend_triangles_optix_fp32 PUBLIC bolt_frontend_triangles_fp32 CUDA::cudart)
+target_link_libraries(bolt_frontend_triangles_optix_fp32 PUBLIC bolt_frontend_triangles_fp32 bolt_backend_empty_fp32 CUDA::cudart)
 
 add_executable(build_field_gpu ${BOLT_ROOT}/apps/frontend/triangles/build_field_gpu.cpp)
 target_link_libraries(build_field_gpu PRIVATE bolt_frontend_triangles_optix_fp32 bolt_backend_assembly_fp32
                       bolt_unified_fp32 bolt_scene_fp32 bolt_core_fp32)
 target_compile_definitions(build_field_gpu PRIVATE BOLT_OUT_DIR="${BOLT_ROOT}/out")
+
+add_executable(empty_table_gpu ${BOLT_ROOT}/apps/frontend/triangles/empty_table_gpu.cpp)
+target_link_libraries(empty_table_gpu PRIVATE bolt_frontend_triangles_optix_fp32 bolt_backend_assembly_fp32
+                      bolt_unified_fp32 bolt_scene_fp32 bolt_core_fp32)
+target_compile_definitions(empty_table_gpu PRIVATE BOLT_OUT_DIR="${BOLT_ROOT}/out")
