@@ -176,9 +176,9 @@ namespace bolt {
         LaunchParams params{};
         // Per pixel and channel (3 a pixel): the reference, this launch's partial sums, and the totals (two singles
         // each).
-        float *d_ref = nullptr, *d_part_d = nullptr, *d_part_d2 = nullptr;
-        float *d_total_d_hi = nullptr, *d_total_d_lo = nullptr, *d_total_d2_hi = nullptr, *d_total_d2_lo = nullptr;
-        float *d_cut = nullptr, *d_dropped = nullptr;  // this launch's
+        Real *d_ref = nullptr, *d_part_d = nullptr, *d_part_d2 = nullptr;
+        Real *d_total_d_hi = nullptr, *d_total_d_lo = nullptr, *d_total_d2_hi = nullptr, *d_total_d2_lo = nullptr;
+        Real *d_cut = nullptr, *d_dropped = nullptr;  // this launch's
         unsigned long long* d_paths = nullptr;
         unsigned* d_work = nullptr;  // the launch's work counter
         unsigned threads = 0;        // the threads of a launch: as many as the device holds at once
@@ -751,8 +751,8 @@ namespace bolt {
         // The sums.
         const std::size_t pixels = static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height);
         const std::size_t values = 3 * pixels;
-        for (float** buffer : {&im.d_ref, &im.d_part_d, &im.d_part_d2, &im.d_total_d_hi, &im.d_total_d_lo,
-                               &im.d_total_d2_hi, &im.d_total_d2_lo}) {
+        for (Real** buffer : {&im.d_ref, &im.d_part_d, &im.d_part_d2, &im.d_total_d_hi, &im.d_total_d_lo,
+                              &im.d_total_d2_hi, &im.d_total_d2_lo}) {
             check_cuda(cudaMalloc(reinterpret_cast<void**>(buffer), values * sizeof(Real)), "sums");
             check_cuda(cudaMemset(*buffer, 0, values * sizeof(Real)), "sums");
         }
@@ -792,8 +792,8 @@ namespace bolt {
         for (void* p : im.allocations) {
             cudaFree(p);
         }
-        for (float* buffer : {im.d_ref, im.d_part_d, im.d_part_d2, im.d_total_d_hi, im.d_total_d_lo, im.d_total_d2_hi,
-                              im.d_total_d2_lo}) {
+        for (Real* buffer : {im.d_ref, im.d_part_d, im.d_part_d2, im.d_total_d_hi, im.d_total_d_lo, im.d_total_d2_hi,
+                             im.d_total_d2_lo}) {
             cudaFree(buffer);
         }
         cudaFree(im.d_cut);
@@ -908,7 +908,7 @@ namespace bolt {
         out.samples = im.samples;
         const std::size_t count = 3 * static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height);
         std::vector<Real> ref(count), d_hi(count), d_lo(count), d2_hi(count), d2_lo(count);
-        auto fetch = [&](std::vector<Real>& to, const float* from, const char* what) {
+        auto fetch = [&](std::vector<Real>& to, const Real* from, const char* what) {
             check_cuda(cudaMemcpy(to.data(), from, count * sizeof(Real), cudaMemcpyDeviceToHost), what);
         };
         fetch(ref, im.d_ref, "ref");
