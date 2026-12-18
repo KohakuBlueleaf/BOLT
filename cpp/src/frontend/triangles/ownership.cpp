@@ -197,6 +197,20 @@ namespace bolt {
             return -1;
         }
 
+        // Whether the triangle lies wholly beyond one of the region's planes, by more than twice the tolerance of the
+        // clipping (the second one for the rounding of the points the earlier planes cut): the clipping to the region
+        // then leaves nothing of it.
+        bool wholly_beyond(const Region& r, const RegionPlanes& planes, const std::array<Vec3, 3>& p) {
+            const Local l[3] = {region_local(r, p[0]), region_local(r, p[1]), region_local(r, p[2])};
+            for (int f = 0; f < r.face_count(); ++f) {
+                const Real far = 2 * plane_tol(planes[static_cast<std::size_t>(f)], p);
+                if (beyond(r, f, l[0]) > far && beyond(r, f, l[1]) > far && beyond(r, f, l[2]) > far) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // The polygon clipped to the inside of face f's plane: points within tol of the
         // plane are inside and are never cut. Sets *cut when a corner lay outside.
         std::vector<Vec3> clip(const std::vector<Vec3>& poly, const Region& r, int f, Real tol, bool* cut) {
@@ -451,6 +465,10 @@ namespace bolt {
         guard::CellScope scope;
         const std::vector<int> plane = plane_groups(s);
         const std::vector<RegionPlanes> planes = canonical_planes(s);
+        std::vector<Real> thickness;
+        for (const Region& r : s.regions) {
+            thickness.push_back(half_thickness(r));
+        }
         Ownership own;
         own.cells.resize(s.regions.size());
         // The pieces of two-sided triangles that lie in a face: the triangle, the region and index of the piece, the
@@ -471,18 +489,23 @@ namespace bolt {
             own.area[i] = triangle_area(tri.p);
             for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
                 const Region& r = s.regions[ri];
+                // A region too thin for the tolerance refuses the triangles in its faces' planes, near or far.
+                const bool thin = !(plane_tol(planes[ri].front(), tri.p) < thickness[ri]);
+                if (!thin && wholly_beyond(r, planes[ri], tri.p)) {
+                    continue;
+                }
                 Real tol = 0.0;
                 const int face = face_holding(planes[ri], tri.p, &tol);
-                if (face >= 0 && !(tol < half_thickness(r))) {
+                if (face >= 0 && !(tol < thickness[ri])) {
                     char numbers[96];
                     std::snprintf(numbers, sizeof numbers, "%.3e) of a face of region ", static_cast<double>(tol));
-                    char thickness[48];
-                    std::snprintf(thickness, sizeof thickness, "%.3e", static_cast<double>(half_thickness(r)));
+                    char half[48];
+                    std::snprintf(half, sizeof half, "%.3e", static_cast<double>(thickness[ri]));
                     throw std::invalid_argument(
                         "scene " + s.name + ": triangle " + std::to_string(i) +
                         " lies within the rounding of its "
                         "coordinates (" +
-                        numbers + std::to_string(ri) + " (" + r.name + "), whose half-thickness is " + thickness +
+                        numbers + std::to_string(ri) + " (" + r.name + "), whose half-thickness is " + half +
                         ": the planes of its faces are not told apart at this size of the coordinates");
                 }
                 // A surface in a face's plane belongs to the cell its front looks out of; a
