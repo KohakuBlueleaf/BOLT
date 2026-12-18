@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
@@ -63,18 +67,36 @@ namespace bolt {
         const Ownership own = own_scene(*scene);
         const MeshIndex meshes = mesh_index(scene->triangles);
         const Real tolerance = numerics().plane_group_distance * scene_size(*scene);
+        // The cells' surfaces: a thread a cell, for none needs another's; of those that refuse, the first is told.
+        const int cell_count = static_cast<int>(scene->regions.size());
+        std::vector<std::optional<TriangleRegion>> regions(scene->regions.size());
+        std::vector<std::string> refusals(scene->regions.size());
+        std::vector<std::exception_ptr> failures(scene->regions.size());
+#pragma omp parallel for schedule(dynamic, 1) if (cell_count > 1)
+        for (int i = 0; i < cell_count; ++i) {
+            const std::size_t c = static_cast<std::size_t>(i);
+            try {
+                const Region& r = scene->regions[c];
+                const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
+                const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
+                const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
+                refusals[c] = kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
+                                           : "the line-built kind was asked for";
+                // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
+                regions[c].emplace(scene, i, own.cells[c], cell_n, cell_K, blocked_sets(meshes, r), tolerance,
+                                   refusals[c].empty() ? nullptr : medium_of[c], body_sections(*scene, meshes, r));
+            } catch (...) {
+                failures[c] = std::current_exception();
+            }
+        }
         UnifiedScene out;
         for (std::size_t c = 0; c < scene->regions.size(); ++c) {
+            if (failures[c]) {
+                std::rethrow_exception(failures[c]);
+            }
             const Region& r = scene->regions[c];
-            const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
-            const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
-            const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
-            const std::string refusal = kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
-                                                     : "the line-built kind was asked for";
-            // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
-            const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n, cell_K,
-                                        blocked_sets(meshes, r), tolerance, refusal.empty() ? nullptr : medium_of[c],
-                                        body_sections(*scene, meshes, r));
+            const std::string& refusal = refusals[c];
+            const TriangleRegion& region = *regions[c];
             if (refusal.empty()) {
                 out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c], kind.lattice, medium_of[c],
                                                  r.name, region.lobe_of(), region.event_place(), region.event_start(),
