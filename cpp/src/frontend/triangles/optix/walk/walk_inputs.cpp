@@ -37,6 +37,16 @@ namespace bolt {
             return -1;
         }
 
+        std::size_t fan_most(const CellEntries& entries) {
+            std::size_t most = 0;
+            for (const bolt::EntryPiece& pc : entries.pieces) {
+                for (const Polygon& poly : pc.polygons) {
+                    most += poly.size() > 2 ? poly.size() - 2 : 0;
+                }
+            }
+            return most;
+        }
+
     }  // namespace device_walk
 
     namespace {
@@ -54,7 +64,7 @@ namespace bolt {
             return {a.x, a.y};
         }
 
-        // The eleven arrays of a cell, in the order they lie in the block.
+        // The arrays of a cell, in the order they lie in the block.
         enum : int {
             FACES,
             PIECES,
@@ -67,6 +77,8 @@ namespace bolt {
             ENTRY_PIECES,
             POLYGON_START,
             VERTICES,
+            CELL_START,
+            CELL_PIECES,
             ARRAYS
         };
 
@@ -116,6 +128,12 @@ namespace bolt {
             a.count[ENTRY_PIECES] = entries.pieces.size();
             a.count[POLYGON_START] = polygons + 1;
             a.count[VERTICES] = vertices;
+            std::size_t grid_cells = 0;
+            for (const FaceGeometry& g : job.geometry->faces) {
+                grid_cells += static_cast<std::size_t>(g.grid.nu) * static_cast<std::size_t>(g.grid.nv);
+            }
+            a.count[CELL_START] = grid_cells + 1;
+            a.count[CELL_PIECES] = entries.pieces.size();
             return a;
         }
 
@@ -178,7 +196,7 @@ namespace bolt {
                 line_faces[f] = {v3(g.origin), v3(g.eu), v3(g.ev), v3(frame.t1), v3(frame.t2), v3(frame.m)};
                 cells += g.grid.nu * g.grid.nv;
             }
-            // The entry pieces' polygons and groups (the locator's grids are the run's).
+            // The entry pieces' polygons and groups.
             dw::EntryPiece* entry_pieces = at_in<dw::EntryPiece>(block, a, ENTRY_PIECES);
             int* polygon_start = at_in<int>(block, a, POLYGON_START);
             dw::V2* vertices = at_in<dw::V2>(block, a, VERTICES);
@@ -232,6 +250,51 @@ namespace bolt {
             std::copy(grids.grids.begin(), grids.grids.end(), at_in<dw::InGrid>(block, a, IN_GRIDS));
             std::copy(grids.start.begin(), grids.start.end(), at_in<int>(block, a, IN_GRID_START));
             std::copy(grids.at.begin(), grids.at.end(), at_in<int>(block, a, IN_GRID));
+        }
+
+        // Writes one cell's locator, the entry pieces of each grid cell in the entries' order (a counting sort), and
+        // its entry pieces as their plans read them (`first`: the cell's number, its faces' first LineFace, its first
+        // in-entry and its first drawing thread), each with its place in its grid cell's list as its rank.
+        void write_entries(const DeviceWalkCell& job, const CellPlace& a, char* block, const dw::PlanPiece& first,
+                           dw::PlanPiece* plan) {
+            const std::vector<FaceGeometry>& faces = job.geometry->faces;
+            const CellEntries& entries = *job.entries;
+            const int K = job.geometry->K;
+            int* cell_start = at_in<int>(block, a, CELL_START);
+            int* cell_pieces = at_in<int>(block, a, CELL_PIECES);
+            const std::size_t grid_cells = a.count[CELL_START] - 1;
+            std::vector<int> face_first(faces.size()), grid_of(entries.pieces.size());
+            int at = 0;
+            for (std::size_t f = 0; f < faces.size(); ++f) {
+                face_first[f] = at;
+                at += faces[f].grid.nu * faces[f].grid.nv;
+            }
+            std::fill(cell_start, cell_start + grid_cells + 1, 0);
+            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                const EntryPiece& pc = entries.pieces[p];
+                const std::size_t f = static_cast<std::size_t>(pc.face);
+                grid_of[p] = face_first[f] + pc.iu + faces[f].grid.nu * pc.iv;
+                ++cell_start[grid_of[p] + 1];
+            }
+            for (std::size_t i = 0; i < grid_cells; ++i) {
+                cell_start[i + 1] += cell_start[i];
+            }
+            std::vector<int> next(cell_start, cell_start + grid_cells);
+            for (std::size_t p = 0; p < entries.pieces.size(); ++p) {
+                const EntryPiece& pc = entries.pieces[p];
+                const int place = next[static_cast<std::size_t>(grid_of[p])]++;
+                cell_pieces[place] = static_cast<int>(p);
+                plan[p] = {first.cell,
+                           static_cast<int>(p),
+                           pc.face,
+                           first.line_face + pc.face,
+                           pc.iu,
+                           pc.iv,
+                           place - cell_start[grid_of[p]],
+                           K,
+                           first.in_first + entries.in_group[p].first,
+                           first.thread_first + static_cast<int>(p) * K * K};
+            }
         }
 
     }  // namespace
@@ -309,14 +372,34 @@ namespace bolt {
             a.at[ENTRY_PIECES] = in.place<dw::EntryPiece>(a.count[ENTRY_PIECES]);
             a.at[POLYGON_START] = in.place<int>(a.count[POLYGON_START]);
             a.at[VERTICES] = in.place<dw::V2>(a.count[VERTICES]);
+            a.at[CELL_START] = in.place<int>(a.count[CELL_START]);
+            a.at[CELL_PIECES] = in.place<int>(a.count[CELL_PIECES]);
         }
-        r.cells.resize(static_cast<std::size_t>(n_cells));
-        r.line_face_first.resize(static_cast<std::size_t>(n_cells));
+        // The run's numbering: by cell its first LineFace, entry piece, in-entry and drawing thread.
+        r.cell_count = jobs.size();
+        r.entry_first.assign(jobs.size() + 1, 0);
+        std::vector<int> piece_first(jobs.size());
+        std::vector<dw::PlanPiece> first(jobs.size());
         int line_faces = 0;
-        for (long c = 0; c < n_cells; ++c) {
-            r.line_face_first[static_cast<std::size_t>(c)] = line_faces;
-            line_faces += static_cast<int>(jobs[static_cast<std::size_t>(c)].geometry->faces.size());
+        for (std::size_t c = 0; c < jobs.size(); ++c) {
+            const DeviceWalkCell& job = jobs[c];
+            const int pieces = static_cast<int>(job.entries->pieces.size());
+            piece_first[c] = r.piece_count;
+            first[c].cell = static_cast<int>(c);
+            first[c].line_face = line_faces;
+            first[c].in_first = r.entry_first[c];
+            first[c].thread_first = r.threads;
+            line_faces += static_cast<int>(job.geometry->faces.size());
+            r.entry_first[c + 1] = r.entry_first[c] + job.entries->in_count();
+            r.piece_count += pieces;
+            r.threads += pieces * job.geometry->K * job.geometry->K;
+            r.fan_most += dw::fan_most(*job.entries);
         }
+        const std::size_t n_entries = static_cast<std::size_t>(r.entry_first.back());
+        r.cell_of_entry.assign(n_entries, -1);
+        const std::size_t at_cells = in.place<dw::Cell>(jobs.size());
+        const std::size_t at_entry_cells = in.place<int>(n_entries);
+        const std::size_t at_plan = in.place<dw::PlanPiece>(static_cast<std::size_t>(r.piece_count));
         const std::size_t at_line_faces = in.place<dw::LineFace>(static_cast<std::size_t>(line_faces));
         HostBlock host;
         host.allocate(in.size);
@@ -353,14 +436,27 @@ namespace bolt {
                 }
             }
         }
-#pragma omp parallel for schedule(dynamic, 1)
+        bool foreign = false;
+#pragma omp parallel for schedule(dynamic, 1) reduction(|| : foreign)
         for (long c = 0; c < n_cells; ++c) {
-            const CellPlace& a = places[static_cast<std::size_t>(c)];
-            const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
-            write_cell(job, grids[static_cast<std::size_t>(c)], a, host.data,
-                       reinterpret_cast<dw::LineFace*>(host.data + at_line_faces) +
-                           r.line_face_first[static_cast<std::size_t>(c)]);
-            dw::Cell& d = r.cells[static_cast<std::size_t>(c)];
+            const std::size_t cc = static_cast<std::size_t>(c);
+            const CellPlace& a = places[cc];
+            const DeviceWalkCell& job = jobs[cc];
+            write_cell(job, grids[cc], a, host.data,
+                       reinterpret_cast<dw::LineFace*>(host.data + at_line_faces) + first[cc].line_face);
+            write_entries(job, a, host.data, first[cc],
+                          reinterpret_cast<dw::PlanPiece*>(host.data + at_plan) + piece_first[cc]);
+            for (const EntryGroup& group : job.entries->in_group) {
+                for (int k = 0; k < job.geometry->K * job.geometry->K; ++k) {
+                    if (group.first + k < 0 || group.first + k >= job.entries->in_count()) {
+                        foreign = true;
+                        continue;
+                    }
+                    r.cell_of_entry[static_cast<std::size_t>(r.entry_first[cc] + group.first + k)] =
+                        static_cast<int>(c);
+                }
+            }
+            dw::Cell& d = reinterpret_cast<dw::Cell*>(host.data + at_cells)[cc];
             d = dw::Cell{};
             d.faces = on_device<dw::Face>(dev, a.at[FACES]);
             d.face_count = static_cast<int>(a.count[FACES]);
@@ -379,12 +475,22 @@ namespace bolt {
             d.in_grid_start = on_device<int>(dev, a.at[IN_GRID_START]);
             d.in_grid = on_device<int>(dev, a.at[IN_GRID]);
             d.materials = on_device<dw::Material>(dev, at_materials);
-            d.cell_start = nullptr;
-            d.cell_pieces = nullptr;
+            d.cell_start = on_device<int>(dev, a.at[CELL_START]);
+            d.cell_pieces = on_device<int>(dev, a.at[CELL_PIECES]);
             d.entry_pieces = on_device<dw::EntryPiece>(dev, a.at[ENTRY_PIECES]);
             d.polygon_start = on_device<int>(dev, a.at[POLYGON_START]);
             d.vertices = on_device<dw::V2>(dev, a.at[VERTICES]);
         }
+        if (foreign) {
+            throw std::invalid_argument("device_walks: an entry piece's in-entries are not the cell's");
+        }
+        if (std::find(r.cell_of_entry.begin(), r.cell_of_entry.end(), -1) != r.cell_of_entry.end()) {
+            throw std::invalid_argument("device_walks: an in-entry is of no entry piece");
+        }
+        std::copy(r.cell_of_entry.begin(), r.cell_of_entry.end(), reinterpret_cast<int*>(host.data + at_entry_cells));
+        r.cells = on_device<dw::Cell>(dev, at_cells);
+        r.entry_cells = on_device<int>(dev, at_entry_cells);
+        r.pieces = on_device<dw::PlanPiece>(dev, at_plan);
         r.line_faces = on_device<dw::LineFace>(dev, at_line_faces);
         r.textures = on_device<dw::Texture>(dev, at_textures);
         r.texels = on_device<unsigned char>(dev, at_texels);
@@ -399,7 +505,7 @@ namespace bolt {
     WalkInputs::~WalkInputs() = default;
 
     std::size_t WalkInputs::cells() const {
-        return impl_->cells.size();
+        return impl_->cell_count;
     }
 
     std::size_t WalkInputs::bytes() const {

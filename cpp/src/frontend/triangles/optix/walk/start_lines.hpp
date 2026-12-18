@@ -54,4 +54,46 @@ namespace bolt::device_walk {
     // Draws every in-entry's starting lines on `stream`.
     void draw_start_lines(const LineDraw& d, cudaStream_t stream);
 
+    // An entry piece as its plan reads it (of the scene, walk_inputs.cpp): its cell and its number there, its face
+    // (the cell's own number, and its LineFace run-wide), its grid cell (iu, iv) and its rank among the pieces of that
+    // grid cell in the entries' order, its cell's K, its first in-entry (run-wide) and its first drawing thread.
+    struct PlanPiece {
+        int cell, piece, face, line_face, iu, iv, rank, K, in_first, thread_first;
+    };
+
+    // The most strata of a piece: it lies in its grid cell, A <= A_cell, so the rounded counts of piece_strata are at
+    // most k = max(1, round(l_p sqrt(1 / 2))), and the strata 2 k^2 (two halves of k^2, or 2 k^2 along the fan).
+    std::size_t most_strata(int l_p);
+
+    // What the plans made in all, and whether one is past its room (`over`: the plans then have no strata and no
+    // lines, and the host goes again with the room they take).
+    struct PlanTotals {
+        int strata, fan, lines, over;
+    };
+
+    // The starting lines' plans made on the device (build_field.cpp's field_starts, piece_strata, grid_cell_area
+    // and piece_stream, each piece by a thread): what they read (the pieces, their cells and faces, the counts); the
+    // rooms of the strata, fan triangles and lines; by piece where its strata and fan triangles start, by in-entry
+    // where its lines do (one more each), the totals; the pieces, strata and fans made.
+    struct LinePlan {
+        const PlanPiece* pieces;
+        int piece_count, entries;
+        const Cell* cells;
+        const LineFace* faces;
+        int l_p, l_d;
+        std::uint64_t stream;
+        Real sliver;
+        long long strata_room, fan_room, lines_room;
+        int *strata_first, *fan_first, *line_start;
+        PlanTotals* totals;
+        LinePiece* line_pieces;
+        LineStratum* strata;
+        LineFan* fan;
+    };
+
+    // Plans every entry piece's starting lines on `stream`, with `scratch` (plan_scratch_bytes of it) for the sums:
+    // the counts, their running sums, the totals held to the rooms, then the plans written.
+    std::size_t plan_scratch_bytes(int pieces, int entries);
+    void plan_start_lines(const LinePlan& d, void* scratch, std::size_t bytes, cudaStream_t stream);
+
 }  // namespace bolt::device_walk

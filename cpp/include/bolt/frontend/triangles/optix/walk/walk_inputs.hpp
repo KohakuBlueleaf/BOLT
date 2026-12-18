@@ -1,9 +1,9 @@
 // What the device walks read of the scene, made once before the runs (as the structures are): each cell's region
 // (its faces, its pieces with their triangles' corners, normals and texture coordinates where a point reads them, its
-// in-face pieces and their grids), its entry pieces' polygons and groups, its faces as the starting lines read them,
-// the scene's materials, textures and the GGX lobe's tables, in one block of the device's memory. Every run of
-// device_walks or device_fields over the same cells, in the same order, reads it; a run brings its own starting lines'
-// plans and the locator's grids.
+// in-face pieces and their grids), its entry pieces' polygons and groups, their locator, its faces as the starting
+// lines read them, the in-entries' numbering over the cells, the scene's materials, textures and the GGX lobe's
+// tables, in one block of the device's memory. Every run of device_walks or device_fields over the same cells, in the
+// same order, reads it, and nothing else of the host's: the starting lines are planned and drawn on the device.
 #pragma once
 #include <cstddef>
 #include <memory>

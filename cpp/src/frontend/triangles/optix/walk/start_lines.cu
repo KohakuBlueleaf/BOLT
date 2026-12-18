@@ -1,10 +1,16 @@
-// The starting lines on the device: build_field.cpp's entry_lines, stratum_point, triangle_map and squares.hpp's
-// face_square_direction, one thread an in-entry, each operation as the host writes it and in its order (no fused
-// multiply-adds: --fmad=false; a double constant's product rounded to a Real where the host's is), but the cosine and
-// sine, the device's own (real_trig.cuh), which differ from the host's by rounding.
+// The starting lines on the device: their plans (build_field.cpp's field_starts), then build_field.cpp's entry_lines,
+// stratum_point, triangle_map and squares.hpp's face_square_direction, one thread an in-entry, each operation as the
+// host writes it and in its order (no fused multiply-adds: --fmad=false; a double constant's product rounded to a Real
+// where the host's is), but the cosine and sine, the device's own (real_trig.cuh), which differ from the host's by
+// rounding.
 #include "start_lines.hpp"
 
+#include <cub/device/device_scan.cuh>
+
+#include <algorithm>
 #include <cmath>
+
+#include "../device_memory.hpp"
 
 #include "real_trig.cuh"
 
@@ -147,7 +153,189 @@ namespace bolt::device_walk {
             }
         }
 
+        // build_field.cpp: the key of a piece's rays (piece_stream).
+        constexpr std::uint64_t FIELD_STREAM = 2ULL << 60;
+
+        // A piece's plan (piece_strata and field_starts' weights), each operation as the host writes it and in its
+        // order: counted (`fill` false: the counts only) or written from the starts given.
+        __device__ void plan_piece(const LinePlan& d, int i, bool fill) {
+            const PlanPiece& pp = d.pieces[i];
+            const Cell& cell = d.cells[pp.cell];
+            const Face& g = cell.faces[pp.face];
+            const LineFace& lf = d.faces[pp.line_face];
+            const EntryPiece& pc = cell.entry_pieces[pp.piece];
+            // grid_cell_area and FaceGeometry::scale.
+            const Real scale = sqrtf(lf.eu.x * lf.eu.x + lf.eu.y * lf.eu.y + lf.eu.z * lf.eu.z) *
+                               sqrtf(lf.ev.x * lf.ev.x + lf.ev.y * lf.ev.y + lf.ev.z * lf.ev.z);
+            const Real area_cell =
+                (g.hi.x - g.lo.x) / static_cast<Real>(g.nu) * ((g.hi.y - g.lo.y) / static_cast<Real>(g.nv)) * scale;
+            const int fan_at = fill ? d.fan_first[i] : 0;
+            int fans = 0;
+            Real total = 0.0, first_area = 0.0, second_area = 0.0;
+            for (int q = pc.polygon_first; q < pc.polygon_first + pc.polygon_count; ++q) {
+                const int v0 = cell.polygon_start[q], v1 = cell.polygon_start[q + 1];
+                for (int v = v0 + 1; v + 1 < v1; ++v) {
+                    const V2 a = cell.vertices[v0], b = cell.vertices[v], c = cell.vertices[v + 1];
+                    const V2 u = sub(b, a), w = sub(c, a);
+                    const Real cr = u.x * w.y - u.y * w.x;
+                    const Real area_t =
+                        static_cast<Real>(0.5 * static_cast<double>(fabsf(cr)) * static_cast<double>(scale));
+                    if (area_t == Real(0.0)) {
+                        continue;
+                    }
+                    if (fill && d.totals->over == 0) {
+                        d.fan[fan_at + fans] = {a, b, c, total, area_t};
+                    }
+                    first_area = fans == 0 ? area_t : first_area;
+                    second_area = fans == 1 ? area_t : second_area;
+                    ++fans;
+                    total += area_t;
+                }
+            }
+            const bool halves = fans == 2 && fabsf(first_area - second_area) <= d.sliver * total;
+            int k0 = 0, k1 = 0, n = 0;
+            if (halves) {
+                k0 = max(1, static_cast<int>(lroundf(static_cast<Real>(d.l_p) * sqrtf(first_area / area_cell))));
+                k1 = max(1, static_cast<int>(lroundf(static_cast<Real>(d.l_p) * sqrtf(second_area / area_cell))));
+                n = k0 * k0 + k1 * k1;
+            } else if (fans > 0) {
+                const int k = max(1, static_cast<int>(lround(d.l_p * sqrt(static_cast<double>(total) /
+                                                                          (2.0 * static_cast<double>(area_cell))))));
+                n = 2 * k * k;
+            }
+            const int lines = n * d.l_d * d.l_d;
+            if (!fill) {
+                d.strata_first[i] = n;
+                d.fan_first[i] = fans;
+                for (int k = 0; k < pp.K * pp.K; ++k) {
+                    d.line_start[pp.in_first + k] = lines;
+                }
+                return;
+            }
+            const int at = d.strata_first[i];
+            n = d.totals->over != 0 ? 0 : n;
+            LinePiece& out = d.line_pieces[i];
+            std::uint64_t h = mix64(FIELD_STREAM ^ d.stream);
+            h = mix64(h ^ static_cast<std::uint64_t>(pp.face));
+            h = mix64(h ^ static_cast<std::uint64_t>(pp.iu));
+            h = mix64(h ^ static_cast<std::uint64_t>(pp.iv));
+            out.base = mix64(h ^ static_cast<std::uint64_t>(pp.rank));
+            out.K = pp.K;
+            out.face = pp.face;
+            out.line_face = pp.line_face;
+            out.in_first = pp.in_first;
+            out.strata_first = at;
+            out.strata_count = n;
+            out.fan_first = fan_at;
+            out.fan_count = fans;
+            out.thread_first = pp.thread_first;
+            if (n == 0) {
+                return;
+            }
+            // The weight of a line as entry_lines makes it: the strata's weights summed in their order.
+            const Real ld = static_cast<Real>(d.l_d);
+            if (halves) {
+                const LineFan f0 = d.fan[fan_at], f1 = d.fan[fan_at + 1];
+                const Real w0 = f0.area / (static_cast<Real>(k0) * static_cast<Real>(k0));
+                const Real w1 = f1.area / (static_cast<Real>(k1) * static_cast<Real>(k1));
+                Real sum = 0.0;
+                for (int s = 0; s < k0 * k0; ++s) {
+                    sum += w0;
+                }
+                for (int s = 0; s < k1 * k1; ++s) {
+                    sum += w1;
+                }
+                int o = at;
+                for (int t = 0; t < 2; ++t) {
+                    const LineFan& f = t == 0 ? f0 : f1;
+                    const int k = t == 0 ? k0 : k1;
+                    const Real each = (t == 0 ? w0 : w1) / (sum * ld * ld);
+                    for (int y = 0; y < k; ++y) {
+                        for (int x = 0; x < k; ++x) {
+                            d.strata[o++] = {f.a, f.b, f.c, x, y, k, each, 0, 0};
+                        }
+                    }
+                }
+                return;
+            }
+            const Real w = total / static_cast<Real>(n);
+            Real sum = 0.0;
+            for (int s = 0; s < n; ++s) {
+                sum += w;
+            }
+            const Real each = w / (sum * ld * ld);
+            for (int s = 0; s < n; ++s) {
+                d.strata[at + s] = {{0.0, 0.0}, {0.0, 0.0}, {0.0, 0.0}, 0, 0, 0, each, s, n};
+            }
+        }
+
+        __global__ void plan_counts(LinePlan d) {
+            const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+            if (i < d.piece_count) {
+                plan_piece(d, i, false);
+            }
+        }
+
+        // The totals, and whether one is past its room (or past an int).
+        __global__ void plan_totals(LinePlan d) {
+            const int strata = d.strata_first[d.piece_count], fan = d.fan_first[d.piece_count],
+                      lines = d.line_start[d.entries];
+            const bool over = strata < 0 || fan < 0 || lines < 0 || strata > d.strata_room || fan > d.fan_room ||
+                              lines > d.lines_room;
+            *d.totals = {strata, fan, lines, over ? 1 : 0};
+        }
+
+        // Past a room: no in-entry has a line.
+        __global__ void plan_over(LinePlan d) {
+            const int e = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+            if (e <= d.entries && d.totals->over != 0) {
+                d.line_start[e] = 0;
+            }
+        }
+
+        __global__ void plan_fill(LinePlan d) {
+            const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+            if (i < d.piece_count) {
+                plan_piece(d, i, true);
+            }
+        }
+
     }  // namespace
+
+    std::size_t most_strata(int l_p) {
+        const Real side = static_cast<Real>(l_p) * std::sqrt(Real(0.5));
+        const std::size_t k = static_cast<std::size_t>(std::max(1L, std::lround(side)));
+        return 2 * k * k;
+    }
+
+    std::size_t plan_scratch_bytes(int pieces, int entries) {
+        std::size_t bytes = 0;
+        check(cub::DeviceScan::ExclusiveSum(nullptr, bytes, static_cast<int*>(nullptr), std::max(pieces, entries) + 1),
+              "the plans' sums");
+        return bytes;
+    }
+
+    void plan_start_lines(const LinePlan& d, void* scratch, std::size_t bytes, cudaStream_t stream) {
+        const int blocks = (d.piece_count + THREADS - 1) / THREADS;
+        if (d.piece_count > 0) {
+            plan_counts<<<blocks, THREADS, 0, stream>>>(d);
+        }
+        // Each made running sums from 0, the count past the end none: its sum the total.
+        const auto sum = [&](int* counts, int n) {
+            check(cudaMemsetAsync(counts + n, 0, sizeof(int), stream), "cudaMemset");
+            std::size_t held = bytes;
+            check(cub::DeviceScan::ExclusiveSum(scratch, held, counts, n + 1, stream), "the plans' sums");
+        };
+        sum(d.strata_first, d.piece_count);
+        sum(d.fan_first, d.piece_count);
+        sum(d.line_start, d.entries);
+        plan_totals<<<1, 1, 0, stream>>>(d);
+        plan_over<<<(d.entries + THREADS) / THREADS, THREADS, 0, stream>>>(d);
+        if (d.piece_count > 0) {
+            plan_fill<<<blocks, THREADS, 0, stream>>>(d);
+        }
+        check(cudaGetLastError(), "the starting lines' plans");
+    }
 
     void draw_start_lines(const LineDraw& d, cudaStream_t stream) {
         if (d.threads > 0) {

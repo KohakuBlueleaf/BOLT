@@ -6,9 +6,11 @@
 
 #include <cstddef>
 #include <functional>
+#include <span>
 #include <vector>
 
 #include "bolt/frontend/triangles/optix/walk/device_walks.hpp"
+#include "start_lines.hpp"
 #include "walk_arrays.hpp"
 
 namespace bolt::device_walk {
@@ -16,8 +18,9 @@ namespace bolt::device_walk {
     struct WalkedRun {
         const std::vector<DeviceWalkCell>* jobs = nullptr;
         cudaStream_t stream = nullptr;
-        // The run's numbering: cell c's in-entries from entry_first[c], their lines from line_start (run-wide).
-        std::vector<int> entry_first, line_start, cell_of_entry;
+        // The run's numbering (the walk's inputs hold it): cell c's in-entries from entry_first[c], by in-entry its
+        // cell. Where its lines start is on the device (run.line_start).
+        std::span<const int> entry_first, cell_of_entry;
         int entries = 0;
         std::size_t lines = 0;
         // The device's arrays: the run as launched (its cells, lines, lines' counts and ledgers), the exits made
@@ -26,6 +29,8 @@ namespace bolt::device_walk {
         // the walks and reads it there, or reads it after a wait on the stream).
         Run run{};
         const Exit* exits = nullptr;
+        // On the device, every cell's entry pieces in turn, their starting lines' plans (each its count of strata).
+        const LinePiece* line_pieces = nullptr;
         std::size_t exit_room = 0;
         const unsigned long long* made_count = nullptr;
         // The count read on the host after the walks and their order have ended (the one wait of the hand-over, for

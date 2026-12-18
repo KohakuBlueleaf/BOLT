@@ -227,11 +227,11 @@ namespace {
             std::printf("run %ld: ", run);
         }
         std::printf("time (ms): start lines %.2f | device fields %.2f (prepare %.2f, post arrays %.2f, device %.2f "
-                    "[allocate %.2f, upload %.2f, draw lines %.2f, kernel %.2f], post upload %.2f, sort %.2f, post "
+                    "[allocate %.2f, plan lines %.2f, draw lines %.2f, kernel %.2f], post upload %.2f, sort %.2f, post "
                     "kernels 1 %.2f, sync F "
                     "%.2f [side down %.2f, grids %.2f, up %.2f], post kernels 2 %.2f, product down %.2f, by cell %.2f) "
                     "| total %.2f\n",
-                    lines_ms, walks_ms, times.prepare, ft.host_arrays, times.device, times.allocate, times.upload,
+                    lines_ms, walks_ms, times.prepare, ft.host_arrays, times.device, times.allocate, times.plan,
                     times.lines, times.walk, ft.upload, ft.sort, ft.before_grids,
                     ft.grids_download + ft.grids_host + ft.grids_upload, ft.grids_download, ft.grids_host,
                     ft.grids_upload, ft.after_grids, ft.product_download, ft.assemble, lines_ms + walks_ms);
@@ -476,10 +476,9 @@ namespace {
         }
         waited_ms = milliseconds_since(t0);
         nvtxRangePop();
-        // The first run's starting lines' plans (the cells in parallel), then on a thread of their own (the device
-        // builds them) the walks' OptiX structures, made once from the cells' regions (the same pieces every run), and
-        // the device's memory of a run's walks, set aside from the device's pool once, beside the walks' inputs.
-        lines_ms = start_lines();
+        // On a thread of their own (the device builds them) the walks' OptiX structures, made once from the cells'
+        // regions (the same pieces every run), and the device's memory of a run's walks, set aside from the device's
+        // pool once, beside the walks' inputs.
         std::unique_ptr<WalkStructures> made_structures;
         WalkRoom room;
         std::exception_ptr structures_error;
@@ -496,6 +495,8 @@ namespace {
             }
         });
         const Joined built_structures{building};
+        // The starting lines' plans on the host, which the post reads its strata's counts from.
+        lines_ms = start_lines();
         // The walks' inputs of the scene (the regions, entry pieces, faces, materials, textures, tables), made once.
         nvtxRangePushA("setup: walk inputs");
         const WalkInputs inputs(jobs);

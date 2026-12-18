@@ -18,10 +18,10 @@ namespace bolt {
     class WalkStructures;
 
     // The time of each part of the calls of device_walks, in milliseconds (the device's own clock for
-    // upload, walk and download; the host's for the others), and the exits made.
+    // plan, lines, walk and download; the host's for the others), and the exits made.
     struct DeviceWalkTimes {
-        // The device's: the run's arrays up, the starting lines drawn, the walks, the walks down.
-        Real upload = 0.0, lines = 0.0, walk = 0.0, download = 0.0;
+        // The device's: the starting lines planned, then drawn, the walks, the walks down.
+        Real plan = 0.0, lines = 0.0, walk = 0.0, download = 0.0;
         // The host's parts: the flat arrays made (prepare), the device's memory and stream made and freed
         // (device), the walks put back by in-entry (unpack).
         Real prepare = 0.0, device = 0.0, unpack = 0.0;
@@ -51,7 +51,8 @@ namespace bolt {
     std::string device_walk_refusal(const RegionArrays& region);
 
     // One cell to walk: its region's arrays, its geometry and entries (its locator's), its starting lines' plan
-    // (field_starts: the lines are drawn on the device). All must outlive the call.
+    // on the host (field_starts: device_fields' post reads its strata's counts; the walks plan theirs on the device).
+    // All must outlive the call.
     struct DeviceWalkCell {
         const RegionArrays* region = nullptr;
         const CellGeometry* geometry = nullptr;
