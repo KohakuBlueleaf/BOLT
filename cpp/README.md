@@ -393,6 +393,7 @@ key with no effect in the chosen read (`read=lines` or `read=lookup`) are refuse
 | `g` | `2` (`4` with `read=lines`) | the lattice side at an event or a shared site |
 | `gd` | `1` (`4` with `read=lines`) | the lattice of points a source |
 | `gs` | `1` | the lattice of points a surface source takes at a line that goes on: gs x gs (1: one point) |
+| `me` | `8` | the most events a path of the read has, from the camera's event; the last is read as any other and what it would have spawned is lost (0: no cap of its own, the scene's bound `events`); the solve's walks are not touched |
 | `samples` | `16` | samples a pixel (read=lines) |
 | `kind` | `formula` | formula \| lines: the kind of the regions' cells (lines: the line-built kind for every region) |
 | `share` | `needed` | needed \| field \| rays: the ray share of the lines at an exit (rays with read=lines and e=0 is path tracing by the cells) |

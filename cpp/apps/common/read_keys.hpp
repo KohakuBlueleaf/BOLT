@@ -129,6 +129,9 @@ namespace bolt::setup {
             {"dq", 'i', text_of(DirectOptions{}.queries),
              "the draws of a bin of an area lamp that a near blocker clips and no certificate holds, each one pair of "
              "points and one visibility query (their mean is the bin's term; 1: one)"},
+            {"me", 'i', text_of(reader.max_read_events),
+             "the most events a path of the read has, from the camera's event (0: none of its own, the scene's bound "
+             "`events`); the solve is not touched"},
             {"gk", 'i', text_of(reader.gather_k),
              "the lattice of directions: N x N nodes on each face of the direction cube (96 nodes at 4)"},
             {"gr", 'i', "0", "the raster's cells a side (0: the footprint of the median pixel, 64 to 256)"},
@@ -532,7 +535,7 @@ namespace bolt::setup {
                                        {"emax", 1, 1000},       {"diag", 0, 1},         {"cost", 0, 1},
                                        {"shell", 1, 16},        {"spacing", 1, 1000},   {"lobes", 0, 1000000},
                                        {"exchange", 0, 1},      {"spatial", 0, 1},      {"chart", 0, 2},
-                                       {"gs", 1, 1000},         {"dq", 1, 1000}};
+                                       {"gs", 1, 1000},         {"dq", 1, 1000},        {"me", 0, 1000000}};
         for (const Range& r : ranges) {
             const long v = rk.key(r.name);
             if (v < r.least || v > r.most) {

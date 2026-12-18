@@ -12,6 +12,7 @@
 // event's ray lines. The read knows the cells only as unified cells: no scene, no kind, no albedo.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <cstdint>
@@ -113,6 +114,10 @@ namespace bolt {
         int sky_draws = 16;
         // A path is cut after this many events and this many answers.
         int max_events = 0, max_steps = 0;
+        // The most events a path of the READ has, counted from the camera's event (the key `me`): the last event is
+        // read as any other and what it would have spawned is lost. Only the read's: max_events is the scene's and
+        // is shared with the solve, which this does not touch. 0: no cap of its own, the scene's bound.
+        int max_read_events = 8;
         // The expansion of the read by look-up (7.1): how many integrating events the pixel's
         // weight is pushed through, by lines, before the solved values are read. 0: the row of the
         // camera's own event (the raster alone); 1: the g x g lines of the camera's event read the
@@ -254,6 +259,11 @@ namespace bolt {
                    (options_.strategy == ReadStrategy::FIELD && options_.spatial);
         }
         bool chart_read() const { return options_.chart_read && (flight() || spatial()); }
+        // The events a path of the read has at most: the read's own cap where it is set and lower than the scene's.
+        int event_limit() const {
+            return options_.max_read_events > 0 ? std::min(options_.max_read_events, options_.max_events)
+                                                : options_.max_events;
+        }
         void prepare_surface();
         bool surface_value(int cell, int arrival, Vec3 point, Colour& value, ReadStats& stats) const;
         Real surface_pitch(int cell, int chart) const;

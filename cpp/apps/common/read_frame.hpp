@@ -389,6 +389,7 @@ namespace bolt::setup {
         options.gather_cells = static_cast<int>(rk.key("gr"));
         options.nodes = static_cast<int>(rk.key("nodes"));
         options.max_events = rf.events;
+        options.max_read_events = static_cast<int>(rk.key("me"));
         options.max_steps = rf.steps;
         options.stream = rf.stream;
         options.arrival = arrival == "map" ? ArrivalMode::MAP : ArrivalMode::CONNECT;
