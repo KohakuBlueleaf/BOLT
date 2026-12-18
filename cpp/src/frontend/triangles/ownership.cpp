@@ -261,38 +261,35 @@ namespace bolt {
             return std::array<long, 3>{std::lround(std::floor(v.x / cell)), std::lround(std::floor(v.y / cell)),
                                        std::lround(std::floor(v.z / cell))};
         };
-        std::map<std::array<long, 3>, std::vector<int>> by_normal;
+        // The triangles of a cell, by the offset of their first corner along the cell's own normal: those of one plane
+        // lie next to each other.
+        struct Normals {
+            Vec3 m;
+            std::vector<std::pair<Real, int>> offsets;
+        };
+        std::map<std::array<long, 3>, Normals> by_normal;
         for (std::size_t i = 0; i < n; ++i) {
-            by_normal[key(frames[i].m)].push_back(static_cast<int>(i));
+            Normals& c = by_normal[key(frames[i].m)];
+            if (c.offsets.empty()) {
+                c.m = frames[i].m;
+            }
+            c.offsets.push_back({dot(s.triangles[i].p[0], c.m), static_cast<int>(i)});
         }
+        for (auto& [k, c] : by_normal) {
+            std::sort(c.offsets.begin(), c.offsets.end());
+        }
+        // The largest distance of two corners: the diagonal of the cube of side 2 size.
+        const Real diagonal = 2 * std::sqrt(Real(3)) * size;
         int count = 0;
-        std::vector<int> candidates;
         for (std::size_t i = 0; i < n; ++i) {
             if (group[i] >= 0) {
                 continue;
             }
             group[i] = count;
             const Vec3 m = frames[i].m, o = s.triangles[i].p[0];
-            candidates.clear();
-            for (const Vec3 v : {m, -1.0 * m}) {
-                const std::array<long, 3> k = key(v);
-                for (long a = -1; a <= 1; ++a) {
-                    for (long b = -1; b <= 1; ++b) {
-                        for (long c = -1; c <= 1; ++c) {
-                            const auto it = by_normal.find({k[0] + a, k[1] + b, k[2] + c});
-                            if (it != by_normal.end()) {
-                                candidates.insert(candidates.end(), it->second.begin(), it->second.end());
-                            }
-                        }
-                    }
-                }
-            }
-            std::sort(candidates.begin(), candidates.end());
-            candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
-            for (const int cj : candidates) {
-                const std::size_t j = static_cast<std::size_t>(cj);
+            const auto take = [&](std::size_t j) {
                 if (j <= i || group[j] >= 0 || std::abs(dot(frames[j].m, m)) < 1.0 - numerics().plane_group_normal) {
-                    continue;
+                    return;
                 }
                 bool in = true;
                 for (const Vec3& p : s.triangles[j].p) {
@@ -300,6 +297,28 @@ namespace bolt {
                 }
                 if (in) {
                     group[j] = count;
+                }
+            };
+            for (const Vec3 v : {m, -1.0 * m}) {
+                const std::array<long, 3> k = key(v);
+                for (long a = -1; a <= 1; ++a) {
+                    for (long b = -1; b <= 1; ++b) {
+                        for (long d = -1; d <= 1; ++d) {
+                            const auto it = by_normal.find({k[0] + a, k[1] + b, k[2] + d});
+                            if (it == by_normal.end()) {
+                                continue;
+                            }
+                            // A corner within tol of the plane of i has an offset within this of o's (the normals
+                            // differ by v - c.m; the second tol is for the rounding of the offsets).
+                            const Normals& c = it->second;
+                            const Real at = dot(o, c.m), window = 2 * tol + diagonal * length(v - c.m);
+                            for (auto q = std::lower_bound(c.offsets.begin(), c.offsets.end(),
+                                                           std::pair<Real, int>{at - window, -1});
+                                 q != c.offsets.end() && q->first <= at + window; ++q) {
+                                take(static_cast<std::size_t>(q->second));
+                            }
+                        }
+                    }
                 }
             }
             ++count;
