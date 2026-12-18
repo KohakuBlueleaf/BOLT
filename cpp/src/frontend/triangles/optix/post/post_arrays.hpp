@@ -71,11 +71,12 @@ namespace bolt::device_walk {
 
     struct Post {
         // The walks (walk_arrays.hpp, Run): the cells, the in-entries' cells, the lines, their counts, the ledgers,
-        // the exits made unordered (each knowing its place in its in-entry).
+        // the exits made unordered (each knowing its place in its in-entry). The host knows rooms, not counts: the
+        // lines are line_start[entries] of at most line_room, the exits *made_count of at most made_room.
         const Cell* cells;
         const int* cell_of_entry;
         int entries;
-        long long line_count;
+        long long line_room;
         const StartLine* lines;
         const int* line_start;
         const int* exits_after;
@@ -84,7 +85,8 @@ namespace bolt::device_walk {
         const int* blocks_after;
         const Ledger* ledgers;
         const Exit* made;
-        long long made_count;
+        const unsigned long long* made_count;
+        long long made_room;
         // The run's cells and pieces (their medians and quarters made on the device, post_pieces), by in-entry and by
         // out-entry (run-wide) its piece (run-wide) and square, the start grids' cuts (start_cut_count, made on the
         // device), and the hand-on factor's setting (HandOn).
@@ -96,10 +98,10 @@ namespace bolt::device_walk {
         const Real* start_cuts;
         int start_cut_count;
         int hand_on;
-        // The exits by in-entry in each one's own order (exit_start: entries + 1), as places in `made`.
+        // The exits by in-entry in each one's own order (exit_start: entries + 1, the last their number, read on the
+        // device), as places in `made`.
         int* exit_start;
         int* order;
-        long long exit_count;
         // The outcome tables (4 side^2 rows x classes a piece) and the fine content's counts (lines, crossed, met,
         // either: 4 a piece).
         Real* tables;
@@ -110,13 +112,15 @@ namespace bolt::device_walk {
         int* hand_out;
         Real* hand_value;
         // The pooled beams by (piece, in-face): pass 1's sums, the grid's side, where each one's cuts and cells lie
-        // (pooled_count + 1, the last their totals); once the grids have their room: the cuts (pooled_cut_count), the
-        // cells' measure, the counts by cell, the sum and the square.
+        // (pooled_count + 1, the last their totals); in the grids' room (grid_room cuts and as many cells, set aside
+        // before their sides are known; `outgrown` set when the totals pass it, and the grids left unmade): the cuts,
+        // the cells' measure, the counts by cell, the sum and the square.
         int pooled_count;
         Real *pooled_sum, *pooled_square;
         int* side;
         long long *cut_first, *bin_first;
-        long long pooled_cut_count;
+        long long grid_room;
+        int* outgrown;
         Real *cuts, *measure;
         Real *bins, *bin_sum, *bin_square;
         // The own beams by (out-entry, in-face): whether it has field-law exits (own_count + 1, the last 0), its place
@@ -140,9 +144,11 @@ namespace bolt::device_walk {
     void post_pieces(const Post& post, PostPiece* pieces, Real* cuts, void* stream);
     // The room of the scans of post_grid_places for `count` pooled beams.
     std::size_t pooled_scan_bytes(int count);
-    // Once the grids' sides are known: where each pooled grid's cuts and cells lie (cut_first, bin_first).
+    // Once the grids' sides are known: where each pooled grid's cuts and cells lie (cut_first, bin_first), and whether
+    // they outgrow grid_room (outgrown).
     void post_grid_places(const Post& post, void* scratch, std::size_t scratch_bytes, void* stream);
-    // The pooled grids' cuts and cells' measures (SubCells::grid) where cut_first and bin_first place them.
+    // The pooled grids' cuts and cells' measures (SubCells::grid) where cut_first and bin_first place them (none when
+    // outgrown; pass 2 and the beams' statistics then do nothing either).
     void post_grids(const Post& post, void* stream);
     // Once the pooled grids, the own sums and the hand-on lists have their room on the device: the hand-on lists, pass
     // 2 and the beams' statistics, the product.

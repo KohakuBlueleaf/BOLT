@@ -170,7 +170,7 @@ namespace bolt::device_walk {
         // Each exit to its place.
         __global__ void place_exits(Post p) {
             const long long k = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
-            if (k >= p.made_count) {
+            if (k >= p.made_room || static_cast<unsigned long long>(k) >= *p.made_count) {
                 return;
             }
             const Exit x = p.made[k];
@@ -181,7 +181,7 @@ namespace bolt::device_walk {
         // and the fine content it met.
         __global__ void line_outcomes(Post p) {
             const long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
-            if (i >= p.line_count) {
+            if (i >= p.line_room || i >= p.line_start[p.entries]) {
                 return;
             }
             const int e = last_at_most(p.entries + 1, i, [&](int k) { return p.line_start[k]; });
@@ -385,7 +385,7 @@ namespace bolt::device_walk {
         // Pass 1: the field-law exits' weights into their pooled beam's sum and square.
         __global__ void pass_one(Post p) {
             const long long k = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
-            if (k >= p.exit_count) {
+            if (k >= p.exit_start[p.entries]) {
                 return;
             }
             const Exit& x = exit_at(p, k);
@@ -413,7 +413,7 @@ namespace bolt::device_walk {
         // Pass 2: the field-law exits into their own beam's sub-cells and their pooled beam's grid cells.
         __global__ void pass_two(Post p) {
             const long long k = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
-            if (k >= p.exit_count) {
+            if (k >= p.exit_start[p.entries] || *p.outgrown) {
                 return;
             }
             const Exit& x = exit_at(p, k);
@@ -449,7 +449,7 @@ namespace bolt::device_walk {
         // A beam (out-entry, in-face) with lines: beam_stat of its own sums and its pooled beam's.
         __global__ void beam_stats(Post p) {
             const int key = blockIdx.x * blockDim.x + threadIdx.x;
-            if (key >= p.own_count) {
+            if (key >= p.own_count || *p.outgrown) {
                 return;
             }
             ProductBeam out{0.0, 0.0};
@@ -493,7 +493,7 @@ namespace bolt::device_walk {
         // An exit as the host holds it.
         __global__ void product_exits(Post p) {
             const long long k = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
-            if (k >= p.exit_count) {
+            if (k >= p.exit_start[p.entries]) {
                 return;
             }
             const Exit& x = exit_at(p, k);
@@ -561,23 +561,23 @@ namespace bolt::device_walk {
         const cudaStream_t s = static_cast<cudaStream_t>(stream);
         scan_into(post, post.exit_start, scratch, scratch_bytes, s,
                   [&](int* counts) { count_exits<<<blocks_of(post.entries + 1), THREADS, 0, s>>>(post, counts); });
-        if (post.made_count > 0) {
-            place_exits<<<blocks_of(post.made_count), THREADS, 0, s>>>(post);
+        if (post.made_room > 0) {
+            place_exits<<<blocks_of(post.made_room), THREADS, 0, s>>>(post);
         }
     }
 
     void post_before_grids(const Post& post, void* scratch, std::size_t scratch_bytes, void* stream) {
         const cudaStream_t s = static_cast<cudaStream_t>(stream);
-        if (post.line_count > 0) {
-            line_outcomes<<<blocks_of(post.line_count), THREADS, 0, s>>>(post);
+        if (post.line_room > 0) {
+            line_outcomes<<<blocks_of(post.line_room), THREADS, 0, s>>>(post);
         }
         scan_into(post, post.hand_start, scratch, scratch_bytes, s,
                   [&](int* counts) { entry_sums<<<blocks_of(post.entries + 1), THREADS, 0, s>>>(post, counts); });
         if (post.piece_count > 0) {
             piece_tables<<<blocks_of(post.piece_count), THREADS, 0, s>>>(post);
         }
-        if (post.exit_count > 0) {
-            pass_one<<<blocks_of(post.exit_count), THREADS, 0, s>>>(post);
+        if (post.made_room > 0) {
+            pass_one<<<blocks_of(post.made_room), THREADS, 0, s>>>(post);
         }
         if (post.pooled_count > 0) {
             pooled_sides<<<blocks_of(post.pooled_count), THREADS, 0, s>>>(post);
@@ -591,14 +591,14 @@ namespace bolt::device_walk {
         if (post.entries > 0) {
             entry_hands<<<blocks_of(post.entries), THREADS, 0, s>>>(post);
         }
-        if (post.exit_count > 0) {
-            pass_two<<<blocks_of(post.exit_count), THREADS, 0, s>>>(post);
+        if (post.made_room > 0) {
+            pass_two<<<blocks_of(post.made_room), THREADS, 0, s>>>(post);
         }
         if (post.own_count > 0) {
             beam_stats<<<blocks_of(post.own_count), THREADS, 0, s>>>(post);
         }
-        if (post.exit_count > 0) {
-            product_exits<<<blocks_of(post.exit_count), THREADS, 0, s>>>(post);
+        if (post.made_room > 0) {
+            product_exits<<<blocks_of(post.made_room), THREADS, 0, s>>>(post);
         }
         if (post.entries > 0) {
             product_entries<<<blocks_of(post.entries), THREADS, 0, s>>>(post);

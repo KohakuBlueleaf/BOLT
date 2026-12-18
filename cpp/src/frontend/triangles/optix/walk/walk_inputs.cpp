@@ -499,6 +499,8 @@ namespace bolt {
             r.tables[k] = on_device<Real>(dev, at_table[k]);
         }
         check(cudaMemcpy(dev, host.data, in.size, cudaMemcpyHostToDevice), "copy to the device");
+        // The copy's end waited for: the post's second stream does not wait for the device's default one.
+        check(cudaStreamSynchronize(nullptr), "copy to the device");
         r.ms = ms_since(t0);
     }
 

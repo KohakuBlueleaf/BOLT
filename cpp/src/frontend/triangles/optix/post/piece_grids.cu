@@ -244,13 +244,19 @@ namespace bolt::device_walk {
             cells[key] = side > 0 ? static_cast<long long>(side) * side : 0;
         }
 
+        // Whether the pooled grids' cuts or cells outgrow the room set aside for them.
+        __global__ void grid_totals(Post p) {
+            const long long n = p.pooled_count;
+            *p.outgrown = p.cut_first[n] > p.grid_room || p.bin_first[n] > p.grid_room ? 1 : 0;
+        }
+
         // SubCells::grid for a piece's pooled keys (one a slot): each side once, its cuts and its cells' shares of
         // the piece, given to every slot of that side.
         __global__ void __launch_bounds__(WARPS* WARP) pooled_grids(Post p) {
             __shared__ Edge rooms[WARPS][EDGE_ROOM];
             const int w = static_cast<int>(threadIdx.x / WARP);
             const int q = static_cast<int>(blockIdx.x) * WARPS + w;
-            if (q >= p.piece_count) {
+            if (q >= p.piece_count || *p.outgrown) {
                 return;
             }
             const PostCell& pc = p.post_cells[p.pieces[q].cell];
@@ -349,6 +355,7 @@ namespace bolt::device_walk {
         cub::DeviceScan::ExclusiveSum(scratch, temp, cuts, post.cut_first, static_cast<int>(n), s);
         temp = room;
         cub::DeviceScan::ExclusiveSum(scratch, temp, cells, post.bin_first, static_cast<int>(n), s);
+        grid_totals<<<1, 1, 0, s>>>(post);
     }
 
     void post_grids(const Post& post, void* stream) {
