@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <exception>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -396,7 +397,9 @@ namespace {
         // The device's start, then the table's and the walks' pipelines (of no scene), made on a thread of their own
         // beside the scene's setup on the host.
         const auto t_build = Clock::now();
+        // The table's pipeline is wanted first, before the thread ends.
         std::unique_ptr<TablePipeline> table_pipeline;
+        std::promise<void> table_ready;
         std::unique_ptr<WalkPipeline> pipeline;
         Real device_ms = 0.0;
         std::exception_ptr device_error;
@@ -407,10 +410,14 @@ namespace {
                     nvtxRangePushA("setup: device start and walk pipeline (beside the scene's)");
                     device_ms = device_start();
                     table_pipeline = std::make_unique<TablePipeline>();
+                    table_ready.set_value();
                     pipeline = std::make_unique<WalkPipeline>();
                     nvtxRangePop();
                 } catch (...) {
                     device_error = std::current_exception();
+                    if (!table_pipeline) {
+                        table_ready.set_exception(device_error);
+                    }
                 }
             });
         }
@@ -522,6 +529,9 @@ namespace {
             bool host = !device || table_place == "host";
             if (!host) {
                 try {
+                    table_ready.get_future().get();
+                    std::printf("the table's pipeline: %.1f ms, waited for %.1f ms\n", table_pipeline->setup_ms(),
+                                milliseconds_since(t1));
                     table_there.emplace(table_on_device(itf, s, c, *table_pipeline));
                     bringing = std::thread([&]() {
                         try {
