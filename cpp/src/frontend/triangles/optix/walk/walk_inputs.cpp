@@ -12,6 +12,7 @@
 #include "../../surface_event.hpp"
 #include "bolt/material/gltf.hpp"
 #include "bolt/scene/texture.hpp"
+#include "../own/kept_pieces.hpp"
 #include "in_face_grid.hpp"
 #include "resident_inputs.hpp"
 
@@ -35,6 +36,11 @@ namespace bolt {
                     return FROSTED;
             }
             return -1;
+        }
+
+        bool reads_parent(const bolt::Material& m) {
+            return m.base_texture >= 0 || m.opacity.texture >= 0 || m.coat.factor_texture >= 0 ||
+                   m.coat.roughness_texture >= 0 || m.normal.present();
         }
 
         std::size_t fan_most(const CellEntries& entries) {
@@ -88,16 +94,17 @@ namespace bolt {
             std::size_t at[ARRAYS] = {};
         };
 
-        // Whether a point of the piece reads its triangle of the scene: a smooth triangle (its vertex normals), or a
-        // material with a texture (the texture coordinates) or a normal map (the tangents).
+        // Whether a point of the piece reads its triangle of the scene.
         bool reads_parent(const Scene& scene, const Piece& pc) {
-            if (pc.triangle < 0) {
-                return false;
-            }
-            const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
-            return scene.triangles[static_cast<std::size_t>(pc.triangle)].smooth() || m.base_texture >= 0 ||
-                   m.opacity.texture >= 0 || m.coat.factor_texture >= 0 || m.coat.roughness_texture >= 0 ||
-                   m.normal.present();
+            return pc.triangle >= 0 && (scene.triangles[static_cast<std::size_t>(pc.triangle)].smooth() ||
+                                        dw::reads_parent(scene.materials[static_cast<std::size_t>(pc.material)]));
+        }
+
+        dw::Parent parent_of(const Triangle& t) {
+            return {v3(t.p[0]),       v3(t.p[1]),      v3(t.p[2]),       v3(t.normal[0]),
+                    v3(t.normal[1]),  v3(t.normal[2]), v3(t.tangent[0]), v3(t.tangent[1]),
+                    v3(t.tangent[2]), v2(t.uv[0]),     v2(t.uv[1]),      v2(t.uv[2]),
+                    t.tangent_w[0],   t.tangent_w[1],  t.tangent_w[2],   t.smooth() ? 1 : 0};
         }
 
         CellPlace cell_counts(const DeviceWalkCell& job, const dw::InFaceGrids& grids) {
@@ -228,10 +235,7 @@ namespace bolt {
                 int here = -1;
                 if (reads_parent(*region.scene, pc)) {
                     here = parent++;
-                    parents[here] = {v3(t.p[0]),       v3(t.p[1]),      v3(t.p[2]),       v3(t.normal[0]),
-                                     v3(t.normal[1]),  v3(t.normal[2]), v3(t.tangent[0]), v3(t.tangent[1]),
-                                     v3(t.tangent[2]), v2(t.uv[0]),     v2(t.uv[1]),      v2(t.uv[2]),
-                                     t.tangent_w[0],   t.tangent_w[1],  t.tangent_w[2],   t.smooth() ? 1 : 0};
+                    parents[here] = parent_of(t);
                 }
                 pieces[i] = {v3(pc.p[0]),  v3(pc.p[1]),  v3(pc.p[2]),  v3(pc.frame.t1), v3(pc.frame.t2), v3(pc.frame.m),
                              v2(pc.st[0]), v2(pc.st[1]), v2(pc.st[2]), pc.plane,        pc.face,         pc.material,
@@ -341,13 +345,23 @@ namespace bolt {
 #pragma omp parallel for schedule(dynamic, 1)
         for (long c = 0; c < n_cells; ++c) {
             const DeviceWalkCell& job = jobs[static_cast<std::size_t>(c)];
-            grids[static_cast<std::size_t>(c)] = dw::in_face_grids(job.region->pieces, job.region->in_face);
+            grids[static_cast<std::size_t>(c)] = dw::in_face_grids(job.region->in_face_corners);
             places[static_cast<std::size_t>(c)] = cell_counts(job, grids[static_cast<std::size_t>(c)]);
         }
+        // The pieces the device keeps are read where they lie, with one list of their parents for every cell.
+        const device_own::DeviceKept* kept =
+            jobs.empty() ? nullptr : dynamic_cast<const device_own::DeviceKept*>(jobs.front().region->kept.get());
+        for (const DeviceWalkCell& job : jobs) {
+            if (job.region->kept != jobs.front().region->kept || (job.region->kept && !kept)) {
+                throw std::invalid_argument("device_walks: the cells' pieces are not kept together on the device");
+            }
+        }
+        const std::size_t n_parents = kept ? kept->parents.size() : 0;
         Layout in;
         const std::size_t at_materials = in.place<dw::Material>(n_materials);
         const std::size_t at_textures = in.place<dw::Texture>(n_textures);
         const std::size_t at_texels = in.place<unsigned char>(n_texels);
+        const std::size_t at_parents = in.place<dw::Parent>(n_parents);
         const std::size_t at_srgb = in.place<Real>(textured ? 256 : 0);
         std::size_t at_table[6] = {};
         const std::size_t table_size[6] = {table_nodes * table_nodes,
@@ -436,6 +450,11 @@ namespace bolt {
                 }
             }
         }
+        dw::Parent* parents = reinterpret_cast<dw::Parent*>(host.data + at_parents);
+#pragma omp parallel for if (n_parents > 1024)
+        for (std::size_t i = 0; i < n_parents; ++i) {
+            parents[i] = parent_of(scene->triangles[static_cast<std::size_t>(kept->parents[i])]);
+        }
         bool foreign = false;
 #pragma omp parallel for schedule(dynamic, 1) reduction(|| : foreign)
         for (long c = 0; c < n_cells; ++c) {
@@ -461,8 +480,9 @@ namespace bolt {
             d.faces = on_device<dw::Face>(dev, a.at[FACES]);
             d.face_count = static_cast<int>(a.count[FACES]);
             d.K = job.geometry->K;
-            d.pieces = on_device<dw::Piece>(dev, a.at[PIECES]);
-            d.parents = on_device<dw::Parent>(dev, a.at[PARENTS]);
+            d.pieces = kept ? kept->pieces() + kept->first[static_cast<std::size_t>(job.region->region)]
+                            : on_device<dw::Piece>(dev, a.at[PIECES]);
+            d.parents = on_device<dw::Parent>(dev, kept ? at_parents : a.at[PARENTS]);
             d.origin = v3(job.region->origin);
             d.medium = job.region->medium ? 1 : 0;
             d.sharp = job.region->medium_sharp ? 1 : 0;

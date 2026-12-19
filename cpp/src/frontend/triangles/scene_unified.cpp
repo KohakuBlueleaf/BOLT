@@ -66,6 +66,10 @@ namespace bolt {
             medium_of[static_cast<std::size_t>(m.region)] = &m;
         }
         const Ownership own = own_scene(*scene, grouper, cut, none_twice);
+        if (own.kept && kind.formula) {
+            throw std::invalid_argument(
+                "unified_scene: the formula kind reads every piece; the cut's maker keeps them");
+        }
         // The meshes' sections made outside, or the meshes indexed for the threads here.
         MadeSections made;
         std::vector<int> face_first{0};
@@ -96,7 +100,7 @@ namespace bolt {
                                    sliced ? blocked_sets(made, r, face_first[c]) : blocked_sets(meshes, r), tolerance,
                                    refusals[c].empty() ? nullptr : medium_of[c],
                                    sliced ? body_sections(made, r, face_first[c]) : body_sections(*scene, meshes, r),
-                                   own.hashes.empty() ? nullptr : &own.hashes[c]);
+                                   own.kept);
                 surfaces[c] = regions[c]->unified_cell();
             } catch (...) {
                 failures[c] = std::current_exception();

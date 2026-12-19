@@ -309,14 +309,13 @@ namespace {
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
-        if (!setup::take_arguments(
-                argc, argv,
-                {"SCENE WIDTH HEIGHT [key=value ...]",
-                 3,
-                 {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",    "share",
-                  "handon", "field", "cpu", "materials", "device", "post_check", "repeat",   "table",
-                  "near",   "group", "cut", "merge",     "twice",  "sections",   "together", "hash"}},
-                &taken)) {
+        if (!setup::take_arguments(argc, argv,
+                                   {"SCENE WIDTH HEIGHT [key=value ...]",
+                                    3,
+                                    {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",  "share",
+                                     "handon", "field", "cpu", "materials", "device", "post_check", "repeat", "table",
+                                     "near",   "group", "cut", "merge",     "twice",  "sections",   "keep"}},
+                                   &taken)) {
             return 2;
         }
         if (taken.positional.size() != 3) {
@@ -385,16 +384,10 @@ namespace {
             std::fprintf(stderr, "build_field_gpu: sections= is device or host\n");
             return 2;
         }
-        // together=host: the cells' pieces put together by the threads here.
-        const std::string together_place = word("together", "device");
-        if (together_place != "device" && together_place != "host") {
-            std::fprintf(stderr, "build_field_gpu: together= is device or host\n");
-            return 2;
-        }
-        // hash=host: the pieces' content hashes made by the threads here.
-        const std::string hash_place = word("hash", "device");
-        if (hash_place != "device" && hash_place != "host") {
-            std::fprintf(stderr, "build_field_gpu: hash= is device or host\n");
+        // keep=host: the cells' pieces made and held by the host.
+        const std::string keep_place = word("keep", "device");
+        if (keep_place != "device" && keep_place != "host") {
+            std::fprintf(stderr, "build_field_gpu: keep= is device or host\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -486,11 +479,12 @@ namespace {
         if (device && cut_place != "host") {
             cutter = [&](const CutScene& c, TriangleCut& cut) {
                 const auto t1 = Clock::now();
-                if (!device_cut(c, cut, triangles, nullptr, together_place == "device", hash_place == "device")) {
+                if (!device_cut(c, cut, triangles, nullptr, keep_place == "device")) {
                     std::printf("cut: the device gives none, the host cuts\n");
                     return false;
                 }
-                std::printf("cut on the device: %zu pieces, %.1f ms\n", cut.pieces.size(), milliseconds_since(t1));
+                std::printf("cut on the device%s: %.1f ms\n", cut.keep ? ", the pieces kept there" : "",
+                            milliseconds_since(t1));
                 return true;
             };
         }

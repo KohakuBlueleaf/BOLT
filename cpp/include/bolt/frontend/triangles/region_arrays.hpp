@@ -2,6 +2,7 @@
 // the region's ray part on another device reads (frontend/triangles/optix). The numbers are the
 // region's own, bit for bit: its pieces as it meets them and its faces.
 #pragma once
+#include <array>
 #include <memory>
 #include <vector>
 #include "bolt/frontend/triangles/ownership.hpp"
@@ -17,10 +18,17 @@ namespace bolt {
         CellGeometry geometry;
         // The cell's frame's origin in the scene (a point of the scene is a point of the cell plus it).
         Vec3 origin{};
-        // The pieces in the cell's frame, in the region's order (two-sided as the region meets them).
+        // The region's number in the scene, and what keeps its pieces (KeptPieces), or null.
+        int region = 0;
+        std::shared_ptr<const KeptPieces> kept;
+        // The pieces in the cell's frame, in the region's order (two-sided as the region meets them): empty where they
+        // are kept. Their count either way.
         std::vector<Piece> pieces;
+        int piece_count = 0;
         // By face, the pieces lying in it.
         std::vector<std::vector<int>> in_face;
+        // Those pieces' corners in the face's two coordinates.
+        std::vector<std::vector<std::array<Vec2, 3>>> in_face_corners;
         // By piece: 0 opaque, 1 partly covered, 2 alpha-tested (empty: none partly covered).
         std::vector<char> partial;
         // The region holds a medium; a face meets a glass body's section.

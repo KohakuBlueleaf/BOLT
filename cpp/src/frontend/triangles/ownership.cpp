@@ -823,8 +823,20 @@ namespace bolt {
             for (std::size_t i = 0; i < n; ++i) {
                 own.area[i] = triangle_area(s.triangles[i].p);
             }
-            if (given.put) {
-                given.put(plane, own.cells, &own.hashes);
+            if (given.keep) {
+                own.kept = given.keep(plane);
+                for (std::size_t ri = 0; ri < own.kept->some.size(); ++ri) {
+                    const KeptPieces::Some& some = own.kept->some[ri];
+                    for (std::size_t k = 0; k < some.pieces.size(); ++k) {
+                        const Piece& pc = some.pieces[k];
+                        const Triangle& tri = s.triangles[static_cast<std::size_t>(pc.triangle)];
+                        if (pc.face >= 0 && tri.two_sided) {
+                            const Frame front = triangle_frame(tri.p);
+                            sides.push_back({static_cast<std::size_t>(pc.triangle), ri, k,
+                                             dot(pc.frame.m, front.m) < 0.0, side_polygon(tri, front, pc.p)});
+                        }
+                    }
+                }
             } else {
                 // Room for each cell's pieces, a thread a cell: the first writing of that much memory takes long.
 #pragma omp parallel if (given.pieces.size() > 1024)
@@ -895,6 +907,7 @@ namespace bolt {
         // the OTHER orientation's piece in the cell across. A piece whose other side is covered (to UNOWNED_SHARE) by
         // the pieces of the opposite orientation of the same triangle in other regions has it owned across; one
         // covered in part is refused (the other side is in part in the empty space: A3, per side).
+        std::vector<std::pair<int, int>> across;
         for (const Side& a : sides) {
             Real covered = 0.0;
             for (const Side& b : sides) {
@@ -904,7 +917,13 @@ namespace bolt {
             }
             const Real mine = area(a.poly);
             if (covered >= (1.0 - UNOWNED_SHARE) * mine) {
-                own.cells[a.region][a.index].back_across = true;
+                if (own.kept) {
+                    KeptPieces::Some& some = own.kept->some[a.region];
+                    some.pieces[a.index].back_across = true;
+                    across.push_back({static_cast<int>(a.region), some.place[a.index]});
+                } else {
+                    own.cells[a.region][a.index].back_across = true;
+                }
             } else if (covered > UNOWNED_SHARE * mine) {
                 throw std::invalid_argument("scene " + s.name + ": the other side of the two-sided triangle " +
                                             std::to_string(a.triangle) + " lying in a face of region " +
@@ -912,6 +931,9 @@ namespace bolt {
                                             ") is owned by the cell across over " + std::to_string(covered / mine) +
                                             " of the piece only: the rest of that side is in the empty space (A3)");
             }
+        }
+        if (own.kept) {
+            own.kept->mark_back_across(across);
         }
         // Every surface point has an owner (A3): a triangle of which a share above
         // UNOWNED_SHARE is owned by no cell is refused, saying where it lies.

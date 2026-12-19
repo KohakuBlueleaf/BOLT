@@ -61,24 +61,21 @@ namespace bolt::device_walk {
         return c > static_cast<Real>(n - 1) ? n - 1 : static_cast<int>(c);
     }
 
-    InFaceGrids in_face_grids(const std::vector<bolt::Piece>& pieces, const std::vector<std::vector<int>>& in_face) {
+    InFaceGrids in_face_grids(const std::vector<std::vector<std::array<Vec2, 3>>>& in_face) {
         InFaceGrids out;
         out.grids.resize(in_face.size());
         out.start.push_back(0);
         int k0 = 0;
         for (std::size_t f = 0; f < in_face.size(); ++f) {
-            const std::vector<int>& here = in_face[f];
+            const std::vector<std::array<Vec2, 3>>& here = in_face[f];
             const int n = static_cast<int>(here.size());
             InGrid& g = out.grids[f];
             g.first = static_cast<int>(out.start.size()) - 1;
             // The bounds of the pieces' corners and their largest side.
             Real lx = LARGEST, ly = LARGEST, hx = -LARGEST, hy = -LARGEST, side = 0;
-            for (const int i : here) {
-                const bolt::Piece& pc = pieces[static_cast<std::size_t>(i)];
-                const Real px = std::min({pc.st[0].x, pc.st[1].x, pc.st[2].x}),
-                           qx = std::max({pc.st[0].x, pc.st[1].x, pc.st[2].x}),
-                           py = std::min({pc.st[0].y, pc.st[1].y, pc.st[2].y}),
-                           qy = std::max({pc.st[0].y, pc.st[1].y, pc.st[2].y});
+            for (const std::array<Vec2, 3>& st : here) {
+                const Real px = std::min({st[0].x, st[1].x, st[2].x}), qx = std::max({st[0].x, st[1].x, st[2].x}),
+                           py = std::min({st[0].y, st[1].y, st[2].y}), qy = std::max({st[0].y, st[1].y, st[2].y});
                 lx = std::min(lx, px);
                 hx = std::max(hx, qx);
                 ly = std::min(ly, py);
@@ -107,8 +104,8 @@ namespace bolt::device_walk {
             std::vector<int> range(static_cast<std::size_t>(n) * 4);
             std::vector<int> count(static_cast<std::size_t>(cells) + 1, 0);
             for (int j = 0; j < n; ++j) {
-                const bolt::Piece& pc = pieces[static_cast<std::size_t>(here[static_cast<std::size_t>(j)])];
-                const Real reach = reach_outside(pc.st[0], pc.st[1], pc.st[2]);
+                const std::array<Vec2, 3>& st = here[static_cast<std::size_t>(j)];
+                const Real reach = reach_outside(st[0], st[1], st[2]);
                 int* r = &range[static_cast<std::size_t>(j) * 4];
                 if (std::isinf(reach)) {
                     r[0] = 0;
@@ -116,10 +113,10 @@ namespace bolt::device_walk {
                     r[2] = 0;
                     r[3] = g.nv - 1;
                 } else {
-                    r[0] = grid_cell(std::min({pc.st[0].x, pc.st[1].x, pc.st[2].x}) - reach, g.lo.x, g.scale.x, g.nu);
-                    r[1] = grid_cell(std::max({pc.st[0].x, pc.st[1].x, pc.st[2].x}) + reach, g.lo.x, g.scale.x, g.nu);
-                    r[2] = grid_cell(std::min({pc.st[0].y, pc.st[1].y, pc.st[2].y}) - reach, g.lo.y, g.scale.y, g.nv);
-                    r[3] = grid_cell(std::max({pc.st[0].y, pc.st[1].y, pc.st[2].y}) + reach, g.lo.y, g.scale.y, g.nv);
+                    r[0] = grid_cell(std::min({st[0].x, st[1].x, st[2].x}) - reach, g.lo.x, g.scale.x, g.nu);
+                    r[1] = grid_cell(std::max({st[0].x, st[1].x, st[2].x}) + reach, g.lo.x, g.scale.x, g.nu);
+                    r[2] = grid_cell(std::min({st[0].y, st[1].y, st[2].y}) - reach, g.lo.y, g.scale.y, g.nv);
+                    r[3] = grid_cell(std::max({st[0].y, st[1].y, st[2].y}) + reach, g.lo.y, g.scale.y, g.nv);
                 }
                 for (int v = r[2]; v <= r[3]; ++v) {
                     for (int u = r[0]; u <= r[1]; ++u) {

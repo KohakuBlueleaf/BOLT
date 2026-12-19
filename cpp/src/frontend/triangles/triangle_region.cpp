@@ -68,19 +68,25 @@ namespace bolt {
         // Equal for regions whose pieces and materials are equal in their own frames: what
         // the field part's cache shares a build by (a hash of every number that decides
         // the ray part).
-        std::uint64_t content_id(const Scene& scene, const RegionContent& content,
-                                 const std::optional<MediumLaw>& medium, const std::vector<std::uint64_t>* hashes) {
+        std::uint64_t content_id(const Scene& scene, const RegionContent& content, std::uint64_t others,
+                                 const std::optional<MediumLaw>& medium) {
+            std::uint64_t sum = others;
+            content.each_read([&](int place, const Piece& pc) {
+                const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+                std::uint64_t triangle = 0;
+                Vec3 parent{};
+                if (pc.triangle >= 0) {
+                    const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
+                    triangle = triangle_content_hash(t);
+                    parent = t.p[0] - content.origin();
+                }
+                sum += mix64(piece_content_hash(pc, parent, material_content_hash(m, pc.material), triangle) ^
+                             mix64(static_cast<std::uint64_t>(place)));
+            });
             std::uint64_t h = mix64(0x7472692d6b696e64ULL);
             const auto add = [&h](std::uint64_t w) { h = mix64(h ^ w); };
-            const std::vector<Piece>& pieces = content.pieces();
-            // The given hashes stand for pieces none of which the host marked afterwards (back_across).
-            bool given = hashes && hashes->size() == pieces.size();
-            for (std::size_t i = 0; given && i < pieces.size(); ++i) {
-                given = !pieces[i].back_across;
-            }
-            for (std::size_t i = 0; i < pieces.size(); ++i) {
-                add(given ? (*hashes)[i] : piece_content_hash(scene, pieces[i], content.origin()));
-            }
+            add(static_cast<std::uint64_t>(content.piece_count()));
+            add(sum);
             if (medium) {
                 for (const Real r : {medium->sigma, medium->g, medium->albedo.x, medium->albedo.y, medium->albedo.z,
                                      medium->emitted.x, medium->emitted.y, medium->emitted.z}) {
@@ -95,6 +101,10 @@ namespace bolt {
 
     bool met_from_both_sides(const Material& m) {
         return transmits(surface_kind(m)) || m.opacity.partial();
+    }
+
+    int partly_covered(const Material& m) {
+        return m.opacity.mode == AlphaMode::MASK ? 2 : m.opacity.partial() ? 1 : 0;
     }
 
     namespace {
@@ -132,49 +142,39 @@ namespace bolt {
         return f.h;
     }
 
-    std::uint64_t piece_content_hash(const Scene& scene, const Piece& pc, Vec3 origin) {
-        std::uint64_t h = mix64(PIECE_HASH_SEED);
-        const auto add = [&h](std::uint64_t w) { h = mix64(h ^ w); };
-        const auto bits = [](Real r) {
-            std::uint64_t w = 0;
-            std::memcpy(&w, &r, sizeof(Real));
-            return w;
-        };
-        const auto add_vec = [&](Vec3 v) {
-            add(bits(v.x));
-            add(bits(v.y));
-            add(bits(v.z));
-        };
-        for (const Vec3& p : pc.p) {
-            add_vec(p);
-        }
-        add(static_cast<std::uint64_t>(pc.face + 1));
-        add((pc.two_sided ? 1 : 0) | (pc.back_across ? 2 : 0));
-        if (pc.face >= 0) {
-            for (const Vec2& s : pc.st) {
-                add(bits(s.x));
-                add(bits(s.y));
-            }
-        }
-        const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
-        add_vec(m.rho);
-        add_vec(m.emitted);
-        add((m.mirror ? 1 : 0) | (m.gltf ? 2 : 0));
-        add(bits(m.metallic));
-        add(bits(m.roughness));
-        add(static_cast<std::uint64_t>(m.base_texture + 1));
+    std::uint64_t material_content_hash(const Material& m, int index) {
+        Folded f{mix64(0x7472692d6d6174ULL)};
+        f.add(m.rho);
+        f.add(m.emitted);
+        f.add(static_cast<std::uint64_t>((m.mirror ? 1 : 0) | (m.gltf ? 2 : 0)));
+        f.add(m.metallic);
+        f.add(m.roughness);
+        f.add(static_cast<std::uint64_t>(m.base_texture + 1));
         // The material itself: every other number of it that the event reads (transmission,
         // index, attenuation, the opacity law, the coat, the normal map) is the same for
         // one material and no other; two materials of equal numbers only miss a share.
-        add(0x6d6174ULL + static_cast<std::uint64_t>(pc.material));
-        add(static_cast<std::uint64_t>(pc.mesh + 1));
-        if (pc.triangle >= 0) {
-            // What the piece takes from its parent triangle: where it lies in it.
-            const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
-            add(triangle_content_hash(t));
-            add_vec(t.p[0] - origin);
+        f.add(static_cast<std::uint64_t>(index));
+        return f.h;
+    }
+
+    std::uint64_t piece_content_hash(const Piece& pc, Vec3 parent, std::uint64_t material, std::uint64_t triangle) {
+        Folded f{mix64(PIECE_HASH_SEED)};
+        for (const Vec3& p : pc.p) {
+            f.add(p);
         }
-        return h;
+        f.add(material);
+        f.add(triangle);
+        f.add(parent);
+        f.add(static_cast<std::uint64_t>(pc.mesh + 1));
+        f.add(static_cast<std::uint64_t>((pc.two_sided ? 1 : 0) | (pc.back_across ? 2 : 0)));
+        if (pc.face >= 0) {
+            f.add(static_cast<std::uint64_t>(pc.face + 1));
+            for (const Vec2& s : pc.st) {
+                f.add(s.x);
+                f.add(s.y);
+            }
+        }
+        return f.h;
     }
 
     namespace {
@@ -188,6 +188,10 @@ namespace bolt {
 
     struct TriangleRegion::Parts {
         std::shared_ptr<const Scene> scene;
+        int region;
+        // What keeps the pieces, or null; the materials of the pieces.
+        std::shared_ptr<const KeptPieces> kept;
+        std::vector<int> materials;
         RegionContent content;
         std::shared_ptr<const EmitterSet> emitters;
         std::optional<MediumLaw> medium;
@@ -214,13 +218,60 @@ namespace bolt {
             return pieces;
         }
 
-        // By piece: whether its surface is partly covered (13.5): 2 for an alpha-tested (MASK)
-        // surface, whose coverage is 0 or 1 and whose two outcomes lie finer than any entry.
+        // By piece, partly_covered of its material.
         static std::vector<char> partial_pieces(const Scene& scene, const std::vector<Piece>& pieces) {
             std::vector<char> out;
+            out.reserve(pieces.size());
             for (const Piece& pc : pieces) {
-                const OpacityLaw& law = scene.materials[static_cast<std::size_t>(pc.material)].opacity;
-                out.push_back(law.mode == AlphaMode::MASK ? 2 : law.partial() ? 1 : 0);
+                out.push_back(
+                    static_cast<char>(partly_covered(scene.materials[static_cast<std::size_t>(pc.material)])));
+            }
+            return out;
+        }
+
+        // The content from the region's pieces, or from those the host has of the kept ones.
+        static RegionContent content_of(const std::shared_ptr<const Scene>& scene, const std::vector<Piece>& pieces,
+                                        const std::shared_ptr<const KeptPieces>& kept, int region, Vec3 origin,
+                                        CellGeometry geometry, Real tolerance) {
+            if (!kept) {
+                return RegionContent(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance,
+                                     partial_pieces(*scene, pieces), cover_function(scene, origin));
+            }
+            const std::size_t c = static_cast<std::size_t>(region);
+            KeptPieces::Some read{kept->some[c].place, met_both_sides(*scene, kept->some[c].pieces)};
+            for (Piece& pc : read.pieces) {
+                for (Vec3& p : pc.p) {
+                    p = p - origin;
+                }
+            }
+            return RegionContent(
+                std::move(read), kept->first[c + 1] - kept->first[c],
+                [scene, kept, region](std::vector<Piece>* all, std::vector<char>* partial) {
+                    *all = kept->all(region);
+                    *partial = partial_pieces(*scene, *all);
+                },
+                origin, std::move(geometry), tolerance, cover_function(scene, origin));
+        }
+
+        // The materials of the pieces, ascending; refuses what is not built (line_layout).
+        static std::vector<int> materials_of(const Scene& scene, const std::vector<Piece>& pieces,
+                                             const std::shared_ptr<const KeptPieces>& kept, int region) {
+            std::vector<int> out;
+            if (kept) {
+                out = kept->materials[static_cast<std::size_t>(region)];
+            } else {
+                std::vector<char> used(scene.materials.size(), 0);
+                for (const Piece& pc : pieces) {
+                    used[static_cast<std::size_t>(pc.material)] = 1;
+                }
+                for (std::size_t m = 0; m < used.size(); ++m) {
+                    if (used[m]) {
+                        out.push_back(static_cast<int>(m));
+                    }
+                }
+            }
+            for (const int m : out) {
+                line_layout(scene.materials[static_cast<std::size_t>(m)]);
             }
             return out;
         }
@@ -231,14 +282,16 @@ namespace bolt {
             return [scene, origin](const Piece& pc, Vec3 point) { return coverage_at(*scene, pc, origin, point); };
         }
 
-        Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin, CellGeometry geometry,
-              Real tolerance, const Medium* in_region, std::vector<std::vector<BodySection>> in_bodies,
-              const std::vector<std::uint64_t>* hashes)
-            : scene(std::move(s)), content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance,
-                                           partial_pieces(*scene, pieces), cover_function(scene, origin)),
+        Parts(std::shared_ptr<const Scene> s, int in_cell, const std::vector<Piece>& pieces, Vec3 origin,
+              CellGeometry geometry, Real tolerance, const Medium* in_region,
+              std::vector<std::vector<BodySection>> in_bodies, std::shared_ptr<const KeptPieces> in_kept)
+            : scene(std::move(s)), region(in_cell), kept(std::move(in_kept)),
+              materials(materials_of(*scene, pieces, kept, region)),
+              content(content_of(scene, pieces, kept, region, origin, std::move(geometry), tolerance)),
               emitters(std::make_shared<const EmitterSet>(*scene, content)),
               medium(in_region ? std::optional<MediumLaw>(medium_law(*in_region, content.geometry().K)) : std::nullopt),
-              bodies(std::move(in_bodies)), id(content_id(*scene, content, medium, hashes)) {
+              bodies(std::move(in_bodies)),
+              id(content_id(*scene, content, kept ? kept->hash[static_cast<std::size_t>(region)] : 0, medium)) {
             for (const std::vector<BodySection>& face : bodies) {
                 has_bodies = has_bodies || !face.empty();
             }
@@ -441,7 +494,7 @@ namespace bolt {
     TriangleRegion::TriangleRegion(std::shared_ptr<const Scene> scene, int region, const std::vector<Piece>& pieces,
                                    int n, int K, std::vector<ConvexSet> blocked, Real plane_tolerance,
                                    const Medium* medium, std::vector<std::vector<BodySection>> bodies,
-                                   const std::vector<std::uint64_t>* piece_hashes) {
+                                   std::shared_ptr<const KeptPieces> kept) {
         if (n < 1 || K < 1) {
             throw std::invalid_argument("TriangleRegion: n and K are counts of 1 or more");
         }
@@ -450,9 +503,11 @@ namespace bolt {
             throw std::invalid_argument("TriangleRegion: a blocked set a face");
         }
         const Vec3 origin = r.centre;
-        parts_ = std::make_shared<const Parts>(
-            scene, pieces, origin, region_geometry(r, origin, n, K, std::move(blocked), footprints(pieces, r)),
-            plane_tolerance, medium, std::move(bodies), piece_hashes);
+        const std::vector<ConvexSet> footprint =
+            footprints(kept ? kept->some[static_cast<std::size_t>(region)].pieces : pieces, r);
+        parts_ = std::make_shared<const Parts>(scene, region, pieces, origin,
+                                               region_geometry(r, origin, n, K, std::move(blocked), footprint),
+                                               plane_tolerance, medium, std::move(bodies), std::move(kept));
     }
 
     RegionArrays TriangleRegion::arrays() const {
@@ -460,9 +515,20 @@ namespace bolt {
         a.scene = parts_->scene;
         a.geometry = parts_->content.geometry();
         a.origin = parts_->content.origin();
-        a.pieces = parts_->content.pieces();
+        a.region = parts_->region;
+        a.kept = parts_->kept;
+        a.piece_count = parts_->content.piece_count();
+        if (!a.kept) {
+            a.pieces = parts_->content.pieces();
+            a.partial = parts_->content.partial();
+        }
         a.in_face = parts_->content.in_face();
-        a.partial = parts_->content.partial();
+        a.in_face_corners.resize(a.in_face.size());
+        parts_->content.each_read([&a](int, const Piece& pc) {
+            if (pc.face >= 0) {
+                a.in_face_corners[static_cast<std::size_t>(pc.face)].push_back(pc.st);
+            }
+        });
         a.medium = parts_->medium.has_value();
         if (parts_->medium) {
             a.medium_sigma = parts_->medium->sigma;
@@ -560,7 +626,7 @@ namespace bolt {
     }
 
     int TriangleRegion::piece_count() const {
-        return static_cast<int>(parts_->content.pieces().size());
+        return parts_->content.piece_count();
     }
 
     int TriangleRegion::emitter_count() const {
@@ -573,14 +639,16 @@ namespace bolt {
         c.placement.origin = p->content.origin();
         c.geometry = p->content.geometry();
 
-        c.abilities.set(Ability::LENDS_TRIANGLES);
+        if (!p->kept) {
+            c.abilities.set(Ability::LENDS_TRIANGLES);
+        }
         // A line the cell does not meet passes unchanged unless a medium fills the region (it
         // takes weight off the line and scatters it) or a glass body reaches a face (its
         // volume takes weight off a line inside it): then the cell is a meeting at its face.
         if (!p->medium && !p->has_bodies) {
             c.abilities.set(Ability::PASSES_UNCHANGED);
         }
-        for (std::size_t i = 0; i < p->content.pieces().size(); ++i) {
+        for (std::size_t i = 0; !p->kept && i < p->content.pieces().size(); ++i) {
             const Piece& pc = p->content.pieces()[i];
             c.abilities.triangles.push_back({pc.p, pc.two_sided, static_cast<std::uint64_t>(i)});
             // A partly covered surface (13.5) is lent with its coverage: one constant for a BLEND
@@ -678,8 +746,8 @@ namespace bolt {
         // the most of any surface of the cell, and of a scattering in its medium (one ray line
         // where the phase lobe is sharp). It writes no row.
         int most = 1;
-        for (const Piece& pc : p->content.pieces()) {
-            most = std::max(most, 1 + event_lines(p->scene->materials[static_cast<std::size_t>(pc.material)]));
+        for (const int m : p->materials) {
+            most = std::max(most, 1 + event_lines(p->scene->materials[static_cast<std::size_t>(m)]));
         }
         if (p->medium) {
             most = std::max(most, p->medium->sharp ? 2 : 1);

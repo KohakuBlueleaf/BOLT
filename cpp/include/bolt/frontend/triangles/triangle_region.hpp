@@ -38,13 +38,19 @@ namespace bolt {
 
     // Whether the pieces of this material are met from both sides (a dielectric's, a partly covered surface's).
     bool met_from_both_sides(const Material& m);
-    // The hash of what a piece takes from its parent wherever the two lie: uv, normals, tangents and the edges from the
-    // first corner.
+    // Whether a surface of this material is partly covered (13.5): 0 no, 1 partly, 2 alpha-tested (MASK), whose
+    // coverage is 0 or 1 and whose two outcomes lie finer than any entry.
+    int partly_covered(const Material& m);
+    // A cell's content id is made of a hash a piece (every number of it, of its material and of its parent that decides
+    // the ray part), each mixed with the piece's place and summed: the sum's parts may be made anywhere, in any order.
+    // Of material number `index`:
+    std::uint64_t material_content_hash(const Material& m, int index);
+    // Of what a piece takes from its parent wherever the two lie: uv, normals, tangents, the edges from the first
+    // corner.
     std::uint64_t triangle_content_hash(const Triangle& t);
-    // A piece's content hash: every number of it, of its material and of its parent that decides the ray part; `local`
-    // is the piece in its cell's frame, whose origin is `origin`.
+    // Of a piece in its cell's frame: `parent` its parent's first corner there, and the two hashes above.
     constexpr std::uint64_t PIECE_HASH_SEED = 0x7472692d70696563ULL;
-    std::uint64_t piece_content_hash(const Scene& scene, const Piece& local, Vec3 origin);
+    std::uint64_t piece_content_hash(const Piece& local, Vec3 parent, std::uint64_t material, std::uint64_t triangle);
 
     class TriangleRegion {
     public:
@@ -58,11 +64,12 @@ namespace bolt {
         // transmitting closed meshes (body_sections): a line that enters by a face inside one is
         // inside that body, and the body's volume takes its weight along the whole of its path
         // in the cell (empty: none, a scene with no glass). Throws std::invalid_argument for a
-        // count below 1.
+        // count below 1. `kept`, when given, keeps the pieces (`pieces` is then empty): the cell reads those the host
+        // has, and asks for the others only where a line is followed here; its unified cell lends no triangles.
         TriangleRegion(std::shared_ptr<const Scene> scene, int region, const std::vector<Piece>& pieces, int n, int K,
                        std::vector<ConvexSet> blocked, Real plane_tolerance, const Medium* medium = nullptr,
                        std::vector<std::vector<BodySection>> bodies = {},
-                       const std::vector<std::uint64_t>* piece_hashes = nullptr);
+                       std::shared_ptr<const KeptPieces> kept = nullptr);
 
         // The unified cell. Its closures share the region's content with this object
         // and with every other cell made from it.

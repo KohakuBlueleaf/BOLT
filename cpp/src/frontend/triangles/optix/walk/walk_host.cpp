@@ -727,7 +727,7 @@ namespace bolt {
                 throw std::invalid_argument("device_walks: the structures are not of the run's cells");
             }
             for (std::size_t c = 0; c < jobs.size(); ++c) {
-                if (structures.pieces(c) != jobs[c].region->pieces.size()) {
+                if (structures.pieces(c) != static_cast<std::size_t>(jobs[c].region->piece_count)) {
                     throw std::invalid_argument("device_walks: the structures are not of the run's cells");
                 }
             }

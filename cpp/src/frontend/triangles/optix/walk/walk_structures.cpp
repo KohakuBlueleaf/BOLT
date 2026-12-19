@@ -17,6 +17,7 @@
 #include <string>
 
 #include "../device_memory.hpp"
+#include "../own/kept_pieces.hpp"
 #include "walk_arrays.hpp"
 
 namespace bolt {
@@ -277,12 +278,15 @@ namespace bolt {
         std::vector<int> first(static_cast<std::size_t>(n_cells) + 1, 0);
         for (int c = 0; c < n_cells; ++c) {
             const std::size_t i = static_cast<std::size_t>(c);
-            piece_counts[i] = static_cast<int>(jobs[i].region->pieces.size());
-            im.pieces.push_back(jobs[i].region->pieces.size());
+            piece_counts[i] = jobs[i].region->piece_count;
+            im.pieces.push_back(static_cast<std::size_t>(piece_counts[i]));
             first[i + 1] = first[i] + piece_counts[i];
         }
         const int n_pieces = first.back();
-        std::vector<dw::V3> corner(static_cast<std::size_t>(n_pieces) * 3);
+        // Where the device keeps the pieces their corners lie there already.
+        const device_own::DeviceKept* kept =
+            jobs.empty() ? nullptr : dynamic_cast<const device_own::DeviceKept*>(jobs.front().region->kept.get());
+        std::vector<dw::V3> corner(kept ? 0 : static_cast<std::size_t>(n_pieces) * 3);
         const Real none = std::numeric_limits<Real>::quiet_NaN();
         for (int c = 0; c < n_cells; ++c) {
             const std::vector<Piece>& pieces = jobs[static_cast<std::size_t>(c)].region->pieces;
@@ -318,8 +322,11 @@ namespace bolt {
             if (piece_counts[i] == 0) {
                 continue;
             }
-            vertex_of[i] =
-                reinterpret_cast<CUdeviceptr>(corners.data) + 3 * sizeof(dw::V3) * static_cast<std::size_t>(first[i]);
+            const dw::V3* at =
+                kept ? kept->vertices() +
+                           3 * static_cast<std::size_t>(kept->first[static_cast<std::size_t>(jobs[i].region->region)])
+                     : reinterpret_cast<const dw::V3*>(corners.data) + 3 * static_cast<std::size_t>(first[i]);
+            vertex_of[i] = reinterpret_cast<CUdeviceptr>(at);
             OptixBuildInput& in = inputs[i];
             in.type = OPTIX_BUILD_INPUT_TYPE_TRIANGLES;
             in.triangleArray.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;

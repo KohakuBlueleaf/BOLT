@@ -40,6 +40,10 @@ namespace bolt::device_walk {
     // The device's kind of a material (walk_arrays.hpp), -1 for one it does not walk.
     int device_kind(const bolt::Material& m);
 
+    // Whether a point of a piece of this material reads its triangle of the scene (Parent): a material with a texture
+    // (the texture coordinates) or a normal map (the tangents). A smooth triangle's is read whatever its material.
+    bool reads_parent(const bolt::Material& m);
+
     // The most triangles the fans of a cell's entry pieces have: two less than its vertices a polygon.
     std::size_t fan_most(const CellEntries& entries);
 

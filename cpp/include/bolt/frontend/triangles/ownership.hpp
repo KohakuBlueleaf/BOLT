@@ -6,6 +6,8 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <utility>
 #include <vector>
 
 #include "bolt/core/frame.hpp"
@@ -40,11 +42,35 @@ namespace bolt {
         Real area = 0.0;
     };
 
+    // The cells' pieces where their maker keeps them (a device): the host holds of each cell the pieces it reads
+    // itself, those lying in a face or of a material that emits, as Ownership::cells would hold them, and the numbers
+    // below.
+    class KeptPieces {
+    public:
+        struct Some {
+            // Each piece's place in its cell, ascending, and the piece.
+            std::vector<int> place;
+            std::vector<Piece> pieces;
+        };
+        virtual ~KeptPieces() = default;
+        // Cell c's pieces are first[c] .. first[c + 1] of all.
+        std::vector<int> first;
+        std::vector<Some> some;
+        // By cell: the sum of the placed content hashes of its pieces not in `some` (triangle_region.hpp), and the
+        // materials of all its pieces, ascending.
+        std::vector<std::uint64_t> hash;
+        std::vector<std::vector<int>> materials;
+        // Every piece of a cell, in the cell's frame and two-sided as the cell meets it (met_from_both_sides).
+        virtual std::vector<Piece> all(int cell) const = 0;
+        // Sets Piece::back_across of the pieces (cell, place).
+        virtual void mark_back_across(const std::vector<std::pair<int, int>>& cell_and_place) = 0;
+    };
+
     struct Ownership {
         // The pieces of each region's cell, in the order of the scene's regions.
         std::vector<std::vector<Piece>> cells;
-        // By cell and piece, the content hashes where a maker gave them (piece_content_hash), else empty.
-        std::vector<std::vector<std::uint64_t>> hashes;
+        // Set where the cut's maker keeps the pieces: the cells above are then empty.
+        std::shared_ptr<KeptPieces> kept;
         // Per triangle: the area its pieces own, its own area, the area of slivers
         // dropped.
         std::vector<Real> owned_area, area, dropped_area;
@@ -72,8 +98,6 @@ namespace bolt {
         // The tolerance of "in a face's plane", and the share of a triangle below which a piece is dropped.
         Real tolerance = 0.0, sliver = 0.0;
     };
-    using PiecesPut = std::function<void(const std::vector<int>&, std::vector<std::vector<Piece>>&,
-                                         std::vector<std::vector<std::uint64_t>>*)>;
     // The answer: the pieces by triangle, region and place in the fan, and by triangle the area kept and dropped.
     struct CutPiece {
         std::array<Vec3, 3> p;
@@ -83,10 +107,9 @@ namespace bolt {
     struct TriangleCut {
         std::vector<CutPiece> pieces;
         std::vector<Real> owned_area, dropped_area;
-        // Where the maker keeps the pieces itself: puts every cell's pieces together from the triangles' plane numbers,
-        // as own_scene does. `pieces` is then empty unless a triangle is two-sided.
-        // The last argument, when not null, receives the pieces' content hashes.
-        PiecesPut put;
+        // Set where the maker keeps the pieces itself (`pieces` is then empty): gives them, once, from the triangles'
+        // plane numbers.
+        std::function<std::shared_ptr<KeptPieces>(const std::vector<int>&)> keep;
     };
     using CutMaker = std::function<bool(const CutScene&, TriangleCut&)>;
 
