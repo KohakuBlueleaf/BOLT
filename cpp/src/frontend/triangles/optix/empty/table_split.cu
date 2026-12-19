@@ -537,11 +537,15 @@ namespace bolt::device_table {
                 if (cut) {
                     next = r + 1;
                 }
-                if (cuts) {
-                    f = {p.v, area > 0 ? p.n : 0};
-                    if (f.n > 0) {
-                        owner = r;
-                    }
+                if (cuts && p.n > 0 && area > 0) {
+                    f = p;
+                    owner = r;
+                } else if (cuts) {
+                    // r takes nothing: the fragment goes on whole, not in the parts cut off on the way to find that
+                    // out.
+                    depth -= kept;
+                    f = {whole.v, over ? 0 : whole.n};
+                    kept = 0;
                 }
                 if (any(over)) {
                     if constexpr (WARP) {
