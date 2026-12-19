@@ -309,13 +309,14 @@ namespace {
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
-        if (!setup::take_arguments(argc, argv,
-                                   {"SCENE WIDTH HEIGHT [key=value ...]",
-                                    3,
-                                    {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",   "share",
-                                     "handon", "field", "cpu", "materials", "device", "post_check", "repeat",  "table",
-                                     "near",   "group", "cut", "merge",     "twice",  "sections",   "together"}},
-                                   &taken)) {
+        if (!setup::take_arguments(
+                argc, argv,
+                {"SCENE WIDTH HEIGHT [key=value ...]",
+                 3,
+                 {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",    "share",
+                  "handon", "field", "cpu", "materials", "device", "post_check", "repeat",   "table",
+                  "near",   "group", "cut", "merge",     "twice",  "sections",   "together", "hash"}},
+                &taken)) {
             return 2;
         }
         if (taken.positional.size() != 3) {
@@ -388,6 +389,12 @@ namespace {
         const std::string together_place = word("together", "device");
         if (together_place != "device" && together_place != "host") {
             std::fprintf(stderr, "build_field_gpu: together= is device or host\n");
+            return 2;
+        }
+        // hash=host: the pieces' content hashes made by the threads here.
+        const std::string hash_place = word("hash", "device");
+        if (hash_place != "device" && hash_place != "host") {
+            std::fprintf(stderr, "build_field_gpu: hash= is device or host\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -479,7 +486,7 @@ namespace {
         if (device && cut_place != "host") {
             cutter = [&](const CutScene& c, TriangleCut& cut) {
                 const auto t1 = Clock::now();
-                if (!device_cut(c, cut, triangles, nullptr, together_place == "device")) {
+                if (!device_cut(c, cut, triangles, nullptr, together_place == "device", hash_place == "device")) {
                     std::printf("cut: the device gives none, the host cuts\n");
                     return false;
                 }
@@ -510,6 +517,13 @@ namespace {
         }
         UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter, none_twice, section_maker);
         const Real cells_ms = milliseconds_since(t0);
+        {
+            std::uint64_t all = 0;
+            for (const UnifiedCell& c : unified.cells) {
+                all = all * 1099511628211ULL + c.declaration.content;
+            }
+            std::printf("content ids %016llx\n", static_cast<unsigned long long>(all));
+        }
         // A table the device refuses (an interface beyond its kernels' room) is the host's.
         Real table_ms = 0.0;
         const EmptyTableMaker make_table = [&](const Interface& itf, int s, Real c) {

@@ -43,6 +43,26 @@ namespace bolt::device_own {
         const FaceAxes* faces;
     };
 
+    // What a piece's hash reads of its material and of its parent triangle.
+    struct HashMaterial {
+        V3 rho, emitted;
+        Real metallic, roughness;
+        unsigned long long kinds;
+        int base_texture, met;
+    };
+    struct HashArrays {
+        const int* regions;  // by piece
+        const V3* origins;   // by region
+        const V3* corners;
+        const HashMaterial* materials;
+        const unsigned long long* parents;  // by triangle: triangle_content_hash
+        unsigned long long seed;
+    };
+    void hash_pieces(const FlatCellPiece* pieces, const HashArrays& in, int total, unsigned long long* out,
+                     cudaStream_t s);
+    // The region of the piece order[j], by j.
+    void piece_regions(const FlatPiece* pieces, const int* order, int total, int* regions, cudaStream_t s);
+
     // order: the pieces by region, a region's in their own order; start[r] the first of region r, start[regions] all.
     void order_by_region(const FlatPiece* pieces, int total, int regions, unsigned* keys, unsigned* sorted_keys,
                          int* ids, int* order, int* start, cudaStream_t s);
@@ -51,8 +71,7 @@ namespace bolt::device_own {
 
     // What own_scene calls (TriangleCut::put) for the `total` pieces at `pieces` on stream `s`, which `held` keeps
     // alive; `scene` and the triangles' corners and two-sided marks outlive it.
-    std::function<void(const std::vector<int>&, std::vector<std::vector<Piece>>&)>
-    keep_to_put(const Scene& scene, std::shared_ptr<void> held, const FlatPiece* pieces, int total, const V3* corners,
-                const int* two_sided, cudaStream_t s);
+    PiecesPut keep_to_put(const Scene& scene, std::shared_ptr<void> held, const FlatPiece* pieces, int total,
+                          const V3* corners, const int* two_sided, cudaStream_t s, bool hash);
 
 }  // namespace bolt::device_own

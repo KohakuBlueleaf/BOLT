@@ -95,7 +95,8 @@ namespace bolt {
                 regions[c].emplace(scene, i, own.cells[c], cell_n, cell_K,
                                    sliced ? blocked_sets(made, r, face_first[c]) : blocked_sets(meshes, r), tolerance,
                                    refusals[c].empty() ? nullptr : medium_of[c],
-                                   sliced ? body_sections(made, r, face_first[c]) : body_sections(*scene, meshes, r));
+                                   sliced ? body_sections(made, r, face_first[c]) : body_sections(*scene, meshes, r),
+                                   own.hashes.empty() ? nullptr : &own.hashes[c]);
                 surfaces[c] = regions[c]->unified_cell();
             } catch (...) {
                 failures[c] = std::current_exception();

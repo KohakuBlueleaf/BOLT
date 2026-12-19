@@ -7,6 +7,7 @@
 #include "../device_memory.hpp"
 #include "bolt/frontend/triangles/guard.hpp"
 #include "bolt/geometry/region.hpp"
+#include "bolt/frontend/triangles/triangle_region.hpp"
 #include "together_arrays.hpp"
 
 namespace bolt::device_own {
@@ -39,7 +40,8 @@ namespace bolt::device_own {
                       "the device writes the pieces as the host holds them");
 
         void put(const Scene& scene, const FlatPiece* pieces, int total, const V3* corners, const int* two_sided,
-                 cudaStream_t s, const std::vector<int>& plane, std::vector<std::vector<Piece>>& cells) {
+                 cudaStream_t s, const std::vector<int>& plane, std::vector<std::vector<Piece>>& cells,
+                 std::vector<std::vector<std::uint64_t>>* hashes) {
             const auto t0 = Clock::now();
             const std::size_t count = static_cast<std::size_t>(total), region_count = scene.regions.size();
             std::vector<TriangleMarks> marks(scene.triangles.size());
@@ -75,6 +77,34 @@ namespace bolt::device_own {
             check(cudaMemcpyAsync(starts.data(), start, starts.size() * sizeof(int), cudaMemcpyDeviceToHost, s),
                   "the cells' starts down");
             check(cudaStreamSynchronize(s), "cudaStreamSynchronize");
+            // The pieces' hashes, beside them.
+            PoolBlock in_region_block(s), origin_block(s), material_block(s), parent_block(s), hash_block(s);
+            unsigned long long* hashed = nullptr;
+            if (hashes) {
+                std::vector<V3> origins;
+                for (const Region& r : scene.regions) {
+                    origins.push_back(flat(r.centre));
+                }
+                std::vector<HashMaterial> materials;
+                for (const Material& m : scene.materials) {
+                    materials.push_back({flat(m.rho), flat(m.emitted), m.metallic, m.roughness,
+                                         static_cast<unsigned long long>((m.mirror ? 1 : 0) | (m.gltf ? 2 : 0)),
+                                         m.base_texture, met_from_both_sides(m) ? 1 : 0});
+                }
+                std::vector<unsigned long long> parents(scene.triangles.size());
+#pragma omp parallel for if (parents.size() > 1024)
+                for (std::size_t i = 0; i < parents.size(); ++i) {
+                    parents[i] = triangle_content_hash(scene.triangles[i]);
+                }
+                int* in_region = room<int>(in_region_block, count);
+                piece_regions(pieces, order, total, in_region, s);
+                hashed = room<unsigned long long>(hash_block, count);
+                hash_pieces(out,
+                            {in_region, upload(origin_block, origins), corners, upload(material_block, materials),
+                             upload(parent_block, parents), PIECE_HASH_SEED},
+                            total, hashed, s);
+                check(cudaStreamSynchronize(s), "cudaStreamSynchronize");
+            }
             const double made = ms_since(t0);
             // Room for each cell's pieces, a thread a cell: the first writing of that much memory takes long.
 #pragma omp parallel if (total > 1024)
@@ -96,6 +126,18 @@ namespace bolt::device_own {
                           "the cells' pieces down");
                 }
             }
+            if (hashes) {
+                static_assert(sizeof(std::uint64_t) == sizeof(unsigned long long), "one word a hash");
+                hashes->resize(region_count);
+                for (std::size_t r = 0; r < region_count; ++r) {
+                    (*hashes)[r].resize(cells[r].size());
+                    if (!cells[r].empty()) {
+                        check(cudaMemcpyAsync((*hashes)[r].data(), hashed + starts[r],
+                                              cells[r].size() * sizeof(std::uint64_t), cudaMemcpyDeviceToHost, s),
+                              "the pieces' hashes down");
+                    }
+                }
+            }
             check(cudaStreamSynchronize(s), "cudaStreamSynchronize");
             std::printf("pieces put together on the device: %d, made %.1f, room %.1f, down %.1f ms\n", total, made,
                         roomed - made, ms_since(t0) - roomed);
@@ -103,12 +145,12 @@ namespace bolt::device_own {
 
     }  // namespace
 
-    std::function<void(const std::vector<int>&, std::vector<std::vector<Piece>>&)>
-    keep_to_put(const Scene& scene, std::shared_ptr<void> held, const FlatPiece* pieces, int total, const V3* corners,
-                const int* two_sided, cudaStream_t s) {
-        return [&scene, held, pieces, total, corners, two_sided, s](const std::vector<int>& plane,
-                                                                    std::vector<std::vector<Piece>>& cells) {
-            put(scene, pieces, total, corners, two_sided, s, plane, cells);
+    PiecesPut keep_to_put(const Scene& scene, std::shared_ptr<void> held, const FlatPiece* pieces, int total,
+                          const V3* corners, const int* two_sided, cudaStream_t s, bool hash) {
+        return [&scene, held, pieces, total, corners, two_sided, s,
+                hash](const std::vector<int>& plane, std::vector<std::vector<Piece>>& cells,
+                      std::vector<std::vector<std::uint64_t>>* hashes) {
+            put(scene, pieces, total, corners, two_sided, s, plane, cells, hash ? hashes : nullptr);
         };
     }
 

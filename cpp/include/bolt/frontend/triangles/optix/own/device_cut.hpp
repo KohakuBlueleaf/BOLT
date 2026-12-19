@@ -16,8 +16,9 @@ namespace bolt {
 
     // The cut, or false where own_scene's own threads must make it: a triangle it refuses (the threads say why), or a
     // region of more faces than the kernel's room.
-    // `keep`: the pieces stay on the device and are put together there (TriangleCut::put).
+    // `keep`: the pieces stay on the device and are put together there (TriangleCut::put); `hash`: their content
+    // hashes are made there too.
     bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceTriangles& triangles,
-                    DeviceCutTimes* times = nullptr, bool keep = false);
+                    DeviceCutTimes* times = nullptr, bool keep = false, bool hash = false);
 
 }  // namespace bolt

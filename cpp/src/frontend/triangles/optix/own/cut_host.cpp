@@ -48,8 +48,8 @@ namespace bolt {
 
     }  // namespace
 
-    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceTriangles& shared, DeviceCutTimes* times,
-                    bool keep) {
+    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceTriangles& shared, DeviceCutTimes* times, bool keep,
+                    bool hash) {
         static_assert(sizeof(Real) == sizeof(0.0F), "the device's cut is made in single precision");
         static_assert(sizeof(FlatPiece) == sizeof(CutPiece), "the device writes the pieces as the host reads them");
         DeviceCutTimes tm;
@@ -139,7 +139,7 @@ namespace bolt {
         held->stream.wait();
         if (keep) {
             cut.put = keep_to_put(scene.scene, held, pieces, total, static_cast<const V3*>(up.corners),
-                                  static_cast<const int*>(up.two_sided), s);
+                                  static_cast<const int*>(up.two_sided), s, hash);
         }
         tm.download = ms_since(t0);
         for (const PoolBlock* b : {&face_block, &region_block, &count_block, &first_block, &owned_block, &dropped_block,

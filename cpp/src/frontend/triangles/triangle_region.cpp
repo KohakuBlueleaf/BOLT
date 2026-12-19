@@ -69,52 +69,17 @@ namespace bolt {
         // the field part's cache shares a build by (a hash of every number that decides
         // the ray part).
         std::uint64_t content_id(const Scene& scene, const RegionContent& content,
-                                 const std::optional<MediumLaw>& medium) {
+                                 const std::optional<MediumLaw>& medium, const std::vector<std::uint64_t>* hashes) {
             std::uint64_t h = mix64(0x7472692d6b696e64ULL);
             const auto add = [&h](std::uint64_t w) { h = mix64(h ^ w); };
-            const auto add_vec = [&](Vec3 v) {
-                add(bits(v.x));
-                add(bits(v.y));
-                add(bits(v.z));
-            };
-            for (const Piece& pc : content.pieces()) {
-                for (const Vec3& p : pc.p) {
-                    add_vec(p);
-                }
-                add(static_cast<std::uint64_t>(pc.face + 1));
-                add((pc.two_sided ? 1 : 0) | (pc.back_across ? 2 : 0));
-                if (pc.face >= 0) {
-                    for (const Vec2& s : pc.st) {
-                        add(bits(s.x));
-                        add(bits(s.y));
-                    }
-                }
-                const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
-                add_vec(m.rho);
-                add_vec(m.emitted);
-                add((m.mirror ? 1 : 0) | (m.gltf ? 2 : 0));
-                add(bits(m.metallic));
-                add(bits(m.roughness));
-                add(static_cast<std::uint64_t>(m.base_texture + 1));
-                // The material itself: every other number of it that the event reads (transmission,
-                // index, attenuation, the opacity law, the coat, the normal map) is the same for
-                // one material and no other; two materials of equal numbers only miss a share.
-                add(0x6d6174ULL + static_cast<std::uint64_t>(pc.material));
-                add(static_cast<std::uint64_t>(pc.mesh + 1));
-                if (pc.triangle >= 0) {
-                    // What the piece takes from its parent triangle: where it lies in it (a texture
-                    // of any kind, the corners' normals and tangents are interpolated there).
-                    const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
-                    for (int k = 0; k < 3; ++k) {
-                        const std::size_t c = static_cast<std::size_t>(k);
-                        add_vec(t.p[c] - content.origin());
-                        add(bits(t.uv[c].x));
-                        add(bits(t.uv[c].y));
-                        add_vec(t.normal[c]);
-                        add_vec(t.tangent[c]);
-                        add(bits(t.tangent_w[c]));
-                    }
-                }
+            const std::vector<Piece>& pieces = content.pieces();
+            // The given hashes stand for pieces none of which the host marked afterwards (back_across).
+            bool given = hashes && hashes->size() == pieces.size();
+            for (std::size_t i = 0; given && i < pieces.size(); ++i) {
+                given = !pieces[i].back_across;
+            }
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                add(given ? (*hashes)[i] : piece_content_hash(scene, pieces[i], content.origin()));
             }
             if (medium) {
                 for (const Real r : {medium->sigma, medium->g, medium->albedo.x, medium->albedo.y, medium->albedo.z,
@@ -127,6 +92,90 @@ namespace bolt {
         }
 
     }  // namespace
+
+    bool met_from_both_sides(const Material& m) {
+        return transmits(surface_kind(m)) || m.opacity.partial();
+    }
+
+    namespace {
+
+        // A fold of numbers into a hash.
+        struct Folded {
+            std::uint64_t h;
+            void add(std::uint64_t w) { h = mix64(h ^ w); }
+            void add(Real r) {
+                std::uint64_t w = 0;
+                std::memcpy(&w, &r, sizeof(Real));
+                add(w);
+            }
+            void add(Vec3 v) {
+                add(v.x);
+                add(v.y);
+                add(v.z);
+            }
+        };
+
+    }  // namespace
+
+    std::uint64_t triangle_content_hash(const Triangle& t) {
+        Folded f{mix64(0x7472692d706172ULL)};
+        f.add(t.p[1] - t.p[0]);
+        f.add(t.p[2] - t.p[0]);
+        for (int k = 0; k < 3; ++k) {
+            const std::size_t c = static_cast<std::size_t>(k);
+            f.add(t.uv[c].x);
+            f.add(t.uv[c].y);
+            f.add(t.normal[c]);
+            f.add(t.tangent[c]);
+            f.add(static_cast<Real>(t.tangent_w[c]));
+        }
+        return f.h;
+    }
+
+    std::uint64_t piece_content_hash(const Scene& scene, const Piece& pc, Vec3 origin) {
+        std::uint64_t h = mix64(PIECE_HASH_SEED);
+        const auto add = [&h](std::uint64_t w) { h = mix64(h ^ w); };
+        const auto bits = [](Real r) {
+            std::uint64_t w = 0;
+            std::memcpy(&w, &r, sizeof(Real));
+            return w;
+        };
+        const auto add_vec = [&](Vec3 v) {
+            add(bits(v.x));
+            add(bits(v.y));
+            add(bits(v.z));
+        };
+        for (const Vec3& p : pc.p) {
+            add_vec(p);
+        }
+        add(static_cast<std::uint64_t>(pc.face + 1));
+        add((pc.two_sided ? 1 : 0) | (pc.back_across ? 2 : 0));
+        if (pc.face >= 0) {
+            for (const Vec2& s : pc.st) {
+                add(bits(s.x));
+                add(bits(s.y));
+            }
+        }
+        const Material& m = scene.materials[static_cast<std::size_t>(pc.material)];
+        add_vec(m.rho);
+        add_vec(m.emitted);
+        add((m.mirror ? 1 : 0) | (m.gltf ? 2 : 0));
+        add(bits(m.metallic));
+        add(bits(m.roughness));
+        add(static_cast<std::uint64_t>(m.base_texture + 1));
+        // The material itself: every other number of it that the event reads (transmission,
+        // index, attenuation, the opacity law, the coat, the normal map) is the same for
+        // one material and no other; two materials of equal numbers only miss a share.
+        add(0x6d6174ULL + static_cast<std::uint64_t>(pc.material));
+        add(static_cast<std::uint64_t>(pc.mesh + 1));
+        if (pc.triangle >= 0) {
+            // What the piece takes from its parent triangle: where it lies in it.
+            const Triangle& t = scene.triangles[static_cast<std::size_t>(pc.triangle)];
+            add(triangle_content_hash(t));
+            add_vec(t.p[0] - origin);
+        }
+        return h;
+    }
 
     namespace {
 
@@ -183,12 +232,13 @@ namespace bolt {
         }
 
         Parts(std::shared_ptr<const Scene> s, const std::vector<Piece>& pieces, Vec3 origin, CellGeometry geometry,
-              Real tolerance, const Medium* in_region, std::vector<std::vector<BodySection>> in_bodies)
+              Real tolerance, const Medium* in_region, std::vector<std::vector<BodySection>> in_bodies,
+              const std::vector<std::uint64_t>* hashes)
             : scene(std::move(s)), content(met_both_sides(*scene, pieces), origin, std::move(geometry), tolerance,
                                            partial_pieces(*scene, pieces), cover_function(scene, origin)),
               emitters(std::make_shared<const EmitterSet>(*scene, content)),
               medium(in_region ? std::optional<MediumLaw>(medium_law(*in_region, content.geometry().K)) : std::nullopt),
-              bodies(std::move(in_bodies)), id(content_id(*scene, content, medium)) {
+              bodies(std::move(in_bodies)), id(content_id(*scene, content, medium, hashes)) {
             for (const std::vector<BodySection>& face : bodies) {
                 has_bodies = has_bodies || !face.empty();
             }
@@ -390,7 +440,8 @@ namespace bolt {
 
     TriangleRegion::TriangleRegion(std::shared_ptr<const Scene> scene, int region, const std::vector<Piece>& pieces,
                                    int n, int K, std::vector<ConvexSet> blocked, Real plane_tolerance,
-                                   const Medium* medium, std::vector<std::vector<BodySection>> bodies) {
+                                   const Medium* medium, std::vector<std::vector<BodySection>> bodies,
+                                   const std::vector<std::uint64_t>* piece_hashes) {
         if (n < 1 || K < 1) {
             throw std::invalid_argument("TriangleRegion: n and K are counts of 1 or more");
         }
@@ -401,7 +452,7 @@ namespace bolt {
         const Vec3 origin = r.centre;
         parts_ = std::make_shared<const Parts>(
             scene, pieces, origin, region_geometry(r, origin, n, K, std::move(blocked), footprints(pieces, r)),
-            plane_tolerance, medium, std::move(bodies));
+            plane_tolerance, medium, std::move(bodies), piece_hashes);
     }
 
     RegionArrays TriangleRegion::arrays() const {

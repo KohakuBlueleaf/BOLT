@@ -79,6 +79,13 @@ namespace bolt::device_own {
             out[j] = pc;
         }
 
+        __global__ void piece_regions_kernel(const FlatPiece* pieces, const int* order, int total, int* regions) {
+            const int j = blockIdx.x * THREADS + threadIdx.x;
+            if (j < total) {
+                regions[j] = pieces[order[j]].region;
+            }
+        }
+
         int blocks(int n) {
             return (n + THREADS - 1) / THREADS;
         }
@@ -102,6 +109,10 @@ namespace bolt::device_own {
             cub::DeviceRadixSort::SortPairs(scratch.data, bytes, keys, sorted_keys, ids, order, total, 0, bits, s),
             "the pieces' sort");
         region_starts_kernel<<<blocks(regions + 1), THREADS, 0, s>>>(sorted_keys, total, regions, start);
+    }
+
+    void piece_regions(const FlatPiece* pieces, const int* order, int total, int* regions, cudaStream_t s) {
+        piece_regions_kernel<<<blocks(total), THREADS, 0, s>>>(pieces, order, total, regions);
     }
 
     void put_pieces(const TogetherArrays& in, const int* order, int total, FlatCellPiece* out, cudaStream_t s) {

@@ -824,7 +824,7 @@ namespace bolt {
                 own.area[i] = triangle_area(s.triangles[i].p);
             }
             if (given.put) {
-                given.put(plane, own.cells);
+                given.put(plane, own.cells, &own.hashes);
             } else {
                 // Room for each cell's pieces, a thread a cell: the first writing of that much memory takes long.
 #pragma omp parallel if (given.pieces.size() > 1024)

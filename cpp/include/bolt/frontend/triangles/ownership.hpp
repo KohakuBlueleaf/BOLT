@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -42,6 +43,8 @@ namespace bolt {
     struct Ownership {
         // The pieces of each region's cell, in the order of the scene's regions.
         std::vector<std::vector<Piece>> cells;
+        // By cell and piece, the content hashes where a maker gave them (piece_content_hash), else empty.
+        std::vector<std::vector<std::uint64_t>> hashes;
         // Per triangle: the area its pieces own, its own area, the area of slivers
         // dropped.
         std::vector<Real> owned_area, area, dropped_area;
@@ -69,6 +72,8 @@ namespace bolt {
         // The tolerance of "in a face's plane", and the share of a triangle below which a piece is dropped.
         Real tolerance = 0.0, sliver = 0.0;
     };
+    using PiecesPut = std::function<void(const std::vector<int>&, std::vector<std::vector<Piece>>&,
+                                         std::vector<std::vector<std::uint64_t>>*)>;
     // The answer: the pieces by triangle, region and place in the fan, and by triangle the area kept and dropped.
     struct CutPiece {
         std::array<Vec3, 3> p;
@@ -80,7 +85,8 @@ namespace bolt {
         std::vector<Real> owned_area, dropped_area;
         // Where the maker keeps the pieces itself: puts every cell's pieces together from the triangles' plane numbers,
         // as own_scene does. `pieces` is then empty unless a triangle is two-sided.
-        std::function<void(const std::vector<int>&, std::vector<std::vector<Piece>>&)> put;
+        // The last argument, when not null, receives the pieces' content hashes.
+        PiecesPut put;
     };
     using CutMaker = std::function<bool(const CutScene&, TriangleCut&)>;
 

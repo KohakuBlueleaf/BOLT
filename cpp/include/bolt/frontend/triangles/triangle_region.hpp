@@ -36,6 +36,16 @@
 
 namespace bolt {
 
+    // Whether the pieces of this material are met from both sides (a dielectric's, a partly covered surface's).
+    bool met_from_both_sides(const Material& m);
+    // The hash of what a piece takes from its parent wherever the two lie: uv, normals, tangents and the edges from the
+    // first corner.
+    std::uint64_t triangle_content_hash(const Triangle& t);
+    // A piece's content hash: every number of it, of its material and of its parent that decides the ray part; `local`
+    // is the piece in its cell's frame, whose origin is `origin`.
+    constexpr std::uint64_t PIECE_HASH_SEED = 0x7472692d70696563ULL;
+    std::uint64_t piece_content_hash(const Scene& scene, const Piece& local, Vec3 origin);
+
     class TriangleRegion {
     public:
         // Region `region` of `scene` (which outlives every cell made); `pieces` the
@@ -51,7 +61,8 @@ namespace bolt {
         // count below 1.
         TriangleRegion(std::shared_ptr<const Scene> scene, int region, const std::vector<Piece>& pieces, int n, int K,
                        std::vector<ConvexSet> blocked, Real plane_tolerance, const Medium* medium = nullptr,
-                       std::vector<std::vector<BodySection>> bodies = {});
+                       std::vector<std::vector<BodySection>> bodies = {},
+                       const std::vector<std::uint64_t>* piece_hashes = nullptr);
 
         // The unified cell. Its closures share the region's content with this object
         // and with every other cell made from it.
