@@ -2791,8 +2791,9 @@ adds afterwards is unchanged (what it would have added with weight `w` is `q` ti
 weight `w / q`): the picture's mean is the integral with nothing cut, and the cost of a path is its
 expected number of events, `1 / (1 - rho)` for a diffuse walk, not the `N` below. There is no
 cut by `rho_max` and no cut by weight in the control. Two things end a path otherwise: `--events=N`
-(a cut after `N` surface vertices, for comparisons with the cells' paths, reported as the weight
-it cut), and the stop of a chain of sharp events: a line whose weight does not fall (a drawn dielectric
+(an option, a cap of `N` surface vertices, off by default (0): the camera's hit is event 1, the last event still takes its direct light and
+nothing goes on from it, except that a surface of the glTF law follows its line once more for the straight hit of an emitter, the sky or
+a disc, weighted against the connection as in 13.1; reported as the weight it cut. It is off because a path of the control counts every scattering, so a cap of 8 loses 0.4 to 1.8 % of the light in the six scenes, and the reference must be the truth), and the stop of a chain of sharp events: a line whose weight does not fall (a drawn dielectric
 branch keeps 1; a line trapped by total reflection inside a body) cannot be ended by the roulette.
 It is absorbed at the `N`-th sharp event of a passage, `N` the least number with `rho_max^N <=
 sharp_chain_cut_weight` for the scene's largest albedo, and the weight it absorbs is TALLIED: the sum of
@@ -3124,7 +3125,11 @@ shift of every lattice) and the standard error of that mean.
   the lamp side lays there is field). At `e = 0` nothing changes: every line is a ray and the
   stand-in ray part is walked (the rays-only equivalent).
 - **Cuts.** A line is cut when the largest channel of its weight is at most
-  `walk_cut_weight`, or after `max_events` events or `max_steps` answers.
+  `walk_cut_weight`, or after `max_events` events or `max_steps` answers. A path of the read has at most `me` events (the
+  key `me`, default 8, counted from the camera's event; 0: only the scene's bound): the last event is read as any other and
+  what it would have spawned is lost. The cap is the read's alone; `max_events` is the scene's and the solve's walks keep it.
+  Measured with the cap at 8 against none, at 1920 x 1080 on the device's trial: at most 0.07 % of the light is lost in any of six
+  scenes and the mean PSNR does not move, while the read's time falls by 8 to 12 %; a cap of 4 loses up to 1.9 % in one scene.
 - **Determinism.** Every random number is keyed by (pixel, sample, line's key, purpose).
 
 A closed-form example: in a closed room of diffuse slabs with a constant in-field `L0`

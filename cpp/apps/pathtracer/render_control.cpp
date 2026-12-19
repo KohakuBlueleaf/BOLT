@@ -10,9 +10,9 @@
 // held), so that a long run's end can be told. SCENE is any name (the scenes', the kit's, the toys') or
 // a glTF path; `cam=ex,ey,ez,tx,ty,tz,fov[,v]` sets the camera as read_scene's key does.
 // --roulette-from=N (default ROULETTE_FROM_DEFAULT, 3: the measured table's choice): the first N events of a path never
-// end by the roulette (docs/implementation.md 7); the batch writes N to BASE_roulette.txt. --events=N cuts the walk
-// after N surface vertices (1: the emission seen and the direct light at the first one; 2: one bounce more; 0, the
-// default: the scene's own cut). A BATCH of a reference:
+// end by the roulette (docs/implementation.md 7); the batch writes N to BASE_roulette.txt. --events=N (default
+// EVENTS_DEFAULT, 0: no cap) ends the walk after N surface vertices (1: the emission seen and the direct light at
+// the first one; 2: one bounce more; the batch writes N to BASE_events.txt). A BATCH of a reference:
 // --batch=BASE (the picture's files BASE.npy (the mean), BASE_sumsq.npy (a channel's sum of squares of the samples) and
 // BASE_samples.txt, the batch format read_combine adds up) and --first-sample=N (the number of the first sample:
 // batches with other first samples are independent); the progress line also gives the pixel-samples a second.
@@ -100,7 +100,7 @@ static int run(int argc, char** argv) {
     Real every = 30.0;
     int kept = 1;
     std::string batch_base;
-    int first_sample = 0, cut_events = 0, roulette_from = ROULETTE_FROM_DEFAULT;
+    int first_sample = 0, cut_events = EVENTS_DEFAULT, roulette_from = ROULETTE_FROM_DEFAULT;
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "--progress=", 11) == 0) {
             every = std::atof(argv[i] + 11);
@@ -180,6 +180,7 @@ static int run(int argc, char** argv) {
         write_npy(batch_base + "_sumsq.npy", sumsq, shape);
         std::ofstream(batch_base + "_samples.txt") << samples << "\n";
         std::ofstream(batch_base + "_roulette.txt") << roulette_from << "\n";
+        std::ofstream(batch_base + "_events.txt") << cut_events << "\n";
         // The weight the stop of the sharp chains absorbed (a cut of the walk) and the camera weight it is
         // reckoned against (1 a path): both sums, so batches add.
         std::ofstream(batch_base + "_cut.txt") << std::setprecision(17) << r.stats.cut << " " << r.stats.paths << "\n";

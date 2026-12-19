@@ -387,6 +387,9 @@ namespace bolt {
                                         "or more (the last two are the scene's: the cut of its largest albedo, not a "
                                         "default of the reader)");
         }
+        if (options.max_read_events < 0) {
+            throw std::invalid_argument("read: the cap of a path's events (me) is 0 (none) or a count");
+        }
         if (options.sky_draws < 4 || options.sky_draws > 256 || (options.sky_draws & (options.sky_draws - 1)) != 0) {
             throw std::invalid_argument(
                 "read: skyn, the draws of the broad part of a source, is a power of two from 4 to 256");
@@ -880,7 +883,7 @@ namespace bolt {
                 st.cut_by_weight += 1;
                 return L;
             }
-            if (p.events >= options_.max_events || p.steps >= options_.max_steps) {
+            if (p.events >= event_limit() || p.steps >= options_.max_steps) {
                 st.cut_by_count += 1;
                 return L;
             }
@@ -1058,8 +1061,8 @@ namespace bolt {
                     p.since += length(pw - p.point);
                     p.weight = a.weight;
                     if (p.shell_pending) {
-                        if (!straight || !p.connected || p.steps >= options_.max_steps ||
-                            p.events >= options_.max_events || !(largest(p.weight) > numerics().walk_cut_weight)) {
+                        if (!straight || !p.connected || p.steps >= options_.max_steps || p.events >= event_limit() ||
+                            !(largest(p.weight) > numerics().walk_cut_weight)) {
                             p.shell_pending = false;
                         } else if (shell_stop(cell, a.face, a.st, -a.direction, true)) {
                             return L;

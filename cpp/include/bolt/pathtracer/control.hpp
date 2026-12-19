@@ -20,6 +20,9 @@ namespace bolt {
     // The roulette's N when a program is not given one: the best of N = 3, 4, 5 by the time for 1 % a pixel in the
     // measured table (docs/implementation.md 7). The one place the number is written.
     inline constexpr int ROULETTE_FROM_DEFAULT = 3;
+    // The most events a path has by default (0: no cap). With a cap of N, the camera's hit is event 1, the last event
+    // still takes its direct light and nothing goes on from it. The option of the path tracers, --events.
+    inline constexpr int EVENTS_DEFAULT = 0;
 
 
     // "" when the control reads everything the scene has; else the sentence the control (and

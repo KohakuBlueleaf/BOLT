@@ -1,7 +1,8 @@
 // The reference tracer on NVIDIA OptiX (pathtracer/optix): the control's picture of a scene, the same estimator and the
 // same keyed numbers, in single precision on the device.
 // Usage: render_control_optix [--numerics=FILE] [--progress=SECONDS] [--device=N] --batch=BASE [--first-sample=N]
-//        [--roulette-from=N (default ROULETTE_FROM_DEFAULT, 3)] SCENE WIDTH HEIGHT SAMPLES [cam=...]
+//        [--roulette-from=N (default ROULETTE_FROM_DEFAULT, 3)] [--events=N (default EVENTS_DEFAULT, 0: no cap)]
+//        SCENE WIDTH HEIGHT SAMPLES [cam=...]
 // Writes the batch files (BASE.npy the mean of the samples, BASE_m2.npy the sum of the squared differences of the
 // samples to that mean, BASE_samples.txt, BASE_roulette.txt, BASE_cut.txt; all reals single precision), so that
 // read_combine adds them. A scene the device side does not read is refused with the sentence and the status 3.
@@ -30,15 +31,15 @@ static int program_main(int argc, char** argv) {
     numerics_from_args(argc, argv);
     if (!bolt::setup::take_arguments(argc, argv,
                                      {"[--progress=SECONDS] [--device=N] --batch=BASE [--first-sample=N] "
-                                      "[--roulette-from=N] SCENE WIDTH HEIGHT SAMPLES [cam=...]",
+                                      "[--roulette-from=N] [--events=N] SCENE WIDTH HEIGHT SAMPLES [cam=...]",
                                       4,
                                       {"cam"},
-                                      {"progress", "device", "batch", "first-sample", "roulette-from"}},
+                                      {"progress", "device", "batch", "first-sample", "roulette-from", "events"}},
                                      nullptr)) {
         return 2;
     }
     std::string batch_base;
-    int first_sample = 0, device = 0, roulette_from = ROULETTE_FROM_DEFAULT;
+    int first_sample = 0, device = 0, roulette_from = ROULETTE_FROM_DEFAULT, max_events = EVENTS_DEFAULT;
     Real progress = 30.0;
     int kept = 1;
     for (int i = 1; i < argc; ++i) {
@@ -48,6 +49,8 @@ static int program_main(int argc, char** argv) {
             first_sample = std::atoi(argv[i] + 15);
         } else if (std::strncmp(argv[i], "--roulette-from=", 16) == 0) {
             roulette_from = std::atoi(argv[i] + 16);
+        } else if (std::strncmp(argv[i], "--events=", 9) == 0) {
+            max_events = std::atoi(argv[i] + 9);
         } else if (std::strncmp(argv[i], "--device=", 9) == 0) {
             device = std::atoi(argv[i] + 9);
         } else if (std::strncmp(argv[i], "--progress=", 11) == 0) {
@@ -73,6 +76,7 @@ static int program_main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     OptixControl tracer(scene, device);
     tracer.set_roulette_from(roulette_from);
+    tracer.set_max_events(max_events);
     const Real built = std::chrono::duration<Real>(std::chrono::steady_clock::now() - t0).count();
     std::printf("render: %d x %d pixels x %d samples on device %d, the device scene built in %.1f s\n", width, height,
                 samples, device, built);
@@ -118,6 +122,7 @@ static int program_main(int argc, char** argv) {
     write_npy(batch_base + "_m2.npy", s.m2, shape);
     std::ofstream(batch_base + "_samples.txt") << samples << "\n";
     std::ofstream(batch_base + "_roulette.txt") << roulette_from << "\n";
+    std::ofstream(batch_base + "_events.txt") << max_events << "\n";
     std::ofstream(batch_base + "_cut.txt") << std::setprecision(9) << s.cut << " " << s.paths << "\n";
     const Real pixels = static_cast<Real>(width) * static_cast<Real>(height);
     std::printf(
