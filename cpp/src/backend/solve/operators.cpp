@@ -228,7 +228,8 @@ namespace bolt {
         // The landing rule's exits and columns (see prepare_operators).
         // The carrier and the channels are the frame's (made once, before this); absent, made here.
         void landing_rule(std::vector<UnifiedCell>& cells, AssembledScene& scene, Operators& ops,
-                          const Carrier* given_carrier, const Channels* given_channels) {
+                          const Carrier* given_carrier, const Channels* given_channels,
+                          const BundleLister& bundle_reach) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             bool any = false;
@@ -278,41 +279,57 @@ namespace bolt {
             }
             const Channels* channels = given_channels;
             if (!channels) {
-                ops.channels = std::make_shared<Channels>(*carrier, scene);
+                ops.channels = std::make_shared<Channels>(*carrier, scene, bundle_reach);
                 channels = ops.channels.get();
             }
             const Lander landing(*carrier, scene, *channels);
             ops.exit_fine.assign(cells.size(), {});
+            // Every cell's exits in one loop (a loop a cell would have the threads wait on one another).
+            std::vector<std::vector<Real>> fine(cells.size());
+            std::vector<std::size_t> first(cells.size() + 1, 0);
             for (std::size_t u = 0; u < cells.size(); ++u) {
                 const BuiltFieldPart* built = ops.built[u].get();
-                if (!built) {
-                    continue;
+                if (built) {
+                    fine[u].assign(built->exits.size(), 0.0);
                 }
-                const UnifiedCell& cell = cells[u];
-                std::vector<Real> fine(built->exits.size(), 0.0);
-                bool some = false;
-                const long exits = static_cast<long>(built->exits.size());
-                long probes = 0;
-#pragma omp parallel for schedule(static) reduction(|| : some) reduction(+ : probes)
-                for (long k = 0; k < exits; ++k) {
-                    const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
+                first[u + 1] = first[u] + fine[u].size();
+            }
+            std::vector<char> some(cells.size(), 0);
+            const long all_exits = static_cast<long>(first.back());
+            long probes = 0;
+#pragma omp parallel reduction(+ : probes)
+            {
+                std::size_t u = 0;
+#pragma omp for schedule(dynamic, 256)
+                for (long i = 0; i < all_exits; ++i) {
+                    const std::size_t at = static_cast<std::size_t>(i);
+                    if (at < first[u] || at >= first[u + 1]) {
+                        u = static_cast<std::size_t>(std::upper_bound(first.begin(), first.end(), at) - first.begin()) -
+                            1;
+                    }
+                    const std::size_t k = at - first[u];
+                    const BuiltExit& x = ops.built[u]->exits[k];
                     if (!x.field_law ||
                         !(reach[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(x.out)])] > 0.0)) {
                         continue;
                     }
                     ++probes;
+                    const UnifiedCell& cell = cells[u];
                     const int land = landing.in_entry(
                         static_cast<int>(u), x.face, x.st,
                         cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st)),
                         cell.placement.to_world_direction(x.direction), x.key);
-                    if (land >= 0) {
-                        fine[static_cast<std::size_t>(k)] = ops.fine[static_cast<std::size_t>(land)];
-                        some = some || fine[static_cast<std::size_t>(k)] > 0.0;
+                    if (land >= 0 && ops.fine[static_cast<std::size_t>(land)] > 0.0) {
+                        fine[u][k] = ops.fine[static_cast<std::size_t>(land)];
+#pragma omp atomic write
+                        some[u] = 1;
                     }
                 }
-                ops.landing_probes += probes;
-                if (some) {
-                    ops.exit_fine[u] = std::move(fine);
+            }
+            ops.landing_probes += probes;
+            for (std::size_t u = 0; u < cells.size(); ++u) {
+                if (some[u]) {
+                    ops.exit_fine[u] = std::move(fine[u]);
                 }
             }
             // The columns. The share of an out-entry's column that stays field is the denominator
@@ -720,7 +737,7 @@ namespace bolt {
             if (maker && std::any_of(ops.fine.begin(), ops.fine.end(), [](Real f) { return f > 0.0; })) {
                 maker->built_complete();
             }
-            landing_rule(cells, scene, ops, carrier, channels);
+            landing_rule(cells, scene, ops, carrier, channels, maker ? maker->bundle_reach() : BundleLister{});
         }
         shares_and_spreads(ops, scene, counts.share, counts.hand_on, maker);
         // The second pass: the builder's cells, with the ray shares of their out-entries. Each different part is made

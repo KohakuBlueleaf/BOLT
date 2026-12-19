@@ -43,6 +43,7 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/operators/operator_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/operators/operator_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/operators/bundle_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/neighbours/neighbours.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/neighbours/neighbours_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/group_kernel.cu

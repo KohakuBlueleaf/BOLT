@@ -42,6 +42,7 @@
 #include "bolt/frontend/triangles/optix/own/device_sections.hpp"
 #include "bolt/frontend/triangles/optix/own/device_twice.hpp"
 #include "bolt/frontend/triangles/optix/supports/device_merge.hpp"
+#include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/own/device_cut.hpp"
 #include "bolt/frontend/triangles/optix/operators/device_operators.hpp"
@@ -980,6 +981,17 @@ namespace {
                 const Operators host =
                     prepare_operators(check_cells, check_scene, counts, {}, nullptr, nullptr, &built);
                 print_operators_difference(host, ops);
+                if (host.channels && ops.channels) {
+                    long long lists = 0, unlike = 0;
+                    for (std::size_t g = 0; g < host.spread.size(); ++g) {
+                        const auto a = host.channels->list(static_cast<int>(g));
+                        const auto b = ops.channels->list(static_cast<int>(g));
+                        ++lists;
+                        unlike += std::equal(a.first, a.second, b.first, b.second) ? 0 : 1;
+                    }
+                    std::printf("channels check: %lld entries, %lld lists unlike, listed %ld against %ld\n", lists,
+                                unlike, host.channels->listed_faces(), ops.channels->listed_faces());
+                }
                 Real spread = 0.0, share = 0.0;
                 long long sizes = 0;
                 for (std::size_t g = 0; g < host.spread.size(); ++g) {

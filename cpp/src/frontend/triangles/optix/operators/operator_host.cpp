@@ -11,6 +11,7 @@
 #include "bolt/frontend/triangles/optix/operators/device_operators.hpp"
 #include "../device_memory.hpp"
 #include "../post/device_product.hpp"
+#include "bundle_arrays.hpp"
 #include "operator_arrays.hpp"
 
 namespace bolt {
@@ -18,6 +19,7 @@ namespace bolt {
     namespace {
 
         namespace dw = device_walk;
+        using device_operators::device_bundle_lists;
         namespace dop = device_operators;
         using dw::check;
         using dw::PoolBlock;
@@ -69,6 +71,10 @@ namespace bolt {
             }
 
             void built_complete() override { complete_(); }
+
+            BundleLister bundle_reach() override {
+                return [this](const BundleProblem& q) { return device_bundle_lists(q, kept_->stream); };
+            }
 
             void shares(Operators& ops, const AssembledScene& scene, ShareSetting setting) override {
                 nvtxRangePushA("operators: shares");
