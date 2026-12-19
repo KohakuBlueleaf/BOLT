@@ -3,6 +3,7 @@
 // across a shared part (HAND).
 #pragma once
 
+#include <functional>
 #include <array>
 #include <vector>
 
@@ -58,6 +59,10 @@ namespace bolt {
         HalfPlane line;
         Vec2 a, b;
     };
+
+    // Joins the polygons of each set given, as merge_convex does (the same area, fewer polygons), elsewhere;
+    // where it returns false, the threads here do.
+    using ClassMerger = std::function<bool(const std::vector<ConvexSet*>&)>;
 
     struct Interface {
         // The run's defaults. A cell's own counts are n_of(cell) and K_of(cell); n and K
@@ -184,7 +189,7 @@ namespace bolt {
     // of a leaf of one cell's face, a leaf of the other's and the part's open support, cut by
     // the lines of both faces (section 3, common pieces); the two sides of a piece have one
     // area and are each other's `twin`.
-    Interface build_interface(const std::vector<AssemblyCell>& cells);
+    Interface build_interface(const std::vector<AssemblyCell>& cells, const ClassMerger& merger = {});
 
     // A piece's neighbours (for the first difference of 6.2): the pieces of the same part on
     // the same cell's face that share an edge of positive length with it (two edges on one

@@ -155,7 +155,8 @@ namespace bolt {
     }
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s, Real table_c,
-                            bool retain_cover, const EmptyTableMaker& table, const NeighbourMaker& near) {
+                            bool retain_cover, const EmptyTableMaker& table, const NeighbourMaker& near,
+                            const ClassMerger& merger) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -164,7 +165,8 @@ namespace bolt {
                 in.push_back(assembly_cell(cells[u]));
             }
         }
-        return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c, retain_cover, table, near);
+        return assembled(build_interface(in, merger), face_cell_of, handover_m, table_s, table_c, retain_cover, table,
+                         near);
     }
 
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m, int table_s, Real table_c) {

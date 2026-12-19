@@ -32,7 +32,8 @@ namespace bolt {
     using NeighbourMaker = std::function<PieceNeighbours(const Interface&)>;
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s,
                             Real table_c = EMPTY_TABLE_C_DEFAULT, bool retain_cover = false,
-                            const EmptyTableMaker& table = {}, const NeighbourMaker& near = {});
+                            const EmptyTableMaker& table = {}, const NeighbourMaker& near = {},
+                            const ClassMerger& merger = {});
 
     // The same from cells already in the assembly's own input form (the scene's regions
     // through cells/scene_cells.hpp); every cell has a region.

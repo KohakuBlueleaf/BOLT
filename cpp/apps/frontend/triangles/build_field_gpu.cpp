@@ -35,6 +35,7 @@
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
 #include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
 #include "bolt/frontend/triangles/optix/own/device_groups.hpp"
+#include "bolt/frontend/triangles/optix/supports/device_merge.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/own/device_cut.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
@@ -309,8 +310,8 @@ namespace {
                 argc, argv,
                 {"SCENE WIDTH HEIGHT [key=value ...]",
                  3,
-                 {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field", "cpu", "materials",
-                  "device", "post_check", "repeat", "table", "near", "group", "cut"}},
+                 {"n",   "K",         "lp",     "ld",         "events", "stream", "batch", "share", "handon", "field",
+                  "cpu", "materials", "device", "post_check", "repeat", "table",  "near",  "group", "cut",    "merge"}},
                 &taken)) {
             return 2;
         }
@@ -359,6 +360,13 @@ namespace {
         const std::string cut_place = word("cut", "device");
         if (cut_place != "device" && cut_place != "host") {
             std::fprintf(stderr, "build_field_gpu: cut= is device or host\n");
+            return 2;
+        }
+        // merge=host: the contact classes joined by the threads here; merge=check: on the device, its areas held
+        // against the areas given.
+        const std::string merge_place = word("merge", "device");
+        if (merge_place != "device" && merge_place != "host" && merge_place != "check") {
+            std::fprintf(stderr, "build_field_gpu: merge= is device, host or check\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -478,6 +486,37 @@ namespace {
             table_ms = milliseconds_since(t1);
             return made;
         };
+        ClassMerger merger;
+        if (device && merge_place != "host") {
+            merger = [&](const std::vector<ConvexSet*>& sets) {
+                std::vector<Real> before;
+                std::size_t given = 0;
+                for (const ConvexSet* c : sets) {
+                    before.push_back(area(*c));
+                    given += c->size();
+                }
+                const auto t1 = Clock::now();
+                if (!device_merge_classes(sets)) {
+                    std::printf("classes: the device joins none, the host does\n");
+                    return false;
+                }
+                const Real ms = milliseconds_since(t1);
+                std::size_t left = 0;
+                Real largest = 0.0;
+                for (std::size_t k = 0; k < sets.size(); ++k) {
+                    left += sets[k]->size();
+                    if (before[k] > 0.0) {
+                        largest = std::max(largest, std::abs(area(*sets[k]) - before[k]) / before[k]);
+                    }
+                }
+                std::printf("classes joined on the device: %zu sets, %zu to %zu polygons, %.1f ms\n", sets.size(),
+                            given, left, ms);
+                if (merge_place == "check") {
+                    std::printf("classes check: areas differ by %.2e at most\n", largest);
+                }
+                return true;
+            };
+        }
         const NeighbourMaker make_near = [&](const Interface& itf) {
             const auto host_made = [&] { return PieceNeighbours{piece_neighbours(itf), piece_neighbours_across(itf)}; };
             const auto t1 = Clock::now();
@@ -513,7 +552,7 @@ namespace {
             return made;
         };
         AssembledScene assembled =
-            assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false, make_table, make_near);
+            assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false, make_table, make_near, merger);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).

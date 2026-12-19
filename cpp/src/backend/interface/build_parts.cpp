@@ -161,15 +161,18 @@ namespace bolt::interface_build {
         }
     }
 
-    void open_supports(Interface& itf, const std::vector<AssemblyCell>& cells) {
+    void open_supports(Interface& itf, const std::vector<AssemblyCell>& cells, const ClassMerger& merger) {
         // Open supports: each part minus the blocked set of side a's face; then divided by
         // the two sides' footprints into contact classes (section 3, M1): neither side's,
         // a's only, b's only, both. A class below `piece_sliver` of the open support
         // (rounding at a footprint's edge) does not exist and is reported as dropped; when
         // one class is left the open support is one class and `classes` stays empty.
-        // A part needs no other's: a thread a part, what each drops listed in the parts' order.
+        // A part needs no other's: a thread a part for its classes; the classes of all parts joined in one
+        // batch (merger) or a thread a part; then what each drops listed in the parts' order.
         const int part_count = static_cast<int>(itf.parts.size());
         std::vector<std::vector<DroppedPiece>> dropped(itf.parts.size());
+        // The classes of a part with two or more, and those too small to exist.
+        std::vector<std::vector<ConvexSet>> classes(itf.parts.size()), lost(itf.parts.size());
         std::exception_ptr failure;
 #pragma omp parallel for schedule(dynamic, 1) if (part_count > 1)
         for (int pid = 0; pid < part_count; ++pid) {
@@ -203,7 +206,7 @@ namespace bolt::interface_build {
                 for (ConvexSet& c : all) {
                     const Real a = area(c);
                     if (a > numerics().piece_sliver * open_cells) {
-                        kept.push_back(merge_convex(std::move(c)));
+                        kept.push_back(std::move(c));
                     } else if (a > 0.0) {
                         slivers.push_back(std::move(c));
                     }
@@ -211,15 +214,8 @@ namespace bolt::interface_build {
                 if (kept.size() < 2) {
                     continue;
                 }
-                const int fi = itf.face_index(p.cell_a, p.face_a);
-                for (const ConvexSet& c : slivers) {
-                    Vec2 lo, hi;
-                    set_bounds(c, lo, hi);
-                    dropped[static_cast<std::size_t>(pid)].push_back(
-                        {p.cell_a, p.face_a, pid, interval_of(0.5 * (lo.x + hi.x), itf.face_nu[fi]),
-                         interval_of(0.5 * (lo.y + hi.y), itf.face_nv[fi]), area(c) * face_scale(pc)});
-                }
-                p.classes = std::move(kept);
+                classes[static_cast<std::size_t>(pid)] = std::move(kept);
+                lost[static_cast<std::size_t>(pid)] = std::move(slivers);
             } catch (...) {
 #pragma omp critical(open_supports_failure)
                 failure = std::current_exception();
@@ -227,6 +223,35 @@ namespace bolt::interface_build {
         }
         if (failure) {
             std::rethrow_exception(failure);
+        }
+        std::vector<ConvexSet*> joined;
+        for (std::vector<ConvexSet>& of_part : classes) {
+            for (ConvexSet& c : of_part) {
+                joined.push_back(&c);
+            }
+        }
+        if (!(merger && merger(joined))) {
+            const int set_count = static_cast<int>(joined.size());
+#pragma omp parallel for schedule(dynamic, 1) if (set_count > 1)
+            for (int k = 0; k < set_count; ++k) {
+                *joined[static_cast<std::size_t>(k)] = merge_convex(std::move(*joined[static_cast<std::size_t>(k)]));
+            }
+        }
+        for (int pid = 0; pid < part_count; ++pid) {
+            const std::size_t at = static_cast<std::size_t>(pid);
+            if (classes[at].empty()) {
+                continue;
+            }
+            Part& p = itf.parts[at];
+            const PlaneCoords pc = itf.plane(p.cell_a, p.face_a);
+            const int fi = itf.face_index(p.cell_a, p.face_a);
+            for (const ConvexSet& c : lost[at]) {
+                Vec2 lo, hi;
+                set_bounds(c, lo, hi);
+                dropped[at].push_back({p.cell_a, p.face_a, pid, interval_of(0.5 * (lo.x + hi.x), itf.face_nu[fi]),
+                                       interval_of(0.5 * (lo.y + hi.y), itf.face_nv[fi]), area(c) * face_scale(pc)});
+            }
+            p.classes = std::move(classes[at]);
         }
         for (const std::vector<DroppedPiece>& of_part : dropped) {
             itf.dropped.insert(itf.dropped.end(), of_part.begin(), of_part.end());
