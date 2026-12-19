@@ -44,6 +44,14 @@ namespace bolt::device_table {
         Real area, polygon_area;
         // Its polygons; its first entry; whether its part is shared (no light of the empty space).
         int polygon, polygons, entry, face, shared;
+        // Its outline's edges (none when its part is shared).
+        int edge, edges;
+    };
+    // An edge of an outline from its left end to the x of its right: the height it rises, 1 over its width, and its
+    // turn, positive where the outline goes to the right.
+    struct Edge {
+        V2 left;
+        Real right, rise, per, turn;
     };
     // A piece in a grid cell's list, with what most of those who pass by ask of it: its box, and its number of polygons
     // (0 when its part is shared).
@@ -72,6 +80,7 @@ namespace bolt::device_table {
         const Piece* pieces;
         const Loop* polygons;
         const V2* vertices;
+        const Edge* edges;
         // By cell of the faces' grids: the pieces there.
         const int* grid_first;
         const GridPiece* grid_pieces;

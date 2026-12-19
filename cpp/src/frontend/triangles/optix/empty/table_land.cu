@@ -108,26 +108,28 @@ namespace bolt::device_table {
         __device__ __forceinline__ Real share_of(Real a, Real b) {
             return __fdividef(a, b);
         }
-        // An edge of a polygon by its left and right ends, `turn` -1 where it goes to the left.
-        struct Edge {
-            V2 left;
-            Real right, rise, per, turn;
-            __device__ __forceinline__ Edge(V2 a, V2 b)
-                : left(a.x < b.x ? a : b), right(a.x < b.x ? b.x : a.x), rise(a.x < b.x ? b.y - a.y : a.y - b.y),
-                  turn(a.x < b.x ? Real(1) : Real(-1)) {
-                const Real wide = right - left.x;
-                per = wide > 0 ? share_of(1, wide) : Real(0);
-            }
-            // The height at x, between the ends' however close these are.
-            __device__ __forceinline__ Real at(Real x) const { return left.y + least((x - left.x) * per, 1) * rise; }
-        };
+        // The edge from a to b.
+        __device__ __forceinline__ Edge edge_of(V2 a, V2 b) {
+            const bool to_right = a.x < b.x;
+            const V2 l = to_right ? a : b, r = to_right ? b : a;
+            const Real wide = r.x - l.x;
+            return {l, r.x, r.y - l.y, wide > 0 ? share_of(1, wide) : Real(0), to_right ? Real(1) : Real(-1)};
+        }
+        // Its height at x, between the ends' however close these are.
+        __device__ __forceinline__ Real height(const Edge& e, Real x) {
+            return e.left.y + least((x - e.left.x) * e.per, 1) * e.rise;
+        }
+        // The edge seen from o.
+        __device__ __forceinline__ Edge seen_from(const Edge& e, V2 o) {
+            return {e.left - o, e.right - o.x, e.rise, e.per, e.turn};
+        }
         // What the edges p and q of the two polygons add. A polygon is the sum, by its edges and with their turns, of
         // what lies below each; so the overlap is that of what lies below p and below q, by the pairs. Of the lower of
         // the two only what it lies under q is kept: the rest, the same for all of p's polygon, adds up to nothing.
         // Every pair takes the same steps, and edges that (nearly) coincide need no decision: the sum is continuous.
         __device__ __forceinline__ void add_edges(const Edge& p, const Edge& q, Overlap& to) {
             const Real x0 = most(p.left.x, q.left.x), x1 = most(least(p.right, q.right), x0);
-            const Real p0 = p.at(x0), p1 = p.at(x1), q0 = q.at(x0), q1 = q.at(x1);
+            const Real p0 = height(p, x0), p1 = height(p, x1), q0 = height(q, x0), q1 = height(q, x1);
             const Real d0 = p0 - q0, d1 = p1 - q1, apart = magnitude(d0) + magnitude(d1);
             // p is below q from the share `from` of the way on to the share `until`.
             const Real cross_at = apart > 0 ? share_of(magnitude(d0), apart) : Real(0);
@@ -139,21 +141,14 @@ namespace bolt::device_table {
             to.area += w * Real(0.5) * (under0 + under1);
             to.moment = to.moment + (w / Real(6)) * ((2 * under0 + under1) * a + (under0 + 2 * under1) * b);
         }
-        // Adds the overlap of a fragment and the polygon `poly`, about the fragment's y0.
-        __device__ void add_polygon(const V2* vertices, const V2* there, const Done& f, const Loop& poly, Overlap& to) {
-            const V2* v = vertices + poly.vertex;
-            const V2 last = v[poly.vertices - 1] - f.y0, end = there[f.n - 1] - f.y0;
-            V2 a = last;
-            for (int i = 0; i < poly.vertices; ++i) {
-                const V2 b = v[i] - f.y0;
-                const Edge q(a, b);
-                V2 c = end;
-                for (int k = 0; k < f.n; ++k) {
-                    const V2 d = there[k] - f.y0;
-                    add_edges(Edge(c, d), q, to);
-                    c = d;
-                }
-                a = b;
+        // Adds what an edge of a piece's outline adds with all of a fragment's, about the fragment's y0.
+        __device__ void add_edge(const Edge& edge, const V2* there, const Done& f, Overlap& to) {
+            const Edge q = seen_from(edge, f.y0);
+            V2 c = there[f.n - 1] - f.y0;
+            for (int k = 0; k < f.n; ++k) {
+                const V2 d = there[k] - f.y0;
+                add_edges(edge_of(c, d), q, to);
+                c = d;
             }
         }
 
@@ -355,13 +350,13 @@ namespace bolt::device_table {
             Done& f = b.done[b.pairs[at].done];
             const Piece& rp = sc.pieces[b.pairs[at].piece];
             Overlap o{0, {0, 0}};
-            for (int q = rp.polygon; q < rp.polygon + rp.polygons; ++q) {
-                add_polygon(sc.vertices, b.there + f.vertex, f, sc.polygons[q], o);
+            for (int e = rp.edge; e < rp.edge + rp.edges; ++e) {
+                add_edge(sc.edges[e], b.there + f.vertex, f, o);
             }
             add_overlap(sc, b, f, rp, o);
         }
 
-        // Those of many, a warp a pair: each of its threads every 32nd polygon, then the sum of the threads'.
+        // Those of many, a warp a pair: each of its threads every 32nd edge, then the sum of the threads'.
         __global__ void wide_kernel(TableScene sc, Batch b, int count) {
             constexpr unsigned int ALL = 0xffffffffU;
             const int lane = threadIdx.x % 32, at = blockIdx.x * (THREADS / 32) + threadIdx.x / 32;
@@ -372,8 +367,8 @@ namespace bolt::device_table {
             Done& f = b.done[pair.done];
             const Piece& rp = sc.pieces[pair.piece];
             Overlap o{0, {0, 0}};
-            for (int q = rp.polygon + lane; q < rp.polygon + rp.polygons; q += 32) {
-                add_polygon(sc.vertices, b.there + f.vertex, f, sc.polygons[q], o);
+            for (int e = rp.edge + lane; e < rp.edge + rp.edges; e += 32) {
+                add_edge(sc.edges[e], b.there + f.vertex, f, o);
             }
             for (int k = 16; k > 0; k /= 2) {
                 o.area += __shfl_xor_sync(ALL, o.area, k);

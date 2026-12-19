@@ -6,6 +6,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -55,6 +56,7 @@ namespace bolt {
             std::vector<Piece> pieces;
             std::vector<Loop> polygons;
             std::vector<V2> vertices;
+            std::vector<Edge> edges;
             std::vector<int> grid_first, grid_piece;
             std::vector<Sender> senders;
             std::vector<Column> columns;
@@ -141,6 +143,62 @@ namespace bolt {
             }
         }
 
+        // The edges whose sums over x are the polygons' (table_land.cu, add_edges): the upright ones have none, those
+        // two polygons share cancel, level ones as far as they lie on each other.
+        std::vector<Edge> outline(const std::vector<bolt::Polygon>& polygons) {
+            std::vector<Edge> sloped, out;
+            struct Step {
+                Real y, x, turn;
+            };
+            std::vector<Step> level;
+            for (const bolt::Polygon& poly : polygons) {
+                for (std::size_t i = 0; i < poly.size(); ++i) {
+                    const Vec2 a = poly[i], b = poly[(i + 1) % poly.size()];
+                    if (a.x == b.x) {
+                        continue;
+                    }
+                    const bool right = a.x < b.x;
+                    const Vec2 l = right ? a : b, r = right ? b : a;
+                    const Real turn = right ? 1.0 : -1.0;
+                    if (l.y == r.y) {
+                        level.push_back({l.y, l.x, turn});
+                        level.push_back({l.y, r.x, -turn});
+                    } else {
+                        sloped.push_back({flat(l), r.x, r.y - l.y, Real(1.0) / (r.x - l.x), turn});
+                    }
+                }
+            }
+            const auto place = [](const Edge& e) { return std::tie(e.left.x, e.left.y, e.right, e.rise); };
+            std::sort(sloped.begin(), sloped.end(), [&](const Edge& a, const Edge& b) { return place(a) < place(b); });
+            for (std::size_t i = 0; i < sloped.size();) {
+                Edge e = sloped[i];
+                for (++i; i < sloped.size() && place(sloped[i]) == place(e); ++i) {
+                    e.turn += sloped[i].turn;
+                }
+                if (e.turn != 0.0) {
+                    out.push_back(e);
+                }
+            }
+            std::sort(level.begin(), level.end(),
+                      [](const Step& a, const Step& b) { return std::tie(a.y, a.x) < std::tie(b.y, b.x); });
+            Real turn = 0.0, from = 0.0;
+            for (std::size_t i = 0; i < level.size();) {
+                const Step at = level[i];
+                Real next = turn;
+                for (; i < level.size() && level[i].y == at.y && level[i].x == at.x; ++i) {
+                    next += level[i].turn;
+                }
+                if (next != turn) {
+                    if (turn != 0.0) {
+                        out.push_back({{from, at.y}, at.x, 0.0, Real(1.0) / (at.x - from), turn});
+                    }
+                    turn = next;
+                    from = at.x;
+                }
+            }
+            return out;
+        }
+
         void flatten_pieces(const Interface& itf, Flat& out) {
             const int count = static_cast<int>(itf.pieces.size());
             out.pieces.resize(static_cast<std::size_t>(count));
@@ -170,6 +228,7 @@ namespace bolt {
                     out.senders.back().piece = p;
                 }
             }
+            std::vector<std::vector<Edge>> outlines(static_cast<std::size_t>(count));
 #pragma omp parallel for schedule(static)
             for (int p = 0; p < count; ++p) {
                 const PositionPiece& q = itf.pieces[static_cast<std::size_t>(p)];
@@ -204,6 +263,15 @@ namespace bolt {
                 g.polygon_area = area(q.polygons);
                 g.entry = itf.entry(p, SIDE_IN, 0);
                 g.face = itf.face_index(q.cell, q.face);
+                if (!g.shared) {
+                    outlines[static_cast<std::size_t>(p)] = outline(q.polygons);
+                }
+            }
+            for (int p = 0; p < count; ++p) {
+                const std::vector<Edge>& edges = outlines[static_cast<std::size_t>(p)];
+                out.pieces[static_cast<std::size_t>(p)].edge = static_cast<int>(out.edges.size());
+                out.pieces[static_cast<std::size_t>(p)].edges = static_cast<int>(edges.size());
+                out.edges.insert(out.edges.end(), edges.begin(), edges.end());
             }
 #pragma omp parallel for schedule(static)
             for (std::size_t i = 0; i < out.senders.size(); ++i) {
@@ -319,6 +387,7 @@ namespace bolt {
         Array<Piece> pieces(dev);
         Array<Loop> polygons(dev);
         Array<V2> vertices(dev);
+        Array<Edge> edges(dev);
         Array<int> grid_first(dev), coarse_first(dev), fine_first(dev);
         Array<GridPiece> grid_pieces(dev);
         Array<Sender> senders(dev);
@@ -330,6 +399,7 @@ namespace bolt {
         sc.pieces = pieces.upload(flat_itf.pieces);
         sc.polygons = polygons.upload(flat_itf.polygons);
         sc.vertices = vertices.upload(flat_itf.vertices);
+        sc.edges = edges.upload(flat_itf.edges);
         sc.grid_first = grid_first.upload(flat_itf.grid_first);
         std::vector<GridPiece> in_grid(flat_itf.grid_piece.size());
         for (std::size_t i = 0; i < in_grid.size(); ++i) {
