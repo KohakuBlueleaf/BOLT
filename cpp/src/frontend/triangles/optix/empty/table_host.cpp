@@ -357,7 +357,7 @@ namespace bolt {
         tm.upload = ms_since(t0);
 
         t0 = Clock::now();
-        Array<int> meet_first(dev), region_first(dev), meet_face(dev), region_of(dev);
+        Array<int> meet_first(dev), region_first(dev), meet_face(dev), region_of(dev), region_meet(dev);
         std::vector<int> meets(static_cast<std::size_t>(columns) + 1);
         {
             Array<unsigned int> masks(dev);
@@ -380,6 +380,7 @@ namespace bolt {
             dev.wait();
             sc.meet_face = meet_face.make(static_cast<std::size_t>(meets.back()));
             sc.region_of = region_of.make(static_cast<std::size_t>(region_total));
+            sc.region_meet = region_meet.make(static_cast<std::size_t>(region_total));
             list_faces(sc, masks.get(), dev.stream);
             dev.wait();
         }
@@ -456,7 +457,7 @@ namespace bolt {
             download(dev, &seen, b.count, 1);
             dev.wait();
             if (seen.refused != 0) {
-                refuse("more vertices a fragment than the kernels hold");
+                refuse("more vertices a fragment, or receivers a node, than the kernels hold");
             }
         };
         const auto empty = [&](int* counter) {

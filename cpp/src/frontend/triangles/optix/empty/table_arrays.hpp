@@ -73,8 +73,9 @@ namespace bolt::device_table {
         const Box3* boxes;
         const int *coarse_first, *fine_first;
         int face_count, column_count, words;
-        // By column, from table_reach.cu: the faces it can meet and their regions, ascending.
-        int *meet_first, *meet_face, *region_first, *region_of;
+        // By column, from table_reach.cu: the faces it can meet and their regions, ascending, and the place in
+        // meet_face of each region's first.
+        int *meet_first, *meet_face, *region_first, *region_of, *region_meet;
         int s;
         Real c, channel_pad, plane_reach, count_tie, vertex_merge, sliver, touch, square_boundary, entry_settle;
     };
@@ -160,7 +161,7 @@ namespace bolt::device_table {
         int receivers, handed, taken, claimed, finished, done, vertices, weights, pairs, wide, broad;
     };
     constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_SLOTS = 4, FULL_CHUNK = 8;
-    constexpr int REFUSED_VERTICES = 1;
+    constexpr int REFUSED_VERTICES = 1, REFUSED_RECEIVERS = 2;
 
     // A batch's buffers.
     struct Batch {

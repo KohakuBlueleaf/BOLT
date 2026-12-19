@@ -209,6 +209,7 @@ namespace bolt::device_table {
                     sc.meet_face[f++] = face;
                     if (sc.faces[face].region != before) {
                         before = sc.faces[face].region;
+                        sc.region_meet[r] = f - 1;
                         sc.region_of[r++] = before;
                     }
                 }
