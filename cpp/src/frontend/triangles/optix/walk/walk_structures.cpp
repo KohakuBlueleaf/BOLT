@@ -5,7 +5,6 @@
 
 #include <cuda_runtime.h>
 #include <optix.h>
-#include <optix_function_table_definition.h>
 #include <optix_stack_size.h>
 #include <optix_stubs.h>
 
@@ -17,6 +16,7 @@
 #include <string>
 
 #include "../device_memory.hpp"
+#include "../optix_context.hpp"
 #include "walk_arrays.hpp"
 
 namespace bolt {
@@ -95,15 +95,10 @@ namespace bolt {
     }  // namespace
 
     struct WalkPipeline::Impl {
+        std::shared_ptr<OptixDeviceContext_t> held;
         OptixDeviceContext context = nullptr;
         Real ms = 0;
         std::unique_ptr<Program> walk;
-        ~Impl() {
-            walk.reset();
-            if (context) {
-                optixDeviceContextDestroy(context);
-            }
-        }
     };
 
     struct WalkStructures::Impl {
@@ -222,9 +217,8 @@ namespace bolt {
         Impl& im = *impl_;
         const auto t0 = dw::Clock::now();
         check(cudaFree(nullptr), "cudaFree");
-        check_optix(optixInit(), "optixInit");
-        OptixDeviceContextOptions options{};
-        check_optix(optixDeviceContextCreate(nullptr, &options, &im.context), "optixDeviceContextCreate");
+        im.held = shared_optix_context();
+        im.context = im.held.get();
         im.walk = make_program(im.context, BOLT_OPTIX_WALK_PTX, "__raygen__walk");
         // The pipeline's first launch, which makes it ready on the device (a first launch's cost, taken here and not
         // by a run): one thread, of a launch of no works.

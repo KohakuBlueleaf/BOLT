@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../device_memory.hpp"
+#include "../optix_context.hpp"
 
 namespace bolt {
 
@@ -32,6 +33,7 @@ namespace bolt {
     }  // namespace
 
     struct TablePipeline::Impl {
+        std::shared_ptr<OptixDeviceContext_t> held;
         OptixDeviceContext context = nullptr;
         OptixModule module = nullptr;
         OptixProgramGroup groups[3] = {nullptr, nullptr, nullptr};
@@ -51,20 +53,14 @@ namespace bolt {
             if (module) {
                 optixModuleDestroy(module);
             }
-            if (context) {
-                optixDeviceContextDestroy(context);
-            }
         }
     };
 
     TablePipeline::TablePipeline() : impl_(std::make_unique<Impl>()) {
         Impl& im = *impl_;
         const auto t0 = device_walk::Clock::now();
-        // The CUDA context OptiX takes, made if none was.
-        check(cudaFree(nullptr), "the device's start");
-        check_optix(optixInit(), "optixInit");
-        OptixDeviceContextOptions options{};
-        check_optix(optixDeviceContextCreate(nullptr, &options, &im.context), "optixDeviceContextCreate");
+        im.held = shared_optix_context();
+        im.context = im.held.get();
         OptixModuleCompileOptions module_options{};
         module_options.optLevel = OPTIX_COMPILE_OPTIMIZATION_DEFAULT;
         module_options.debugLevel = OPTIX_COMPILE_DEBUG_LEVEL_NONE;
