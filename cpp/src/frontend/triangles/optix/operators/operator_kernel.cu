@@ -174,7 +174,77 @@ namespace bolt::device_operators {
             }
         }
 
+        __global__ void column_first(Columns a) {
+            const int j = blockIdx.x * blockDim.x + threadIdx.x;
+            if (j > a.entries) {
+                return;
+            }
+            int lo = 0, hi = a.values;
+            while (lo < hi) {
+                const int mid = lo + (hi - lo) / 2;
+                if (a.cols[mid] < j) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            a.first[j] = lo;
+        }
+
+        // A thread a column, its values added in their order onto what is given: the host's sums to the bit (the
+        // rule divides by what is left of 1, where a last bit counts). volatile: no fused multiply-add.
+        __global__ void column_reduce(Columns a) {
+            const int j = blockIdx.x * blockDim.x + threadIdx.x;
+            if (j >= a.entries) {
+                return;
+            }
+            Real reach = a.reach[j], column = a.column[j], kept = a.kept[j];
+            for (int k = a.first[j]; k < a.first[j + 1]; ++k) {
+                const Real v = a.vals[k], f = a.fine[a.rows[k]];
+                volatile Real on = v * f;
+                reach += on;
+                column += v;
+                kept = static_cast<Real>(kept + v * (1.0 - f));
+            }
+            a.reach[j] = reach;
+            a.column[j] = column;
+            a.kept[j] = kept;
+        }
+
+        __global__ void moment_reduce(Columns a) {
+            const int j = blockIdx.x * blockDim.x + threadIdx.x;
+            if (j >= a.entries || !a.wanted[j]) {
+                return;
+            }
+            const Real d = a.denominator[j];
+            Real sum[4] = {0, 0, 0, 0};
+            for (int k = a.first[j]; k < a.first[j + 1]; ++k) {
+                const Real f = a.fine[a.rows[k]];
+                for (int i = 0; i < 4; ++i) {
+                    volatile Real part = a.moments[4 * static_cast<std::size_t>(k) + i] * f / d;
+                    sum[i] += part;
+                }
+            }
+            for (int i = 0; i < 4; ++i) {
+                a.line_moments[4 * static_cast<std::size_t>(j) + i] = sum[i];
+            }
+        }
+
     }  // namespace
+
+    void column_sums(const Columns& a, void* stream) {
+        const auto s = static_cast<cudaStream_t>(stream);
+        column_first<<<blocks(a.entries + 1), BLOCK, 0, s>>>(a);
+        if (a.entries > 0) {
+            column_reduce<<<blocks(a.entries), BLOCK, 0, s>>>(a);
+        }
+    }
+
+    void line_moments(const Columns& a, void* stream) {
+        if (a.entries > 0) {
+            moment_reduce<<<blocks(a.entries), BLOCK, 0, static_cast<cudaStream_t>(stream)>>>(a);
+        }
+    }
 
     void receivers(const Receivers& a, void* stream) {
         const auto s = static_cast<cudaStream_t>(stream);

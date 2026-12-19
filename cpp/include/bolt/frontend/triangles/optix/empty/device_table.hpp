@@ -4,6 +4,7 @@
 // Optional (BOLT_WITH_GPU_BUILDER).
 #pragma once
 
+#include <cstddef>
 #include <memory>
 
 #include "bolt/backend/empty/table.hpp"
@@ -42,6 +43,15 @@ namespace bolt {
         std::unique_ptr<Impl> impl_;
     };
 
+    // The table's values as they lie on the device (the order of EmptyTable::G, so by out-entry, its column):
+    // in-entry, out-entry, share and four moments a value; `stream` is the table's.
+    struct DeviceTableValues {
+        const int *rows = nullptr, *cols = nullptr;
+        const Real *vals = nullptr, *moments = nullptr;
+        std::size_t count = 0;
+        void* stream = nullptr;
+    };
+
     // The table in the device's memory, its values in the order (out-entry, in-entry), and by entry what an out-entry
     // has besides them. The kernels' buffers are given back.
     class DeviceTable {
@@ -53,6 +63,7 @@ namespace bolt {
         ~DeviceTable();
         // The table brought to the host; from any thread, one at a time.
         EmptyTable host() const;
+        DeviceTableValues values() const;
 
     private:
         std::unique_ptr<Held> held_;

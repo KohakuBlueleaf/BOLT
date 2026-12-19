@@ -58,8 +58,8 @@ namespace bolt {
         class DeviceOperatorMaker final : public OperatorMaker {
         public:
             DeviceOperatorMaker(std::shared_ptr<DeviceProduct> kept, std::vector<const BuiltFieldPart*> walked,
-                                std::function<void()> complete)
-                : kept_(std::move(kept)), complete_(std::move(complete)) {
+                                std::function<void()> complete, const DeviceTable* table)
+                : kept_(std::move(kept)), complete_(std::move(complete)), table_(table) {
                 for (std::size_t c = 0; c < walked.size(); ++c) {
                     walked_[walked[c]] = c;
                 }
@@ -74,6 +74,58 @@ namespace bolt {
 
             BundleLister bundle_reach() override {
                 return [this](const BundleProblem& q) { return device_bundle_lists(q, kept_->stream); };
+            }
+
+            bool column_sums(std::size_t values, const std::vector<Real>& fine, std::vector<Real>& reach,
+                             std::vector<Real>& column, std::vector<Real>& kept) override {
+                const DeviceTableValues v = table_ ? table_->values() : DeviceTableValues{};
+                if (values == 0 || v.count != values) {
+                    return false;
+                }
+                nvtxRangePushA("operators: column sums");
+                const cudaStream_t s = kept_->stream;
+                const std::size_t n = fine.size();
+                fine_ = std::make_unique<Array<Real>>(n, s);
+                first_ = std::make_unique<Array<int>>(n + 1, s);
+                Array<Real> up_reach(n, s), up_column(n, s), up_kept(n, s);
+                fine_->up(fine);
+                up_reach.up(reach);
+                up_column.up(column);
+                up_kept.up(kept);
+                dop::column_sums(columns_of(v, n, up_reach.data(), up_column.data(), up_kept.data()), s);
+                check(cudaGetLastError(), "the column sums' kernels");
+                down(reach.data(), up_reach.data(), n, s);
+                down(column.data(), up_column.data(), n, s);
+                down(kept.data(), up_kept.data(), n, s);
+                wait(s);
+                nvtxRangePop();
+                return true;
+            }
+
+            void line_moments(const std::vector<Real>& fine, const std::vector<Real>& reach,
+                              const std::vector<char>& all_lines, const std::vector<Real>& denominator,
+                              std::vector<std::array<Real, 4>>& moments) override {
+                nvtxRangePushA("operators: line moments");
+                const cudaStream_t s = kept_->stream;
+                const std::size_t n = fine.size();
+                std::vector<unsigned char> wanted(n);
+                for (std::size_t j = 0; j < n; ++j) {
+                    wanted[j] = reach[j] > Real(0) && !all_lines[j] ? 1 : 0;
+                }
+                Array<unsigned char> up_wanted(n, s);
+                Array<Real> up_denominator(n, s), sums(4 * n, s);
+                up_wanted.up(wanted);
+                up_denominator.up(denominator);
+                sums.zero();
+                dop::Columns a = columns_of(table_->values(), n, nullptr, nullptr, nullptr);
+                a.wanted = up_wanted.data();
+                a.denominator = up_denominator.data();
+                a.line_moments = sums.data();
+                dop::line_moments(a, s);
+                check(cudaGetLastError(), "the line moments' kernel");
+                down(reinterpret_cast<Real*>(moments.data()), sums.data(), 4 * n, s);
+                wait(s);
+                nvtxRangePop();
             }
 
             void shares(Operators& ops, const AssembledScene& scene, ShareSetting setting) override {
@@ -303,7 +355,27 @@ namespace bolt {
             }
 
         private:
+            dop::Columns columns_of(const DeviceTableValues& v, std::size_t entries, Real* reach, Real* column,
+                                    Real* kept) const {
+                dop::Columns a{};
+                a.rows = v.rows;
+                a.cols = v.cols;
+                a.vals = v.vals;
+                a.moments = v.moments;
+                a.values = static_cast<int>(v.count);
+                a.entries = static_cast<int>(entries);
+                a.fine = fine_->data();
+                a.first = first_->data();
+                a.reach = reach;
+                a.column = column;
+                a.kept = kept;
+                return a;
+            }
+
             std::shared_ptr<DeviceProduct> kept_;
+            const DeviceTable* table_;
+            std::unique_ptr<Array<Real>> fine_;
+            std::unique_ptr<Array<int>> first_;
             std::function<void()> complete_;
             std::map<const BuiltFieldPart*, std::size_t> walked_;
             std::vector<int> r_first_;
@@ -314,8 +386,8 @@ namespace bolt {
 
     std::unique_ptr<OperatorMaker> device_operator_maker(std::shared_ptr<DeviceProduct> kept,
                                                          std::vector<const BuiltFieldPart*> walked,
-                                                         std::function<void()> complete) {
-        return std::make_unique<DeviceOperatorMaker>(std::move(kept), std::move(walked), std::move(complete));
+                                                         std::function<void()> complete, const DeviceTable* table) {
+        return std::make_unique<DeviceOperatorMaker>(std::move(kept), std::move(walked), std::move(complete), table);
     }
 
 }  // namespace bolt

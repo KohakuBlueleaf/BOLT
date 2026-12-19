@@ -228,8 +228,7 @@ namespace bolt {
         // The landing rule's exits and columns (see prepare_operators).
         // The carrier and the channels are the frame's (made once, before this); absent, made here.
         void landing_rule(std::vector<UnifiedCell>& cells, AssembledScene& scene, Operators& ops,
-                          const Carrier* given_carrier, const Channels* given_channels,
-                          const BundleLister& bundle_reach) {
+                          const Carrier* given_carrier, const Channels* given_channels, OperatorMaker* maker) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             bool any = false;
@@ -241,14 +240,27 @@ namespace bolt {
             }
             // reach(E) = sum over the in-entries E's light lands on of T f: the share of the column
             // that lands on fine content.
-            std::vector<Real> reach(n, 0.0);
+            // Beside it, for the columns below: the column's sum and the part of it not on fine content.
+            std::vector<Real> reach(n, 0.0), column(n, 0.0), kept(n, 0.0);
             for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
                 reach[static_cast<std::size_t>(scene.handover.cols[k])] +=
                     scene.handover.vals[k] * ops.fine[static_cast<std::size_t>(scene.handover.rows[k])];
             }
-            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
-                reach[static_cast<std::size_t>(scene.table.G.cols[k])] +=
-                    scene.table.G.vals[k] * ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
+            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
+                column[static_cast<std::size_t>(scene.handover.cols[k])] += scene.handover.vals[k];
+                kept[static_cast<std::size_t>(scene.handover.cols[k])] +=
+                    scene.handover.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.handover.rows[k])]);
+            }
+            // The table's part: the maker's where it holds the table, else the host's.
+            const bool summed = maker && maker->column_sums(scene.table.G.vals.size(), ops.fine, reach, column, kept);
+            if (!summed) {
+                for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
+                    const std::size_t col = static_cast<std::size_t>(scene.table.G.cols[k]);
+                    const Real f = ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
+                    reach[col] += scene.table.G.vals[k] * f;
+                    column[col] += scene.table.G.vals[k];
+                    kept[col] += scene.table.G.vals[k] * (1.0 - f);
+                }
             }
             // Only condition outlets whose writers all perform the matching split.
             scene.table.geometric_sink = scene.table.sink;
@@ -279,7 +291,8 @@ namespace bolt {
             }
             const Channels* channels = given_channels;
             if (!channels) {
-                ops.channels = std::make_shared<Channels>(*carrier, scene, bundle_reach);
+                ops.channels =
+                    std::make_shared<Channels>(*carrier, scene, maker ? maker->bundle_reach() : BundleLister{});
                 channels = ops.channels.get();
             }
             const Lander landing(*carrier, scene, *channels);
@@ -341,23 +354,7 @@ namespace bolt {
             // d <= epsilon has no field part to rescale: all its light lands on fine content and
             // goes on as lines. It carries no field and no sink; it is booked as `lines` (table.lines).
             const Real epsilon = std::numeric_limits<Real>::epsilon();
-            std::vector<Real> column(n, 0.0), rest(n, 0.0), denominator(n, 1.0);
-            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
-                const std::size_t col = static_cast<std::size_t>(scene.handover.cols[k]);
-                column[col] += scene.handover.vals[k];
-            }
-            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
-                column[static_cast<std::size_t>(scene.table.G.cols[k])] += scene.table.G.vals[k];
-            }
-            std::vector<Real> kept(n, 0.0);
-            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
-                kept[static_cast<std::size_t>(scene.handover.cols[k])] +=
-                    scene.handover.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.handover.rows[k])]);
-            }
-            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
-                kept[static_cast<std::size_t>(scene.table.G.cols[k])] +=
-                    scene.table.G.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])]);
-            }
+            std::vector<Real> rest(n, 0.0), denominator(n, 1.0);
             std::vector<char> all_lines(n, 0);
             for (std::size_t g = 0; g < n; ++g) {
                 rest[g] = std::max(0.0, 1.0 - column[g]);
@@ -391,7 +388,9 @@ namespace bolt {
             // rescaled: sum M f / d per column, so that the column's moments still add to zero.
             scene.table.lines_moment.assign(scene.table.M.size() == scene.table.G.vals.size() ? n : 0,
                                             std::array<Real, 4>{});
-            if (!scene.table.lines_moment.empty()) {
+            if (summed && !scene.table.lines_moment.empty()) {
+                maker->line_moments(ops.fine, reach, all_lines, denominator, scene.table.lines_moment);
+            } else if (!scene.table.lines_moment.empty()) {
                 for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
                     const std::size_t col = static_cast<std::size_t>(scene.table.G.cols[k]);
                     if (!(reach[col] > 0.0) || all_lines[col]) {
@@ -737,7 +736,7 @@ namespace bolt {
             if (maker && std::any_of(ops.fine.begin(), ops.fine.end(), [](Real f) { return f > 0.0; })) {
                 maker->built_complete();
             }
-            landing_rule(cells, scene, ops, carrier, channels, maker ? maker->bundle_reach() : BundleLister{});
+            landing_rule(cells, scene, ops, carrier, channels, maker);
         }
         shares_and_spreads(ops, scene, counts.share, counts.hand_on, maker);
         // The second pass: the builder's cells, with the ray shares of their out-entries. Each different part is made

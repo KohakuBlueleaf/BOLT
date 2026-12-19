@@ -303,6 +303,14 @@ namespace bolt {
     DeviceTable& DeviceTable::operator=(DeviceTable&&) noexcept = default;
     DeviceTable::~DeviceTable() = default;
 
+    DeviceTableValues DeviceTable::values() const {
+        if (!held_->values) {
+            return {};
+        }
+        const Entries e = held_->values->arrays();
+        return {e.rows, e.cols, e.vals, e.moments, held_->values->count, held_->device.stream};
+    }
+
     EmptyTable DeviceTable::host() const {
         Device& d = held_->device;
         EmptyTable t;
