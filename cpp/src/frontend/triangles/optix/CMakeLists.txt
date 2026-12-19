@@ -53,6 +53,10 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/piece_joins.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/piece_order.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/pieces_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/pieces_hold.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/handover/handover_kernel.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/handover/handover_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/device_steps.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_reach.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_nodes.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_receive.cu

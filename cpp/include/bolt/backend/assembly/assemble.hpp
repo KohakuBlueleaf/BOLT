@@ -30,10 +30,13 @@ namespace bolt {
         std::vector<std::vector<Neighbour>> same, across;
     };
     using NeighbourMaker = std::function<PieceNeighbours(const Interface&)>;
+    // The hand-over of the interface by an m x m lattice (hand_over, in any order), made elsewhere beside the table.
+    using HandOverMaker = std::function<Triplets(const Interface&, int)>;
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s,
                             Real table_c = EMPTY_TABLE_C_DEFAULT, bool retain_cover = false,
                             const EmptyTableMaker& table = {}, const NeighbourMaker& near = {},
-                            const ClassMerger& merger = {}, const PieceMaker& pieces = {});
+                            const ClassMerger& merger = {}, const PieceMaker& pieces = {},
+                            const HandOverMaker& hand = {});
 
     // The same from cells already in the assembly's own input form (the scene's regions
     // through cells/scene_cells.hpp); every cell has a region.

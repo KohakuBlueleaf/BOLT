@@ -19,4 +19,7 @@ namespace bolt {
     std::shared_ptr<HeldPieces> device_make_pieces(Interface& itf, const std::vector<AssemblyCell>& cells,
                                                    const std::vector<std::vector<FaceCut>>& cuts);
 
+    // The pieces of `itf`, made by the host, held on the device the same way.
+    std::shared_ptr<HeldPieces> device_hold_pieces(const Interface& itf);
+
 }  // namespace bolt

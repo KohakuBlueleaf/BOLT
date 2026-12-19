@@ -85,6 +85,15 @@ namespace bolt::device_walk {
         return pool;
     }
 
+    // A stream, destroyed with its owner.
+    struct Stream {
+        cudaStream_t stream = nullptr;
+        Stream() { check(cudaStreamCreate(&stream), "cudaStreamCreate"); }
+        Stream(const Stream&) = delete;
+        Stream& operator=(const Stream&) = delete;
+        ~Stream() { cudaStreamDestroy(stream); }
+    };
+
     // Memory of the kept pool, taken and given back on `stream` (which outlives the block), given back with its owner.
     struct PoolBlock {
         char* data = nullptr;

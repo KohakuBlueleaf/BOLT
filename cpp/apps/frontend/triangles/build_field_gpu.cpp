@@ -23,6 +23,7 @@
 #include <exception>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -33,6 +34,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
+#include "bolt/frontend/triangles/optix/handover/device_handover.hpp"
 #include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
 #include "bolt/frontend/triangles/optix/own/device_groups.hpp"
 #include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
@@ -307,6 +309,43 @@ namespace {
                     columns, column_most, LARGE, columns_large);
     }
 
+    // The device's hand-over against the host's: the values that only one has, and the others' largest difference.
+    void compare_triplets(const Triplets& want, const Triplets& made) {
+        const auto sorted = [](const Triplets& t) {
+            std::vector<std::pair<long long, Real>> v;
+            for (std::size_t k = 0; k < t.vals.size(); ++k) {
+                v.push_back({(static_cast<long long>(t.cols[k]) << 32) | t.rows[k], t.vals[k]});
+            }
+            std::sort(v.begin(), v.end());
+            return v;
+        };
+        const auto a = sorted(want), b = sorted(made);
+        std::size_t i = 0, j = 0;
+        long long alone = 0, unlike = 0;
+        Real largest = 0.0, largest_alone = 0.0;
+        while (i < a.size() || j < b.size()) {
+            if (j == b.size() || (i < a.size() && a[i].first < b[j].first)) {
+                ++alone;
+                largest_alone = std::max(largest_alone, a[i++].second);
+            } else if (i == a.size() || b[j].first < a[i].first) {
+                ++alone;
+                largest_alone = std::max(largest_alone, b[j++].second);
+            } else {
+                unlike += a[i].second != b[j].second ? 1 : 0;
+                largest = std::max(largest, std::abs(a[i++].second - b[j++].second));
+            }
+        }
+        bool in_order = true;
+        for (std::size_t k = 1; k < made.vals.size(); ++k) {
+            in_order = in_order && (made.cols[k - 1] < made.cols[k] ||
+                                    (made.cols[k - 1] == made.cols[k] && made.rows[k - 1] < made.rows[k]));
+        }
+        std::printf(
+            "hand-over check: %zu values, the host's %zu; %lld of one alone (%.2e at most), %lld differ by %.2e "
+            "at most; %s\n",
+            b.size(), a.size(), alone, largest_alone, unlike, largest, in_order ? "in order" : "OUT OF ORDER");
+    }
+
     // The device's pieces against the host's: their number and places, areas, twins, polygons, and what was dropped.
     void compare_pieces(const Interface& want, const Interface& made) {
         const auto polygons = [](const Interface& f) {
@@ -351,9 +390,9 @@ namespace {
                 argc, argv,
                 {"SCENE WIDTH HEIGHT [key=value ...]",
                  3,
-                 {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",  "share",
-                  "handon", "field", "cpu", "materials", "device", "post_check", "repeat", "table",
-                  "near",   "group", "cut", "merge",     "twice",  "sections",   "keep",   "pieces"}},
+                 {"n",     "K",     "lp",        "ld",       "events",     "stream", "batch", "share", "handon",
+                  "field", "cpu",   "materials", "device",   "post_check", "repeat", "table", "near",  "group",
+                  "cut",   "merge", "twice",     "sections", "keep",       "pieces", "hand"}},
                 &taken)) {
             return 2;
         }
@@ -416,6 +455,12 @@ namespace {
         const std::string pieces_place = word("pieces", "device");
         if (pieces_place != "device" && pieces_place != "host" && pieces_place != "check") {
             std::fprintf(stderr, "build_field_gpu: pieces= is device, host or check\n");
+            return 2;
+        }
+        // hand=host: the hand-over made by the threads here; hand=check: by both, compared value by value.
+        const std::string hand_place = word("hand", "device");
+        if (hand_place != "device" && hand_place != "host" && hand_place != "check") {
+            std::fprintf(stderr, "build_field_gpu: hand= is device, host or check\n");
             return 2;
         }
         // twice=host: the search for a surface given twice by the threads here.
@@ -639,13 +684,35 @@ namespace {
                 return true;
             };
         }
+        // The pieces on the device, the host's put there once where it made them.
+        std::mutex holding;
+        const auto pieces_held = [&](const Interface& itf) -> const HeldPieces& {
+            const std::lock_guard<std::mutex> one(holding);
+            if (!held_pieces) {
+                held_pieces = device_hold_pieces(itf);
+            }
+            return *held_pieces;
+        };
+        HandOverMaker make_hand;
+        if (device && hand_place != "host") {
+            make_hand = [&](const Interface& itf, int m) {
+                const auto t1 = Clock::now();
+                Triplets made = device_hand_over(itf, pieces_held(itf), m);
+                std::printf("hand-over on the device: %zu values, %.1f ms beside the table\n", made.vals.size(),
+                            milliseconds_since(t1));
+                if (hand_place == "check") {
+                    compare_triplets(hand_over(itf, m), made);
+                }
+                return made;
+            };
+        }
         const NeighbourMaker make_near = [&](const Interface& itf) {
             const auto host_made = [&] { return PieceNeighbours{piece_neighbours(itf), piece_neighbours_across(itf)}; };
             const auto t1 = Clock::now();
             if (!device || near_place == "host") {
                 return host_made();
             }
-            PieceNeighbours made = device_piece_neighbours(itf);
+            PieceNeighbours made = device_piece_neighbours(itf, pieces_held(itf));
             std::printf("neighbours on the device: %.1f ms\n", milliseconds_since(t1));
             if (near_place == "check") {
                 const PieceNeighbours want = host_made();
@@ -674,7 +741,7 @@ namespace {
             return made;
         };
         AssembledScene assembled = assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false,
-                                            make_table, make_near, merger, make_pieces);
+                                            make_table, make_near, merger, make_pieces, make_hand);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).
