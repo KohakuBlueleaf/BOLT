@@ -33,6 +33,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
+#include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
@@ -306,7 +307,7 @@ namespace {
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
                                     {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device", "post_check", "repeat", "table"}},
+                                     "cpu", "materials", "device", "post_check", "repeat", "table", "near"}},
                                    &taken)) {
             return 2;
         }
@@ -337,6 +338,12 @@ namespace {
         const std::string table_place = word("table", "device");
         if (table_place != "device" && table_place != "host") {
             std::fprintf(stderr, "build_field_gpu: table= is device or host\n");
+            return 2;
+        }
+        // near=host: the pieces' neighbours made by the host; near=check: by both, compared value by value.
+        const std::string near_place = word("near", "device");
+        if (near_place != "device" && near_place != "host" && near_place != "check") {
+            std::fprintf(stderr, "build_field_gpu: near= is device, host or check\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -422,8 +429,41 @@ namespace {
             table_ms = milliseconds_since(t1);
             return made;
         };
-        AssembledScene assembled =
-            assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false, make_table);
+        const NeighbourMaker make_near = [&](const Interface& itf) {
+            const auto host_made = [&] { return PieceNeighbours{piece_neighbours(itf), piece_neighbours_across(itf)}; };
+            const auto t1 = Clock::now();
+            if (!device || near_place == "host") {
+                return host_made();
+            }
+            PieceNeighbours made = device_piece_neighbours(itf);
+            std::printf("neighbours on the device: %.1f ms\n", static_cast<double>(milliseconds_since(t1)));
+            if (near_place == "check") {
+                const PieceNeighbours want = host_made();
+                // Members are compared exactly; of the lengths the largest relative difference.
+                long long values = 0, differ = 0;
+                Real largest = 0.0;
+                const auto compare = [&](const auto& x, const auto& y) {
+                    for (std::size_t p = 0; p < x.size(); ++p) {
+                        values += static_cast<long long>(x[p].size());
+                        bool same = x[p].size() == y[p].size();
+                        for (std::size_t k = 0; same && k < x[p].size(); ++k) {
+                            same = x[p][k].piece == y[p][k].piece;
+                            if (same) {
+                                largest = std::max(largest, std::abs(x[p][k].length - y[p][k].length) / x[p][k].length);
+                            }
+                        }
+                        differ += same ? 0 : 1;
+                    }
+                };
+                compare(want.same, made.same);
+                compare(want.across, made.across);
+                std::printf("neighbours check: %lld neighbours, %lld lists differ in members, lengths by %.2e at most\n",
+                            values, differ, static_cast<double>(largest));
+            }
+            return made;
+        };
+        AssembledScene assembled = assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false,
+                                            make_table, make_near);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).

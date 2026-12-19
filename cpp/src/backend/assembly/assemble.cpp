@@ -72,7 +72,8 @@ namespace bolt {
         // The scene from the interface of its cells with a region; `face_cell_of` is by
         // cell given (-1: no region).
         AssembledScene assembled(Interface itf, const std::vector<int>& face_cell_of, int handover_m, int table_s,
-                                 Real table_c, bool retain_cover = false, const EmptyTableMaker& table = {}) {
+                                 Real table_c, bool retain_cover = false, const EmptyTableMaker& table = {},
+                                 const NeighbourMaker& near = {}) {
             AssembledScene out;
             out.faces = std::move(itf);
             const Interface& f = out.faces;
@@ -97,8 +98,10 @@ namespace bolt {
             num.side_of.assign(num.entry_count, 0);
             num.unknown_count = num.entry_count;
             out.cell_entries.assign(face_cell_of.size(), {});
-            const std::vector<std::vector<Neighbour>> neighbours = piece_neighbours(f);
-            const std::vector<std::vector<Neighbour>> across = piece_neighbours_across(f);
+            const PieceNeighbours found =
+                near ? near(f) : PieceNeighbours{piece_neighbours(f), piece_neighbours_across(f)};
+            const std::vector<std::vector<Neighbour>>& neighbours = found.same;
+            const std::vector<std::vector<Neighbour>>& across = found.across;
             std::vector<int> local_of_piece(f.pieces.size(), -1);
             for (std::size_t u = 0; u < face_cell_of.size(); ++u) {
                 const int c = face_cell_of[u];
@@ -152,7 +155,8 @@ namespace bolt {
     }
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s, Real table_c,
-                            bool retain_cover, const EmptyTableMaker& table) {
+                            bool retain_cover, const EmptyTableMaker& table,
+                            const NeighbourMaker& near) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -161,7 +165,7 @@ namespace bolt {
                 in.push_back(assembly_cell(cells[u]));
             }
         }
-        return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c, retain_cover, table);
+        return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c, retain_cover, table, near);
     }
 
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m, int table_s, Real table_c) {

@@ -24,9 +24,15 @@ namespace bolt {
     // `table` makes the empty space's table of the interface with (s, c) in empty_table's place: the same table made
     // elsewhere (on a device); none given, or with retain_cover, empty_table makes it.
     using EmptyTableMaker = std::function<EmptyTable(const Interface&, int, Real)>;
+    // The pieces' neighbours of one part and across parts (piece_neighbours, piece_neighbours_across); `near` makes
+    // them in their place: the same lists made elsewhere (on a device); none given, the host does.
+    struct PieceNeighbours {
+        std::vector<std::vector<Neighbour>> same, across;
+    };
+    using NeighbourMaker = std::function<PieceNeighbours(const Interface&)>;
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s,
                             Real table_c = EMPTY_TABLE_C_DEFAULT, bool retain_cover = false,
-                            const EmptyTableMaker& table = {});
+                            const EmptyTableMaker& table = {}, const NeighbourMaker& near = {});
 
     // The same from cells already in the assembly's own input form (the scene's regions
     // through cells/scene_cells.hpp); every cell has a region.
