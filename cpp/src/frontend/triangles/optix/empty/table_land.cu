@@ -425,38 +425,38 @@ namespace bolt::device_table {
             }
         }
 
-        // The area of the polygon v in each quarter of the piece (ray_share.cpp's quarter_area), as shares.
-        __device__ void quarter_shares(const TableScene& sc, const Piece& piece, const V2* v, int count, Real area,
-                                       Real* quarters, bool* refused) {
-            V2 lo, hi;
-            bounds(v, count, lo, hi);
-            const V2 m = piece.median;
+        // The means over an edge of the part of y above 0 and of that below, y going evenly from y0 to y1.
+        struct Sides {
+            Real above, below;
+        };
+        __device__ __forceinline__ Sides mean_sides(Real y0, Real y1) {
+            const Real up = most(y0, 0) + most(y1, 0), down = -least(y0, 0) - least(y1, 0), whole = up + down;
+            const Real scale = whole > 0 ? Real(0.5) / whole : Real(0);
+            return {up * up * scale, -down * down * scale};
+        }
+
+        // The area of a fragment in each quarter of the piece (ray_share.cpp's quarter_area), as shares: by its edges,
+        // each adding to all four by the same steps, with none of the cut polygons made. From the median, a quarter's
+        // area is the integral along the outline, where x is on its side, of the part of y on its side.
+        __device__ void quarter_shares(const Piece& piece, const V2* v, int n, Real* quarters) {
+            const V2 first = v[0] - piece.median;
+            V2 a = first;
+            for (int i = 1; i <= n; ++i) {
+                const V2 b = i < n ? v[i] - piece.median : first;
+                // The edge's height where x is 0, of use where it passes there.
+                const Real far = magnitude(a.x) + magnitude(b.x);
+                const Real middle = far > 0 ? (a.y * magnitude(b.x) + b.y * magnitude(a.x)) / far : a.y;
+                const Sides left = mean_sides(a.x < 0 ? a.y : middle, b.x < 0 ? b.y : middle),
+                            right = mean_sides(a.x > 0 ? a.y : middle, b.x > 0 ? b.y : middle);
+                const Real on_left = least(b.x, 0) - least(a.x, 0), on_right = most(b.x, 0) - most(a.x, 0);
+                quarters[0] += on_left * left.below;
+                quarters[1] += on_right * right.below;
+                quarters[2] += on_left * left.above;
+                quarters[3] += on_right * right.above;
+                a = b;
+            }
             for (int q = 0; q < 4; ++q) {
-                const bool us = (q & 1) != 0, ut = (q & 2) != 0;
-                if ((us ? hi.x <= m.x : lo.x >= m.x) || (ut ? hi.y <= m.y : lo.y >= m.y)) {
-                    continue;
-                }
-                const bool in_s = us ? lo.x >= m.x : hi.x <= m.x, in_t = ut ? lo.y >= m.y : hi.y <= m.y;
-                if (in_s && in_t) {
-                    quarters[q] += area / piece.polygon_area;
-                    continue;
-                }
-                V2 p[CLIP_ROOM], t[CLIP_ROOM];
-                const V2* from = v;
-                int n = count;
-                if (!in_s) {
-                    n = clip(from, n, {{us ? Real(1) : Real(-1), 0}, {m.x, 0}}, false, p, CLIP_ROOM, sc.vertex_merge,
-                             refused);
-                    from = p;
-                }
-                if (n > 0 && !in_t) {
-                    n = clip(from, n, {{0, ut ? Real(1) : Real(-1)}, {0, m.y}}, false, t, CLIP_ROOM, sc.vertex_merge,
-                             refused);
-                    from = t;
-                }
-                if (n > 0) {
-                    quarters[q] += magnitude(signed_area(from, n)) / piece.polygon_area;
-                }
+                quarters[q] = magnitude(quarters[q]) / piece.polygon_area;
             }
         }
 
@@ -470,14 +470,8 @@ namespace bolt::device_table {
             const NodeInfo& node = b.info[f.node];
             const Leaf& leaf = b.leaves[b.first + f.node];
             const int col = leaf.node.column;
-            V2 v[FRAGMENT_ROOM];
-            const int n = load(b.vertices, f, v);
             Real quarters[4] = {0, 0, 0, 0};
-            bool refused = false;
-            quarter_shares(sc, sc.pieces[node.piece], v, n, f.area, quarters, &refused);
-            if (refused) {
-                atomicOr(&b.count->refused, REFUSED_VERTICES);
-            }
+            quarter_shares(sc.pieces[node.piece], b.vertices + f.vertex, f.n, quarters);
             const int k = f.owner < 0 ? sc.meet_first[col + 1] - sc.meet_first[col] : b.receivers[f.owner].meet;
             Real* shares = b.classes + 4 * (static_cast<std::size_t>(sc.meet_first[col] - sc.meet_first[b.column]) +
                                             (col - b.column) + k);
