@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <future>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -24,42 +25,76 @@ namespace bolt {
 
         using device_own::TriangleMarks;
 
-        // Triangles packed and marked by one thread, sent up as soon as they are: RUN at most.
-        constexpr std::size_t RUN = std::size_t(1) << 15;
-        struct Run {
-            std::vector<int> parents;
-            int meshes = 0;
-            std::atomic<bool> ready{false};
-        };
+        // Triangles one thread packs at a time: few enough that the first are on their way early.
+        constexpr std::size_t RUN = std::size_t(1) << 13;
 
-        // The triangles packed (corners, sides) and marked by the threads here in runs, in one pass over them; each
-        // run is sent up in its turn as soon as it is ready, by one thread that packs while none is. Waited for: the
-        // users read them on streams of their own. Returns the largest |coordinate|.
-        Real send_up(const Scene& scene, char* corners, char* two_sided, device_own::SceneMarks& marks) {
-            const std::vector<Triangle>& from = scene.triangles;
-            const std::size_t count = from.size(), run_count = (count + RUN - 1) / RUN;
-            // Memory not zeroed first: the threads that fill it are the first to touch it.
-            device_walk::HostBlock corner_room, side_room, mark_room;
-            corner_room.allocate(3 * count * sizeof(V3));
-            side_room.allocate(count * sizeof(int));
-            mark_room.allocate(count * sizeof(TriangleMarks));
-            V3* const corner_at = reinterpret_cast<V3*>(corner_room.data);
-            int* const side_at = reinterpret_cast<int*>(side_room.data);
-            TriangleMarks* const mark_at = reinterpret_cast<TriangleMarks*>(mark_room.data);
-            const device_walk::Stream s;
-            cudaError_t status = cudaSuccess;
+        // pack(r, first, last) for every run of `count` triangles by the threads here, and send(r, first, last) for
+        // each in its turn as soon as it is packed, by one thread that packs while none is.
+        template <class Pack, class Send> void pack_and_send(std::size_t count, const Pack& pack, const Send& send) {
+            const std::size_t run_count = (count + RUN - 1) / RUN;
             std::atomic<std::size_t> next{0};
-            std::vector<Run> runs(run_count);
-            Real size = 0.0;
-#pragma omp parallel reduction(max : size) if (run_count > 1)
+            std::vector<std::atomic<bool>> ready(run_count);
+#pragma omp parallel if (run_count > 1)
             {
                 // One more run packed; false where none is left.
                 const auto pack_one = [&]() {
-                    const std::size_t r = next.fetch_add(1), first = r * RUN;
+                    const std::size_t r = next.fetch_add(1);
                     if (r >= run_count) {
                         return false;
                     }
-                    const std::size_t last = std::min(count, first + RUN);
+                    pack(r, r * RUN, std::min(count, (r + 1) * RUN));
+                    ready[r].store(true, std::memory_order_release);
+                    return true;
+                };
+                if (omp_get_thread_num() == 0) {
+                    for (std::size_t r = 0; r < run_count; ++r) {
+                        while (!ready[r].load(std::memory_order_acquire)) {
+                            if (!pack_one()) {
+                                std::this_thread::yield();
+                            }
+                        }
+                        send(r, r * RUN, std::min(count, (r + 1) * RUN));
+                    }
+                } else {
+                    while (pack_one()) {
+                    }
+                }
+            }
+        }
+
+        // Copies to the device on a stream of its own; wait() tells the first that failed. The users read what they
+        // wrote on other streams, after it.
+        class Sending {
+        public:
+            void copy(void* to, const void* from, std::size_t bytes) {
+                const cudaError_t sent = cudaMemcpyAsync(to, from, bytes, cudaMemcpyHostToDevice, stream_.stream);
+                status_ = status_ == cudaSuccess ? sent : status_;
+            }
+            void wait(const char* what) const {
+                check(status_, what);
+                check(cudaStreamSynchronize(stream_.stream), what);
+            }
+
+        private:
+            device_walk::Stream stream_;
+            cudaError_t status_ = cudaSuccess;
+        };
+
+        // The triangles' corners and sides packed and sent up; returns their largest |coordinate|.
+        Real send_corners(const std::vector<Triangle>& from, char* corners, char* two_sided) {
+            const std::size_t count = from.size();
+            // Memory not zeroed first: the threads that fill it are the first to touch it.
+            device_walk::HostBlock corner_room, side_room;
+            corner_room.allocate(3 * count * sizeof(V3));
+            side_room.allocate(count * sizeof(int));
+            V3* const corner_at = reinterpret_cast<V3*>(corner_room.data);
+            int* const side_at = reinterpret_cast<int*>(side_room.data);
+            std::vector<Real> sizes((count + RUN - 1) / RUN, Real(0));
+            Sending sending;
+            pack_and_send(
+                count,
+                [&](std::size_t r, std::size_t first, std::size_t last) {
+                    Real size = 0.0;
                     for (std::size_t i = first; i < last; ++i) {
                         const Triangle& t = from[i];
                         for (std::size_t k = 0; k < 3; ++k) {
@@ -69,44 +104,46 @@ namespace bolt {
                         }
                         side_at[i] = t.two_sided ? 1 : 0;
                     }
-                    runs[r].meshes = marks.mark(scene, first, last, mark_at + first, runs[r].parents);
-                    runs[r].ready.store(true, std::memory_order_release);
-                    return true;
-                };
-                // Run r up, the Parents of its marks numbered after those of the runs before it.
-                const auto send = [&](std::size_t r) {
-                    const std::size_t first = r * RUN, n = std::min(count - first, RUN);
+                    sizes[r] = size;
+                },
+                [&](std::size_t, std::size_t first, std::size_t last) {
+                    const std::size_t n = last - first;
+                    sending.copy(corners + 3 * first * sizeof(V3), corner_at + 3 * first, 3 * n * sizeof(V3));
+                    sending.copy(two_sided + first * sizeof(int), side_at + first, n * sizeof(int));
+                });
+            sending.wait("the triangles up");
+            return sizes.empty() ? Real(0) : *std::max_element(sizes.begin(), sizes.end());
+        }
+
+        // The triangles' marks made and sent up.
+        void send_marks(const Scene& scene, device_own::SceneMarks& marks) {
+            const std::size_t count = scene.triangles.size();
+            device_walk::HostBlock room;
+            room.allocate(count * sizeof(TriangleMarks));
+            TriangleMarks* const at = reinterpret_cast<TriangleMarks*>(room.data);
+            // By run, the triangles whose Parent is read; one more than the largest mesh's number.
+            struct Found {
+                std::vector<int> parents;
+                int meshes = 0;
+            };
+            std::vector<Found> found((count + RUN - 1) / RUN);
+            Sending sending;
+            pack_and_send(
+                count,
+                [&](std::size_t r, std::size_t first, std::size_t last) {
+                    found[r].meshes = marks.mark(scene, first, last, at + first, found[r].parents);
+                },
+                [&](std::size_t r, std::size_t first, std::size_t last) {
+                    // The Parents numbered after those of the runs before.
                     const int before = static_cast<int>(marks.parents.size());
-                    for (std::size_t i = first; before > 0 && !runs[r].parents.empty() && i < first + n; ++i) {
-                        mark_at[i].parent += mark_at[i].parent >= 0 ? before : 0;
+                    for (std::size_t i = first; before > 0 && !found[r].parents.empty() && i < last; ++i) {
+                        at[i].parent += at[i].parent >= 0 ? before : 0;
                     }
-                    marks.parents.insert(marks.parents.end(), runs[r].parents.begin(), runs[r].parents.end());
-                    marks.meshes = std::max(marks.meshes, runs[r].meshes);
-                    const auto copy = [&](void* to, const void* what, std::size_t bytes) {
-                        const cudaError_t sent = cudaMemcpyAsync(to, what, bytes, cudaMemcpyHostToDevice, s.stream);
-                        status = status == cudaSuccess ? sent : status;
-                    };
-                    copy(corners + 3 * first * sizeof(V3), corner_at + 3 * first, 3 * n * sizeof(V3));
-                    copy(two_sided + first * sizeof(int), side_at + first, n * sizeof(int));
-                    copy(marks.room() + first, mark_at + first, n * sizeof(TriangleMarks));
-                };
-                if (omp_get_thread_num() == 0) {
-                    for (std::size_t r = 0; r < run_count; ++r) {
-                        while (!runs[r].ready.load(std::memory_order_acquire)) {
-                            if (!pack_one()) {
-                                std::this_thread::yield();
-                            }
-                        }
-                        send(r);
-                    }
-                } else {
-                    while (pack_one()) {
-                    }
-                }
-            }
-            check(status, "the triangles up");
-            check(cudaStreamSynchronize(s.stream), "the triangles up");
-            return size;
+                    marks.parents.insert(marks.parents.end(), found[r].parents.begin(), found[r].parents.end());
+                    marks.meshes = std::max(marks.meshes, found[r].meshes);
+                    sending.copy(marks.room() + first, at + first, (last - first) * sizeof(TriangleMarks));
+                });
+            sending.wait("the triangles' marks up");
         }
 
     }  // namespace
@@ -117,6 +154,7 @@ namespace bolt {
         device_walk::DeviceBlock corners, two_sided, planes;
         int plane_count = -1;
         std::shared_ptr<device_own::SceneMarks> marks;
+        std::shared_future<void> marking;  // fills `marks`; waited for before them
         View view{};
     };
 
@@ -135,8 +173,12 @@ namespace bolt {
         const std::size_t count = scene.triangles.size();
         held_->corners.allocate(3 * count * sizeof(V3));
         held_->two_sided.allocate(count * sizeof(int));
-        held_->marks = std::make_shared<device_own::SceneMarks>(scene);
-        const Real size = send_up(scene, held_->corners.data, held_->two_sided.data, *held_->marks);
+        const Real size = send_corners(scene.triangles, held_->corners.data, held_->two_sided.data);
+        // The steps that read the corners go on meanwhile.
+        held_->marking = std::async(std::launch::async, [held = held_.get(), &scene]() {
+            held->marks = std::make_shared<device_own::SceneMarks>(scene);
+            send_marks(scene, *held->marks);
+        });
         held_->view = {held_->corners.data, held_->two_sided.data, static_cast<int>(count), size};
         held_->scene = &scene;
         return held_->view;
@@ -156,9 +198,11 @@ namespace bolt {
         return held_->plane_count;
     }
     std::shared_ptr<device_own::SceneMarks> DeviceTriangles::marks() const {
+        held_->marking.get();
         return held_->marks;
     }
     std::shared_ptr<const device_own::SceneMarks> DeviceTriangles::take_marks() {
+        held_->marking.get();
         return std::exchange(held_->marks, nullptr);
     }
 

@@ -73,6 +73,7 @@ namespace bolt {
 
         std::vector<RegionPlanes> canonical_planes(const Scene& scene, const TrianglesSize& size_of = {}) {
             const std::vector<Region>& regions = scene.regions;
+            const FacesAcross across = faces_across(regions);
             // S of the scene: the triangles' size, and the largest |coordinate| of the regions' planes' points.
             Real size = size_of ? size_of(scene) : triangles_size(scene);
             for (const Region& r : regions) {
@@ -81,7 +82,6 @@ namespace bolt {
                     size = std::max({size, std::abs(q.x), std::abs(q.y), std::abs(q.z)});
                 }
             }
-            const FacesAcross across = faces_across(regions);
             std::vector<std::size_t> first(regions.size() + 1, 0);
             for (std::size_t r = 0; r < regions.size(); ++r) {
                 first[r + 1] = first[r] + static_cast<std::size_t>(regions[r].face_count());
