@@ -1,5 +1,5 @@
 // Each item's share of its part's open support, divided by contact class and cut by the faces' lines: convex fragments,
-// a thread an item and no item waiting for another.
+// no item waiting for another.
 #include "../device_memory.hpp"
 #include "piece_geometry.cuh"
 
@@ -141,15 +141,6 @@ namespace bolt::device_pieces {
             });
         }
 
-        __device__ __forceinline__ void hold(Held& h, const V2* p, int n, int next, int label) {
-            h.n = n;
-            h.next = next;
-            h.label = label;
-            h.found = false;
-            for (int i = 0; i < n; ++i) {
-                h.v[i] = p[i];
-            }
-        }
         // The sorted covers of the item cover i is of.
         __device__ void item_covers(const PieceArrays& a, int i, int* first, int* end) {
             constexpr int ITEM_SHIFT = SEQ_BITS + CUT_BITS + LABEL_BITS;
@@ -199,7 +190,7 @@ namespace bolt::device_pieces {
             f.bits = shared;
         }
 
-        // The first cover of each item lists the item's tiles: no more of them than covers.
+        // The first cover of each item lists the item's tiles, each with every polygon of the region that may meet it.
         __global__ void list_tiles_kernel(PieceArrays a) {
             const int i = blockIdx.x * THREADS + threadIdx.x;
             if (i >= a.cover_count) {
@@ -220,9 +211,22 @@ namespace bolt::device_pieces {
             while (wide < TILES_WIDE && TILE_COVERS * (wide + 1) * (wide + 1) <= covers) {
                 ++wide;
             }
-            const int at = atomicAdd(&a.count->tiles, wide * wide);
-            for (int k = 0; k < wide * wide; ++k) {
-                a.tiles[at + k] = {static_cast<int>(item), i, lo, wide, k % wide, k / wide};
+            const Item& of = a.items[a.work[item]];
+            V2 least_corner, most_corner;
+            bounds(of.v, of.n, least_corner, most_corner);
+            for (int k = a.slot_first[of.slot], stop = region_end(a, of.slot); k < stop; ++k) {
+                const int r = source_at(a, k);
+                if (!overlap(least_corner, most_corner, a.lo[r], a.hi[r])) {
+                    continue;
+                }
+                const int at = atomicAdd(&a.count->tiles, wide * wide);
+                if (at + wide * wide > a.tile_room) {
+                    refuse(a, FULL_TILES);
+                    return;
+                }
+                for (int t = 0; t < wide * wide; ++t) {
+                    a.tiles[at + t] = {static_cast<int>(item), i, lo, wide, t % wide, t / wide, r};
+                }
             }
         }
         // The polygon's part within a tile of the item's box.
@@ -253,127 +257,267 @@ namespace bolt::device_pieces {
             return n;
         }
 
-        // Whether p lies beyond one of q's edges but for a strip so wide.
-        __device__ bool beyond(const V2* p, int np, const V2* q, int nq, Real strip) {
-            for (int i = 0; i < nq; ++i) {
-                const V2 u = q[i], d = q[i + 1 == nq ? 0 : i + 1] - u;
-                const Real most_inside = strip * sqrt(dot(d, d));
-                bool out = true;
-                for (int k = 0; k < np && out; ++k) {
-                    out = cross(d, p[k] - u) <= most_inside;
-                }
-                if (out) {
-                    return true;
+        // Whether p lies beyond edge i of q but for a strip so wide.
+        __device__ __forceinline__ bool beyond(const V2* p, int np, const V2* q, int nq, int i, Real strip) {
+            const V2 u = q[i], d = q[i + 1 == nq ? 0 : i + 1] - u;
+            const Real most_inside = strip * sqrt(dot(d, d));
+            for (int k = 0; k < np; ++k) {
+                if (cross(d, p[k] - u) > most_inside) {
+                    return false;
                 }
             }
-            return false;
+            return true;
+        }
+        // A fragment's place within its item, by the mean of its corners.
+        __device__ int place_in(const Item& item, const V2* p, int n) {
+            V2 lo, hi, at{0, 0};
+            bounds(item.v, item.n, lo, hi);
+            for (int i = 0; i < n; ++i) {
+                at = at + p[i];
+            }
+            constexpr int SIDE = 1 << (SEQ_BITS / 2);
+            const Real x = (at.x / static_cast<Real>(n) - lo.x) / (hi.x - lo.x),
+                       y = (at.y / static_cast<Real>(n) - lo.y) / (hi.y - lo.y);
+            return most_of(0, least_of(SIDE - 1, static_cast<int>(y * SIDE))) * SIDE +
+                   most_of(0, least_of(SIDE - 1, static_cast<int>(x * SIDE)));
         }
 
-        // The tile's share divided by the covers it meets, one after another (minus_convex): what is inside a blocked
-        // one left out, what is inside a footprint marked with its side. A thread holds the fragments from the share
-        // down to the one at hand, one edge's cut a step.
-        __global__ void split_kernel(PieceArrays a) {
-            const int t = blockIdx.x * THREADS + threadIdx.x;
-            if (t >= a.tile_count) {
-                return;
+        // Each tile's share divided by the covers it meets, one after another (minus_convex): what is inside a blocked
+        // one left out, what is inside a footprint marked with its side. A warp holds its fragments together; a lane
+        // has one in hand, at one of the steps below, and the warp makes the step most of its lanes are at.
+        enum Step { NONE, START, SEEK, APART, COMMON, CUT, WRITE, STEPS };
+        // The fragments of a warp waiting for a lane, and the places free.
+        struct Pool {
+            unsigned char ready[POOL], spare[POOL];
+        };
+        __global__ void split_kernel(PieceArrays a, int first_lanes) {
+            __shared__ Pool pools[THREADS / 32];
+            Pool& pool = pools[threadIdx.x / 32];
+            const int lane = threadIdx.x % 32;
+            const unsigned before = (1U << lane) - 1;
+            Held* held = a.held + static_cast<std::size_t>(POOL) * (blockIdx.x * (THREADS / 32) + threadIdx.x / 32);
+            for (int k = lane; k < POOL; k += 32) {
+                pool.spare[k] = static_cast<unsigned char>(k);
             }
-            const Tile tile = a.tiles[t];
-            const int rank = tile.item, first = tile.first, end = tile.end;
-            const Item& item = a.items[a.work[rank]];
-            V2 one[ROOM], two[ROOM];
-            Held* held = a.held + static_cast<std::size_t>(STACK) * t;
-            const int region_stop = region_end(a, item.slot);
-            const int numbered = (tile.u + tile.wide * tile.v) << (SEQ_BITS - TILE_BITS);
-            int seq = 0, region = a.slot_first[item.slot], top = 0;
-            bool over = false;
+            __syncwarp();
+            int ready = 0, spare = POOL, step = NONE, mine = 0, edge = 0, count = 0;
+            int lanes = first_lanes;
+            bool all = false, fresh = false, over = false;
+            Real area = 0, strip = 0;
+            V2 lo{0, 0}, hi{0, 0}, one[ROOM], two[ROOM];
             for (;;) {
-                if (top == 0) {
-                    // The next polygon of the part's region within the item.
-                    if (region >= region_stop) {
+                // The step to make.
+                const unsigned none = __ballot_sync(~0U, step == NONE);
+                const int takes = ready > 0 ? least_of(ready, __popc(none)) : all ? 0 : least_of(lanes, __popc(none));
+                int now = NONE, most_lanes = 0;
+                if (takes < 16) {
+                    for (int k = START; k < STEPS; ++k) {
+                        int at = __popc(__ballot_sync(~0U, step == k));
+                        at = k == CUT ? least_of(at, spare) : at;
+                        if (at > most_lanes) {
+                            most_lanes = at;
+                            now = k;
+                        }
+                    }
+                }
+                if (now == NONE || takes > most_lanes) {
+                    if (takes == 0) {
+                        if (none != ~0U) {
+                            refuse(a, REFUSED_STACK);
+                        }
                         break;
                     }
-                    const int r = source_at(a, region++);
-                    int n = a.sources[r].count;
-                    const V2* p = inside(a, a.placed + a.sources[r].vertex, &n, item.v, item.n, one, two);
-                    if (n > 0) {
-                        hold(held[0], p, n, first, 0);
-                        held[0].n = tiled(a, item, tile, held[0].v, n, one);
-                        top = signed_area(held[0].v, held[0].n) > 0 ? 1 : 0;
+                    const int k = __popc(none & before);
+                    const bool takes_one = step == NONE && k < takes;
+                    if (ready > 0) {
+                        if (takes_one) {
+                            mine = pool.ready[ready - 1 - k];
+                            fresh = false;
+                            step = START;
+                        }
+                        ready -= takes;
+                    } else {
+                        int at = lane == 0 ? atomicAdd(&a.count->taken, takes) : 0;
+                        at = __shfl_sync(~0U, at, 0);
+                        const int got = most_of(0, least_of(takes, a.tile_count - at));
+                        if (takes_one && k < got) {
+                            mine = pool.spare[spare - 1 - k];
+                            held[mine].tile = at + k;
+                            fresh = true;
+                            step = START;
+                        }
+                        spare -= got;
+                        all = at + takes >= a.tile_count;
+                        lanes = 32;
                     }
+                    __syncwarp();
                     continue;
                 }
-                Held& h = held[top - 1];
-                if (!h.found) {
-                    // The next polygon that shares an area with the fragment.
-                    const Real area = signed_area(h.v, h.n);
-                    V2 lo, hi;
-                    bounds(h.v, h.n, lo, hi);
-                    for (; h.next < end; ++h.next) {
-                        const Fragment& q = a.covers[a.cover_order[h.next]];
-                        if (q.n == 0 || (q.label >= 1 && ((h.label >> (q.label - 1)) & 1)) ||
-                            !overlap(lo, hi, q.lo, q.hi)) {
-                            continue;
-                        }
-                        int n = h.n;
-                        const V2* poly = a.corners + q.at;
-                        // Less in common than a touch where one lies beyond an edge of the other but for a strip.
-                        const Real strip = a.convex_touch_overlap * least(area, magnitude(signed_area(poly, q.n))) /
-                                           (hi.x - lo.x + hi.y - lo.y);
-                        if (beyond(h.v, h.n, poly, q.n, strip) || beyond(poly, q.n, h.v, h.n, strip)) {
-                            continue;
-                        }
-                        const V2* in = inside(a, h.v, &n, poly, q.n, one, two);
-                        if (signed_area(in, n) >
-                            a.convex_touch_overlap * least(area, magnitude(signed_area(poly, q.n)))) {
+                bool gone = false, adds = false;
+                int out = 0;
+                const unsigned at_it = __ballot_sync(~0U, step == now);
+                const bool makes = step == now && (now != CUT || __popc(at_it & before) < spare);
+                if (makes) {
+                    Held& h = held[mine];
+                    const Tile& t = a.tiles[h.tile];
+                    switch (now) {
+                        case START: {
+                            // The region's polygon within the item and the tile, or a fragment as it is.
+                            if (fresh) {
+                                const Item& item = a.items[a.work[t.item]];
+                                int n = a.sources[t.source].count;
+                                const V2* p =
+                                    inside(a, a.placed + a.sources[t.source].vertex, &n, item.v, item.n, one, two);
+                                for (int i = 0; i < n; ++i) {
+                                    h.v[i] = p[i];
+                                }
+                                h.n = n > 0 ? tiled(a, item, t, h.v, n, one) : 0;
+                                h.next = t.first;
+                                h.label = 0;
+                                fresh = false;
+                            }
+                            area = signed_area(h.v, h.n);
+                            gone = !(area > 0);
+                            if (!gone) {
+                                bounds(h.v, h.n, lo, hi);
+                                step = SEEK;
+                            }
                             break;
                         }
-                    }
-                    if (h.next >= end) {
-                        add_to_class(a, item.part, h.label, h.v, h.n, area);
-                        emit(a, rank, h.label, 0, numbered + seq++, h.v, h.n);
-                        --top;
-                        continue;
-                    }
-                    const int corners = a.covers[a.cover_order[h.next]].n;
-                    h.found = true;
-                    h.edges = corners == 32 ? ~0u : (1u << corners) - 1;
-                }
-                const Fragment& q = a.covers[a.cover_order[h.next]];
-                if (h.edges != 0 && h.n > 0) {
-                    const V2* poly = a.corners + q.at;
-                    // Those shared with another cover first: their lines part the covers, the outline's run through
-                    // them.
-                    const int e = __ffs((h.edges & q.bits) != 0 ? h.edges & q.bits : h.edges) - 1;
-                    const HalfPlane side = left_of(poly[e], poly[e + 1 == q.n ? 0 : e + 1]);
-                    const int out = clip(h.v, h.n, side, true, one, ROOM, a.polygon_vertex_merge, &over);
-                    h.n = clip(h.v, h.n, side, false, two, ROOM, a.polygon_vertex_merge, &over);
-                    for (int k = 0; k < h.n; ++k) {
-                        h.v[k] = two[k];
-                    }
-                    h.edges &= ~(1u << e);
-                    if (signed_area(one, out) > 0) {
-                        if (top == STACK) {
-                            refuse(a, REFUSED_STACK);
-                            return;
+                        case SEEK:
+                            // The next cover whose box meets the fragment's.
+                            for (int k = 0; k < 8 && step == SEEK; ++k) {
+                                if (h.next >= t.end) {
+                                    step = WRITE;
+                                    break;
+                                }
+                                const Fragment& q = a.covers[a.cover_order[h.next]];
+                                if (q.n == 0 || (q.label >= 1 && ((h.label >> (q.label - 1)) & 1)) ||
+                                    !overlap(lo, hi, q.lo, q.hi)) {
+                                    ++h.next;
+                                    continue;
+                                }
+                                // Less in common than a touch where one lies beyond an edge of the other but for a
+                                // strip.
+                                strip = a.convex_touch_overlap *
+                                        least(area, magnitude(signed_area(a.corners + q.at, q.n))) /
+                                        (hi.x - lo.x + hi.y - lo.y);
+                                edge = 0;
+                                step = APART;
+                            }
+                            break;
+                        case APART: {
+                            const Fragment& q = a.covers[a.cover_order[h.next]];
+                            const V2* poly = a.corners + q.at;
+                            const int nq = q.n;
+                            for (int k = 0; k < 3 && step == APART; ++k, ++edge) {
+                                if (edge < nq ? beyond(h.v, h.n, poly, nq, edge, strip)
+                                              : beyond(poly, nq, h.v, h.n, edge - nq, strip)) {
+                                    ++h.next;
+                                    step = SEEK;
+                                } else if (edge + 1 == nq + h.n) {
+                                    step = COMMON;
+                                }
+                            }
+                            if (step == COMMON) {
+                                edge = 0;
+                                count = h.n;
+                                for (int i = 0; i < h.n; ++i) {
+                                    one[i] = h.v[i];
+                                }
+                            }
+                            break;
                         }
-                        hold(held[top++], one, out, h.next + 1, h.label);
+                        case COMMON: {
+                            // What the two have in common, an edge at a time.
+                            const Fragment& q = a.covers[a.cover_order[h.next]];
+                            const V2* poly = a.corners + q.at;
+                            count = clip(one, count, left_of(poly[edge], poly[edge + 1 == q.n ? 0 : edge + 1]), false,
+                                         two, ROOM, a.polygon_vertex_merge, &over);
+                            for (int i = 0; i < count; ++i) {
+                                one[i] = two[i];
+                            }
+                            if (count == 0) {
+                                ++h.next;
+                                step = SEEK;
+                            } else if (++edge == q.n) {
+                                if (signed_area(one, count) >
+                                    a.convex_touch_overlap * least(area, magnitude(signed_area(poly, q.n)))) {
+                                    h.edges = q.n == 32 ? ~0U : (1U << q.n) - 1;
+                                    step = CUT;
+                                } else {
+                                    ++h.next;
+                                    step = SEEK;
+                                }
+                            }
+                            break;
+                        }
+                        case CUT: {
+                            // Cut by one more of the cover's edges: those shared with another cover first, as their
+                            // lines part the covers and the outline's run through them.
+                            const Fragment& q = a.covers[a.cover_order[h.next]];
+                            const V2* poly = a.corners + q.at;
+                            const int e = __ffs((h.edges & q.bits) != 0 ? h.edges & q.bits : h.edges) - 1;
+                            const HalfPlane side = left_of(poly[e], poly[e + 1 == q.n ? 0 : e + 1]);
+                            out = clip(h.v, h.n, side, true, one, ROOM, a.polygon_vertex_merge, &over);
+                            h.n = clip(h.v, h.n, side, false, two, ROOM, a.polygon_vertex_merge, &over);
+                            for (int i = 0; i < h.n; ++i) {
+                                h.v[i] = two[i];
+                            }
+                            h.edges &= ~(1U << e);
+                            adds = signed_area(one, out) > 0;
+                            if (h.edges == 0 || h.n == 0) {
+                                // What is left is inside the polygon.
+                                gone = q.label < 1 || h.n == 0;
+                                if (!gone) {
+                                    h.label |= 1 << (q.label - 1);
+                                    step = START;
+                                }
+                            }
+                            break;
+                        }
+                        default: {
+                            const Item& item = a.items[a.work[t.item]];
+                            add_to_class(a, item.part, h.label, h.v, h.n, area);
+                            emit(a, t.item, h.label, 0, place_in(item, h.v, h.n), h.v, h.n);
+                            gone = true;
+                        }
                     }
-                    continue;
                 }
-                // What is left is inside the polygon.
-                if (q.label >= 1 && signed_area(h.v, h.n) > 0) {
-                    h.label |= 1 << (q.label - 1);
-                    h.found = false;
-                    ++h.next;
-                } else {
-                    --top;
+                if (now == CUT) {
+                    const unsigned added = __ballot_sync(~0U, adds);
+                    if (adds) {
+                        const int k = __popc(added & before), to = pool.spare[spare - 1 - k];
+                        const Held& h = held[mine];
+                        Held& o = held[to];
+                        o.n = out;
+                        // A fragment that met its cover's end has not gone on to the next one yet.
+                        o.next = h.next + 1;
+                        o.label =
+                            step == START ? h.label & ~(1 << (a.covers[a.cover_order[h.next]].label - 1)) : h.label;
+                        o.tile = h.tile;
+                        for (int i = 0; i < out; ++i) {
+                            o.v[i] = one[i];
+                        }
+                        pool.ready[ready + k] = static_cast<unsigned char>(to);
+                    }
+                    if (makes && step == START) {
+                        ++held[mine].next;
+                    }
+                    ready += __popc(added);
+                    spare -= __popc(added);
+                    __syncwarp();
                 }
+                const unsigned left = __ballot_sync(~0U, gone);
+                if (gone) {
+                    pool.spare[spare + __popc(left & before)] = static_cast<unsigned char>(mine);
+                    step = NONE;
+                }
+                spare += __popc(left);
+                __syncwarp();
             }
             if (over) {
                 refuse(a, REFUSED_ROOM);
-            }
-            if (seq >= (1 << (SEQ_BITS - TILE_BITS))) {
-                refuse(a, REFUSED_KEY);
             }
         }
 
@@ -567,6 +711,14 @@ namespace bolt::device_pieces {
 
     }  // namespace
 
+    int warps_for(int count, int each) {
+        int device = 0, sms = 0;
+        cudaGetDevice(&device);
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device);
+        constexpr int A_BLOCK = THREADS / 32, WARPS = 32;  // an SM's
+        const int wanted = (count + each - 1) / each, held = sms * WARPS;
+        return ((wanted < held ? wanted : held) + A_BLOCK - 1) / A_BLOCK * A_BLOCK;
+    }
     void cover_areas(const PieceArrays& a, cudaStream_t s) {
         cover_areas_kernel<<<blocks(a.meeting_count), THREADS, 0, s>>>(a);
     }
@@ -586,7 +738,9 @@ namespace bolt::device_pieces {
         list_tiles_kernel<<<blocks(a.cover_count), THREADS, 0, s>>>(a);
     }
     void split_items(const PieceArrays& a, cudaStream_t s) {
-        split_kernel<<<blocks(a.tile_count), THREADS, 0, s>>>(a);
+        const int warps = warps_for(a.tile_count, TILES_A_WARP);
+        cudaMemsetAsync(&a.count->taken, 0, sizeof(int), s);
+        split_kernel<<<blocks(32LL * warps), THREADS, 0, s>>>(a, least_of(32, (a.tile_count + warps - 1) / warps));
     }
     void list_cuts(const PieceArrays& a, int count, cudaStream_t s) {
         list_cuts_kernel<<<blocks(count), THREADS, 0, s>>>(a, count);
