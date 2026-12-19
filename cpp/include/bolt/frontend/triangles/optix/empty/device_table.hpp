@@ -17,7 +17,7 @@ namespace bolt {
         Real flatten = 0.0, upload = 0.0, reach = 0.0;
         // Over the batches of out-entries: the nodes, their landings, the sums by entry.
         Real nodes = 0.0, land = 0.0, sums = 0.0;
-        // The faces' acceleration structure.
+        // The acceleration structure of the pieces and the faces.
         Real structure = 0.0;
         Real total = 0.0;
         // The batches made, and of them those that outgrew a buffer and were made again smaller; the nodes landed.

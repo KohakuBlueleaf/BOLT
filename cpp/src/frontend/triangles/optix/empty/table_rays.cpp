@@ -120,46 +120,41 @@ namespace bolt {
 
 namespace bolt::device_table {
 
-    struct FaceStructure::Impl {
+    struct SurfaceStructure::Impl {
         const TablePipeline::Impl* pipeline = nullptr;
-        DeviceBlock params, gas, triangle_face;
-        OptixTraversableHandle faces = 0;
+        DeviceBlock params, gas, surface;
+        OptixTraversableHandle handle = 0;
     };
 
-    FaceStructure::FaceStructure(const TablePipeline& pipeline, const std::vector<Face>& faces, cudaStream_t s)
+    SurfaceStructure::SurfaceStructure(const TablePipeline& pipeline, const TableScene& scene, cudaStream_t s)
         : impl_(std::make_unique<Impl>()) {
         Impl& im = *impl_;
         im.pipeline = &pipeline.impl();
         const OptixDeviceContext context = im.pipeline->context;
         im.params.allocate(sizeof(RayParams));
-        std::vector<V3> corner;
-        std::vector<int> of;
-        for (std::size_t f = 0; f < faces.size(); ++f) {
-            const Face& g = faces[f];
-            for (int k = 1; k + 1 < g.vertices; ++k) {
-                const V3 a = g.vertex[0], b = g.vertex[k], c = g.vertex[k + 1];
-                const V3 p{b.x - a.x, b.y - a.y, b.z - a.z}, q{c.x - a.x, c.y - a.y, c.z - a.z};
-                const V3 n{p.y * q.z - p.z * q.y, p.z * q.x - p.x * q.z, p.x * q.y - p.y * q.x};
-                // Counter-clockwise seen from outside the region.
-                const bool turned = n.x * g.normal.x + n.y * g.normal.y + n.z * g.normal.z < 0;
-                corner.insert(corner.end(), {a, turned ? c : b, turned ? b : c});
-                of.push_back(static_cast<int>(f));
-            }
-        }
-        DeviceBlock corners, temp;
-        corners.allocate(corner.size() * sizeof(V3));
-        im.triangle_face.allocate(of.size() * sizeof(int));
-        check(cudaMemcpy(corners.data, corner.data(), corner.size() * sizeof(V3), cudaMemcpyHostToDevice), "faces up");
-        check(cudaMemcpy(im.triangle_face.data, of.data(), of.size() * sizeof(int), cudaMemcpyHostToDevice),
-              "faces up");
+        const std::size_t corner_count = static_cast<std::size_t>(scene.vertex_count + scene.face_count * FACE_ROOM),
+                          triangle_count = static_cast<std::size_t>(scene.vertex_count - 2 * scene.polygon_count +
+                                                                    scene.face_count * (FACE_ROOM - 2));
+        DeviceBlock corners, triangles, temp;
+        corners.allocate(corner_count * sizeof(V3));
+        triangles.allocate(triangle_count * sizeof(Triangle));
+        im.surface.allocate(triangle_count * sizeof(int));
+        make_surfaces(scene,
+                      {reinterpret_cast<V3*>(corners.data), reinterpret_cast<Triangle*>(triangles.data),
+                       reinterpret_cast<int*>(im.surface.data)},
+                      s);
         const CUdeviceptr vertices = reinterpret_cast<CUdeviceptr>(corners.data);
         const unsigned flags = OPTIX_GEOMETRY_FLAG_DISABLE_ANYHIT;
         OptixBuildInput input{};
         input.type = OPTIX_BUILD_INPUT_TYPE_TRIANGLES;
         input.triangleArray.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;
         input.triangleArray.vertexStrideInBytes = sizeof(V3);
-        input.triangleArray.numVertices = static_cast<unsigned>(corner.size());
+        input.triangleArray.numVertices = static_cast<unsigned>(corner_count);
         input.triangleArray.vertexBuffers = &vertices;
+        input.triangleArray.indexFormat = OPTIX_INDICES_FORMAT_UNSIGNED_INT3;
+        input.triangleArray.indexStrideInBytes = sizeof(Triangle);
+        input.triangleArray.numIndexTriplets = static_cast<unsigned>(triangle_count);
+        input.triangleArray.indexBuffer = reinterpret_cast<CUdeviceptr>(triangles.data);
         input.triangleArray.flags = &flags;
         input.triangleArray.numSbtRecords = 1;
         OptixAccelBuildOptions build{};
@@ -171,16 +166,16 @@ namespace bolt::device_table {
         im.gas.allocate(sizes.outputSizeInBytes);
         check_optix(optixAccelBuild(context, s, &build, &input, 1, reinterpret_cast<CUdeviceptr>(temp.data),
                                     sizes.tempSizeInBytes, reinterpret_cast<CUdeviceptr>(im.gas.data),
-                                    sizes.outputSizeInBytes, &im.faces, nullptr, 0),
+                                    sizes.outputSizeInBytes, &im.handle, nullptr, 0),
                     "optixAccelBuild");
-        check(cudaStreamSynchronize(s), "the faces' structure");
+        check(cudaStreamSynchronize(s), "the surfaces' structure");
     }
 
-    FaceStructure::~FaceStructure() = default;
+    SurfaceStructure::~SurfaceStructure() = default;
 
-    void FaceStructure::land(const TableScene& scene, const Batch& batch, int nodes, cudaStream_t s) const {
+    void SurfaceStructure::land(const TableScene& scene, const Batch& batch, int nodes, cudaStream_t s) const {
         const Impl& im = *impl_;
-        const RayParams p{scene, batch, im.faces, reinterpret_cast<const int*>(im.triangle_face.data)};
+        const RayParams p{scene, batch, im.handle, reinterpret_cast<const int*>(im.surface.data)};
         check(cudaMemcpyAsync(im.params.data, &p, sizeof p, cudaMemcpyHostToDevice, s), "a launch's parameters up");
         check_optix(optixLaunch(im.pipeline->pipeline, s, reinterpret_cast<CUdeviceptr>(im.params.data), sizeof p,
                                 &im.pipeline->sbt, static_cast<unsigned>(nodes), 1, 1),

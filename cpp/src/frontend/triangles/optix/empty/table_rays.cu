@@ -120,30 +120,6 @@ namespace {
         return a + s * (b - a) + (s * v) * (c - b);
     }
 
-    // The piece of the face that holds the point, or -1.
-    __device__ int piece_at(const TableScene& sc, const Face& f, V2 at) {
-        const int cell = f.grid + f.nu * interval_of(at.y, f.nv) + interval_of(at.x, f.nu);
-        for (int i = sc.grid_first[cell]; i < sc.grid_first[cell + 1]; ++i) {
-            const GridPiece g = sc.grid_pieces[i];
-            if (g.edges == 0 || at.x < g.lo.x || at.x > g.hi.x || at.y < g.lo.y || at.y > g.hi.y) {
-                continue;
-            }
-            // The outline's edges below the point, with their turns: 1 inside, 0 outside.
-            const int first = sc.pieces[g.piece].edge;
-            Real turns = 0;
-            for (int e = first; e < first + g.edges; ++e) {
-                const Edge& q = sc.edges[e];
-                const bool below =
-                    q.left.x <= at.x && at.x < q.right && q.left.y + (at.x - q.left.x) * q.per * q.rise <= at.y;
-                turns += below ? q.turn : Real(0);
-            }
-            if (magnitude(turns) > Real(0.5)) {
-                return g.piece;
-            }
-        }
-        return -1;
-    }
-
 }  // namespace
 
 extern "C" __global__ void __raygen__land() {
@@ -187,8 +163,8 @@ extern "C" __global__ void __raygen__land() {
         const V2 offset = from - piece.centroid, turn = square - centre;
         const V2 side = from - piece.median;
         const int quarter = (side.x > 0 ? 1 : 0) + (side.y > 0 ? 2 : 0);
-        optixTraverse(params.faces, make_float3(o.x, o.y, o.z), make_float3(d.x, d.y, d.z), Real(0), INFINITY, Real(0),
-                      OptixVisibilityMask(255),
+        optixTraverse(params.surfaces, make_float3(o.x, o.y, o.z), make_float3(d.x, d.y, d.z), Real(0), INFINITY,
+                      Real(0), OptixVisibilityMask(255),
                       OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0, 1, 0);
         if (!optixHitObjectIsHit()) {
             atomicAdd(classes + 4 * count + quarter, w);
@@ -199,11 +175,10 @@ extern "C" __global__ void __raygen__land() {
             sums[0][4] += w * turn.y;
             continue;
         }
-        const int fi = params.triangle_face[optixHitObjectGetPrimitiveIndex()];
-        const Real t = optixHitObjectGetRayTmax();
+        const int in = params.surface[optixHitObjectGetPrimitiveIndex()], fi = in < 0 ? ~in : sc.pieces[in].face;
         const Face& f = sc.faces[fi];
         landed += w;
-        depth += w * t;
+        depth += w * optixHitObjectGetRayTmax();
         // The face's place in the column's list.
         int lo = 0, hi = count;
         while (lo < hi) {
@@ -217,7 +192,6 @@ extern "C" __global__ void __raygen__land() {
         if (lo < count && sc.meet_face[meets + lo] == fi) {
             atomicAdd(classes + 4 * lo + quarter, w);
         }
-        const int in = piece_at(sc, f, coords(f, o + t * d));
         if (in < 0) {
             sums[1][0] += w;
             sums[1][1] += w * offset.x;
