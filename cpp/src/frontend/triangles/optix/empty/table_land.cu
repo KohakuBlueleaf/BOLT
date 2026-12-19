@@ -268,16 +268,15 @@ namespace bolt::device_table {
             open();
             while (more) {
                 if (i < end) {
-                    const int p = sc.grid_piece[i++];
-                    const Piece& rp = sc.pieces[p];
-                    if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.shared)) {
+                    const GridPiece rp = sc.grid_pieces[i++];
+                    if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.polygons == 0)) {
                         const bool wide = rp.polygons > WIDE_POLYGONS;
                         const int k =
                             take(wide ? &b.count->wide : &b.count->pairs, 1, b.pair_room, b.count, FULL_CHUNK);
                         if (k < 0) {
                             return;
                         }
-                        b.pairs[wide ? b.pair_room - 1 - k : k] = {at, p};
+                        b.pairs[wide ? b.pair_room - 1 - k : k] = {at, rp.piece};
                     }
                 } else {
                     if (++iu > u1) {

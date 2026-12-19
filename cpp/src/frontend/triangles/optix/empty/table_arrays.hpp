@@ -45,6 +45,12 @@ namespace bolt::device_table {
         // Its polygons; its first entry; whether its part is shared (no light of the empty space).
         int polygon, polygons, entry, face, shared;
     };
+    // A piece in a grid cell's list, with what most of those who pass by ask of it: its box, and its number of polygons
+    // (0 when its part is shared).
+    struct alignas(8) GridPiece {
+        V2 lo, hi;
+        int piece, polygons;
+    };
     struct Loop {
         Real area;
         int vertex, vertices;
@@ -66,7 +72,9 @@ namespace bolt::device_table {
         const Piece* pieces;
         const Loop* polygons;
         const V2* vertices;
-        const int *grid_first, *grid_piece;
+        // By cell of the faces' grids: the pieces there.
+        const int* grid_first;
+        const GridPiece* grid_pieces;
         const Sender* senders;
         const Column* columns;
         // By K: the box of directions of each square (coarse) and of each of its parts (fine), from box_first[K].

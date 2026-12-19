@@ -319,7 +319,8 @@ namespace bolt {
         Array<Piece> pieces(dev);
         Array<Loop> polygons(dev);
         Array<V2> vertices(dev);
-        Array<int> grid_first(dev), grid_piece(dev), coarse_first(dev), fine_first(dev);
+        Array<int> grid_first(dev), coarse_first(dev), fine_first(dev);
+        Array<GridPiece> grid_pieces(dev);
         Array<Sender> senders(dev);
         Array<Column> column_list(dev);
         Array<Box3> boxes(dev);
@@ -330,7 +331,13 @@ namespace bolt {
         sc.polygons = polygons.upload(flat_itf.polygons);
         sc.vertices = vertices.upload(flat_itf.vertices);
         sc.grid_first = grid_first.upload(flat_itf.grid_first);
-        sc.grid_piece = grid_piece.upload(flat_itf.grid_piece);
+        std::vector<GridPiece> in_grid(flat_itf.grid_piece.size());
+        for (std::size_t i = 0; i < in_grid.size(); ++i) {
+            const int p = flat_itf.grid_piece[i];
+            const Piece& piece = flat_itf.pieces[static_cast<std::size_t>(p)];
+            in_grid[i] = {piece.lo, piece.hi, p, piece.shared != 0 ? 0 : piece.polygons};
+        }
+        sc.grid_pieces = grid_pieces.upload(in_grid);
         sc.senders = senders.upload(flat_itf.senders);
         sc.columns = column_list.upload(flat_itf.columns);
         sc.boxes = boxes.upload(flat_itf.boxes);

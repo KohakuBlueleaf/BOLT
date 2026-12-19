@@ -134,13 +134,13 @@ namespace bolt::device_table {
                 int found = -1, closed = 0, open = 0, open_piece = -1;
                 for (int i = sc.grid_first[cell];; ++i) {
                     // To the next piece whose box holds st: no other can.
-                    while (i < end && outside(sc.pieces[sc.grid_piece[i]], st)) {
+                    while (i < end && outside(sc.grid_pieces[i], st)) {
                         ++i;
                     }
                     if (i >= end) {
                         break;
                     }
-                    const int pid = sc.grid_piece[i];
+                    const int pid = sc.grid_pieces[i].piece;
                     bool half = false;
                     if (margin_of(sc.pieces[pid], st, &half) >= 0) {
                         ++closed;
@@ -162,15 +162,15 @@ namespace bolt::device_table {
                 int best_piece = -1;
                 for (int i = sc.grid_first[cell]; i < end; ++i) {
                     bool half = false;
-                    const Real margin = margin_of(sc.pieces[sc.grid_piece[i]], st, &half);
+                    const Real margin = margin_of(sc.pieces[sc.grid_pieces[i].piece], st, &half);
                     if (margin > best) {
                         best = margin;
-                        best_piece = sc.grid_piece[i];
+                        best_piece = sc.grid_pieces[i].piece;
                     }
                 }
                 return best_piece >= 0 && best >= -sc.entry_settle / (g.nu > g.nv ? g.nu : g.nv) ? best_piece : -1;
             }
-            __device__ static bool outside(const Piece& p, V2 st) {
+            __device__ static bool outside(const GridPiece& p, V2 st) {
                 return st.x < p.lo.x || st.x > p.hi.x || st.y < p.lo.y || st.y > p.hi.y;
             }
         };
