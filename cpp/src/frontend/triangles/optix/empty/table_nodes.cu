@@ -2,6 +2,8 @@
 // thread a node, which lands it or adds its parts to the next level.
 #include "table_geometry.cuh"
 
+#include <limits>
+
 namespace bolt::device_table {
 
     namespace {
@@ -18,60 +20,109 @@ namespace bolt::device_table {
                   own(scene.faces[scene.pieces[scene.senders[scene.columns[col].sender].piece].face]),
                   centroid(point(own, scene.pieces[scene.senders[scene.columns[col].sender].piece].centroid)) {}
 
-            // table.cpp's first_face: the face a line from the centroid along w first enters, or -1.
-            __device__ int first(V3 w) const {
-                int best = -1;
-                Real best_t = INFINITY;
-                for (int i = sc.region_first[column]; i < sc.region_first[column + 1]; ++i) {
-                    const Cell& r = sc.regions[sc.region_of[i]];
-                    if (!meets_box(r, w)) {
+            // A line from the centroid along w, with what the boxes ask of it: one over w, finite.
+            struct Line {
+                V3 w, over;
+
+                __device__ explicit Line(V3 d) : w(d), over{inverse(d.x), inverse(d.y), inverse(d.z)} {}
+                __device__ static Real inverse(Real a) {
+                    constexpr Real LEAST = std::numeric_limits<Real>::min();
+                    return 1 / (magnitude(a) < LEAST ? LEAST : a);
+                }
+            };
+            // The face by which the line enters region r, and where, when it does so before t; else -1.
+            __device__ int entered(const Line& line, int r, Real* t) const {
+                const Cell& c = sc.regions[r];
+                if (!meets_box(c, line, *t)) {
+                    return -1;
+                }
+                Real t_in = 0, t_out = INFINITY;
+                int in_face = -1;
+                for (int f = c.face; f < c.face + c.faces; ++f) {
+                    const V3 n = sc.faces[f].plane_normal, p = sc.faces[f].plane_point;
+                    const Real dn = dot(line.w, n), h = dot(p - centroid, n);
+                    if (magnitude(dn) <= sc.plane_reach) {
+                        if (h < -sc.plane_reach * length(p - centroid)) {
+                            return -1;
+                        }
                         continue;
                     }
-                    Real t_in = 0, t_out = INFINITY;
-                    int in_face = -1;
-                    bool miss = false;
-                    for (int f = r.face; f < r.face + r.faces && !miss; ++f) {
-                        const V3 n = sc.faces[f].plane_normal, p = sc.faces[f].plane_point;
-                        const Real dn = dot(w, n), h = dot(p - centroid, n);
-                        if (magnitude(dn) <= sc.plane_reach) {
-                            miss = h < -sc.plane_reach * length(p - centroid);
-                        } else if (dn < 0) {
-                            if (h / dn > t_in) {
-                                t_in = h / dn;
-                                in_face = f;
-                            }
-                        } else {
-                            t_out = least(t_out, h / dn);
+                    const Real at = h / dn;
+                    if (dn < 0) {
+                        if (at > t_in) {
+                            t_in = at;
+                            in_face = f;
                         }
+                    } else {
+                        t_out = least(t_out, at);
                     }
-                    if (!miss && in_face >= 0 && t_in < t_out && t_in < best_t) {
-                        best_t = t_in;
-                        best = in_face;
-                    }
+                }
+                if (in_face < 0 || !(t_in < t_out && t_in < *t)) {
+                    return -1;
+                }
+                *t = t_in;
+                return in_face;
+            }
+            // table.cpp's first_face: the face a line from the centroid along w first enters, or -1.
+            __device__ int first(V3 w) const {
+                const Line line(w);
+                int best = -1;
+                Real t = INFINITY;
+                for (int i = sc.region_first[column]; i < sc.region_first[column + 1]; ++i) {
+                    const int f = entered(line, sc.region_of[i], &t);
+                    best = f >= 0 ? f : best;
                 }
                 return best;
             }
-            __device__ bool meets_box(const Cell& r, V3 w) const {
-                const Real x[3] = {centroid.x, centroid.y, centroid.z}, d[3] = {w.x, w.y, w.z};
-                const Real lo[3] = {r.lo.x, r.lo.y, r.lo.z}, hi[3] = {r.hi.x, r.hi.y, r.hi.z};
-                Real t0 = 0, t1 = INFINITY;
-                for (int a = 0; a < 3; ++a) {
-                    if (d[a] == 0) {
-                        if (x[a] < lo[a] || x[a] > hi[a]) {
-                            return false;
-                        }
-                        continue;
-                    }
-                    const Real u = (lo[a] - x[a]) / d[a], v = (hi[a] - x[a]) / d[a];
-                    t0 = most(t0, least(u, v));
-                    t1 = least(t1, most(u, v));
-                    if (t0 > t1) {
+            // Whether that face is f: its region is asked first, and another ends the search.
+            __device__ bool enters_first(V3 w, int f) const {
+                const Line line(w);
+                const int region = f < 0 ? -1 : sc.faces[f].region;
+                Real t = INFINITY;
+                if (f >= 0 && entered(line, region, &t) != f) {
+                    return false;
+                }
+                for (int i = sc.region_first[column]; i < sc.region_first[column + 1]; ++i) {
+                    const int r = sc.region_of[i];
+                    if (r != region && entered(line, r, &t) >= 0) {
                         return false;
                     }
                 }
                 return true;
             }
+            __device__ bool meets_box(const Cell& c, const Line& line, Real before) const {
+                const V3 a = c.lo - centroid, b = c.hi - centroid;
+                const V3 u{a.x * line.over.x, a.y * line.over.y, a.z * line.over.z};
+                const V3 v{b.x * line.over.x, b.y * line.over.y, b.z * line.over.z};
+                const Real t0 = most(most(least(u.x, v.x), least(u.y, v.y)), most(least(u.z, v.z), 0));
+                const Real t1 = least(least(most(u.x, v.x), most(u.y, v.y)), most(u.z, v.z));
+                return t0 <= t1 && t0 < before;
+            }
 
+            // How far inside the piece st lies (negative: outside), and whether it holds st by the half-open rule.
+            __device__ Real margin_of(const Piece& p, V2 st, bool* half) const {
+                Real margin = -INFINITY;
+                for (int q = p.polygon; q < p.polygon + p.polygons; ++q) {
+                    const V2* v = sc.vertices + sc.polygons[q].vertex;
+                    const int n = sc.polygons[q].vertices;
+                    Real m = INFINITY;
+                    bool in = n >= 3;
+                    for (int j = 0; j < n; ++j) {
+                        const V2 a = v[j], c = v[j + 1 == n ? 0 : j + 1], e = c - a;
+                        if (e.x == 0 && e.y == 0) {
+                            continue;
+                        }
+                        // The same number for the edge taken either way (polygon.cpp's orient).
+                        const bool forward = a.x < c.x || (a.x == c.x && a.y < c.y);
+                        const Real o = forward ? cross(e, st - a) : -cross(a - c, st - c);
+                        m = least(m, o / sqrt(dot(e, e)));
+                        in = in && !(o < 0) && (o > 0 || e.y < 0 || (e.y == 0 && e.x > 0));
+                    }
+                    margin = most(margin, m);
+                    *half = *half || in;
+                }
+                return margin;
+            }
             // The piece of face f that holds st (locate.cpp's find_entry), or -1.
             __device__ int holding(int f, V2 st) const {
                 if (!(st.x >= 0 && st.x <= 1 && st.y >= 0 && st.y <= 1)) {
@@ -79,44 +130,25 @@ namespace bolt::device_table {
                 }
                 const Face& g = sc.faces[f];
                 const int cell = g.grid + interval_of(st.x, g.nu) + g.nu * interval_of(st.y, g.nv);
-                int found = -1, closed = 0, open = 0, open_piece = -1, best_piece = -1;
-                Real best = -INFINITY;
-                for (int i = sc.grid_first[cell]; i < sc.grid_first[cell + 1]; ++i) {
-                    const int pid = sc.grid_piece[i];
-                    const Piece& p = sc.pieces[pid];
-                    Real margin = -INFINITY;
-                    bool half = false;
-                    for (int q = p.polygon; q < p.polygon + p.polygons; ++q) {
-                        const V2* v = sc.vertices + sc.polygons[q].vertex;
-                        const int n = sc.polygons[q].vertices;
-                        Real m = INFINITY;
-                        bool in = n >= 3;
-                        for (int j = 0; j < n; ++j) {
-                            const V2 a = v[j], e = v[j + 1 == n ? 0 : j + 1] - a;
-                            if (e.x == 0 && e.y == 0) {
-                                continue;
-                            }
-                            const V2 c = v[j + 1 == n ? 0 : j + 1];
-                            // The same number for the edge taken either way (polygon.cpp's orient).
-                            const bool forward = a.x < c.x || (a.x == c.x && a.y < c.y);
-                            const Real o = forward ? cross(e, st - a) : -cross(a - c, st - c);
-                            m = least(m, o / sqrt(dot(e, e)));
-                            in = in && !(o < 0) && (o > 0 || e.y < 0 || (e.y == 0 && e.x > 0));
-                        }
-                        margin = most(margin, m);
-                        half = half || in;
+                const int end = sc.grid_first[cell + 1];
+                int found = -1, closed = 0, open = 0, open_piece = -1;
+                for (int i = sc.grid_first[cell];; ++i) {
+                    // To the next piece whose box holds st: no other can.
+                    while (i < end && outside(sc.pieces[sc.grid_piece[i]], st)) {
+                        ++i;
                     }
-                    if (margin >= 0) {
+                    if (i >= end) {
+                        break;
+                    }
+                    const int pid = sc.grid_piece[i];
+                    bool half = false;
+                    if (margin_of(sc.pieces[pid], st, &half) >= 0) {
                         ++closed;
                         found = pid;
                     }
                     if (half) {
                         ++open;
                         open_piece = pid;
-                    }
-                    if (margin > best) {
-                        best = margin;
-                        best_piece = pid;
                     }
                 }
                 if (closed == 1) {
@@ -125,7 +157,21 @@ namespace bolt::device_table {
                 if (closed > 1 && open == 1) {
                     return open_piece;
                 }
+                // None, or several and no one of them: the one st lies deepest in, or nearest to.
+                Real best = -INFINITY;
+                int best_piece = -1;
+                for (int i = sc.grid_first[cell]; i < end; ++i) {
+                    bool half = false;
+                    const Real margin = margin_of(sc.pieces[sc.grid_piece[i]], st, &half);
+                    if (margin > best) {
+                        best = margin;
+                        best_piece = sc.grid_piece[i];
+                    }
+                }
                 return best_piece >= 0 && best >= -sc.entry_settle / (g.nu > g.nv ? g.nu : g.nv) ? best_piece : -1;
+            }
+            __device__ static bool outside(const Piece& p, V2 st) {
+                return st.x < p.lo.x || st.x > p.hi.x || st.y < p.lo.y || st.y > p.hi.y;
             }
         };
 
@@ -137,7 +183,7 @@ namespace bolt::device_table {
         };
 
         __device__ Real move(const Asker& ask, V3 e1, V3 e2, Probe& pr) {
-            if (ask.first(e1) != pr.f0 || ask.first(e2) != pr.f0) {
+            if (!ask.enters_first(e1, pr.f0) || !ask.enters_first(e2, pr.f0)) {
                 return INFINITY;
             }
             if (pr.f0 < 0) {
