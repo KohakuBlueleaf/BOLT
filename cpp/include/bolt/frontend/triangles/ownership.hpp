@@ -78,6 +78,9 @@ namespace bolt {
     struct TriangleCut {
         std::vector<CutPiece> pieces;
         std::vector<Real> owned_area, dropped_area;
+        // Where the maker keeps the pieces itself: puts every cell's pieces together from the triangles' plane numbers,
+        // as own_scene does. `pieces` is then empty unless a triangle is two-sided.
+        std::function<void(const std::vector<int>&, std::vector<std::vector<Piece>>&)> put;
     };
     using CutMaker = std::function<bool(const CutScene&, TriangleCut&)>;
 

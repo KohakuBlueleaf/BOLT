@@ -312,9 +312,9 @@ namespace {
         if (!setup::take_arguments(argc, argv,
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
-                                    {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",  "share",
-                                     "handon", "field", "cpu", "materials", "device", "post_check", "repeat", "table",
-                                     "near",   "group", "cut", "merge",     "twice",  "sections"}},
+                                    {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",   "share",
+                                     "handon", "field", "cpu", "materials", "device", "post_check", "repeat",  "table",
+                                     "near",   "group", "cut", "merge",     "twice",  "sections",   "together"}},
                                    &taken)) {
             return 2;
         }
@@ -382,6 +382,12 @@ namespace {
         const std::string section_place = word("sections", "device");
         if (section_place != "device" && section_place != "host") {
             std::fprintf(stderr, "build_field_gpu: sections= is device or host\n");
+            return 2;
+        }
+        // together=host: the cells' pieces put together by the threads here.
+        const std::string together_place = word("together", "device");
+        if (together_place != "device" && together_place != "host") {
+            std::fprintf(stderr, "build_field_gpu: together= is device or host\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -473,7 +479,7 @@ namespace {
         if (device && cut_place != "host") {
             cutter = [&](const CutScene& c, TriangleCut& cut) {
                 const auto t1 = Clock::now();
-                if (!device_cut(c, cut, triangles)) {
+                if (!device_cut(c, cut, triangles, nullptr, together_place == "device")) {
                     std::printf("cut: the device gives none, the host cuts\n");
                     return false;
                 }

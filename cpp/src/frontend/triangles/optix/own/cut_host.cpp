@@ -6,6 +6,7 @@
 #include "../device_memory.hpp"
 #include "bolt/frontend/triangles/optix/own/device_cut.hpp"
 #include "cut_arrays.hpp"
+#include "together_arrays.hpp"
 
 namespace bolt {
 
@@ -47,7 +48,8 @@ namespace bolt {
 
     }  // namespace
 
-    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceTriangles& shared, DeviceCutTimes* times) {
+    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceTriangles& shared, DeviceCutTimes* times,
+                    bool keep) {
         static_assert(sizeof(Real) == sizeof(0.0F), "the device's cut is made in single precision");
         static_assert(sizeof(FlatPiece) == sizeof(CutPiece), "the device writes the pieces as the host reads them");
         DeviceCutTimes tm;
@@ -76,10 +78,16 @@ namespace bolt {
 
         t0 = Clock::now();
         device_walk::kept_pool();
-        const Stream stream;
-        const cudaStream_t s = stream.stream;
+        // The stream and the pieces outlive this call where the pieces are kept on the device.
+        struct Held {
+            Stream stream;
+            PoolBlock pieces{stream.stream};
+        };
+        const auto held = std::make_shared<Held>();
+        const cudaStream_t s = held->stream.stream;
         PoolBlock face_block(s), region_block(s), count_block(s), first_block(s), owned_block(s), dropped_block(s),
-            refused_block(s), piece_block(s);
+            refused_block(s);
+        PoolBlock& piece_block = held->pieces;
         const CutArrays arrays{static_cast<const V3*>(up.corners),
                                static_cast<const int*>(up.two_sided),
                                upload(region_block, regions),
@@ -88,7 +96,7 @@ namespace bolt {
                                static_cast<int>(regions.size()),
                                scene.tolerance,
                                scene.sliver};
-        stream.wait();
+        held->stream.wait();
         tm.upload = ms_since(t0);
 
         t0 = Clock::now();
@@ -104,23 +112,35 @@ namespace bolt {
         int told = 0, total = 0;
         download(&told, refused, sizeof told, s);
         download(&total, first + n, sizeof total, s);
-        stream.wait();
+        held->stream.wait();
         if (told != 0) {
             return false;
         }
         FlatPiece* pieces = room<FlatPiece>(piece_block, static_cast<std::size_t>(total));
         write_pieces(arrays, first, pieces, s);
-        stream.wait();
+        held->stream.wait();
         tm.kernels = ms_since(t0);
 
         t0 = Clock::now();
-        cut.pieces.resize(static_cast<std::size_t>(total));
+        // Kept, the pieces come down only for the host's work on the two-sided ones.
+        bool two_sided = false;
+        for (const Triangle& t : triangles) {
+            two_sided = two_sided || t.two_sided;
+        }
+        keep = keep && total > 0;
+        cut.pieces.resize(keep && !two_sided ? 0 : static_cast<std::size_t>(total));
         cut.owned_area.resize(n);
         cut.dropped_area.resize(n);
-        download(cut.pieces.data(), pieces, cut.pieces.size() * sizeof(CutPiece), s);
+        if (!cut.pieces.empty()) {
+            download(cut.pieces.data(), pieces, cut.pieces.size() * sizeof(CutPiece), s);
+        }
         download(cut.owned_area.data(), owned, n * sizeof(Real), s);
         download(cut.dropped_area.data(), dropped, n * sizeof(Real), s);
-        stream.wait();
+        held->stream.wait();
+        if (keep) {
+            cut.put = keep_to_put(scene.scene, held, pieces, total, static_cast<const V3*>(up.corners),
+                                  static_cast<const int*>(up.two_sided), s);
+        }
         tm.download = ms_since(t0);
         for (const PoolBlock* b : {&face_block, &region_block, &count_block, &first_block, &owned_block, &dropped_block,
                                    &refused_block, &piece_block}) {

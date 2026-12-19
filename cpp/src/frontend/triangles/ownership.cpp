@@ -819,37 +819,42 @@ namespace bolt {
                     sides.push_back({i, ri, place[k], c.flipped != 0, side_polygon(tri, triangle_frame(tri.p), c.p)});
                 }
             }
-            // Room for each cell's pieces, a thread a cell: the first writing of that much memory takes long.
-#pragma omp parallel if (given.pieces.size() > 1024)
-            {
-                {
-                    guard::CellScope cell;
-#pragma omp for schedule(dynamic, 1) nowait
-                    for (std::size_t ri = 0; ri < count.size(); ++ri) {
-                        own.cells[ri].resize(count[ri]);
-                    }
-                }
-                guard::flush();
+#pragma omp parallel for if (n > 1024)
+            for (std::size_t i = 0; i < n; ++i) {
+                own.area[i] = triangle_area(s.triangles[i].p);
             }
-#pragma omp parallel if (n > 1024)
-            {
+            if (given.put) {
+                given.put(plane, own.cells);
+            } else {
+                // Room for each cell's pieces, a thread a cell: the first writing of that much memory takes long.
+#pragma omp parallel if (given.pieces.size() > 1024)
                 {
-                    guard::CellScope cell;
-#pragma omp for schedule(static) nowait
-                    for (std::size_t i = 0; i < n; ++i) {
-                        own.area[i] = triangle_area(s.triangles[i].p);
+                    {
+                        guard::CellScope cell;
+#pragma omp for schedule(dynamic, 1) nowait
+                        for (std::size_t ri = 0; ri < count.size(); ++ri) {
+                            own.cells[ri].resize(count[ri]);
+                        }
                     }
-#pragma omp for schedule(static)
-                    for (std::size_t k = 0; k < given.pieces.size(); ++k) {
-                        const CutPiece& c = given.pieces[k];
-                        const std::array<Vec3, 3>& p = s.triangles[static_cast<std::size_t>(c.triangle)].p;
-                        const Frame frame = triangle_frame(c.flipped != 0 ? std::array<Vec3, 3>{p[0], p[2], p[1]} : p);
-                        own.cells[static_cast<std::size_t>(c.region)][place[k]] =
-                            piece_of(static_cast<std::size_t>(c.triangle), static_cast<std::size_t>(c.region), c.face,
-                                     frame, c.p, c.area);
-                    }
+                    guard::flush();
                 }
-                guard::flush();
+#pragma omp parallel if (n > 1024)
+                {
+                    {
+                        guard::CellScope cell;
+#pragma omp for schedule(static)
+                        for (std::size_t k = 0; k < given.pieces.size(); ++k) {
+                            const CutPiece& c = given.pieces[k];
+                            const std::array<Vec3, 3>& p = s.triangles[static_cast<std::size_t>(c.triangle)].p;
+                            const Frame frame =
+                                triangle_frame(c.flipped != 0 ? std::array<Vec3, 3>{p[0], p[2], p[1]} : p);
+                            own.cells[static_cast<std::size_t>(c.region)][place[k]] =
+                                piece_of(static_cast<std::size_t>(c.triangle), static_cast<std::size_t>(c.region),
+                                         c.face, frame, c.p, c.area);
+                        }
+                    }
+                    guard::flush();
+                }
             }
         }
         constexpr std::size_t RUN = 1024;
