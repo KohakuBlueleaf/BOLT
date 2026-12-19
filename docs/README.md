@@ -50,4 +50,6 @@ claimed. The programs and their arguments are in [`../cpp/README.md`](../cpp/REA
 | [`scenes.md`](scenes.md) | the eighteen scenes of the gallery, the other named scenes, the toy scenes with their closed forms, how two regions share a face, what of glTF is read and what is not. |
 | [`results.md`](results.md) | the eighteen pictures against their reference and the toy scenes against their closed forms, with the method and the tools that make the tables. |
 | [`limits.md`](limits.md) | what is not built, what is refused, what is known not to work as it should (with the numbers and the runs they are from), the read-out's place, the implementation's departures from its own rules, and the directions that follow. |
+| [`frontend_gpu_report.zh-TW.md`](frontend_gpu_report.zh-TW.md) | the front end on the GPU, in Chinese: the times against the CPU, what runs where, what was checked and what was not, the limits, how to run it. |
+| [`frontend_gpu_optimisation.zh-TW.md`](frontend_gpu_optimisation.zh-TW.md) | the record of its optimisations, in Chinese: stage by stage, each change with its times before and after and its cost, and what was tried and not taken. |
 | [`images/`](images/), [`pictures/`](pictures/) | the readme's figures (light and dark SVG, drawn by `../tools/readme_figures.py`) and the gallery's eighteen pictures (JPEG, made by `../tools/gallery.py`). |
