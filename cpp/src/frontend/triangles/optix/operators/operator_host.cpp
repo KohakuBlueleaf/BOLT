@@ -12,6 +12,7 @@
 #include "../device_memory.hpp"
 #include "../post/device_product.hpp"
 #include "bundle_arrays.hpp"
+#include "land_rays.hpp"
 #include "operator_arrays.hpp"
 
 namespace bolt {
@@ -76,10 +77,38 @@ namespace bolt {
                 return [this](const BundleProblem& q) { return device_bundle_lists(q, kept_->stream); };
             }
 
-            bool traces() const override { return false; }
+            // The table's structure is traced against (none: no out-entry leaves through an exposed part).
+            bool traces() const override { return table_ && table_->surfaces(); }
 
-            std::vector<int> land_rays(const std::vector<LandingRay>&) override {
-                throw std::logic_error("device operators: no lines are traced");
+            std::vector<int> land_rays(const std::vector<LandingRay>& rays) override {
+                nvtxRangePushA("operators: landing rays");
+                const device_table::KeptSurfaces& kept = *table_->surfaces();
+                const cudaStream_t s = kept_->stream;
+                const std::size_t n = rays.size();
+                std::vector<int> lands(n, -1);
+                if (n > 0) {
+                    std::vector<device_table::V3> origins(n), directions(n);
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const LandingRay& r = rays[i];
+                        origins[i] = {r.origin.x, r.origin.y, r.origin.z};
+                        directions[i] = {r.direction.x, r.direction.y, r.direction.z};
+                    }
+                    const dop::LandPipeline pipeline;
+                    Array<device_table::V3> up_origins(n, s), up_directions(n, s);
+                    up_origins.up(origins);
+                    up_directions.up(directions);
+                    Array<int> down_lands(n, s);
+                    const std::vector<dop::LandRayParams> params{{kept.scene, kept.handle, kept.surface,
+                                                                  up_origins.data(), up_directions.data(),
+                                                                  down_lands.data()}};
+                    Array<dop::LandRayParams> up_params(1, s);
+                    up_params.up(params);
+                    pipeline.launch(up_params.data(), static_cast<int>(n), s);
+                    down(lands.data(), down_lands.data(), n, s);
+                    wait(s);
+                }
+                nvtxRangePop();
+                return lands;
             }
 
             bool column_sums(std::size_t values, const std::vector<Real>& fine, std::vector<Real>& reach,

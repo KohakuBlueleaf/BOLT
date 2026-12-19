@@ -32,6 +32,14 @@ target_compile_definitions(bolt_optix_table_programs PRIVATE BOLT_REAL=float)
 target_compile_options(bolt_optix_table_programs PRIVATE
                        $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --fmad=false --expt-relaxed-constexpr>)
 
+# The landing rule's lines', loaded by operators/land_rays.cpp.
+add_library(bolt_optix_land_programs OBJECT ${BOLT_ROOT}/src/frontend/triangles/optix/operators/land_rays.cu)
+set_property(TARGET bolt_optix_land_programs PROPERTY CUDA_PTX_COMPILATION ON)
+target_include_directories(bolt_optix_land_programs PRIVATE ${BOLT_ROOT}/include ${OptiX_INSTALL_DIR}/include)
+target_compile_definitions(bolt_optix_land_programs PRIVATE BOLT_REAL=float)
+target_compile_options(bolt_optix_land_programs PRIVATE
+                       $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --fmad=false --expt-relaxed-constexpr>)
+
 add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_structures.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_inputs.cpp
@@ -44,6 +52,7 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/operators/operator_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/operators/operator_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/operators/bundle_kernel.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/operators/land_rays.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/neighbours/neighbours.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/neighbours/neighbours_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/group_kernel.cu
@@ -86,8 +95,10 @@ target_compile_options(bolt_frontend_triangles_optix_fp32 PRIVATE
                        $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false -lineinfo --expt-relaxed-constexpr>)
 target_compile_definitions(bolt_frontend_triangles_optix_fp32 PRIVATE
                            BOLT_OPTIX_WALK_PTX="$<TARGET_OBJECTS:bolt_optix_walk_programs>"
-                           BOLT_OPTIX_TABLE_PTX="$<TARGET_OBJECTS:bolt_optix_table_programs>")
-add_dependencies(bolt_frontend_triangles_optix_fp32 bolt_optix_walk_programs bolt_optix_table_programs)
+                           BOLT_OPTIX_TABLE_PTX="$<TARGET_OBJECTS:bolt_optix_table_programs>"
+                           BOLT_OPTIX_LAND_PTX="$<TARGET_OBJECTS:bolt_optix_land_programs>")
+add_dependencies(bolt_frontend_triangles_optix_fp32 bolt_optix_walk_programs bolt_optix_table_programs
+                 bolt_optix_land_programs)
 target_link_libraries(bolt_frontend_triangles_optix_fp32 PUBLIC bolt_frontend_triangles_fp32 bolt_backend_empty_fp32 CUDA::cudart)
 
 add_executable(build_field_gpu ${BOLT_ROOT}/apps/frontend/triangles/build_field_gpu.cpp)
