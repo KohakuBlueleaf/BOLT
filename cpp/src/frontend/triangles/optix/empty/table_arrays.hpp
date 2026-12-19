@@ -15,7 +15,7 @@ namespace bolt::device_table {
 
     // The kernels' room: the vertices of a face, of a fragment, and of a polygon being clipped; the squares of a face;
     // the pending fragments a group of threads holds itself; the most warps that split.
-    constexpr int FACE_ROOM = 8, FRAGMENT_ROOM = 24, CLIP_ROOM = 40, SQUARE_ROOM = 64;
+    constexpr int FACE_ROOM = 8, FRAGMENT_ROOM = 24, SQUARE_ROOM = 64;
     constexpr int PENDING_ROOM = 12, SPLIT_WARPS = 24 * 48;
     // The faces a column can meet are marked in a warp's threads, MEET_WORDS words each.
     constexpr int MEET_WORDS = 8, MEET_ROOM = MEET_WORDS * 32 * 32;

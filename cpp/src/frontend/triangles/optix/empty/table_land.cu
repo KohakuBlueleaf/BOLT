@@ -99,80 +99,62 @@ namespace bolt::device_table {
             }
         }
 
-        // table.cpp's overlap_crossing: a cut at an end is that end, an axis-aligned edge keeps its coordinate.
-        __device__ V2 crossing(V2 a, V2 c, Real fa, Real fc, V2 u, V2 v) {
-            if (fa == 0) {
-                return a;
-            }
-            if (fc == 0) {
-                return c;
-            }
-            V2 cut = magnitude(fc) < magnitude(fa) ? c + (fc / (fc - fa)) * (a - c) : a + (fa / (fa - fc)) * (c - a);
-            if (u.x == v.x) {
-                cut.x = u.x;
-            }
-            if (u.y == v.y) {
-                cut.y = u.y;
-            }
-            return cut;
+        // The overlap of two polygons, its area and its moment about the origin their vertices are given from.
+        struct Overlap {
+            Real area;
+            V2 moment;
+        };
+        // a / b to the last bits or so: for shares, which the sums then weigh.
+        __device__ __forceinline__ Real share_of(Real a, Real b) {
+            return __fdividef(a, b);
         }
-
-        // The area of the convex `there` inside a receiving polygon, and its centroid: clipped once for both.
-        __device__ Real overlap(const V2* vertices, const V2* there, int n, Real there_area, const Loop& poly,
-                                V2* centroid, bool* refused) {
+        // An edge of a polygon by its left and right ends, `turn` -1 where it goes to the left.
+        struct Edge {
+            V2 left;
+            Real right, rise, per, turn;
+            __device__ __forceinline__ Edge(V2 a, V2 b)
+                : left(a.x < b.x ? a : b), right(a.x < b.x ? b.x : a.x), rise(a.x < b.x ? b.y - a.y : a.y - b.y),
+                  turn(a.x < b.x ? Real(1) : Real(-1)) {
+                const Real wide = right - left.x;
+                per = wide > 0 ? share_of(1, wide) : Real(0);
+            }
+            // The height at x, between the ends' however close these are.
+            __device__ __forceinline__ Real at(Real x) const { return left.y + least((x - left.x) * per, 1) * rise; }
+        };
+        // What the edges p and q of the two polygons add. A polygon is the sum, by its edges and with their turns, of
+        // what lies below each; so the overlap is that of what lies below p and below q, by the pairs. Of the lower of
+        // the two only what it lies under q is kept: the rest, the same for all of p's polygon, adds up to nothing.
+        // Every pair takes the same steps, and edges that (nearly) coincide need no decision: the sum is continuous.
+        __device__ __forceinline__ void add_edges(const Edge& p, const Edge& q, Overlap& to) {
+            const Real x0 = most(p.left.x, q.left.x), x1 = most(least(p.right, q.right), x0);
+            const Real p0 = p.at(x0), p1 = p.at(x1), q0 = q.at(x0), q1 = q.at(x1);
+            const Real d0 = p0 - q0, d1 = p1 - q1, apart = magnitude(d0) + magnitude(d1);
+            // p is below q from the share `from` of the way on to the share `until`.
+            const Real cross_at = apart > 0 ? share_of(magnitude(d0), apart) : Real(0);
+            const Real from = d0 < 0 ? Real(0) : cross_at, until = d1 < 0 ? Real(1) : cross_at;
+            const Real under0 = least(d0, 0), under1 = least(d1, 0);
+            const Real w = p.turn * q.turn * (x1 - x0) * (until - from);
+            const V2 start{x0, Real(0.5) * (p0 + q0)}, end{x1, Real(0.5) * (p1 + q1)};
+            const V2 a = start + from * (end - start), b = start + until * (end - start);
+            to.area += w * Real(0.5) * (under0 + under1);
+            to.moment = to.moment + (w / Real(6)) * ((2 * under0 + under1) * a + (under0 + 2 * under1) * b);
+        }
+        // Adds the overlap of a fragment and the polygon `poly`, about the fragment's y0.
+        __device__ void add_polygon(const V2* vertices, const V2* there, const Done& f, const Loop& poly, Overlap& to) {
             const V2* v = vertices + poly.vertex;
-            bool cuts = false;
+            const V2 last = v[poly.vertices - 1] - f.y0, end = there[f.n - 1] - f.y0;
+            V2 a = last;
             for (int i = 0; i < poly.vertices; ++i) {
-                const HalfPlane h = left_of(v[i], v[i + 1 == poly.vertices ? 0 : i + 1]);
-                Real lo = INFINITY, hi = -INFINITY;
-                for (int k = 0; k < n; ++k) {
-                    const Real f = h.value(there[k]);
-                    lo = least(lo, f);
-                    hi = most(hi, f);
+                const V2 b = v[i] - f.y0;
+                const Edge q(a, b);
+                V2 c = end;
+                for (int k = 0; k < f.n; ++k) {
+                    const V2 d = there[k] - f.y0;
+                    add_edges(Edge(c, d), q, to);
+                    c = d;
                 }
-                if (hi < 0) {
-                    return 0;
-                }
-                cuts = cuts || lo < 0;
+                a = b;
             }
-            if (!cuts) {
-                area_centroid(there, n, there[0], centroid);
-                return there_area;
-            }
-            V2 room_a[CLIP_ROOM], room_b[CLIP_ROOM];
-            V2 *from = room_a, *into = room_b;
-            for (int k = 0; k < n; ++k) {
-                from[k] = there[k];
-            }
-            for (int i = 0; i < poly.vertices && n >= 3; ++i) {
-                const V2 u = v[i], w = v[i + 1 == poly.vertices ? 0 : i + 1];
-                const HalfPlane h = left_of(u, w);
-                int m = 0;
-                for (int k = 0; k < n; ++k) {
-                    const V2 p = from[k], q = from[k + 1 == n ? 0 : k + 1];
-                    const Real fp = h.value(p), fq = h.value(q);
-                    if (m + 2 > CLIP_ROOM) {
-                        *refused = true;
-                        return 0;
-                    }
-                    if (fp >= 0) {
-                        into[m++] = p;
-                    }
-                    if ((fp >= 0) != (fq >= 0)) {
-                        into[m++] = crossing(p, q, fp, fq, u, w);
-                    }
-                }
-                V2* t = from;
-                from = into;
-                into = t;
-                n = m;
-            }
-            const Real area = n >= 3 ? signed_area(from, n) : Real(0);
-            if (!(area > 0)) {
-                return 0;
-            }
-            area_centroid(from, n, from[0], centroid);
-            return area;
         }
 
         __device__ int load(const V2* pool, const Done& f, V2* v) {
@@ -337,28 +319,19 @@ namespace bolt::device_table {
             b.hits[at] = hit;
         }
 
-        // Adds to `a` the overlap of a fragment with the polygon q of a piece, to `over` its centroid on the sending
-        // face times it.
-        __device__ void add_polygon(const TableScene& sc, const Done& f, const V2* there, int n, int q, Real* a,
-                                    V2* over, bool* refused) {
-            V2 c;
-            const Real part = overlap(sc.vertices, there, n, f.there_area, sc.polygons[q], &c, refused);
-            if (part > 0) {
-                *a += part;
-                const V2 y = c - f.y0;
-                *over = *over + part * (f.x0 + (cross(y, f.yv) / f.det) * f.xu + (cross(f.yu, y) / f.det) * f.xv);
-            }
-        }
-
-        // The overlap `a` of a fragment with a piece, added by entry.
-        __device__ void add_overlap(const TableScene& sc, const Batch& b, Done& f, const Piece& rp, Real a, V2 over) {
+        // The overlap of a fragment with a piece, added by entry.
+        __device__ void add_overlap(const TableScene& sc, const Batch& b, Done& f, const Piece& rp, const Overlap& o) {
+            const Real a = o.area;
             if (a <= sc.touch * least(rp.polygon_area, f.there_area)) {
                 return;
             }
             const NodeInfo& node = b.info[f.node];
             const Leaf& leaf = b.leaves[b.first + f.node];
             const Real fraction = f.share * (a / f.there_area);
-            const V2 offset = (1 / a) * over - sc.pieces[node.piece].centroid;
+            // Its centroid on the sending face.
+            const V2 y = (1 / a) * o.moment;
+            const V2 offset = f.x0 + (cross(y, f.yv) / f.det) * f.xu + (cross(f.yu, y) / f.det) * f.xv -
+                              sc.pieces[node.piece].centroid;
             atomicAdd(&f.landed, a);
             atomicAdd(&f.landed_moment.x, fraction * offset.x);
             atomicAdd(&f.landed_moment.y, fraction * offset.y);
@@ -381,18 +354,11 @@ namespace bolt::device_table {
             }
             Done& f = b.done[b.pairs[at].done];
             const Piece& rp = sc.pieces[b.pairs[at].piece];
-            V2 there[FRAGMENT_ROOM];
-            const int n = load(b.there, f, there);
-            Real a = 0;
-            V2 over{0, 0};
-            bool refused = false;
+            Overlap o{0, {0, 0}};
             for (int q = rp.polygon; q < rp.polygon + rp.polygons; ++q) {
-                add_polygon(sc, f, there, n, q, &a, &over, &refused);
+                add_polygon(sc.vertices, b.there + f.vertex, f, sc.polygons[q], o);
             }
-            if (refused) {
-                atomicOr(&b.count->refused, REFUSED_VERTICES);
-            }
-            add_overlap(sc, b, f, rp, a, over);
+            add_overlap(sc, b, f, rp, o);
         }
 
         // Those of many, a warp a pair: each of its threads every 32nd polygon, then the sum of the threads'.
@@ -405,23 +371,17 @@ namespace bolt::device_table {
             const Pair& pair = b.pairs[b.pair_room - 1 - at];
             Done& f = b.done[pair.done];
             const Piece& rp = sc.pieces[pair.piece];
-            V2 there[FRAGMENT_ROOM];
-            const int n = load(b.there, f, there);
-            Real a = 0;
-            V2 over{0, 0};
-            bool refused = false;
+            Overlap o{0, {0, 0}};
             for (int q = rp.polygon + lane; q < rp.polygon + rp.polygons; q += 32) {
-                add_polygon(sc, f, there, n, q, &a, &over, &refused);
-            }
-            if (refused) {
-                atomicOr(&b.count->refused, REFUSED_VERTICES);
+                add_polygon(sc.vertices, b.there + f.vertex, f, sc.polygons[q], o);
             }
             for (int k = 16; k > 0; k /= 2) {
-                a += __shfl_xor_sync(ALL, a, k);
-                over = {over.x + __shfl_xor_sync(ALL, over.x, k), over.y + __shfl_xor_sync(ALL, over.y, k)};
+                o.area += __shfl_xor_sync(ALL, o.area, k);
+                o.moment = {o.moment.x + __shfl_xor_sync(ALL, o.moment.x, k),
+                            o.moment.y + __shfl_xor_sync(ALL, o.moment.y, k)};
             }
             if (lane == 0) {
-                add_overlap(sc, b, f, rp, a, over);
+                add_overlap(sc, b, f, rp, o);
             }
         }
 
