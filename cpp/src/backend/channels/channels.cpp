@@ -1,6 +1,7 @@
 #include "bolt/backend/channels/channels.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <map>
 
@@ -95,7 +96,7 @@ namespace bolt {
 
     }  // namespace
 
-    Channels::Channels(const Carrier& carrier, const AssembledScene& scene)
+    Channels::Channels(const Carrier& carrier, const AssembledScene& scene, const BundleLister& reach)
         : carrier_(&carrier), scene_(&scene), entries_data_(scene.cell_entries.data()) {
         const std::size_t cells = static_cast<std::size_t>(carrier.count());
         locators_.resize(cells);
@@ -134,10 +135,10 @@ namespace bolt {
             kind_[g] = Kind::SHARED;
             twin_[g] = {scene.cell_of_face_cell[static_cast<std::size_t>(other)], on_a ? part.face_b : part.face_a};
         }
-        reach_of_exposed_bundles();
+        reach_of_exposed_bundles(reach);
     }
 
-    void Channels::reach_of_exposed_bundles() {
+    void Channels::reach_of_exposed_bundles(const BundleLister& reach) {
         // THE REACH of a bundle (an out position piece P of a face, a direction square D),
         // a superset of the faces some line of the bundle meets FIRST, so that a line that
         // meets a listed face first finds it and the nearest listed face it meets is the
@@ -194,8 +195,144 @@ namespace bolt {
         std::vector<std::vector<std::pair<int, int>>> lists(kind_.size());
         const long pieces = static_cast<long>(faces.pieces.size());
         long n_pieces = 0, n_pairs = 0, n_candidates = 0, n_cone = 0, n_blocker = 0;
+        if (reach) {
+            const auto set3 = [](Real(&to)[3], Vec3 v) {
+                to[0] = v.x;
+                to[1] = v.y;
+                to[2] = v.z;
+            };
+            const auto put3 = [](std::vector<Real>& to, Vec3 v) { to.insert(to.end(), {v.x, v.y, v.z}); };
+            BundleProblem q;
+            q.pad = pad;
+            q.sub = SUB;
+            q.words = static_cast<int>((all.size() + 31) / 32);
+            for (const FaceInfo& F : all) {
+                const UnifiedCell& cell = carrier_->cell(F.cell);
+                const FaceGeometry& g = cell.geometry.faces[static_cast<std::size_t>(F.face)];
+                BundleFace f{};
+                set3(f.normal, F.normal);
+                set3(f.point, F.point);
+                for (int a = 0; a < 3; ++a) {
+                    set3(f.axis[a], cell.placement.axis[static_cast<std::size_t>(a)]);
+                }
+                set3(f.place, cell.placement.origin);
+                set3(f.origin, g.origin);
+                set3(f.eu, g.eu);
+                set3(f.ev, g.ev);
+                f.cell = F.cell;
+                f.vert_first = static_cast<int>(q.face_st.size() / 2);
+                f.vert_count = static_cast<int>(F.verts.size());
+                for (std::size_t v = 0; v < F.verts.size(); ++v) {
+                    put3(q.face_world, F.verts[v]);
+                    q.face_st.insert(q.face_st.end(), {g.polygon[v].x, g.polygon[v].y});
+                }
+                q.faces.push_back(f);
+            }
+            q.behind.assign(all.size() * static_cast<std::size_t>(q.words), 0);
+            const long n_faces = static_cast<long>(all.size());
+#pragma omp parallel for schedule(dynamic, 8)
+            for (long gi = 0; gi < n_faces; ++gi) {
+                const FaceInfo& G = all[static_cast<std::size_t>(gi)];
+                for (std::size_t fi = 0; fi < all.size(); ++fi) {
+                    const FaceInfo& F = all[fi];
+                    Real far = 0.0;
+                    for (const Vec3& X : F.verts) {
+                        far = std::max(far, length(X - G.point));
+                    }
+                    bool behind = true;
+                    for (const Vec3& X : F.verts) {
+                        behind = behind && dot(X - G.point, G.normal) <= pad * far;
+                    }
+                    if (behind) {
+                        q.behind[static_cast<std::size_t>(gi) * static_cast<std::size_t>(q.words) + fi / 32] |=
+                            std::uint32_t{1} << (fi % 32);
+                    }
+                }
+            }
+            std::map<int, int> box_first;
+            for (const auto& [count, list] : boxes) {
+                box_first[count] = static_cast<int>(q.boxes.size());
+                for (const Box& b : list) {
+                    BundleBox out{};
+                    set3(out.lo, b.lo);
+                    set3(out.hi, b.hi);
+                    q.boxes.push_back(out);
+                }
+            }
+            std::vector<int> face_piece;
+            for (long pi = 0; pi < pieces; ++pi) {
+                const PositionPiece& P = faces.pieces[static_cast<std::size_t>(pi)];
+                if (faces.parts[static_cast<std::size_t>(P.part)].shared) {
+                    continue;
+                }
+                const int u = scene_->cell_of_face_cell[static_cast<std::size_t>(P.cell)];
+                const UnifiedCell& cell = carrier_->cell(u);
+                const FaceGeometry& fg = cell.geometry.faces[static_cast<std::size_t>(P.face)];
+                const Frame fr = fg.frame();
+                const Vec3 T[3] = {cell.placement.to_world_direction(fr.t1), cell.placement.to_world_direction(fr.t2),
+                                   cell.placement.to_world_direction(fr.m)};
+                const Vec3 origin = cell.placement.to_world(fg.origin);
+                BundlePiece out{};
+                for (int a = 0; a < 3; ++a) {
+                    set3(out.t[a], T[a]);
+                }
+                set3(out.origin, origin);
+                out.cell = u;
+                out.K = cell.geometry.K;
+                out.vert_first = static_cast<int>(q.piece_world.size() / 3);
+                out.box_first = box_first.at(out.K);
+                out.finer_first = box_first.at(SUB * out.K);
+                Vec3 first{};
+                for (const Polygon& poly : P.polygons) {
+                    for (const Vec2 v : poly) {
+                        const Vec3 w = cell.placement.to_world(fg.point(v));
+                        const Vec3 d = w - origin;
+                        if (out.vert_count == 0) {
+                            first = w;
+                        }
+                        ++out.vert_count;
+                        out.extent = std::max(out.extent, length(w - first));
+                        put3(q.piece_world, w);
+                        put3(q.piece_local, {dot(d, T[0]), dot(d, T[1]), dot(d, T[2])});
+                    }
+                }
+                for (int k = 0; k < out.K * out.K; ++k) {
+                    q.bundles.push_back({static_cast<int>(q.pieces.size()), k});
+                }
+                q.pieces.push_back(out);
+                face_piece.push_back(static_cast<int>(pi));
+                n_pieces += 1;
+                for (const FaceInfo& F : all) {
+                    n_pairs += F.cell != u ? 1 : 0;
+                }
+            }
+            const BundleLists found = reach(q);
+            n_candidates = found.candidates;
+            n_cone = found.cone_tests;
+            n_blocker = found.blocker_tests;
+            const long n_bundles = static_cast<long>(q.bundles.size());
+#pragma omp parallel for schedule(static)
+            for (long b = 0; b < n_bundles; ++b) {
+                const Bundle& one = q.bundles[static_cast<std::size_t>(b)];
+                const auto entry = static_cast<std::size_t>(
+                    faces.entry(face_piece[static_cast<std::size_t>(one.piece)], SIDE_OUT, one.square));
+                std::vector<std::pair<int, int>>& list = lists[entry];
+                for (int w = 0; w < q.words; ++w) {
+                    std::uint32_t m = found.masks[static_cast<std::size_t>(b) * static_cast<std::size_t>(q.words) +
+                                                  static_cast<std::size_t>(w)];
+                    for (; m; m &= m - 1) {
+                        const FaceInfo& F = all[static_cast<std::size_t>(32 * w + std::countr_zero(m))];
+                        list.push_back({F.cell, F.face});
+                    }
+                }
+                if (found.pruned[static_cast<std::size_t>(b)]) {
+                    kind_[entry] = Kind::PRUNED;
+                }
+            }
+        }
+        const long host_pieces = reach ? 0 : pieces;
 #pragma omp parallel for schedule(dynamic, 8) reduction(+ : n_pieces, n_pairs, n_candidates, n_cone, n_blocker)
-        for (long pi = 0; pi < pieces; ++pi) {
+        for (long pi = 0; pi < host_pieces; ++pi) {
             const PositionPiece& P = faces.pieces[static_cast<std::size_t>(pi)];
             if (faces.parts[static_cast<std::size_t>(P.part)].shared) {
                 continue;

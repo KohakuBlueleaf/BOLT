@@ -23,6 +23,7 @@
 #include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
 #include "bolt/unified/ray_share.hpp"
 #include "../device_memory.hpp"
+#include "device_product.hpp"
 #include "post_arrays.hpp"
 #include "../walk/resident_inputs.hpp"
 #include "../walk/walked_run.hpp"
@@ -352,6 +353,68 @@ namespace bolt {
             }
             return slots;
         }
+        // The arrays brought down through the page-locked slots `down` in turn, each slot's pieces appended to their
+        // cells' builds while the device copies into the others.
+        void bring_down(const std::vector<DownArray>& arrays, const std::vector<BuiltFieldPart*>& built, char* down,
+                        cudaStream_t stream) {
+            const std::size_t nc = built.size();
+            const long n_cells = static_cast<long>(nc);
+            dw::Events slot_down(DOWN_SLOTS);
+            const std::vector<std::vector<DownPiece>> slots = down_slots(arrays);
+            const auto copy_slot = [&](std::size_t k) {
+                char* const to = down + (k % DOWN_SLOTS) * SLOT_BYTES;
+                for (const DownPiece& piece : slots[k]) {
+                    const DownArray& a = arrays[piece.array];
+                    check(cudaMemcpyAsync(to + piece.at, a.from + piece.first * a.size, piece.count * a.size,
+                                          cudaMemcpyDeviceToHost, stream),
+                          "copy from the device");
+                }
+                check(cudaEventRecord(slot_down[k % DOWN_SLOTS], stream), "cudaEventRecord");
+            };
+            for (std::size_t k = 0; k < std::min<std::size_t>(DOWN_SLOTS, slots.size()); ++k) {
+                copy_slot(k);
+            }
+            // Each cell's vectors given their room, one after another (the host's memory taken, not touched: its
+            // pages are first touched by the appends, in parallel).
+            for (std::size_t c = 0; c < nc; ++c) {
+                for (const DownArray& a : arrays) {
+                    a.reserve(*built[c], a.first[c + 1] - a.first[c]);
+                }
+            }
+            struct Task {
+                std::size_t array, cell, first, count;
+                const char* data;
+            };
+            std::vector<Task> tasks;
+            for (std::size_t k = 0; k < slots.size(); ++k) {
+                check(cudaEventSynchronize(slot_down[k % DOWN_SLOTS]), "the product's slot");
+                const char* const from = down + (k % DOWN_SLOTS) * SLOT_BYTES;
+                tasks.clear();
+                for (const DownPiece& piece : slots[k]) {
+                    const DownArray& a = arrays[piece.array];
+                    const std::size_t end = piece.first + piece.count;
+                    std::size_t c = static_cast<std::size_t>(
+                        std::upper_bound(a.first.begin(), a.first.end(), piece.first) - a.first.begin() - 1);
+                    for (; c < nc && a.first[c] < end; ++c) {
+                        const std::size_t lo = std::max(a.first[c], piece.first), hi = std::min(a.first[c + 1], end);
+                        if (hi > lo) {
+                            tasks.push_back(
+                                {piece.array, c, lo, hi - lo, from + piece.at + (lo - piece.first) * a.size});
+                        }
+                    }
+                }
+                const long n_tasks = static_cast<long>(tasks.size());
+#pragma omp parallel for schedule(dynamic, 1) if (n_cells > 1)
+                for (long i = 0; i < n_tasks; ++i) {
+                    const Task& task = tasks[static_cast<std::size_t>(i)];
+                    arrays[task.array].append(*built[task.cell], task.data, task.count);
+                }
+                if (k + DOWN_SLOTS < slots.size()) {
+                    copy_slot(k + DOWN_SLOTS);
+                }
+            }
+        }
+
         // What the thread beside the walks makes: the post's arrays, their block on the device (copied up on the
         // second stream, the pieces' grids made there, `ready` recorded after), the host's room of the in-entries'
         // starts and the cells' totals, its page-locked slots of the product's way down.
@@ -473,10 +536,20 @@ namespace bolt {
         return room;
     }
 
+    void bring_exits(DeviceProduct& kept, const std::vector<BuiltFieldPart*>& built) {
+        if (built.size() + 1 != kept.exit_first.size()) {
+            throw std::invalid_argument("bring_exits: the builds are not the run's");
+        }
+        const std::vector<DownArray> arrays{down_array(reinterpret_cast<const dw::ProductExit*>(kept.exits),
+                                                       kept.exit_first,
+                                                       [](BuiltFieldPart& b) -> auto& { return b.exits; })};
+        bring_down(arrays, built, kept.down.data, kept.stream);
+    }
+
     std::vector<BuiltFieldPart> device_fields(const std::vector<DeviceWalkCell>& jobs, const WalkStructures& structures,
                                               const WalkInputs& inputs, const FieldBuildCounts& counts,
                                               DeviceWalkTimes* times, DeviceFieldTimes* field_times,
-                                              std::vector<FieldWalks>* walks) {
+                                              std::vector<FieldWalks>* walks, std::shared_ptr<DeviceProduct>* keep) {
         DeviceFieldTimes ft;
         // The second stream (not waiting for the device's default one) and the thread beside the walks.
         cudaStream_t side = nullptr;
@@ -529,7 +602,9 @@ namespace bolt {
             // The exits' number stays on the device: the post is laid out and launched for the walks' room of them.
             const std::size_t made = static_cast<std::size_t>(w.run.exit_capacity);
             const WorkBlock wb(n, made);
-            PoolBlock dev_work(stream), dev_grid(stream);
+            auto work_block = std::make_unique<PoolBlock>(stream),
+                 grid_room_block = std::make_unique<PoolBlock>(stream);
+            PoolBlock &dev_work = *work_block, &dev_grid = *grid_room_block;
             dev_work.allocate(wb.work.size);
             check(cudaMemsetAsync(dev_work.data, 0, wb.work.size, stream), "cudaMemset");
             char* const ww = dev_work.data;
@@ -685,7 +760,6 @@ namespace bolt {
             t0 = Clock::now();
             const long n_cells = static_cast<long>(jobs.size());
             const std::size_t nc = jobs.size();
-            dw::Events slot_down(DOWN_SLOTS);
             // By cell where its part of each array starts: by in-entry, by exit, by hand-on entry, by own beam.
             std::vector<std::size_t> by_entry(nc + 1), by_exit(nc + 1), by_hand(nc + 1), by_key(nc + 1);
             for (std::size_t c = 0; c <= nc; ++c) {
@@ -697,7 +771,9 @@ namespace bolt {
                 by_hand[c] = static_cast<std::size_t>(prep.hand_start[by_entry[c]]);
             }
             std::vector<DownArray> arrays;
-            arrays.push_back(down_array(pd.exits, by_exit, [](BuiltFieldPart& b) -> auto& { return b.exits; }));
+            if (!keep) {
+                arrays.push_back(down_array(pd.exits, by_exit, [](BuiltFieldPart& b) -> auto& { return b.exits; }));
+            }
             arrays.push_back(down_array(p.hand_out, by_hand, [](BuiltFieldPart& b) -> auto& { return b.hand_out; }));
             arrays.push_back(
                 down_array(p.hand_value, by_hand, [](BuiltFieldPart& b) -> auto& { return b.hand_value; }));
@@ -721,86 +797,46 @@ namespace bolt {
                 down_array(pd.fine_noise, by_entry, [](BuiltFieldPart& b) -> auto& { return b.in_fine_noise; }));
             arrays.push_back(down_array(pd.holes, by_entry, [](BuiltFieldPart& b) -> auto& { return b.in_holes; }));
             arrays.push_back(down_array(pd.side, by_entry, [](BuiltFieldPart& b) -> auto& { return b.in_side; }));
-            const std::vector<std::vector<DownPiece>> slots = down_slots(arrays);
-            const auto copy_slot = [&](std::size_t k) {
-                char* const to = prep.down.data + (k % DOWN_SLOTS) * SLOT_BYTES;
-                for (const DownPiece& piece : slots[k]) {
-                    const DownArray& a = arrays[piece.array];
-                    check(cudaMemcpyAsync(to + piece.at, a.from + piece.first * a.size, piece.count * a.size,
-                                          cudaMemcpyDeviceToHost, stream),
-                          "copy from the device");
-                }
-                check(cudaEventRecord(slot_down[k % DOWN_SLOTS], stream), "cudaEventRecord");
-            };
-            for (std::size_t k = 0; k < std::min<std::size_t>(DOWN_SLOTS, slots.size()); ++k) {
-                copy_slot(k);
-            }
-            // Each cell's vectors given their room, one after another (the host's memory taken, not touched: its
-            // pages are first touched by the appends, in parallel).
+            std::vector<BuiltFieldPart*> into(nc);
             for (std::size_t c = 0; c < nc; ++c) {
                 BuiltFieldPart& b = built[c];
-                const std::size_t n = by_entry[c + 1] - by_entry[c];
-                b.exit_start.reserve(n + 1);
-                b.hand_start.reserve(n + 1);
-                for (const DownArray& a : arrays) {
-                    a.reserve(b, a.first[c + 1] - a.first[c]);
+                into[c] = &b;
+                const std::size_t n_in = by_entry[c + 1] - by_entry[c];
+                b.exit_start.reserve(n_in + 1);
+                b.hand_start.reserve(n_in + 1);
+                for (std::size_t e = by_entry[c]; e <= by_entry[c + 1]; ++e) {
+                    b.exit_start.push_back(prep.exit_start[e] - prep.exit_start[by_entry[c]]);
+                    b.hand_start.push_back(prep.hand_start[e] - prep.hand_start[by_entry[c]]);
                 }
-            }
-#pragma omp parallel for schedule(dynamic, 1)
-            for (long c = 0; c < n_cells; ++c) {
-                const std::size_t cc = static_cast<std::size_t>(c);
-                BuiltFieldPart& b = built[cc];
-                const std::size_t e0 = by_entry[cc], e1 = by_entry[cc + 1];
-                for (std::size_t e = e0; e <= e1; ++e) {
-                    b.exit_start.push_back(prep.exit_start[e] - prep.exit_start[e0]);
-                    b.hand_start.push_back(prep.hand_start[e] - prep.hand_start[e0]);
-                }
-                b.slots = h.cells[cc].slots;
-                const unsigned long long* t = prep.totals.data() + dw::CELL_TOTALS * cc;
+                b.slots = h.cells[c].slots;
+                const unsigned long long* t = prep.totals.data() + dw::CELL_TOTALS * c;
                 b.total_rays = static_cast<long>(t[0]);
                 b.total_answers = static_cast<long>(t[1]);
                 b.total_events = static_cast<long>(t[2]);
                 b.total_line_draws = static_cast<long>(t[3]);
             }
-            // The slots in turn: each one's pieces cut by cell and appended in parallel, then the slot copied into
-            // again.
-            struct Task {
-                std::size_t array, cell, first, count;
-                const char* data;
-            };
-            std::vector<Task> tasks;
-            for (std::size_t k = 0; k < slots.size(); ++k) {
-                check(cudaEventSynchronize(slot_down[k % DOWN_SLOTS]), "the product's slot");
-                const char* const from = prep.down.data + (k % DOWN_SLOTS) * SLOT_BYTES;
-                tasks.clear();
-                for (const DownPiece& piece : slots[k]) {
-                    const DownArray& a = arrays[piece.array];
-                    const std::size_t end = piece.first + piece.count;
-                    std::size_t c = static_cast<std::size_t>(
-                        std::upper_bound(a.first.begin(), a.first.end(), piece.first) - a.first.begin() - 1);
-                    for (; c < nc && a.first[c] < end; ++c) {
-                        const std::size_t lo = std::max(a.first[c], piece.first), hi = std::min(a.first[c + 1], end);
-                        if (hi > lo) {
-                            tasks.push_back(
-                                {piece.array, c, lo, hi - lo, from + piece.at + (lo - piece.first) * a.size});
-                        }
-                    }
-                }
-                const long n_tasks = static_cast<long>(tasks.size());
-#pragma omp parallel for schedule(dynamic, 1)
-                for (long i = 0; i < n_tasks; ++i) {
-                    const Task& task = tasks[static_cast<std::size_t>(i)];
-                    arrays[task.array].append(built[task.cell], task.data, task.count);
-                }
-                if (k + DOWN_SLOTS < slots.size()) {
-                    copy_slot(k + DOWN_SLOTS);
-                }
-            }
+            bring_down(arrays, into, prep.down.data, stream);
             ft.assemble = ms_since(t0);
             nvtxRangePop();
             // The post's inputs given back on the walks' stream, after the post.
             prep.block.stream = stream;
             prep.block.release();
+            if (keep) {
+                auto kept = std::make_shared<DeviceProduct>();
+                check(cudaStreamSynchronize(stream), "the post's product");
+                check(cudaStreamCreateWithFlags(&kept->stream, cudaStreamNonBlocking), "cudaStreamCreate");
+                work_block->stream = grid_room_block->stream = kept->stream;
+                kept->work = std::move(work_block);
+                kept->grid = std::move(grid_room_block);
+                kept->down.allocate(DOWN_SLOTS * SLOT_BYTES);
+                kept->exits = pd.exits;
+                kept->beam = pd.beam;
+                kept->exit_start = prep.exit_start;
+                kept->entry_first = by_entry;
+                kept->exit_first = by_exit;
+                kept->own_first = by_key;
+                *keep = std::move(kept);
+            }
             if (walks) {
                 *walks = dw::download_walks(w, times);
             }

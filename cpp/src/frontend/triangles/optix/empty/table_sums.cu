@@ -32,21 +32,34 @@ namespace bolt::device_table {
                 at[k] = static_cast<int>(i);
             }
         }
-        __global__ void values_kernel(Batch b, const int* at, int n, Real* values) {
+        __global__ void values_kernel(Batch b, const unsigned long long* keys, const int* at, int n,
+                                      const int* column_entry, Entries to) {
             const int i = blockIdx.x * THREADS + threadIdx.x;
             if (i < n) {
-                for (int k = 0; k < 5; ++k) {
-                    values[static_cast<std::size_t>(k) * n + i] = b.slots[at[i]].v[k];
+                const Real* v = b.slots[at[i]].v;
+                to.rows[i] = static_cast<int>(keys[i] & 0xffffffffULL);
+                to.cols[i] = column_entry[keys[i] >> 32];
+                to.vals[i] = v[0];
+                for (int k = 0; k < 4; ++k) {
+                    to.moments[4 * static_cast<std::size_t>(i) + k] = v[k + 1];
                 }
             }
         }
 
-        __global__ void spread_kernel(TableScene sc, Batch b, Real* spread) {
+        __global__ void spread_kernel(TableScene sc, Batch b, const int* column_entry, ByEntry to) {
             const int i = blockIdx.x * THREADS + threadIdx.x;
             if (i >= b.columns) {
                 return;
             }
-            const int col = b.column + i;
+            const int col = b.column + i, e = column_entry[col];
+            const ColumnSums& sums = b.sums[i];
+            to.sink[e] = sums.sink;
+            to.lost[e] = sums.lost;
+            to.distance[e] = sums.landed > 0 ? sums.depth / sums.landed : Real(0);
+            for (int k = 0; k < 4; ++k) {
+                to.sink_moment[4 * static_cast<std::size_t>(e) + k] = sums.sink_moment[k];
+                to.lost_moment[4 * static_cast<std::size_t>(e) + k] = sums.lost_moment[k];
+            }
             const int classes = sc.meet_first[col + 1] - sc.meet_first[col] + 1;
             const Real* t =
                 b.classes + 4 * (static_cast<std::size_t>(sc.meet_first[col] - sc.meet_first[b.column]) + i);
@@ -69,7 +82,7 @@ namespace bolt::device_table {
                     }
                 }
             }
-            spread[i] = phi;
+            to.spread[e] = phi;
         }
 
     }  // namespace
@@ -88,21 +101,19 @@ namespace bolt::device_table {
         return bytes;
     }
     void sort_entries(const Batch& batch, int n, unsigned long long* keys, unsigned long long* keys_alt, int* at,
-                      int* at_alt, char* scratch, std::size_t scratch_bytes, Real* values, cudaStream_t s) {
+                      int* at_alt, char* scratch, std::size_t scratch_bytes, const int* column_entry, const Entries& to,
+                      cudaStream_t s) {
         device_walk::check(cudaMemsetAsync(&batch.count->used, 0, sizeof(int), s), "the count emptied");
         list_kernel<<<batch.slot_mask / THREADS + 1, THREADS, 0, s>>>(batch, keys_alt, at_alt, &batch.count->used);
         cub::DoubleBuffer<unsigned long long> k(keys_alt, keys);
         cub::DoubleBuffer<int> v(at_alt, at);
         device_walk::check(cub::DeviceRadixSort::SortPairs(scratch, scratch_bytes, k, v, n, 0, 64, s), "the sort");
-        if (k.Current() != keys) {
-            device_walk::check(
-                cudaMemcpyAsync(keys, k.Current(), sizeof(unsigned long long) * n, cudaMemcpyDeviceToDevice, s),
-                "the keys");
-        }
-        values_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(batch, v.Current(), n, values);
+        values_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(batch, k.Current(), v.Current(), n, column_entry,
+                                                                      to);
     }
-    void spreads(const TableScene& scene, const Batch& batch, Real* spread, cudaStream_t s) {
-        spread_kernel<<<(batch.columns + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, spread);
+    void finish_columns(const TableScene& scene, const Batch& batch, const int* column_entry, const ByEntry& to,
+                        cudaStream_t s) {
+        spread_kernel<<<(batch.columns + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, column_entry, to);
     }
 
 }  // namespace bolt::device_table

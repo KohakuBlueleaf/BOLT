@@ -21,6 +21,7 @@ namespace bolt {
     struct EntryRelation;  // relation.hpp
     class Carrier;         // carry/carrier.hpp
     class Channels;        // channels/channels.hpp
+    class OperatorMaker;   // operator_maker.hpp
 
     // The field parts of all cells of a scene.
     struct Operators {
@@ -123,10 +124,14 @@ namespace bolt {
     //
     // `made`, when given, holds by cell what the builder makes of it, made elsewhere with the same counts
     // (equal cells share one); a cell whose place is null is built here.
+    //
+    // `maker`, when given and holding every build (operator_maker.hpp), makes the spreads and shares (under
+    // HandOn::NONE) and the builder's cells' blocks in place of the host.
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene, const FieldBuildCounts& counts,
                                 const StorageMode& mode = StorageMode{}, const Carrier* carrier = nullptr,
                                 const Channels* channels = nullptr,
-                                const std::vector<std::shared_ptr<const BuiltFieldPart>>* made = nullptr);
+                                const std::vector<std::shared_ptr<const BuiltFieldPart>>* made = nullptr,
+                                OperatorMaker* maker = nullptr);
 
     // The storage formats an `apply` takes, as bits of a mask (BlockFormat's order).
     constexpr unsigned FORMAT_SPARSE = 1u, FORMAT_LOW_RANK = 2u, FORMAT_DENSE = 4u, FORMAT_APPLY = 8u, FORMAT_ALL = 15u;

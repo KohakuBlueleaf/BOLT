@@ -138,17 +138,21 @@ namespace {
         const int s = integer("s", 8);
         const auto given = taken.keys.find("c");
         const Real c = given == taken.keys.end() ? EMPTY_TABLE_C_DEFAULT : static_cast<Real>(std::stod(given->second));
+        const TablePipeline pipeline;
+        std::printf("pipeline %.1f ms\n", pipeline.setup_ms());
         EmptyTable device;
         for (int run = 1; run <= integer("repeat", 1); ++run) {
             DeviceTableTimes tm;
-            device = device_empty_table(itf, s, c, &tm);
-            std::printf("run %d (ms): total %.1f = flatten %.1f, upload %.1f, reach %.1f, nodes %.1f, land %.1f, sums "
-                        "%.1f and the rest; batches %d (outgrown %d, chunks %d), launches %d, nodes landed %lld "
-                        "(fragments %lld, pairs %lld), "
-                        "fragments handed on %lld, entries %zu, device memory %.0f MB\n",
-                        run, tm.total, tm.flatten, tm.upload, tm.reach, tm.nodes, tm.land, tm.sums, tm.batches,
-                        tm.outgrown, tm.halved, tm.launches, tm.leaves, tm.fragments, tm.pairs, tm.handed_on,
-                        device.G.vals.size(), static_cast<Real>(tm.device_bytes) / 1048576);
+            const DeviceTable kept = table_on_device(itf, s, c, pipeline, &tm);
+            const auto t0 = Clock::now();
+            device = kept.host();
+            const Real down = milliseconds_since(t0);
+            std::printf("run %d (ms): total %.1f = flatten %.1f, upload %.1f, reach %.1f, structure %.1f, nodes %.1f, "
+                        "land %.1f, sums %.1f and the rest; batches %d (outgrown %d), nodes landed %lld, entries %zu, "
+                        "device memory %.0f MB; brought to the host in %.1f\n",
+                        run, tm.total, tm.flatten, tm.upload, tm.reach, tm.structure, tm.nodes, tm.land, tm.sums,
+                        tm.batches, tm.outgrown, tm.leaves, device.G.vals.size(),
+                        static_cast<Real>(tm.device_bytes) / 1048576, down);
             std::fflush(stdout);
         }
         if (integer("cpu", 0) != 0) {
