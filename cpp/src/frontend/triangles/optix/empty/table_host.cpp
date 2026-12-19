@@ -1,11 +1,14 @@
 // The host's side of the empty space's table on the device (device_table.hpp): the interface as flat arrays, the
 // batches of out-entries with their buffers, and the table put together from the batches' entries.
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -46,7 +49,7 @@ namespace bolt {
         }
 
         [[noreturn]] void refuse(const std::string& what) {
-            throw std::runtime_error("device_empty_table: " + what);
+            throw std::runtime_error("table_on_device: " + what);
         }
 
         // The interface as the kernels read it.
@@ -325,6 +328,10 @@ namespace bolt {
                 }
                 return get();
             }
+            void release() {
+                device.bytes -= static_cast<long long>(block.size);
+                block.release();
+            }
             T* get() const { return reinterpret_cast<T*>(block.data); }
         };
 
@@ -335,22 +342,87 @@ namespace bolt {
             }
         }
 
-        // The entries of a batch, on the host.
-        struct Taken {
-            int column = 0, columns = 0, entries = 0;
-            std::vector<unsigned long long> keys;
-            std::vector<Real> values, spread;
-            std::vector<ColumnSums> sums;
+        // Values of the table in one block: the rows, the columns, the shares, the moments.
+        struct EntryBlock {
+            Array<char> bytes;
+            std::size_t count;
+            EntryBlock(Device& d, std::size_t n) : bytes(d), count(n) { bytes.make(n * ENTRY_BYTES); }
+            Entries arrays() const {
+                int* rows = reinterpret_cast<int*>(bytes.get());
+                Real* vals = reinterpret_cast<Real*>(rows + 2 * count);
+                return {rows, rows + count, vals, vals + count};
+            }
         };
+
+        void on_device(Device& d, void* to, const void* from, std::size_t bytes) {
+            check(cudaMemcpyAsync(to, from, bytes, cudaMemcpyDeviceToDevice, d.stream), "the table's parts together");
+        }
 
     }  // namespace
 
-    EmptyTable device_empty_table(const Interface& itf, int s, Real c, DeviceTableTimes* times) {
+    struct DeviceTable::Held {
+        Device device;
+        int s = 1;
+        Real c = 0.0;
+        std::size_t entries = 0;
+        EmptyTable::Counts counts;
+        // None for an interface with no out-entry on an exposed part.
+        std::unique_ptr<EntryBlock> values;
+        Array<Real> by_entry{device};
+
+        ByEntry arrays() const {
+            Real* at = by_entry.get();
+            return {at, at + entries, at + 2 * entries, at + 3 * entries, at + 4 * entries, at + 8 * entries};
+        }
+    };
+    DeviceTable::DeviceTable(std::unique_ptr<Held> held) : held_(std::move(held)) {
+    }
+    DeviceTable::DeviceTable(DeviceTable&&) noexcept = default;
+    DeviceTable& DeviceTable::operator=(DeviceTable&&) noexcept = default;
+    DeviceTable::~DeviceTable() = default;
+
+    EmptyTable DeviceTable::host() const {
+        Device& d = held_->device;
+        EmptyTable t;
+        t.s = held_->s;
+        t.c = held_->c;
+        t.counts = held_->counts;
+        const std::size_t ne = held_->entries, n = held_->values ? held_->values->count : 0;
+        // The moments are over half of it: their memory is made beside the rest's.
+        std::thread moments([&]() { t.M.resize(n); });
+        t.G.rows.resize(n);
+        t.G.cols.resize(n);
+        t.G.vals.resize(n);
+        for (std::vector<Real>* v : {&t.sink, &t.lost, &t.spread, &t.distance}) {
+            v->assign(ne, 0.0);
+        }
+        t.sink_moment.assign(ne, std::array<Real, 4>{});
+        t.lost_moment.assign(ne, std::array<Real, 4>{});
+        moments.join();
+        if (held_->values) {
+            const Entries e = held_->values->arrays();
+            download(d, t.G.rows.data(), e.rows, n);
+            download(d, t.G.cols.data(), e.cols, n);
+            download(d, t.G.vals.data(), e.vals, n);
+            download(d, reinterpret_cast<Real*>(t.M.data()), e.moments, 4 * n);
+            const ByEntry b = held_->arrays();
+            download(d, t.sink.data(), b.sink, ne);
+            download(d, t.lost.data(), b.lost, ne);
+            download(d, t.spread.data(), b.spread, ne);
+            download(d, t.distance.data(), b.distance, ne);
+            download(d, reinterpret_cast<Real*>(t.sink_moment.data()), b.sink_moment, 4 * ne);
+            download(d, reinterpret_cast<Real*>(t.lost_moment.data()), b.lost_moment, 4 * ne);
+            d.wait();
+        }
+        return t;
+    }
+
+    DeviceTable table_on_device(const Interface& itf, int s, Real c, DeviceTableTimes* times) {
         if (s < 1) {
-            throw std::invalid_argument("device_empty_table: s must be at least 1");
+            throw std::invalid_argument("table_on_device: s must be at least 1");
         }
         if (!(c >= 0.0)) {
-            throw std::invalid_argument("device_empty_table: c must not be negative");
+            throw std::invalid_argument("table_on_device: c must not be negative");
         }
         static_assert(sizeof(Real) == sizeof(0.0F), "the device's table is built in single precision");
         const auto start = Clock::now();
@@ -362,26 +434,20 @@ namespace bolt {
         const int columns = static_cast<int>(flat_itf.columns.size());
         tm.flatten = ms_since(t0);
 
-        EmptyTable t;
-        t.s = s;
-        t.c = c;
-        const std::size_t ne = static_cast<std::size_t>(itf.entry_count());
-        t.sink.assign(ne, 0.0);
-        t.lost.assign(ne, 0.0);
-        t.spread.assign(ne, 0.0);
-        t.distance.assign(ne, 0.0);
-        t.sink_moment.assign(ne, std::array<Real, 4>{});
-        t.lost_moment.assign(ne, std::array<Real, 4>{});
+        auto held = std::make_unique<DeviceTable::Held>();
+        held->s = s;
+        held->c = c;
+        held->entries = static_cast<std::size_t>(itf.entry_count());
         if (columns == 0) {
             if (times) {
                 *times = tm;
             }
-            return t;
+            return DeviceTable(std::move(held));
         }
 
         t0 = Clock::now();
         device_walk::kept_pool();
-        Device dev;
+        Device& dev = held->device;
         Array<Face> faces(dev);
         Array<Cell> regions(dev);
         Array<Piece> pieces(dev);
@@ -392,6 +458,7 @@ namespace bolt {
         Array<GridPiece> grid_pieces(dev);
         Array<Sender> senders(dev);
         Array<Column> column_list(dev);
+        Array<int> column_entry(dev);
         Array<Box3> boxes(dev);
         TableScene sc{};
         sc.faces = faces.upload(flat_itf.faces);
@@ -410,6 +477,7 @@ namespace bolt {
         sc.grid_pieces = grid_pieces.upload(in_grid);
         sc.senders = senders.upload(flat_itf.senders);
         sc.columns = column_list.upload(flat_itf.columns);
+        column_entry.upload(flat_itf.column_entry);
         sc.boxes = boxes.upload(flat_itf.boxes);
         sc.coarse_first = coarse_first.upload(flat_itf.coarse_first);
         sc.fine_first = fine_first.upload(flat_itf.fine_first);
@@ -471,7 +539,7 @@ namespace bolt {
         Array<int> ready(dev);
         Array<Slot> slots(dev);
         Array<ColumnSums> sums(dev);
-        Array<Real> classes(dev), values(dev), spread(dev);
+        Array<Real> classes(dev);
         Array<NodeInfo> info(dev);
         Array<Receiver> receivers(dev);
         Array<ReceiverBox> receiver_boxes(dev);
@@ -520,14 +588,16 @@ namespace bolt {
         b.vertex_room = VERTEX_ROOM;
         b.pair_room = PAIR_ROOM;
         b.sums = sums.make(static_cast<std::size_t>(columns));
-        spread.make(static_cast<std::size_t>(columns));
         keys.make(ENTRY_ROOM);
         keys_alt.make(ENTRY_ROOM);
         at.make(ENTRY_ROOM);
         at_alt.make(ENTRY_ROOM);
-        values.make(static_cast<std::size_t>(ENTRY_ROOM) * 5);
         const std::size_t scratch_bytes = sort_bytes(ENTRY_ROOM);
         scratch.make(scratch_bytes);
+
+        held->by_entry.make(held->entries * BY_ENTRY_REALS);
+        check(cudaMemsetAsync(held->by_entry.get(), 0, held->entries * BY_ENTRY_REALS * sizeof(Real), dev.stream),
+              "the table's numbers by entry emptied");
 
         Counters seen{};
         const auto read = [&]() {
@@ -590,7 +660,7 @@ namespace bolt {
             tm.pairs += seen.pairs + seen.long_pairs;
             return true;
         };
-        std::vector<Taken> parts;
+        std::vector<std::unique_ptr<EntryBlock>> parts;
         int chunk = CHUNK_ROOM;
         int size = FIRST_COLUMNS;
         for (int column = 0; column < columns;) {
@@ -665,26 +735,12 @@ namespace bolt {
             }
             tm.leaves += made;
             t0 = Clock::now();
-            Taken part;
-            part.column = column;
-            part.columns = size;
-            part.entries = seen.used;
-            const std::size_t n = static_cast<std::size_t>(seen.used), m = static_cast<std::size_t>(size);
-            if (n > 0) {
+            if (seen.used > 0) {
+                parts.push_back(std::make_unique<EntryBlock>(dev, static_cast<std::size_t>(seen.used)));
                 sort_entries(b, seen.used, keys.get(), keys_alt.get(), at.get(), at_alt.get(), scratch.get(),
-                             scratch_bytes, values.get(), dev.stream);
+                             scratch_bytes, column_entry.get(), parts.back()->arrays(), dev.stream);
             }
-            spreads(sc, b, spread.get(), dev.stream);
-            part.keys.resize(n);
-            part.values.resize(5 * n);
-            part.spread.resize(m);
-            part.sums.resize(m);
-            download(dev, part.keys.data(), keys.get(), n);
-            download(dev, part.values.data(), values.get(), 5 * n);
-            download(dev, part.spread.data(), spread.get(), m);
-            download(dev, part.sums.data(), b.sums, m);
-            dev.wait();
-            parts.push_back(std::move(part));
+            finish_columns(sc, b, column_entry.get(), held->arrays(), dev.stream);
             tm.sums += ms_since(t0);
             const Real used = std::max({static_cast<Real>(most_nodes) / NODE_ROOM, static_cast<Real>(made) / LEAF_ROOM,
                                         static_cast<Real>(seen.used) / ENTRY_ROOM, Real(1e-6)});
@@ -693,47 +749,48 @@ namespace bolt {
         }
 
         t0 = Clock::now();
+        // The largest buffers given back before the parts are put together.
+        for (Array<Node>* a : {&nodes, &next}) {
+            a->release();
+        }
+        leaves.release();
+        slots.release();
+        receivers.release();
+        done.release();
+        fragment_vertices.release();
+        there.release();
+        weights.release();
         std::size_t total = 0;
-        for (const Taken& p : parts) {
-            total += static_cast<std::size_t>(p.entries);
+        for (const auto& p : parts) {
+            total += p->count;
         }
-        t.G.rows.resize(total);
-        t.G.cols.resize(total);
-        t.G.vals.resize(total);
-        t.M.resize(total);
-        std::size_t base = 0;
-        for (const Taken& p : parts) {
-            const std::size_t n = static_cast<std::size_t>(p.entries);
-#pragma omp parallel for schedule(static)
-            for (std::size_t i = 0; i < n; ++i) {
-                t.G.rows[base + i] = static_cast<int>(p.keys[i] & 0xffffffffULL);
-                t.G.cols[base + i] = flat_itf.column_entry[static_cast<std::size_t>(p.keys[i] >> 32)];
-                t.G.vals[base + i] = p.values[i];
-                t.M[base + i] = {p.values[n + i], p.values[2 * n + i], p.values[3 * n + i], p.values[4 * n + i]};
-            }
-            base += n;
-            for (int i = 0; i < p.columns; ++i) {
-                const ColumnSums& q = p.sums[static_cast<std::size_t>(i)];
-                const std::size_t e =
-                    static_cast<std::size_t>(flat_itf.column_entry[static_cast<std::size_t>(p.column + i)]);
-                t.sink[e] = q.sink;
-                t.lost[e] = q.lost;
-                std::copy(q.sink_moment, q.sink_moment + 4, t.sink_moment[e].begin());
-                std::copy(q.lost_moment, q.lost_moment + 4, t.lost_moment[e].begin());
-                t.distance[e] = q.landed > 0.0 ? q.depth / q.landed : 0.0;
-                t.spread[e] = p.spread[static_cast<std::size_t>(i)];
+        if (parts.size() == 1) {
+            held->values = std::move(parts.front());
+        } else {
+            held->values = std::make_unique<EntryBlock>(dev, total);
+            const Entries to = held->values->arrays();
+            std::size_t base = 0;
+            for (auto& p : parts) {
+                const Entries from = p->arrays();
+                const std::size_t n = p->count;
+                on_device(dev, to.rows + base, from.rows, n * sizeof(int));
+                on_device(dev, to.cols + base, from.cols, n * sizeof(int));
+                on_device(dev, to.vals + base, from.vals, n * sizeof(Real));
+                on_device(dev, to.moments + 4 * base, from.moments, 4 * n * sizeof(Real));
+                base += n;
             }
         }
+        dev.wait();
         tm.sums += ms_since(t0);
-        t.counts.directions = static_cast<long>(tm.leaves);
-        t.counts.values = static_cast<long>(total);
+        held->counts.directions = static_cast<long>(tm.leaves);
+        held->counts.values = static_cast<long>(total);
         tm.device_bytes = dev.most;
         tm.total = ms_since(start);
-        t.counts.loop_seconds = tm.total / 1000;
+        held->counts.loop_seconds = tm.total / 1000;
         if (times) {
             *times = tm;
         }
-        return t;
+        return DeviceTable(std::move(held));
     }
 
 }  // namespace bolt

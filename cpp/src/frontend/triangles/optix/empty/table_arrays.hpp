@@ -172,6 +172,18 @@ namespace bolt::device_table {
         int pad;
     };
 
+    // Values of the table: the in-entry, the out-entry, the share, its four first moments.
+    struct Entries {
+        int *rows, *cols;
+        Real *vals, *moments;
+    };
+    constexpr std::size_t ENTRY_BYTES = 2 * sizeof(int) + 5 * sizeof(Real);
+    // What the table holds by entry (0 but for the out-entries of the columns).
+    struct ByEntry {
+        Real *sink, *lost, *spread, *distance, *sink_moment, *lost_moment;
+    };
+    constexpr std::size_t BY_ENTRY_REALS = 12;
+
     // What the kernels count, and what stops a batch (a buffer full) or the whole table (a room too small).
     // Those after `refused` are a chunk's.
     struct Counters {
@@ -233,12 +245,14 @@ namespace bolt::device_table {
     void weigh_squares(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     void add_overlaps(const TableScene& scene, const Batch& batch, int n, int many, cudaStream_t s);
     void add_landings(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
-    // The table emptied, and its entries in the order (column, entry): the keys, then the five values of each.
+    // The table emptied, and its entries in the order (column, entry): the out-entry of each by `column_entry`.
     void clear_sums(const Batch& batch, cudaStream_t s);
     std::size_t sort_bytes(int room);
     void sort_entries(const Batch& batch, int n, unsigned long long* keys, unsigned long long* keys_alt, int* at,
-                      int* at_alt, char* scratch, std::size_t scratch_bytes, Real* values, cudaStream_t s);
-    // By column of the batch: the spread of its classes (table_effect, exact).
-    void spreads(const TableScene& scene, const Batch& batch, Real* spread, cudaStream_t s);
+                      int* at_alt, char* scratch, std::size_t scratch_bytes, const int* column_entry, const Entries& to,
+                      cudaStream_t s);
+    // By column of the batch: its sums, and the spread of its classes (table_effect, exact).
+    void finish_columns(const TableScene& scene, const Batch& batch, const int* column_entry, const ByEntry& to,
+                        cudaStream_t s);
 
 }  // namespace bolt::device_table

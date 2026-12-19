@@ -23,6 +23,7 @@
 #include <exception>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -505,14 +506,28 @@ namespace {
         UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter, none_twice, section_maker);
         const Real cells_ms = milliseconds_since(t0);
         // A table the device refuses (an interface beyond its kernels' room) is the host's.
+        // The device's stays in its memory; the host's copy, which the operators alone read, comes down on a thread of
+        // its own beside the walks.
         Real table_ms = 0.0;
+        std::optional<DeviceTable> table_there;
+        EmptyTable table_down;
+        std::exception_ptr down_error;
+        std::thread bringing;
+        const Joined brought{bringing};
         const EmptyTableMaker make_table = [&](const Interface& itf, int s, Real c) {
             const auto t1 = Clock::now();
             EmptyTable made;
             bool host = !device || table_place == "host";
             if (!host) {
                 try {
-                    made = device_empty_table(itf, s, c);
+                    table_there.emplace(table_on_device(itf, s, c));
+                    bringing = std::thread([&]() {
+                        try {
+                            table_down = table_there->host();
+                        } catch (...) {
+                            down_error = std::current_exception();
+                        }
+                    });
                 } catch (const std::runtime_error& e) {
                     std::fprintf(stderr, "build_field_gpu: %s; the host makes the table\n", e.what());
                     host = true;
@@ -878,6 +893,15 @@ namespace {
         // The operators of the solve from the device's product (the landing rule, the ray shares, the sparse blocks);
         // with cpu=1 those of the host's as well, value by value.
         {
+            t0 = Clock::now();
+            if (bringing.joinable()) {
+                bringing.join();
+                if (down_error) {
+                    std::rethrow_exception(down_error);
+                }
+                assembled.table = std::move(table_down);
+            }
+            const Real brought_ms = milliseconds_since(t0);
             std::vector<UnifiedCell> host_cells;
             AssembledScene host_scene;
             if (cpu) {
@@ -889,9 +913,10 @@ namespace {
             const Operators ops = prepare_operators(unified.cells, assembled, counts, {}, nullptr, nullptr, &built);
             nvtxRangePop();
             const Real operators_ms = milliseconds_since(t0);
-            std::printf(
-                "operators %.1f ms, built here %ld cells; from the scene to the operators on the wall: %.1f ms\n",
-                operators_ms, ops.builds, build_wall_ms + operators_ms);
+            std::printf("the table waited for %.1f ms; operators %.1f ms, built here %ld cells; from the scene to the "
+                        "operators "
+                        "on the wall: %.1f ms\n",
+                        brought_ms, operators_ms, ops.builds, build_wall_ms + brought_ms + operators_ms);
             if (cpu) {
                 print_operators_difference(
                     prepare_operators(host_cells, host_scene, counts, {}, nullptr, nullptr, &host_built), ops);
