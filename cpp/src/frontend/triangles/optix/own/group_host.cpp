@@ -43,7 +43,8 @@ namespace bolt {
                           at_run_start = layout.place<int>(count + 1), at_state = layout.place<int>(count),
                           at_open = layout.place<int>(count), at_next = layout.place<int>(count),
                           at_scratch = layout.place<int>(count), at_group = layout.place<int>(count),
-                          at_counter = layout.place<int>(1), at_near_count = layout.place<int>(count);
+                          at_counter = layout.place<int>(1), at_near_count = layout.place<int>(count),
+                          at_from = layout.place<int>(count);
         DeviceBlock block, temporary, near;
         block.allocate(layout.size);
         const std::size_t sort_room = sort_bytes(n), scan_room = scan_bytes(n);
@@ -68,6 +69,7 @@ namespace bolt {
                   words(at_run_key),
                   ints(at_run_start),
                   ints(at_entries),
+                  ints(at_from),
                   nullptr,
                   ints(at_near_count),
                   ints(at_state),
@@ -92,6 +94,7 @@ namespace bolt {
 
         std::vector<int> undecided(count, UNDECIDED);
         check(cudaMemcpy(in.state, undecided.data(), count * sizeof(int), cudaMemcpyHostToDevice), "states");
+        check(cudaMemset(in.from, 0xFF, count * sizeof(int)), "no triangle looked for yet");
         int* open = ints(at_open);
         int* next = ints(at_next);
         open_all(open, n);

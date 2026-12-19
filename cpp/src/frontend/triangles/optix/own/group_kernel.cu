@@ -187,7 +187,13 @@ namespace bolt::device_group {
             const V3 mj = at3(in.normals, j), q0 = corner(in, j, 0), q1 = corner(in, j, 1), q2 = corner(in, j, 2);
             int best = j;  // the smallest i < j that takes j and is not taken
             int best_state = 0;
-            for (int n = 0; n < in.near_count[home]; ++n) {
+            const int seen = in.from[j];
+            const bool known = seen >= 0 && in.state[seen] < 0;
+            if (known) {
+                best = seen;
+                best_state = in.state[seen];
+            }
+            for (int n = 0; !known && n < in.near_count[home]; ++n) {
                 const int c = in.near[static_cast<std::size_t>(home) * NEIGHBOURS + n];
                 if (in.cell_first[c] >= best) {
                     continue;
@@ -198,7 +204,17 @@ namespace bolt::device_group {
                 const std::uint64_t until = run_of(c, last);
                 for (int r = lower(in.run_key, in.runs, run_of(c, bin_of(offset - width, width)));
                      r < in.runs && in.run_key[r] <= until; ++r) {
-                    for (int k = in.run_start[r]; k < in.run_start[r + 1]; ++k) {
+                    // The run's triangles in their order: from the first after the one seen.
+                    int k = in.run_start[r], past = in.run_start[r + 1];
+                    while (k < past) {
+                        const int mid = (k + past) / 2;
+                        if (in.entries[mid] <= seen) {
+                            k = mid + 1;
+                        } else {
+                            past = mid;
+                        }
+                    }
+                    for (; k < in.run_start[r + 1]; ++k) {
                         const int i = in.entries[k];
                         if (i >= best) {
                             break;
@@ -219,6 +235,7 @@ namespace bolt::device_group {
                     }
                 }
             }
+            in.from[j] = best < j ? best : -1;
             if (best == j) {
                 in.state[j] = LEADS;
             } else if (best_state == LEADS) {

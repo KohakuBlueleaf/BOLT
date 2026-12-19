@@ -30,7 +30,10 @@ namespace bolt::device_group {
         std::uint64_t* run_key;  // by run, (cell, bin), ascending
         int* run_start;          // by run, its first entry; one more at the end
         int* entries;            // the triangles by (cell, bin, number)
-        int* near;               // NEIGHBOURS a cell
+        // By triangle: the smallest one that could take it when last looked for (-1: not looked for). A taken
+        // triangle stays taken, so no smaller one can take it later.
+        int* from;
+        int* near;  // NEIGHBOURS a cell
         int* near_count;
         int* state;
         Real grid, tolerance, least_dot, diagonal;
