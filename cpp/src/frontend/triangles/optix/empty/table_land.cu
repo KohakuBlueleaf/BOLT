@@ -238,56 +238,62 @@ namespace bolt::device_table {
             constexpr int LANES = 32;
             const int at = blockIdx.x * THREADS + threadIdx.x, lane = threadIdx.x % LANES, base = at - lane;
             const Over over = at < count ? carry(sc, b, b.done[at]) : Over{};
-            for (int row = 0; __any_sync(ALL, row < over.rows); ++row) {
-                int start = 0, length = 0;
-                if (row < over.rows) {
-                    const int cell = over.cell + row * over.row_step;
-                    start = sc.grid_first[cell];
-                    length = sc.grid_first[cell + over.columns] - start;
-                }
-                int end = length;
-                for (int k = 1; k < LANES; k *= 2) {
-                    const int other = __shfl_up_sync(ALL, end, k);
-                    end += lane >= k ? other : 0;
-                }
-                const int total = __shfl_sync(ALL, end, LANES - 1), from = start - (end - length);
-                for (int item = lane; item - lane < total; item += LANES) {
-                    // The fragment whose stretch holds the item: the first to end behind it.
-                    int of = 0;
-                    for (int k = LANES / 2; k > 0; k /= 2) {
-                        of += __shfl_sync(ALL, end, of + k - 1) <= item ? k : 0;
+            int place_few = 0, place_many = 0;
+            for (const bool writes : {false, true}) {
+                for (int row = 0; __any_sync(ALL, row < over.rows); ++row) {
+                    int start = 0, length = 0;
+                    if (row < over.rows) {
+                        const int cell = over.cell + row * over.row_step;
+                        start = sc.grid_first[cell];
+                        length = sc.grid_first[cell + over.columns] - start;
                     }
-                    const int place = __shfl_sync(ALL, from, of) + item;
-                    const V2 lo{__shfl_sync(ALL, over.lo.x, of), __shfl_sync(ALL, over.lo.y, of)},
-                        hi{__shfl_sync(ALL, over.hi.x, of), __shfl_sync(ALL, over.hi.y, of)};
-                    int piece = 0;
-                    bool few = false, many = false;
-                    if (item < total) {
-                        const GridPiece rp = sc.grid_pieces[place];
-                        const bool met =
-                            !(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.edges == 0);
-                        piece = rp.piece;
-                        few = met && rp.edges <= FEW_EDGES;
-                        many = met && !few;
+                    int end = length;
+                    for (int k = 1; k < LANES; k *= 2) {
+                        const int other = __shfl_up_sync(ALL, end, k);
+                        end += lane >= k ? other : 0;
                     }
-                    const unsigned int fews = __ballot_sync(ALL, few), manys = __ballot_sync(ALL, many);
-                    if ((fews | manys) == 0) {
-                        continue;
-                    }
-                    int place_few = 0, place_many = 0;
-                    if (lane == 0) {
-                        place_few = fews != 0 ? atomicAdd(&b.count->pairs, __popc(fews)) : 0;
-                        place_many = manys != 0 ? atomicAdd(&b.count->long_pairs, __popc(manys)) : 0;
-                    }
-                    place_few = __shfl_sync(ALL, place_few, 0);
-                    place_many = __shfl_sync(ALL, place_many, 0);
-                    if (few || many) {
-                        const int k = few ? place_few + __popc(fews & ((1U << lane) - 1))
-                                          : place_many + __popc(manys & ((1U << lane) - 1));
-                        if (k < b.pair_room) {
+                    const int total = __shfl_sync(ALL, end, LANES - 1), from = start - (end - length);
+                    for (int item = lane; item - lane < total; item += LANES) {
+                        // The fragment whose stretch holds the item: the first to end behind it.
+                        int of = 0;
+                        for (int k = LANES / 2; k > 0; k /= 2) {
+                            of += __shfl_sync(ALL, end, of + k - 1) <= item ? k : 0;
+                        }
+                        const int place = __shfl_sync(ALL, from, of) + item;
+                        const V2 lo{__shfl_sync(ALL, over.lo.x, of), __shfl_sync(ALL, over.lo.y, of)},
+                            hi{__shfl_sync(ALL, over.hi.x, of), __shfl_sync(ALL, over.hi.y, of)};
+                        int piece = 0;
+                        bool few = false, many = false;
+                        if (item < total) {
+                            const GridPiece rp = sc.grid_pieces[place];
+                            const bool met = !(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y ||
+                                               rp.edges == 0);
+                            piece = rp.piece;
+                            few = met && rp.edges <= FEW_EDGES;
+                            many = met && !few;
+                        }
+                        const unsigned int fews = __ballot_sync(ALL, few), manys = __ballot_sync(ALL, many);
+                        if (writes && (few || many)) {
+                            const int k = few ? place_few + __popc(fews & ((1U << lane) - 1))
+                                              : place_many + __popc(manys & ((1U << lane) - 1));
                             b.pairs[few ? k : b.pair_room - 1 - k] = {base + of, piece};
                         }
+                        place_few += __popc(fews);
+                        place_many += __popc(manys);
                     }
+                }
+                if (writes || (place_few | place_many) == 0) {
+                    break;
+                }
+                if (lane == 0) {
+                    place_few = place_few > 0 ? take(&b.count->pairs, place_few, b.pair_room, b.count, FULL_CHUNK) : 0;
+                    place_many =
+                        place_many > 0 ? take(&b.count->long_pairs, place_many, b.pair_room, b.count, FULL_CHUNK) : 0;
+                }
+                place_few = __shfl_sync(ALL, place_few, 0);
+                place_many = __shfl_sync(ALL, place_many, 0);
+                if (place_few < 0 || place_many < 0) {
+                    break;
                 }
             }
         }
