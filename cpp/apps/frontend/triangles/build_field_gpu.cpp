@@ -38,6 +38,7 @@
 #include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
 #include "bolt/frontend/triangles/optix/own/device_sections.hpp"
 #include "bolt/frontend/triangles/optix/own/device_twice.hpp"
+#include "bolt/frontend/triangles/optix/pieces/device_pieces.hpp"
 #include "bolt/frontend/triangles/optix/supports/device_merge.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/own/device_cut.hpp"
@@ -306,16 +307,54 @@ namespace {
                     columns, column_most, LARGE, columns_large);
     }
 
+    // The device's pieces against the host's: their number and places, areas, twins, polygons, and what was dropped.
+    void compare_pieces(const Interface& want, const Interface& made) {
+        const auto polygons = [](const Interface& f) {
+            std::size_t n = 0;
+            for (const PositionPiece& p : f.pieces) {
+                n += p.polygons.size();
+            }
+            return n;
+        };
+        const auto lost = [](const Interface& f) {
+            Real a = 0.0;
+            for (const DroppedPiece& d : f.dropped) {
+                a += d.area;
+            }
+            return a;
+        };
+        std::size_t places = 0, twins = 0;
+        Real largest = 0.0, centroid = 0.0;
+        const std::size_t n = std::min(want.pieces.size(), made.pieces.size());
+        for (std::size_t p = 0; p < n; ++p) {
+            const PositionPiece &x = want.pieces[p], &y = made.pieces[p];
+            const bool same = x.cell == y.cell && x.face == y.face && x.part == y.part && x.iu == y.iu && x.iv == y.iv;
+            places += same ? 0 : 1;
+            twins += want.twin[p] == made.twin[p] ? 0 : 1;
+            if (same) {
+                largest = std::max(largest, std::abs(x.area - y.area) / x.area);
+                centroid = std::max(centroid, std::abs(centroid_key(x.polygons) - centroid_key(y.polygons)));
+            }
+        }
+        std::printf(
+            "pieces check: %zu pieces, the host's %zu; %zu in another place, %zu with another twin; areas "
+            "differ by %.2e at most, centroids' keys by %.2e; %zu polygons, the host's %zu; dropped %zu of area "
+            "%.2e, the host's %zu of %.2e\n",
+            made.pieces.size(), want.pieces.size(), places, twins, largest, centroid, polygons(made), polygons(want),
+            made.dropped.size(), lost(made), want.dropped.size(), lost(want));
+    }
+
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
-        if (!setup::take_arguments(argc, argv,
-                                   {"SCENE WIDTH HEIGHT [key=value ...]",
-                                    3,
-                                    {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",  "share",
-                                     "handon", "field", "cpu", "materials", "device", "post_check", "repeat", "table",
-                                     "near",   "group", "cut", "merge",     "twice",  "sections",   "keep"}},
-                                   &taken)) {
+        if (!setup::take_arguments(
+                argc, argv,
+                {"SCENE WIDTH HEIGHT [key=value ...]",
+                 3,
+                 {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",  "share",
+                  "handon", "field", "cpu", "materials", "device", "post_check", "repeat", "table",
+                  "near",   "group", "cut", "merge",     "twice",  "sections",   "keep",   "pieces"}},
+                &taken)) {
             return 2;
         }
         if (taken.positional.size() != 3) {
@@ -370,6 +409,13 @@ namespace {
         const std::string merge_place = word("merge", "device");
         if (merge_place != "device" && merge_place != "host" && merge_place != "check") {
             std::fprintf(stderr, "build_field_gpu: merge= is device, host or check\n");
+            return 2;
+        }
+        // pieces=host: the parts' open supports, pieces and twins made by the threads here; pieces=check: on the
+        // device, and held against the host's.
+        const std::string pieces_place = word("pieces", "device");
+        if (pieces_place != "device" && pieces_place != "host" && pieces_place != "check") {
+            std::fprintf(stderr, "build_field_gpu: pieces= is device, host or check\n");
             return 2;
         }
         // twice=host: the search for a surface given twice by the threads here.
@@ -569,6 +615,27 @@ namespace {
                 return true;
             };
         }
+        // The pieces stay on the device with what they were made into.
+        std::shared_ptr<HeldPieces> held_pieces;
+        PieceMaker make_pieces;
+        if (device && pieces_place != "host") {
+            make_pieces = [&](Interface& itf, const std::vector<AssemblyCell>& cells,
+                              const std::vector<std::vector<FaceCut>>& cuts) {
+                const auto t1 = Clock::now();
+                try {
+                    held_pieces = device_make_pieces(itf, cells, cuts);
+                } catch (const std::runtime_error& e) {
+                    std::fprintf(stderr, "build_field_gpu: %s; the host makes the pieces\n", e.what());
+                    return false;
+                }
+                std::printf("pieces on the device: %zu of %zu parts, %.1f ms\n", itf.pieces.size(), itf.parts.size(),
+                            milliseconds_since(t1));
+                if (pieces_place == "check") {
+                    compare_pieces(build_interface(cells, merger), itf);
+                }
+                return true;
+            };
+        }
         const NeighbourMaker make_near = [&](const Interface& itf) {
             const auto host_made = [&] { return PieceNeighbours{piece_neighbours(itf), piece_neighbours_across(itf)}; };
             const auto t1 = Clock::now();
@@ -603,8 +670,8 @@ namespace {
             }
             return made;
         };
-        AssembledScene assembled =
-            assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false, make_table, make_near, merger);
+        AssembledScene assembled = assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false,
+                                            make_table, make_near, merger, make_pieces);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).
