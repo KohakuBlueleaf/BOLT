@@ -79,6 +79,7 @@ namespace bolt {
         const int cell_count = static_cast<int>(scene->regions.size());
         std::vector<std::optional<TriangleRegion>> regions(scene->regions.size());
         std::vector<std::string> refusals(scene->regions.size());
+        std::vector<std::optional<UnifiedCell>> surfaces(scene->regions.size());
         std::vector<std::exception_ptr> failures(scene->regions.size());
 #pragma omp parallel for schedule(dynamic, 1) if (cell_count > 1)
         for (int i = 0; i < cell_count; ++i) {
@@ -95,6 +96,7 @@ namespace bolt {
                                    sliced ? blocked_sets(made, r, face_first[c]) : blocked_sets(meshes, r), tolerance,
                                    refusals[c].empty() ? nullptr : medium_of[c],
                                    sliced ? body_sections(made, r, face_first[c]) : body_sections(*scene, meshes, r));
+                surfaces[c] = regions[c]->unified_cell();
             } catch (...) {
                 failures[c] = std::current_exception();
             }
@@ -108,12 +110,12 @@ namespace bolt {
             const std::string& refusal = refusals[c];
             const TriangleRegion& region = *regions[c];
             if (refusal.empty()) {
-                out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c], kind.lattice, medium_of[c],
-                                                 r.name, region.lobe_of(), region.event_place(), region.event_start(),
-                                                 region.lobe_kernel_of()));
+                out.cells.push_back(formula_cell(std::move(*surfaces[c]), scene, own.cells[c], kind.lattice,
+                                                 medium_of[c], r.name, region.lobe_of(), region.event_place(),
+                                                 region.event_start(), region.lobe_kernel_of()));
                 out.kinds.push_back(medium_of[c] ? "formula (with its medium)" : "formula");
             } else {
-                out.cells.push_back(region.unified_cell());
+                out.cells.push_back(std::move(*surfaces[c]));
                 out.kinds.push_back("lines (" + refusal + ")");
             }
             out.regions.push_back(region);

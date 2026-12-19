@@ -819,8 +819,17 @@ namespace bolt {
                     sides.push_back({i, ri, place[k], c.flipped != 0, side_polygon(tri, triangle_frame(tri.p), c.p)});
                 }
             }
-            for (std::size_t ri = 0; ri < count.size(); ++ri) {
-                own.cells[ri].resize(count[ri]);
+            // Room for each cell's pieces, a thread a cell: the first writing of that much memory takes long.
+#pragma omp parallel if (given.pieces.size() > 1024)
+            {
+                {
+                    guard::CellScope cell;
+#pragma omp for schedule(dynamic, 1) nowait
+                    for (std::size_t ri = 0; ri < count.size(); ++ri) {
+                        own.cells[ri].resize(count[ri]);
+                    }
+                }
+                guard::flush();
             }
 #pragma omp parallel if (n > 1024)
             {
