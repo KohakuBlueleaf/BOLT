@@ -257,38 +257,40 @@ namespace bolt::device_table {
             bounds(there, n, lo, hi);
             const int u0 = interval_of(lo.x, to.nu), u1 = interval_of(hi.x, to.nu);
             const int v0 = interval_of(lo.y, to.nv), v1 = interval_of(hi.y, to.nv);
-            // One piece of the cells' lists a step.
-            int iu = u0, iv = v0, i = 0, end = 0;
-            bool more = true;
-            const auto open = [&]() {
-                const int cell = to.grid + iu + to.nu * iv;
-                i = sc.grid_first[cell];
-                end = sc.grid_first[cell + 1];
-            };
-            open();
-            while (more) {
-                if (i < end) {
-                    const GridPiece rp = sc.grid_pieces[i++];
-                    if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.polygons == 0)) {
-                        const bool wide = rp.polygons > WIDE_POLYGONS;
-                        const int k =
-                            take(wide ? &b.count->wide : &b.count->pairs, 1, b.pair_room, b.count, FULL_CHUNK);
-                        if (k < 0) {
-                            return;
+            // The cells of a row follow one another in the lists; a piece a step.
+            const auto each_met = [&](const auto& visit) {
+                for (int iv = v0, i = 0, end = 0;;) {
+                    if (i < end) {
+                        const GridPiece rp = sc.grid_pieces[i++];
+                        if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y ||
+                              rp.polygons == 0)) {
+                            visit(rp.piece, rp.polygons > WIDE_POLYGONS ? 1 : 0);
                         }
-                        b.pairs[wide ? b.pair_room - 1 - k : k] = {at, rp.piece};
+                    } else if (iv <= v1) {
+                        const int row = to.grid + to.nu * iv++;
+                        i = sc.grid_first[row + u0];
+                        end = sc.grid_first[row + u1 + 1];
+                    } else {
+                        return;
                     }
-                } else {
-                    if (++iu > u1) {
-                        iu = u0;
-                        ++iv;
-                    }
-                    more = iv <= v1;
-                    if (more) {
-                        open();
+                }
+            };
+            // Counted, then written into places taken at once.
+            int met[2] = {0, 0}, place[2] = {0, 0};
+            each_met([&](int, int wide) { ++met[wide]; });
+            for (int wide = 0; wide < 2; ++wide) {
+                if (met[wide] > 0) {
+                    place[wide] =
+                        take(wide != 0 ? &b.count->wide : &b.count->pairs, met[wide], b.pair_room, b.count, FULL_CHUNK);
+                    if (place[wide] < 0) {
+                        return;
                     }
                 }
             }
+            each_met([&](int piece, int wide) {
+                const int k = place[wide]++;
+                b.pairs[wide != 0 ? b.pair_room - 1 - k : k] = {at, piece};
+            });
         }
 
         // The weights of the squares of a receiver's face over the node's sub-directions, each with its moment.
