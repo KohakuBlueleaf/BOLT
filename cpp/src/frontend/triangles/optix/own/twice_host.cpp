@@ -38,7 +38,8 @@ namespace bolt {
 
     }  // namespace
 
-    bool device_none_twice(const Scene& scene, const std::vector<int>& plane, long long* pairs_seen) {
+    bool device_none_twice(const Scene& scene, const std::vector<int>& plane, DeviceTriangles& triangles,
+                           long long* pairs_seen) {
         static_assert(sizeof(Real) == sizeof(0.0F), "the device's search is made in single precision");
         const int n = static_cast<int>(scene.triangles.size());
         if (pairs_seen) {
@@ -47,27 +48,20 @@ namespace bolt {
         if (n == 0) {
             return true;
         }
-        std::vector<Triangle3> flat(static_cast<std::size_t>(n));
-        Real size = 0.0;
+        const DeviceTriangles::View shared = triangles.of(scene);
+        const Real size = shared.size;
         int planes = 0;
-#pragma omp parallel for reduction(max : size, planes) if (n > 1024)
-        for (int i = 0; i < n; ++i) {
-            for (int k = 0; k < 3; ++k) {
-                const Vec3 p = scene.triangles[static_cast<std::size_t>(i)].p[k];
-                flat[static_cast<std::size_t>(i)].p[k] = {p.x, p.y, p.z};
-                size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
-            }
-            planes = std::max(planes, plane[static_cast<std::size_t>(i)] + 1);
+        for (const int g : plane) {
+            planes = std::max(planes, g + 1);
         }
         const Numerics& num = numerics();
         device_walk::kept_pool();
         const Stream stream;
         const cudaStream_t s = stream.stream;
         const std::size_t count = static_cast<std::size_t>(n), corners = 3 * static_cast<std::size_t>(planes);
-        PoolBlock triangle_block(s), plane_block(s), lo_block(s), hi_block(s), plane_lo_block(s), plane_hi_block(s),
-            key_block(s), sorted_key_block(s), id_block(s), sorted_id_block(s), count_block(s), first_block(s),
-            found_block(s);
-        const TwiceArrays a{upload(triangle_block, flat.data(), count),
+        PoolBlock plane_block(s), lo_block(s), hi_block(s), plane_lo_block(s), plane_hi_block(s), key_block(s),
+            sorted_key_block(s), id_block(s), sorted_id_block(s), count_block(s), first_block(s), found_block(s);
+        const TwiceArrays a{static_cast<const Triangle3*>(shared.corners),
                             upload(plane_block, plane.data(), count),
                             n,
                             planes,

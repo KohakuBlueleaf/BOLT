@@ -17,6 +17,10 @@ namespace bolt::device_own {
             return f.sign * dot(f.normal, p - f.point);
         }
 
+        __device__ __forceinline__ FlatTriangle triangle(const CutArrays& c, int i) {
+            return {{c.corners[3 * i], c.corners[3 * i + 1], c.corners[3 * i + 2]}, c.two_sided[i]};
+        }
+
         __device__ Real triangle_area(V3 a, V3 b, V3 c) {
             return Real(0.5) * length(cross(b - a, c - a));
         }
@@ -44,7 +48,7 @@ namespace bolt::device_own {
         // The pieces of triangle i, each given to `take`; false where the host refuses the triangle.
         template <class Take>
         __device__ bool cut_triangle(const CutArrays& c, int i, Real area, Real* dropped, Take take) {
-            const FlatTriangle t = c.triangles[i];
+            const FlatTriangle t = triangle(c, i);
             const Real tol = c.tolerance;
             const V3 up = cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
             const V3 m = (1 / length(up)) * up;
@@ -120,7 +124,7 @@ namespace bolt::device_own {
             if (i >= c.triangle_count) {
                 return;
             }
-            const FlatTriangle& t = c.triangles[i];
+            const FlatTriangle t = triangle(c, i);
             int count = 0;
             Real kept = 0, lost = 0;
             const bool told = cut_triangle(c, i, triangle_area(t.p[0], t.p[1], t.p[2]), &lost, [&](const FlatPiece& p) {
@@ -140,7 +144,7 @@ namespace bolt::device_own {
             if (i >= c.triangle_count || first[i] == first[i + 1]) {
                 return;
             }
-            const FlatTriangle& t = c.triangles[i];
+            const FlatTriangle t = triangle(c, i);
             int at = first[i];
             Real lost = 0;
             cut_triangle(c, i, triangle_area(t.p[0], t.p[1], t.p[2]), &lost,

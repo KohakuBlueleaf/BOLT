@@ -35,6 +35,7 @@
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
 #include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
 #include "bolt/frontend/triangles/optix/own/device_groups.hpp"
+#include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
 #include "bolt/frontend/triangles/optix/own/device_twice.hpp"
 #include "bolt/frontend/triangles/optix/supports/device_merge.hpp"
 #include "bolt/backend/solve/operators.hpp"
@@ -437,11 +438,13 @@ namespace {
         kind.formula = false;
         kind.lattice.l_p = lp;
         kind.lattice.l_d = ld;
+        // The scene's triangles, sent up once for the ownership's steps on the device.
+        DeviceTriangles triangles;
         PlaneGrouper grouper;
         if (device && group_place != "host") {
             grouper = [&](const Scene& sc, std::vector<int>& group) {
                 const auto t1 = Clock::now();
-                if (!device_plane_groups(sc, group)) {
+                if (!device_plane_groups(sc, group, triangles)) {
                     std::printf("plane groups: the rounds did not end, the host groups\n");
                     return false;
                 }
@@ -463,7 +466,7 @@ namespace {
         if (device && cut_place != "host") {
             cutter = [&](const CutScene& c, TriangleCut& cut) {
                 const auto t1 = Clock::now();
-                if (!device_cut(c, cut)) {
+                if (!device_cut(c, cut, triangles)) {
                     std::printf("cut: the device gives none, the host cuts\n");
                     return false;
                 }
@@ -476,7 +479,7 @@ namespace {
             none_twice = [&](const Scene& sc, const std::vector<int>& plane) {
                 const auto t1 = Clock::now();
                 long long pairs = 0;
-                const bool none = device_none_twice(sc, plane, &pairs);
+                const bool none = device_none_twice(sc, plane, triangles, &pairs);
                 std::printf("surfaces given twice sought on the device: %lld pairs, %s, %.1f ms\n", pairs,
                             none ? "none" : "some", milliseconds_since(t1));
                 return none;

@@ -4,12 +4,14 @@
 
 #include <vector>
 
+#include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
 
     // True where no two triangles of `scene` are one surface given twice (`plane`: plane_groups'); false where two
     // are (the host then names them). `pairs`, when given: the pairs looked at.
-    bool device_none_twice(const Scene& scene, const std::vector<int>& plane, long long* pairs = nullptr);
+    bool device_none_twice(const Scene& scene, const std::vector<int>& plane, DeviceTriangles& triangles,
+                           long long* pairs = nullptr);
 
 }  // namespace bolt

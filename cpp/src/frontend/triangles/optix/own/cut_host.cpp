@@ -47,7 +47,7 @@ namespace bolt {
 
     }  // namespace
 
-    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceCutTimes* times) {
+    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceTriangles& shared, DeviceCutTimes* times) {
         static_assert(sizeof(Real) == sizeof(0.0F), "the device's cut is made in single precision");
         static_assert(sizeof(FlatPiece) == sizeof(CutPiece), "the device writes the pieces as the host reads them");
         DeviceCutTimes tm;
@@ -62,12 +62,7 @@ namespace bolt {
             return false;
         }
         auto t0 = Clock::now();
-        std::vector<FlatTriangle> flat_triangles(n);
-#pragma omp parallel for schedule(static) if (n > 1024)
-        for (std::size_t i = 0; i < n; ++i) {
-            const Triangle& t = triangles[i];
-            flat_triangles[i] = {{flat(t.p[0]), flat(t.p[1]), flat(t.p[2])}, t.two_sided ? 1 : 0};
-        }
+        const DeviceTriangles::View up = shared.of(scene.scene);
         std::vector<FlatFace> faces;
         for (const CutFace& f : scene.faces) {
             faces.push_back(
@@ -83,9 +78,10 @@ namespace bolt {
         device_walk::kept_pool();
         const Stream stream;
         const cudaStream_t s = stream.stream;
-        PoolBlock triangle_block(s), face_block(s), region_block(s), count_block(s), first_block(s), owned_block(s),
-            dropped_block(s), refused_block(s), piece_block(s);
-        const CutArrays arrays{upload(triangle_block, flat_triangles),
+        PoolBlock face_block(s), region_block(s), count_block(s), first_block(s), owned_block(s), dropped_block(s),
+            refused_block(s), piece_block(s);
+        const CutArrays arrays{static_cast<const V3*>(up.corners),
+                               static_cast<const int*>(up.two_sided),
                                upload(region_block, regions),
                                upload(face_block, faces),
                                static_cast<int>(n),
@@ -126,8 +122,8 @@ namespace bolt {
         download(cut.dropped_area.data(), dropped, n * sizeof(Real), s);
         stream.wait();
         tm.download = ms_since(t0);
-        for (const PoolBlock* b : {&triangle_block, &face_block, &region_block, &count_block, &first_block,
-                                   &owned_block, &dropped_block, &refused_block, &piece_block}) {
+        for (const PoolBlock* b : {&face_block, &region_block, &count_block, &first_block, &owned_block, &dropped_block,
+                                   &refused_block, &piece_block}) {
             tm.device_bytes += static_cast<long long>(b->size);
         }
         if (times) {

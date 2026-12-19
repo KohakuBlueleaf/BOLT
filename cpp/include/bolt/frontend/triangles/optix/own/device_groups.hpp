@@ -4,11 +4,12 @@
 
 #include <vector>
 
+#include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
 #include "bolt/scene/types.hpp"
 
 namespace bolt {
 
     // False (and `group` untouched) where the rounds do not end within their limit: the host groups then.
-    bool device_plane_groups(const Scene& scene, std::vector<int>& group);
+    bool device_plane_groups(const Scene& scene, std::vector<int>& group, DeviceTriangles& triangles);
 
 }  // namespace bolt

@@ -28,7 +28,9 @@ namespace bolt::device_own {
         int triangle, region, face, flipped;
     };
     struct CutArrays {
-        const FlatTriangle* triangles;
+        // The scene's triangles (DeviceTriangles): three corners each, and whether two-sided.
+        const V3* corners;
+        const int* two_sided;
         const FlatRegion* regions;
         const FlatFace* faces;
         int triangle_count, region_count;

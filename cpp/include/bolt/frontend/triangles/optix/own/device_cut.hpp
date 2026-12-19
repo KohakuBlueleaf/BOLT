@@ -2,6 +2,7 @@
 // operation as own_scene's threads make it. Single precision. Optional (BOLT_WITH_GPU_BUILDER).
 #pragma once
 
+#include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 
 namespace bolt {
@@ -15,6 +16,7 @@ namespace bolt {
 
     // The cut, or false where own_scene's own threads must make it: a triangle it refuses (the threads say why), or a
     // region of more faces than the kernel's room.
-    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceCutTimes* times = nullptr);
+    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceTriangles& triangles,
+                    DeviceCutTimes* times = nullptr);
 
 }  // namespace bolt

@@ -20,7 +20,7 @@ namespace bolt {
 
     }  // namespace
 
-    bool device_plane_groups(const Scene& s, std::vector<int>& group) {
+    bool device_plane_groups(const Scene& s, std::vector<int>& group, DeviceTriangles& triangles) {
         using namespace device_group;
         using device_walk::check;
         using device_walk::DeviceBlock;
@@ -30,32 +30,20 @@ namespace bolt {
             group.clear();
             return true;
         }
-        std::vector<Real> corners(static_cast<std::size_t>(n) * 9);
-        Real size = 0;
-#pragma omp parallel for reduction(max : size) if (n > 1024)
-        for (int i = 0; i < n; ++i) {
-            for (int k = 0; k < 3; ++k) {
-                const Vec3 p = s.triangles[i].p[k];
-                Real* at = corners.data() + 9 * static_cast<std::size_t>(i) + 3 * k;
-                at[0] = p.x;
-                at[1] = p.y;
-                at[2] = p.z;
-                size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
-            }
-        }
+        const DeviceTriangles::View shared = triangles.of(s);
+        const Real size = shared.size;
         const std::size_t count = static_cast<std::size_t>(n);
 
         Layout layout;
-        const std::size_t at_corners = layout.place<Real>(9 * count), at_normals = layout.place<Real>(3 * count),
-                          at_keys = layout.place<std::uint64_t>(count), at_sorted = layout.place<std::uint64_t>(count),
-                          at_order = layout.place<int>(count), at_entries = layout.place<int>(count),
-                          at_cell_of = layout.place<int>(count), at_cell_key = layout.place<std::uint64_t>(count),
-                          at_cell_first = layout.place<int>(count), at_spread = layout.place<Real>(count),
-                          at_run_key = layout.place<std::uint64_t>(count), at_run_start = layout.place<int>(count + 1),
-                          at_state = layout.place<int>(count), at_open = layout.place<int>(count),
-                          at_next = layout.place<int>(count), at_scratch = layout.place<int>(count),
-                          at_group = layout.place<int>(count), at_counter = layout.place<int>(1),
-                          at_near_count = layout.place<int>(count);
+        const std::size_t at_normals = layout.place<Real>(3 * count), at_keys = layout.place<std::uint64_t>(count),
+                          at_sorted = layout.place<std::uint64_t>(count), at_order = layout.place<int>(count),
+                          at_entries = layout.place<int>(count), at_cell_of = layout.place<int>(count),
+                          at_cell_key = layout.place<std::uint64_t>(count), at_cell_first = layout.place<int>(count),
+                          at_spread = layout.place<Real>(count), at_run_key = layout.place<std::uint64_t>(count),
+                          at_run_start = layout.place<int>(count + 1), at_state = layout.place<int>(count),
+                          at_open = layout.place<int>(count), at_next = layout.place<int>(count),
+                          at_scratch = layout.place<int>(count), at_group = layout.place<int>(count),
+                          at_counter = layout.place<int>(1), at_near_count = layout.place<int>(count);
         DeviceBlock block, temporary, near;
         block.allocate(layout.size);
         const std::size_t sort_room = sort_bytes(n), scan_room = scan_bytes(n);
@@ -64,17 +52,13 @@ namespace bolt {
         const auto ints = [&](std::size_t at) { return reinterpret_cast<int*>(block.data + at); };
         const auto reals = [&](std::size_t at) { return reinterpret_cast<Real*>(block.data + at); };
         const auto words = [&](std::size_t at) { return reinterpret_cast<std::uint64_t*>(block.data + at); };
-        check(
-            cudaMemcpy(block.data + at_corners, corners.data(), corners.size() * sizeof(Real), cudaMemcpyHostToDevice),
-            "upload of the corners");
-
         const Numerics& num = numerics();
         // The least |m_i . m_j| the host admits, as a Real.
         Real least_dot = static_cast<Real>(1.0 - num.plane_group_normal);
         if (least_dot < 1.0 - num.plane_group_normal) {
             least_dot = std::nextafter(least_dot, Real(2));
         }
-        Arrays in{reals(at_corners),
+        Arrays in{static_cast<const Real*>(shared.corners),
                   reals(at_normals),
                   words(at_keys),
                   ints(at_cell_of),
