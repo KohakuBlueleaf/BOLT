@@ -1,6 +1,6 @@
 // The receivers of the nodes (backend/empty/table.cpp, land's first part) on the device: a warp a node, whose threads
-// test the faces the node's column can meet side by side, take room for those met, and write them in the faces' order,
-// a thread one after the other.
+// test the faces the node's column can meet side by side, take room for those met, and write them the nearest first, a
+// thread one after the other.
 #include "table_geometry.cuh"
 
 namespace bolt::device_table {
@@ -86,9 +86,9 @@ namespace bolt::device_table {
                     }
                     before += more;
                 }
+                Real depth = INFINITY;
                 if (k >= 0) {
-                    const int face = sc.meet_face[first + k];
-                    receives(sc.faces[face], own, piece, d, at, at3, dne, shadow, box, plane);
+                    receives(sc.faces[sc.meet_face[first + k]], own, piece, d, at, at3, dne, shadow, box, plane);
                     if (signed_area(shadow, plane.n) < 0) {
                         for (int j = 0; j < plane.n / 2; ++j) {
                             const V2 t = shadow[j];
@@ -96,15 +96,26 @@ namespace bolt::device_table {
                             shadow[plane.n - 1 - j] = t;
                         }
                     }
-                    Receiver& r = b.receivers[to + mine];
+                    depth = plane.depth + dot(plane.grad, piece.centroid - at);
+                }
+                // The nearest over the piece's centre first (of more than 32, among 32 at a time), so that the split
+                // seldom gives a nearer one what a farther one took.
+                int before = 0;
+                for (int j = 0; j < 32 && j < found - batch; ++j) {
+                    const Real other = __shfl_sync(ALL, depth, j);
+                    before += other < depth || (other == depth && j < lane) ? 1 : 0;
+                }
+                if (k >= 0) {
+                    const int place = to + batch + before;
+                    Receiver& r = b.receivers[place];
                     for (int j = 0; j < plane.n; ++j) {
                         r.shadow[j] = {shadow[j]};
                     }
-                    r.face = face;
+                    r.face = sc.meet_face[first + k];
                     r.meet = k;
                     r.weights = -1;
-                    b.boxes[to + mine] = box;
-                    b.planes[to + mine] = plane;
+                    b.boxes[place] = box;
+                    b.planes[place] = plane;
                 }
             }
             if (lane != 0) {
