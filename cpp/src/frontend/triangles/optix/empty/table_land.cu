@@ -206,11 +206,12 @@ namespace bolt::device_table {
             }
             const Face& own = sc.faces[piece.face];
             Receiver& rv = b.receivers[f.owner];
+            const ReceiverPlane plane = b.planes[f.owner];
             const Face& to = sc.faces[rv.face];
             V2 there[FRAGMENT_ROOM];
             Real mean = 0;
             for (int i = 0; i < n; ++i) {
-                const Real depth = rv.depth + dot(rv.grad, v[i] - node.at);
+                const Real depth = plane.depth + dot(plane.grad, v[i] - node.at);
                 mean += depth;
                 there[i] = coords(to, point(own, v[i]) + depth * node.d);
             }

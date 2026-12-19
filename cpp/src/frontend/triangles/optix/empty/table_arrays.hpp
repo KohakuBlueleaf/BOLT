@@ -100,13 +100,20 @@ namespace bolt::device_table {
         Fragment f;
         int node;
     };
-    // A face that a node's direction meets: its shadow along the direction on the sender's plane, its depth there, and
-    // the place of its squares' weights once a fragment lands on it (-1 before).
+    // A face that a node's direction meets: its shadow along the direction on the sender's plane, and the place of its
+    // squares' weights once a fragment lands on it (-1 before). Beside it, each read in one load by threads that look
+    // at receivers side by side: the shadow's box, and its depth over the sender's plane with the shadow's vertices.
     struct Receiver {
         V2 shadow[FACE_ROOM];
-        V2 lo, hi, grad;
+        int face, meet, weights;
+    };
+    struct alignas(16) ReceiverBox {
+        V2 lo, hi;
+    };
+    struct alignas(16) ReceiverPlane {
+        V2 grad;
         Real depth;
-        int n, face, meet, weights;
+        int n;
     };
     // What the stages of a landing read of its node: the direction, the mean offset of its sub-directions, its
     // receivers (the first one's place and their number).
@@ -168,6 +175,8 @@ namespace bolt::device_table {
         int *receiver_counts, *receiver_first;
         NodeInfo* info;
         Receiver* receivers;
+        ReceiverBox* boxes;
+        ReceiverPlane* planes;
         Done* done;
         V2 *vertices, *there;
         // By (node, receiver) landed on: the receiver, its squares' weights (3 a square), the squares hit.

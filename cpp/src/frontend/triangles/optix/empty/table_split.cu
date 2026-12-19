@@ -183,16 +183,19 @@ namespace bolt::device_table {
 
         // Whether receiver r takes a part of the fragment: their boxes meet and r is nearer than the owner somewhere on
         // the fragment's box (a fragment it is nearer on nowhere is cut by the plane where they meet, to nothing).
-        __device__ bool takes(const Receiver& r, V2 lo, V2 hi, const Receiver* owner, V2 at) {
-            if (!(lo.x <= r.hi.x && r.lo.x <= hi.x && lo.y <= r.hi.y && r.lo.y <= hi.y)) {
+        __device__ bool takes(const ReceiverBox& box, const ReceiverPlane& r, V2 lo, V2 hi, bool held,
+                              const ReceiverPlane& owner, V2 at) {
+            const ReceiverBox b = box;
+            if (!(lo.x <= b.hi.x && b.lo.x <= hi.x && lo.y <= b.hi.y && b.lo.y <= hi.y)) {
                 return false;
             }
-            if (!owner) {
+            if (!held) {
                 return true;
             }
-            const V2 grad = owner->grad - r.grad;
+            const ReceiverPlane p = r;
+            const V2 grad = owner.grad - p.grad;
             const V2 far{grad.x > 0 ? hi.x : lo.x, grad.y > 0 ? hi.y : lo.y};
-            return owner->depth - r.depth + dot(grad, far - at) > 0;
+            return owner.depth - p.depth + dot(grad, far - at) > 0;
         }
 
         // Groups of W threads: the nodes (`handed` 0), the fragments handed on, or for W = 32 the broad ones.
@@ -305,8 +308,9 @@ namespace bolt::device_table {
                     break;
                 }
                 const NodeInfo node = b.info[node_at];
-                const Receiver* list = b.receivers + node.receiver;
-                const Receiver* held = owner < 0 ? nullptr : list + owner;
+                const ReceiverPlane* planes = b.planes + node.receiver;
+                const bool held = owner >= 0;
+                const ReceiverPlane owners = held ? planes[owner] : ReceiverPlane{{0, 0}, 0, 0};
                 V2 lo, hi;
                 g.bounds_of(f, lo, hi);
                 // The next receiver that takes a part: W looked at together.
@@ -315,7 +319,8 @@ namespace bolt::device_table {
                 while (any(seek)) {
                     const int k = next + lane;
                     const unsigned int mask =
-                        g.votes(seek && k < node.receivers && takes(list[k], lo, hi, held, node.at));
+                        g.votes(seek && k < node.receivers &&
+                                takes(b.boxes[node.receiver + k], planes[k], lo, hi, held, owners, node.at));
                     if (seek) {
                         if (mask != 0) {
                             r = next + __ffs(static_cast<int>(mask)) - 1;
@@ -358,15 +363,16 @@ namespace bolt::device_table {
                     continue;
                 }
                 // The fragment cut by r (table.cpp's split): the parts outside kept, the part inside r's.
-                const Receiver& rv = list[cut ? r : 0];
-                const int sides = cut ? rv.n : 0;
+                const V2* shadow = b.receivers[node.receiver + (cut ? r : 0)].shadow;
+                const ReceiverPlane rv = cut ? planes[r] : ReceiverPlane{{0, 0}, 0, 0};
+                const int sides = rv.n;
                 // Where r is nearer than the owner: nowhere, it takes nothing.
                 int nearer = 1;
                 HalfPlane nearer_plane{};
                 Real ahead = 0;
                 if (cut && held) {
-                    const Real value = held->depth - rv.depth;
-                    const V2 grad = held->grad - rv.grad;
+                    const Real value = owners.depth - rv.depth;
+                    const V2 grad = owners.grad - rv.grad;
                     nearer = positive(value, grad, node.at, &nearer_plane);
                     ahead = value + dot(grad, f.v - node.at);
                 }
@@ -383,7 +389,7 @@ namespace bolt::device_table {
                     HalfPlane h{};
                     bool by = p.n > 0 && k < sides + 2;
                     if (by && k < sides) {
-                        h = left_of(rv.shadow[k], rv.shadow[k + 1 == sides ? 0 : k + 1]);
+                        h = left_of(shadow[k], shadow[k + 1 == sides ? 0 : k + 1]);
                     } else if (by && k == sides) {
                         by = positive(rv.depth, rv.grad, node.at, &h) == 0;
                     } else if (by) {

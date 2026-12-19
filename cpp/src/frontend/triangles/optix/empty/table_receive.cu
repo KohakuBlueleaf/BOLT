@@ -8,7 +8,7 @@ namespace bolt::device_table {
 
         // Face f seen from the piece along d, when d enters it ahead and its shadow meets the piece.
         __device__ bool receives(const Face& f, const Face& own, const Piece& piece, V3 d, V2 at, V3 at3, Real dne,
-                                 Receiver& r) {
+                                 Receiver& r, ReceiverBox& box, ReceiverPlane& plane) {
             const Real dn = dot(d, f.normal);
             if (!(dn < 0)) {
                 return false;
@@ -22,15 +22,16 @@ namespace bolt::device_table {
             if (!(ahead > 0)) {
                 return false;
             }
-            r.n = f.vertices;
-            bounds(r.shadow, r.n, r.lo, r.hi);
-            if (!(r.lo.x <= piece.hi.x && piece.lo.x <= r.hi.x && r.lo.y <= piece.hi.y && piece.lo.y <= r.hi.y)) {
+            plane.n = f.vertices;
+            bounds(r.shadow, plane.n, box.lo, box.hi);
+            if (!(box.lo.x <= piece.hi.x && piece.lo.x <= box.hi.x && box.lo.y <= piece.hi.y &&
+                  piece.lo.y <= box.hi.y)) {
                 return false;
             }
-            r.depth = dot(f.origin - at3, f.normal) / dn;
-            r.grad = {-dot(own.eu, f.normal) / dn, -dot(own.ev, f.normal) / dn};
+            plane.depth = dot(f.origin - at3, f.normal) / dn;
+            plane.grad = {-dot(own.eu, f.normal) / dn, -dot(own.ev, f.normal) / dn};
             HalfPlane h;
-            return positive(r.depth, r.grad, at, &h) >= 0;
+            return positive(plane.depth, plane.grad, at, &h) >= 0;
         }
 
         __global__ void receive_kernel(TableScene sc, Batch b, int fill) {
@@ -51,20 +52,26 @@ namespace bolt::device_table {
             for (int at_meet = sc.meet_first[col]; at_meet < end; at_meet += 32) {
                 const int k = at_meet + lane;
                 Receiver r;
-                const bool held = k < end && receives(sc.faces[sc.meet_face[k]], own, piece, d, at, at3, dne, r);
+                ReceiverBox box;
+                ReceiverPlane plane;
+                const bool held =
+                    k < end && receives(sc.faces[sc.meet_face[k]], own, piece, d, at, at3, dne, r, box, plane);
                 const unsigned int mask = __ballot_sync(0xffffffffU, held);
                 if (fill && held) {
-                    if (signed_area(r.shadow, r.n) < 0) {
-                        for (int j = 0; j < r.n / 2; ++j) {
+                    if (signed_area(r.shadow, plane.n) < 0) {
+                        for (int j = 0; j < plane.n / 2; ++j) {
                             const V2 t = r.shadow[j];
-                            r.shadow[j] = r.shadow[r.n - 1 - j];
-                            r.shadow[r.n - 1 - j] = t;
+                            r.shadow[j] = r.shadow[plane.n - 1 - j];
+                            r.shadow[plane.n - 1 - j] = t;
                         }
                     }
                     r.face = sc.meet_face[k];
                     r.meet = k - sc.meet_first[col];
                     r.weights = -1;
-                    b.receivers[found + __popc(mask & ((1U << lane) - 1U))] = r;
+                    const int to = found + __popc(mask & ((1U << lane) - 1U));
+                    b.receivers[to] = r;
+                    b.boxes[to] = box;
+                    b.planes[to] = plane;
                 }
                 found += __popc(mask);
             }

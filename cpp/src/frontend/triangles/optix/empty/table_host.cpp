@@ -392,6 +392,8 @@ namespace bolt {
         Array<Real> classes(dev), values(dev), spread(dev);
         Array<NodeInfo> info(dev);
         Array<Receiver> receivers(dev);
+        Array<ReceiverBox> receiver_boxes(dev);
+        Array<ReceiverPlane> receiver_planes(dev);
         Array<Done> done(dev);
         Array<V2> fragment_vertices(dev), there(dev);
         Array<Real> weights(dev);
@@ -417,6 +419,8 @@ namespace bolt {
         b.receiver_first = receiver_first.make(CHUNK_ROOM + 1);
         b.info = info.make(CHUNK_ROOM);
         b.receivers = receivers.make(RECEIVER_ROOM);
+        b.boxes = receiver_boxes.make(RECEIVER_ROOM);
+        b.planes = receiver_planes.make(RECEIVER_ROOM);
         b.done = done.make(DONE_ROOM);
         b.vertices = fragment_vertices.make(VERTEX_ROOM);
         b.there = there.make(VERTEX_ROOM);
