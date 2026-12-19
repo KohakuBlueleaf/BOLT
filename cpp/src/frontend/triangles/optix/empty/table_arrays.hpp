@@ -93,7 +93,9 @@ namespace bolt::device_table {
         V2 v[FRAGMENT_ROOM];
         int n, owner, next;
     };
-    // A fragment handed on to the next launch, with its node of the chunk.
+    // A fragment handed on to the next launch, with its node of the chunk. The broad ones, for which a group of
+    // GROUP_VERTICES threads has too few, lie at the end of the list, the last first.
+    constexpr int GROUP_VERTICES = 8;
     struct Handed {
         Fragment f;
         int node;
@@ -144,7 +146,7 @@ namespace bolt::device_table {
     // Those after `refused` are a chunk's.
     struct Counters {
         int nodes, leaves, used, full, refused;
-        int handed, taken, done, vertices, weights, pairs, wide;
+        int handed, taken, done, vertices, weights, pairs, wide, broad, broad_taken;
     };
     constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_SLOTS = 4, FULL_CHUNK = 8;
     constexpr int REFUSED_VERTICES = 1;
@@ -193,6 +195,7 @@ namespace bolt::device_table {
     void count_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s);
     void list_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s);
     void split_fragments(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s);
+    void split_broad(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     void carry_fragments(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     void weigh_squares(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     void add_overlaps(const TableScene& scene, const Batch& batch, int n, int wide, cudaStream_t s);

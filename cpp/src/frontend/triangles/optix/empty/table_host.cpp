@@ -470,17 +470,25 @@ namespace bolt {
             split_fragments(sc, b, b.chunk, false, dev.stream);
             read();
             tm.launches += 3;
-            while (seen.full == 0 && seen.handed > 0) {
-                const int n = seen.handed;
-                tm.handed_on += n;
+            // The fragments from both ends of their list must not have met.
+            while (seen.full == 0 && seen.handed + seen.broad > 0 && seen.handed <= HANDED_ROOM - seen.broad) {
+                const int n = seen.handed, broad = seen.broad;
+                tm.handed_on += n + broad;
                 std::swap(b.handed, b.handed_next);
-                empty(&b.count->handed);
-                empty(&b.count->taken);
-                split_fragments(sc, b, n, true, dev.stream);
+                for (int* counter : {&b.count->handed, &b.count->taken, &b.count->broad, &b.count->broad_taken}) {
+                    empty(counter);
+                }
+                if (n > 0) {
+                    split_fragments(sc, b, n, true, dev.stream);
+                    ++tm.launches;
+                }
+                if (broad > 0) {
+                    split_broad(sc, b, broad, dev.stream);
+                    ++tm.launches;
+                }
                 read();
-                ++tm.launches;
             }
-            if (seen.full != 0) {
+            if (seen.full != 0 || seen.handed + seen.broad > 0) {
                 return false;
             }
             if (seen.done == 0) {

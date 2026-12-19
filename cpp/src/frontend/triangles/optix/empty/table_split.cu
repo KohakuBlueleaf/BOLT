@@ -1,7 +1,9 @@
 // The pieces cut by the shadows of their nodes' receivers (backend/empty/table.cpp, land's fragments) on the device.
-// What becomes of a fragment depends on its own owner and the receivers still to come alone. A warp follows one
-// fragment, a vertex a thread: its threads look for the next receiver that takes a part of it side by side and cut it
-// together, keep the parts cut off on a stack, and take the next node as soon as none is left.
+// What becomes of a fragment depends on its own owner and the receivers still to come alone. A group of a warp's
+// threads follows one fragment, a vertex a thread: its threads look for the next receiver that takes a part of it side
+// by side and cut it together, keep the parts cut off on a stack, and take the next node as soon as none is left. Most
+// fragments have four vertices or so: a warp follows four, a group of GROUP_VERTICES threads each, in step; those that
+// outgrow a group have a warp each.
 #include "table_geometry.cuh"
 
 namespace bolt::device_table {
@@ -11,149 +13,171 @@ namespace bolt::device_table {
         constexpr unsigned int ALL = 0xffffffffU;
         static_assert(FRAGMENT_ROOM <= 32, "a thread a vertex");
 
+        __device__ __forceinline__ bool any(bool v) {
+            return __any_sync(ALL, v) != 0;
+        }
         __device__ __forceinline__ unsigned int below(int n) {
             return n >= 32 ? ALL : (1U << n) - 1U;
         }
-        __device__ __forceinline__ V2 of_lane(V2 v, int lane) {
-            return {__shfl_sync(ALL, v.x, lane), __shfl_sync(ALL, v.y, lane)};
-        }
-        __device__ __forceinline__ Real sum(Real v) {
-            for (int k = 16; k > 0; k /= 2) {
-                v += __shfl_xor_sync(ALL, v, k);
-            }
-            return v;
-        }
-        __device__ __forceinline__ Real least_of(Real v) {
-            for (int k = 16; k > 0; k /= 2) {
-                v = least(v, __shfl_xor_sync(ALL, v, k));
-            }
-            return v;
-        }
-        // The lane of the k-th bit of a mask, from 0.
-        __device__ __forceinline__ int lane_of(unsigned int mask, int k) {
-            return static_cast<int>(__fns(mask, 0, k + 1));
-        }
 
-        // A polygon held by a warp: thread i has vertex i.
+        // A polygon held by a group: thread i has vertex i.
         struct Loops {
             V2 v;
             int n;
         };
-        // The vertices of `mask` moved down to the first threads.
-        __device__ void pack(Loops& p, unsigned int mask, int lane) {
-            p.n = __popc(mask);
-            if (mask == below(p.n)) {
-                return;
+
+        // The threads [base, base + W) of the warp. All of a warp call each function together, the groups that have
+        // nothing to do with an empty polygon.
+        template <int W> struct Group {
+            static constexpr int MOST = W < FRAGMENT_ROOM ? W : FRAGMENT_ROOM;
+            int lane, base;
+
+            __device__ V2 of(V2 v, int i) const {
+                return {__shfl_sync(ALL, v.x, base + i), __shfl_sync(ALL, v.y, base + i)};
             }
-            const int from = lane < p.n ? lane_of(mask, lane) : 0;
-            p.v = of_lane(p.v, from);
-        }
-        __device__ V2 next_vertex(const Loops& p, int lane) {
-            return of_lane(p.v, lane + 1 < p.n ? lane + 1 : 0);
-        }
-        __device__ Real warp_area(const Loops& p, int lane) {
-            const V2 o = of_lane(p.v, 0), q = next_vertex(p, lane);
-            return Real(0.5) * sum(lane < p.n ? cross(p.v - o, q - o) : Real(0));
-        }
-        __device__ void warp_bounds(const Loops& p, int lane, V2& lo, V2& hi) {
-            const bool in = lane < p.n;
-            lo = {least_of(in ? p.v.x : Real(INFINITY)), least_of(in ? p.v.y : Real(INFINITY))};
-            hi = {-least_of(in ? -p.v.x : Real(INFINITY)), -least_of(in ? -p.v.y : Real(INFINITY))};
-        }
-        // geometry's tidy: a vertex close to the last one kept goes, and those at the end close to the first.
-        __device__ void warp_tidy(Loops& p, int lane, Real merge) {
-            if (p.n < 3) {
-                p.n = 0;
-                return;
+            __device__ int first(int v) const { return __shfl_sync(ALL, v, base); }
+            __device__ unsigned int votes(bool v) const { return (__ballot_sync(ALL, v) >> base) & below(W); }
+            __device__ Real sum(Real v) const {
+                for (int k = W / 2; k > 0; k /= 2) {
+                    v += __shfl_xor_sync(ALL, v, k);
+                }
+                return v;
             }
-            V2 lo, hi;
-            warp_bounds(p, lane, lo, hi);
-            const Real tol = merge * most(hi.x - lo.x, hi.y - lo.y);
-            const auto close = [tol](V2 a, V2 b) { return magnitude(a.x - b.x) <= tol && magnitude(a.y - b.y) <= tol; };
-            const V2 before = of_lane(p.v, lane > 0 ? lane - 1 : p.n - 1);
-            if (__ballot_sync(ALL, lane < p.n && close(before, p.v)) == 0) {
-                return;
+            __device__ Real least_of(Real v) const {
+                for (int k = W / 2; k > 0; k /= 2) {
+                    v = least(v, __shfl_xor_sync(ALL, v, k));
+                }
+                return v;
             }
-            // Some are close: one after another, as the host does.
-            unsigned int kept = 0;
-            V2 last{0, 0};
-            for (int i = 0; i < p.n; ++i) {
-                const V2 q = of_lane(p.v, i);
-                if (kept == 0 || !close(last, q)) {
-                    kept |= 1U << i;
-                    last = q;
+            __device__ V2 next_vertex(const Loops& p) const { return of(p.v, lane + 1 < p.n ? lane + 1 : 0); }
+            __device__ Real area(const Loops& p) const {
+                const V2 o = of(p.v, 0), q = next_vertex(p);
+                return Real(0.5) * sum(lane < p.n ? cross(p.v - o, q - o) : Real(0));
+            }
+            __device__ void bounds_of(const Loops& p, V2& lo, V2& hi) const {
+                const bool in = lane < p.n;
+                lo = {least_of(in ? p.v.x : Real(INFINITY)), least_of(in ? p.v.y : Real(INFINITY))};
+                hi = {-least_of(in ? -p.v.x : Real(INFINITY)), -least_of(in ? -p.v.y : Real(INFINITY))};
+            }
+
+            // geometry's tidy: a vertex close to the last one kept goes, and those at the end close to the first.
+            __device__ void tidy(Loops& p, Real merge) const {
+                if (p.n < 3) {
+                    p.n = 0;
+                }
+                V2 lo, hi;
+                bounds_of(p, lo, hi);
+                const Real tol = merge * most(hi.x - lo.x, hi.y - lo.y);
+                const auto close = [tol](V2 a, V2 b) {
+                    return magnitude(a.x - b.x) <= tol && magnitude(a.y - b.y) <= tol;
+                };
+                const V2 before = of(p.v, lane > 0 ? lane - 1 : p.n > 0 ? p.n - 1 : 0);
+                const bool some = votes(lane < p.n && close(before, p.v)) != 0;
+                if (!any(some)) {
+                    return;
+                }
+                // Some are close: one after another, as the host does.
+                unsigned int kept = 0;
+                V2 last{0, 0};
+                for (int i = 0; i < MOST; ++i) {
+                    const V2 q = of(p.v, i);
+                    if (i < p.n && (!some || kept == 0 || !close(last, q))) {
+                        kept |= 1U << i;
+                        last = q;
+                    }
+                }
+                const V2 start = of(p.v, 0);
+                bool going = some && __popc(kept) > 1;
+                while (any(going)) {
+                    const int end = kept != 0 ? 31 - __clz(kept) : 0;
+                    const V2 q = of(p.v, end);
+                    if (going) {
+                        if (close(q, start)) {
+                            kept &= ~(1U << end);
+                            going = __popc(kept) > 1;
+                        } else {
+                            going = false;
+                        }
+                    }
+                }
+                // The kept ones moved down to the first threads.
+                int from = 0;
+                for (int i = 0, at = 0; i < MOST; ++i) {
+                    if (((kept >> i) & 1U) != 0 && at++ == lane) {
+                        from = i;
+                    }
+                }
+                p.v = of(p.v, from);
+                p.n = __popc(kept);
+                if (p.n < 3) {
+                    p.n = 0;
                 }
             }
-            const V2 first = of_lane(p.v, 0);
-            while (__popc(kept) > 1) {
-                const int end = 31 - __clz(kept);
-                if (!close(of_lane(p.v, end), first)) {
-                    break;
+
+            // geometry's clip: the part of p where `side * value` is at least 0, each thread its own new vertices;
+            // `over` set, and nothing left, where they are more than the group's.
+            __device__ Loops clip(const Loops& p, Real value, Real side, Real merge, bool* over) const {
+                const V2 b = next_vertex(p);
+                const Real fa = side * value,
+                           fb = side * __shfl_sync(ALL, value, base + (lane + 1 < p.n ? lane + 1 : 0));
+                const bool in = lane < p.n, keep = in && fa >= 0, cut = in && (fa >= 0) != (fb >= 0);
+                const unsigned int keeps = votes(keep), cuts = votes(cut);
+                const V2 crossed = cut ? p.v + (fa / (fa - fb)) * (b - p.v) : p.v;
+                Loops out;
+                out.n = __popc(keeps) + __popc(cuts);
+                if (out.n > MOST) {
+                    *over = true;
+                    out.n = 0;
                 }
-                kept &= ~(1U << end);
-            }
-            pack(p, kept, lane);
-            if (p.n < 3) {
-                p.n = 0;
-            }
-        }
-        // geometry's clip: the part of p where `side * value` is at least 0, each thread its own new vertices.
-        __device__ Loops warp_clip(const Loops& p, Real value, Real side, int lane, Real merge, bool* over) {
-            const V2 b = next_vertex(p, lane);
-            const Real fa = side * value, fb = side * __shfl_sync(ALL, value, lane + 1 < p.n ? lane + 1 : 0);
-            const bool in = lane < p.n, keep = in && fa >= 0, cut = in && (fa >= 0) != (fb >= 0);
-            const unsigned int keeps = __ballot_sync(ALL, keep), cuts = __ballot_sync(ALL, cut);
-            const V2 crossed = cut ? p.v + (fa / (fa - fb)) * (b - p.v) : p.v;
-            Loops out;
-            out.n = __popc(keeps) + __popc(cuts);
-            if (out.n > FRAGMENT_ROOM) {
-                *over = true;
-                out.n = 0;
+                // Thread `lane` takes the new vertex `lane`: the source thread is the last with at most that many
+                // before it.
+                int source = 0, second = 0;
+                for (int i = 0, at = 0; i < p.n; ++i) {
+                    const int k = static_cast<int>((keeps >> i) & 1U), c = static_cast<int>((cuts >> i) & 1U);
+                    if (lane >= at && lane < at + k + c) {
+                        source = i;
+                        second = lane - at == k ? 1 : 0;
+                    }
+                    at += k + c;
+                }
+                const V2 from_vertex = of(p.v, source), from_cut = of(crossed, source);
+                out.v = second != 0 ? from_cut : from_vertex;
+                tidy(out, merge);
                 return out;
             }
-            // Thread `lane` takes the new vertex `lane`: the source thread is the last with at most that many before
-            // it.
-            int source = 0, second = 0;
-            for (int i = 0, at = 0; i < p.n; ++i) {
-                const int k = static_cast<int>((keeps >> i) & 1U), c = static_cast<int>((cuts >> i) & 1U);
-                if (lane >= at && lane < at + k + c) {
-                    source = i;
-                    second = lane - at == k ? 1 : 0;
-                }
-                at += k + c;
-            }
-            const V2 from_vertex = of_lane(p.v, source), from_cut = of_lane(crossed, source);
-            out.v = second != 0 ? from_cut : from_vertex;
-            warp_tidy(out, lane, merge);
-            return out;
-        }
+        };
 
-        // A fragment as the stack holds it: a thread its vertex, all threads the rest.
+        // A fragment as the stack holds it: a thread its vertex, all threads of the group the rest.
         struct Pending {
             V2 v;
             std::uint8_t n;
             std::int16_t owner, next;
         };
 
-        // A fragment handed on to the next launch.
-        __device__ void hand_on(const Batch& b, int lane, int node, V2 v, int n, int owner, int next) {
-            int i = 0;
-            if (lane == 0) {
-                i = take(&b.count->handed, 1, b.handed_room, b.count, FULL_CHUNK);
+        // A place for a fragment handed on to the next launch, for the groups that want one (-1: none).
+        template <int W> __device__ Handed* hand_place(const Batch& b, const Group<W>& g, bool want, bool broad) {
+            int i = -1;
+            if (want && g.lane == 0) {
+                i = take(broad ? &b.count->broad : &b.count->handed, 1, b.handed_room, b.count, FULL_CHUNK);
             }
-            i = __shfl_sync(ALL, i, 0);
-            if (i < 0) {
+            i = g.first(i);
+            return i < 0 ? nullptr : b.handed_next + (broad ? b.handed_room - 1 - i : i);
+        }
+        template <int W>
+        __device__ void hand_on(const Batch& b, const Group<W>& g, bool want, bool broad, int node, V2 v, int n,
+                                int owner, int next) {
+            Handed* h = hand_place(b, g, want, broad);
+            if (!h) {
                 return;
             }
-            Handed& h = b.handed_next[i];
-            if (lane < n) {
-                h.f.v[lane] = v;
+            if (g.lane < n) {
+                h->f.v[g.lane] = v;
             }
-            if (lane == 0) {
-                h.f.n = n;
-                h.f.owner = owner;
-                h.f.next = next;
-                h.node = node;
+            if (g.lane == 0) {
+                h->f.n = n;
+                h->f.owner = owner;
+                h->f.next = next;
+                h->node = node;
             }
         }
 
@@ -171,56 +195,87 @@ namespace bolt::device_table {
             return owner->depth - r.depth + dot(grad, far - at) > 0;
         }
 
-        __global__ void split_kernel(TableScene sc, Batch b, int count, int handed) {
-            const int lane = threadIdx.x % 32;
+        // Groups of W threads: the nodes (`handed` 0), the fragments handed on, or for W = 32 the broad ones.
+        template <int W> __global__ void split_kernel(TableScene sc, Batch b, int count, int handed) {
+            constexpr bool WARP = W == 32;
+            const int in_warp = threadIdx.x % 32;
+            const Group<W> g{in_warp % W, in_warp - in_warp % W};
+            const int lane = g.lane;
+            int* const taken = WARP ? &b.count->broad_taken : &b.count->taken;
             Pending pending[PENDING_ROOM];
-            int depth = 0, node_at = -1, loop = 0, loops = 0, late = 0;
+            int depth = 0, node_at = 0, loop = 0, loops = 0, late = 0;
             Loops f{{0, 0}, 0};
             int owner = -1, next = 0;
-            bool refused = false;
-            const auto keep = [&](const Loops& p, int r) {
-                if (depth == PENDING_ROOM) {
-                    // No room: the oldest, with the most receivers to come, goes to another warp.
-                    hand_on(b, lane, node_at, pending[0].v, pending[0].n, pending[0].owner, pending[0].next);
-                    for (int i = 1; i < depth; ++i) {
-                        pending[i - 1] = pending[i];
+            bool refused = false, ended = false;
+            // The fragment p put on the stack by the groups that want to.
+            const auto keep = [&](bool want, const Loops& p, int r) {
+                const bool over = want && depth == PENDING_ROOM;
+                if (any(over)) {
+                    // No room: the oldest, with the most receivers to come, goes to another group.
+                    hand_on(b, g, over, pending[0].n > GROUP_VERTICES, node_at, pending[0].v, pending[0].n,
+                            pending[0].owner, pending[0].next);
+                    if (over) {
+                        for (int i = 1; i < depth; ++i) {
+                            pending[i - 1] = pending[i];
+                        }
+                        --depth;
                     }
-                    --depth;
                 }
-                pending[depth++] = {p.v, static_cast<std::uint8_t>(p.n), static_cast<std::int16_t>(owner),
-                                    static_cast<std::int16_t>(r + 1)};
+                if (want) {
+                    pending[depth++] = {p.v, static_cast<std::uint8_t>(p.n), static_cast<std::int16_t>(owner),
+                                        static_cast<std::int16_t>(r + 1)};
+                }
             };
             for (;;) {
-                if (f.n == 0) {
-                    if (depth > 0) {
+                // A fragment for every group that has none: from its stack, its node's polygons, or the next node.
+                while (any(f.n == 0 && !ended)) {
+                    const bool idle = f.n == 0 && !ended, pop = idle && depth > 0, open = idle && !pop && loop < loops,
+                               draw = idle && !pop && !open;
+                    bool fresh = false;
+                    if (pop) {
                         const Pending& p = pending[--depth];
                         f = {p.v, p.n};
                         owner = p.owner;
                         next = p.next;
-                    } else if (loop < loops) {
-                        const Loop& poly = sc.polygons[loop++];
-                        if (poly.vertices > FRAGMENT_ROOM) {
-                            refused = true;
-                            continue;
+                    }
+                    if (any(open)) {
+                        const Loop poly = open ? sc.polygons[loop++] : Loop{0, 0, 0};
+                        const bool broad = poly.vertices > Group<W>::MOST && poly.vertices <= FRAGMENT_ROOM;
+                        refused = refused || poly.vertices > FRAGMENT_ROOM;
+                        if (poly.vertices <= Group<W>::MOST && open) {
+                            f.n = poly.vertices;
+                            if (lane < f.n) {
+                                f.v = sc.vertices[poly.vertex + lane];
+                            }
+                            owner = -1;
+                            next = 0;
+                            fresh = true;
                         }
-                        f.n = poly.vertices;
-                        if (lane < f.n) {
-                            f.v = sc.vertices[poly.vertex + lane];
+                        if (any(broad)) {
+                            Handed* h = hand_place(b, g, broad, true);
+                            if (h) {
+                                for (int i = lane; i < poly.vertices; i += W) {
+                                    h->f.v[i] = sc.vertices[poly.vertex + i];
+                                }
+                                if (lane == 0) {
+                                    h->f.n = poly.vertices;
+                                    h->f.owner = -1;
+                                    h->f.next = 0;
+                                    h->node = node_at;
+                                }
+                            }
                         }
-                        warp_tidy(f, lane, sc.vertex_merge);
-                        owner = -1;
-                        next = 0;
-                    } else {
+                    }
+                    if (any(draw)) {
                         int i = 0;
-                        if (lane == 0) {
-                            i = atomicAdd(&b.count->taken, 1);
+                        if (draw && lane == 0) {
+                            i = atomicAdd(taken, 1);
                         }
-                        i = __shfl_sync(ALL, i, 0);
-                        if (i >= count) {
-                            break;
-                        }
-                        if (handed) {
-                            const Handed& h = b.handed[i];
+                        i = g.first(i);
+                        if (draw && i >= count) {
+                            ended = true;
+                        } else if (draw && handed) {
+                            const Handed& h = b.handed[WARP ? b.handed_room - 1 - i : i];
                             node_at = h.node;
                             f.n = h.f.n;
                             if (lane < f.n) {
@@ -228,127 +283,177 @@ namespace bolt::device_table {
                             }
                             owner = h.f.owner;
                             next = h.f.next;
-                        } else {
+                            // A polygon as its piece has it.
+                            fresh = owner < 0 && next == 0;
+                        } else if (draw) {
                             node_at = i;
                             const Piece& piece = sc.pieces[b.info[i].piece];
                             loop = piece.polygon;
                             loops = piece.polygon + piece.polygons;
                         }
                     }
-                    if (f.n == 0) {
-                        continue;
+                    if (any(fresh)) {
+                        Loops p = f;
+                        p.n = fresh ? p.n : 0;
+                        g.tidy(p, sc.vertex_merge);
+                        if (fresh) {
+                            f = p;
+                        }
                     }
+                }
+                if (!any(!ended)) {
+                    break;
                 }
                 const NodeInfo node = b.info[node_at];
                 const Receiver* list = b.receivers + node.receiver;
                 const Receiver* held = owner < 0 ? nullptr : list + owner;
                 V2 lo, hi;
-                warp_bounds(f, lane, lo, hi);
-                // The next receiver that takes a part: 32 looked at together.
+                g.bounds_of(f, lo, hi);
+                // The next receiver that takes a part: W looked at together.
                 int r = node.receivers;
-                for (; next < node.receivers; next += 32) {
+                bool seek = !ended && next < node.receivers;
+                while (any(seek)) {
                     const int k = next + lane;
                     const unsigned int mask =
-                        __ballot_sync(ALL, k < node.receivers && takes(list[k], lo, hi, held, node.at));
-                    if (mask != 0) {
-                        r = next + __ffs(static_cast<int>(mask)) - 1;
-                        break;
+                        g.votes(seek && k < node.receivers && takes(list[k], lo, hi, held, node.at));
+                    if (seek) {
+                        if (mask != 0) {
+                            r = next + __ffs(static_cast<int>(mask)) - 1;
+                            seek = false;
+                        } else {
+                            next += W;
+                            seek = next < node.receivers;
+                        }
                     }
                 }
-                if (r >= node.receivers) {
+                const bool done_with = !ended && r >= node.receivers, cut = !ended && !done_with;
+                if (any(done_with)) {
                     int at = 0, first = 0;
-                    if (lane == 0) {
+                    if (done_with && lane == 0) {
                         at = take(&b.count->done, 1, b.done_room, b.count, FULL_CHUNK);
                         first = take(&b.count->vertices, f.n, b.vertex_room, b.count, FULL_CHUNK);
                     }
-                    at = __shfl_sync(ALL, at, 0);
-                    first = __shfl_sync(ALL, first, 0);
-                    if (at < 0 || first < 0) {
-                        break;
+                    at = g.first(at);
+                    first = g.first(first);
+                    if (done_with && (at < 0 || first < 0)) {
+                        // The chunk is made again: no more of it.
+                        ended = true;
+                    } else if (done_with) {
+                        if (lane < f.n) {
+                            b.vertices[first + lane] = f.v;
+                        }
+                        if (lane == 0) {
+                            Done& done = b.done[at];
+                            done.node = node_at;
+                            done.owner = owner < 0 ? -1 : node.receiver + owner;
+                            done.vertex = first;
+                            done.n = f.n;
+                        }
                     }
-                    if (lane < f.n) {
-                        b.vertices[first + lane] = f.v;
+                    if (done_with) {
+                        f.n = 0;
                     }
-                    if (lane == 0) {
-                        Done& done = b.done[at];
-                        done.node = node_at;
-                        done.owner = owner < 0 ? -1 : node.receiver + owner;
-                        done.vertex = first;
-                        done.n = f.n;
-                    }
-                    f.n = 0;
+                }
+                if (!any(cut)) {
                     continue;
                 }
-                next = r + 1;
                 // The fragment cut by r (table.cpp's split): the parts outside kept, the part inside r's.
-                const Receiver& rv = list[r];
-                HalfPlane h;
-                const int sides = rv.n;
+                const Receiver& rv = list[cut ? r : 0];
+                const int sides = cut ? rv.n : 0;
                 // Where r is nearer than the owner: nowhere, it takes nothing.
                 int nearer = 1;
-                HalfPlane nearer_plane;
-                if (held) {
+                HalfPlane nearer_plane{};
+                Real ahead = 0;
+                if (cut && held) {
                     const Real value = held->depth - rv.depth;
                     const V2 grad = held->grad - rv.grad;
                     nearer = positive(value, grad, node.at, &nearer_plane);
-                    if (nearer == 0 && __ballot_sync(ALL, lane < f.n && value + dot(grad, f.v - node.at) > 0) == 0) {
-                        nearer = -1;
-                    }
+                    ahead = value + dot(grad, f.v - node.at);
                 }
-                if (nearer < 0) {
-                    continue;
+                if (g.votes(cut && nearer == 0 && lane < f.n && ahead > 0) == 0 && nearer == 0) {
+                    nearer = -1;
                 }
-                for (int k = 0; k < sides + 2 && f.n > 0; ++k) {
-                    if (k < sides) {
+                const bool cuts = cut && nearer >= 0;
+                const Loops whole = f;
+                // The groups' own polygon of this step; the others' is empty.
+                Loops p{f.v, cuts ? f.n : 0};
+                int kept = 0;
+                bool over = false;
+                for (int k = 0; any(p.n > 0 && k < sides + 2); ++k) {
+                    HalfPlane h{};
+                    bool by = p.n > 0 && k < sides + 2;
+                    if (by && k < sides) {
                         h = left_of(rv.shadow[k], rv.shadow[k + 1 == sides ? 0 : k + 1]);
-                    } else if (k == sides) {
-                        if (positive(rv.depth, rv.grad, node.at, &h) != 0) {
-                            continue;
-                        }
-                    } else {
-                        if (nearer != 0) {
-                            continue;
-                        }
+                    } else if (by && k == sides) {
+                        by = positive(rv.depth, rv.grad, node.at, &h) == 0;
+                    } else if (by) {
+                        by = nearer == 0;
                         h = nearer_plane;
                     }
-                    const Real value = h.value(f.v);
-                    const unsigned int out = __ballot_sync(ALL, lane < f.n && value < 0);
-                    if (out == 0) {
-                        continue;
+                    const Real value = by ? h.value(p.v) : Real(0);
+                    const unsigned int out = g.votes(by && lane < p.n && value < 0);
+                    const bool all = out != 0 && out == below(p.n), part = out != 0 && !all;
+                    // All of it outside: it goes on as it was.
+                    Loops away{p.v, all ? p.n : 0};
+                    if (any(part)) {
+                        const Loops q{p.v, part ? p.n : 0};
+                        const Loops outside = g.clip(q, value, Real(-1), sc.vertex_merge, &over);
+                        const Loops inside = g.clip(q, value, Real(1), sc.vertex_merge, &over);
+                        const Real area = g.area(outside);
+                        if (part) {
+                            away = {outside.v, outside.n > 0 && area > 0 ? outside.n : 0};
+                            p = inside;
+                        }
                     }
-                    if (out == below(f.n)) {
-                        // All of it outside: it goes on as it was.
-                        keep(f, r);
-                        f.n = 0;
-                        break;
+                    if (over) {
+                        p.n = 0;
+                        away.n = 0;
                     }
-                    const Loops away = warp_clip(f, value, Real(-1), lane, sc.vertex_merge, &refused);
-                    if (away.n > 0 && warp_area(away, lane) > 0) {
-                        keep(away, r);
+                    if (any(away.n > 0)) {
+                        keep(away.n > 0, away, r);
+                        kept += away.n > 0 ? 1 : 0;
                     }
-                    f = warp_clip(f, value, Real(1), lane, sc.vertex_merge, &refused);
+                    if (all) {
+                        p.n = 0;
+                    }
                 }
-                if (f.n > 0 && !(warp_area(f, lane) > 0)) {
-                    f.n = 0;
+                const Real area = g.area(p);
+                if (cut) {
+                    next = r + 1;
                 }
-                if (f.n > 0) {
-                    owner = r;
+                if (cuts) {
+                    f = {p.v, area > 0 ? p.n : 0};
+                    if (f.n > 0) {
+                        owner = r;
+                    }
+                }
+                if (any(over)) {
+                    if constexpr (WARP) {
+                        refused = refused || over;
+                    } else {
+                        // More vertices than threads: the fragment as it came to r goes to a warp of its own.
+                        depth -= over ? kept : 0;
+                        hand_on(b, g, over, true, node_at, whole.v, whole.n, owner, r);
+                    }
                 }
                 int dry = 0;
-                if (lane == 0) {
-                    dry = *const_cast<volatile int*>(&b.count->taken) >= count ? 1 : 0;
+                if (in_warp == 0) {
+                    dry = *const_cast<volatile int*>(taken) >= count ? 1 : 0;
                 }
-                if (__shfl_sync(ALL, dry, 0) != 0 && ++late >= LATE_SPLITS) {
-                    // No more to take for the idle warps: the rest is shared out by the next launch.
-                    if (f.n > 0) {
-                        hand_on(b, lane, node_at, f.v, f.n, owner, next);
+                dry = __shfl_sync(ALL, dry, 0);
+                const bool leave = dry != 0 && cut && ++late >= LATE_SPLITS;
+                if (any(leave)) {
+                    // No more to take for the idle groups: the rest is shared out by the next launch.
+                    hand_on(b, g, leave && f.n > 0, f.n > GROUP_VERTICES, node_at, f.v, f.n, owner, next);
+                    while (any(leave && depth > 0)) {
+                        const bool more = leave && depth > 0;
+                        const Pending q = more ? pending[--depth] : Pending{{0, 0}, 0, 0, 0};
+                        hand_on(b, g, more, q.n > GROUP_VERTICES, node_at, q.v, q.n, q.owner, q.next);
                     }
-                    while (depth > 0) {
-                        const Pending& p = pending[--depth];
-                        hand_on(b, lane, node_at, p.v, p.n, p.owner, p.next);
+                    if (leave) {
+                        f.n = 0;
+                        late = LATE_SPLITS - 1;
                     }
-                    f.n = 0;
-                    late = LATE_SPLITS - 1;
                 }
             }
             if (refused && lane == 0) {
@@ -356,11 +461,19 @@ namespace bolt::device_table {
             }
         }
 
+        template <int W> void split(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s) {
+            constexpr int GROUPS = 32 / W;
+            const int warps = (n + GROUPS - 1) / GROUPS < SPLIT_WARPS ? (n + GROUPS - 1) / GROUPS : SPLIT_WARPS;
+            split_kernel<W><<<(warps * 32 + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n, handed ? 1 : 0);
+        }
+
     }  // namespace
 
     void split_fragments(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s) {
-        const int warps = n < SPLIT_WARPS ? n : SPLIT_WARPS;
-        split_kernel<<<(warps * 32 + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n, handed ? 1 : 0);
+        split<GROUP_VERTICES>(scene, batch, n, handed, s);
+    }
+    void split_broad(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {
+        split<32>(scene, batch, n, true, s);
     }
 
 }  // namespace bolt::device_table
