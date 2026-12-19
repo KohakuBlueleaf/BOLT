@@ -9,7 +9,7 @@ namespace bolt::device_table {
 
         // Face f seen from the piece along d, when d enters it ahead and its shadow meets the piece.
         __device__ bool receives(const Face& f, const Face& own, const Piece& piece, V3 d, V2 at, V3 at3, Real dne,
-                                 Receiver& r, ReceiverBox& box, ReceiverPlane& plane) {
+                                 V2* shadow, ReceiverBox& box, ReceiverPlane& plane) {
             const Real dn = dot(d, f.normal);
             if (!(dn < 0)) {
                 return false;
@@ -18,13 +18,13 @@ namespace bolt::device_table {
             for (int k = 0; k < f.vertices; ++k) {
                 const Real back = dot(f.vertex[k] - at3, own.normal) / dne;
                 ahead = most(ahead, back);
-                r.shadow[k] = coords(own, f.vertex[k] - back * d);
+                shadow[k] = coords(own, f.vertex[k] - back * d);
             }
             if (!(ahead > 0)) {
                 return false;
             }
             plane.n = f.vertices;
-            bounds(r.shadow, plane.n, box.lo, box.hi);
+            bounds(shadow, plane.n, box.lo, box.hi);
             if (!(box.lo.x <= piece.hi.x && piece.lo.x <= box.hi.x && box.lo.y <= piece.hi.y &&
                   piece.lo.y <= box.hi.y)) {
                 return false;
@@ -50,7 +50,7 @@ namespace bolt::device_table {
             const V3 at3 = point(own, at);
             const Real dne = dot(d, own.normal);
             const int first = sc.meet_first[col], meets = sc.meet_first[col + 1] - first, rounds = (meets + 31) / 32;
-            Receiver r;
+            V2 shadow[FACE_ROOM];
             ReceiverBox box;
             ReceiverPlane plane;
             // The faces met, 32 a round: word j is thread j % 32's.
@@ -59,7 +59,7 @@ namespace bolt::device_table {
             for (int j = 0; j < rounds; ++j) {
                 const int k = 32 * j + lane;
                 const bool held = k < meets && receives(sc.faces[sc.meet_face[first + k]], own, piece, d, at, at3, dne,
-                                                        r, box, plane);
+                                                        shadow, box, plane);
                 const unsigned int mask = __ballot_sync(ALL, held);
                 if (j % 32 == lane) {
                     words[j / 32] = mask;
@@ -88,18 +88,21 @@ namespace bolt::device_table {
                 }
                 if (k >= 0) {
                     const int face = sc.meet_face[first + k];
-                    receives(sc.faces[face], own, piece, d, at, at3, dne, r, box, plane);
-                    if (signed_area(r.shadow, plane.n) < 0) {
+                    receives(sc.faces[face], own, piece, d, at, at3, dne, shadow, box, plane);
+                    if (signed_area(shadow, plane.n) < 0) {
                         for (int j = 0; j < plane.n / 2; ++j) {
-                            const V2 t = r.shadow[j];
-                            r.shadow[j] = r.shadow[plane.n - 1 - j];
-                            r.shadow[plane.n - 1 - j] = t;
+                            const V2 t = shadow[j];
+                            shadow[j] = shadow[plane.n - 1 - j];
+                            shadow[plane.n - 1 - j] = t;
                         }
+                    }
+                    Receiver& r = b.receivers[to + mine];
+                    for (int j = 0; j < plane.n; ++j) {
+                        r.shadow[j] = {shadow[j]};
                     }
                     r.face = face;
                     r.meet = k;
                     r.weights = -1;
-                    b.receivers[to + mine] = r;
                     b.boxes[to + mine] = box;
                     b.planes[to + mine] = plane;
                 }

@@ -434,7 +434,7 @@ namespace bolt::device_table {
                     continue;
                 }
                 // The fragment cut by r (table.cpp's split): the parts outside kept, the part inside r's.
-                const V2* shadow = b.receivers[node.receiver + (cut ? r : 0)].shadow;
+                const Corner* shadow = b.receivers[node.receiver + (cut ? r : 0)].shadow;
                 const ReceiverPlane rv = cut ? planes[r] : ReceiverPlane{{0, 0}, 0, 0};
                 const int sides = rv.n;
                 // Where r is nearer than the owner: nowhere, it takes nothing.
@@ -454,7 +454,7 @@ namespace bolt::device_table {
                 const int in_front = cut ? positive(rv.depth, rv.grad, node.at, &front) : 1;
                 // The half-plane k of r: its shadow's sides, where it is ahead, where it is nearer than the owner.
                 const auto half_plane = [&](int k) {
-                    return k < sides    ? left_of(shadow[k], shadow[k + 1 == sides ? 0 : k + 1])
+                    return k < sides    ? left_of(shadow[k].v, shadow[k + 1 == sides ? 0 : k + 1].v)
                            : k == sides ? front
                                         : nearer_plane;
                 };
@@ -462,11 +462,20 @@ namespace bolt::device_table {
                 // one it goes on as it is; else only those that some of it is outside of can cut it.
                 unsigned int outside_of = 0;
                 if (cut && nearer >= 0 && lane < f.n) {
-                    for (int k = 0; k < sides + 2; ++k) {
-                        if ((k != sides || in_front == 0) && (k <= sides || nearer == 0) &&
-                            half_plane(k).value(f.v) < 0) {
-                            outside_of |= 1U << k;
+                    V2 from = shadow[sides - 1].v;
+                    for (int k = 0; k < sides; ++k) {
+                        // The side that ends in corner k: each corner is read once.
+                        const V2 to = shadow[k].v;
+                        if (left_of(from, to).value(f.v) < 0) {
+                            outside_of |= 1U << (k == 0 ? sides - 1 : k - 1);
                         }
+                        from = to;
+                    }
+                    if (in_front == 0 && front.value(f.v) < 0) {
+                        outside_of |= 1U << sides;
+                    }
+                    if (nearer == 0 && nearer_plane.value(f.v) < 0) {
+                        outside_of |= 1U << (sides + 1);
                     }
                 }
                 const unsigned int seen = g.either(outside_of | (lane < f.n ? ~outside_of << 16 : 0U));

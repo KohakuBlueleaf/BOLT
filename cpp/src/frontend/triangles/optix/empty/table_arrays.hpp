@@ -104,8 +104,11 @@ namespace bolt::device_table {
     // A face that a node's direction meets: its shadow along the direction on the sender's plane, and the place of its
     // squares' weights once a fragment lands on it (-1 before). Beside it, each read in one load by threads that look
     // at receivers side by side: the shadow's box, and its depth over the sender's plane with the shadow's vertices.
+    struct alignas(8) Corner {
+        V2 v;
+    };
     struct Receiver {
-        V2 shadow[FACE_ROOM];
+        Corner shadow[FACE_ROOM];
         int face, meet, weights;
     };
     struct alignas(16) ReceiverBox {
