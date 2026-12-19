@@ -489,18 +489,19 @@ namespace bolt {
             carry_fragments(sc, b, seen.done, dev.stream);
             read();
             ++tm.launches;
-            if (seen.full != 0) {
+            // The pairs from both ends of their list must not have met.
+            if (seen.full != 0 || seen.pairs > PAIR_ROOM - seen.wide) {
                 return false;
             }
-            if (seen.pairs > 0) {
+            if (seen.pairs + seen.wide > 0) {
                 weigh_squares(sc, b, seen.weights, dev.stream);
-                add_overlaps(sc, b, seen.pairs, dev.stream);
+                add_overlaps(sc, b, seen.pairs, seen.wide, dev.stream);
             }
             add_landings(sc, b, seen.done, dev.stream);
             read();
             tm.launches += 3;
             tm.fragments += seen.done;
-            tm.pairs += seen.pairs;
+            tm.pairs += seen.pairs + seen.wide;
             return true;
         };
         std::vector<Taken> parts;
@@ -546,7 +547,7 @@ namespace bolt {
                     if (land_chunk()) {
                         first += b.chunk;
                         // A list at most half full: the next chunk may be larger.
-                        if (seen.done < DONE_ROOM / 2 && seen.pairs < PAIR_ROOM / 2 &&
+                        if (seen.done < DONE_ROOM / 2 && seen.pairs + seen.wide < PAIR_ROOM / 2 &&
                             seen.weights < b.weight_room / 2) {
                             chunk = std::min(CHUNK_ROOM, chunk + chunk / 4 + 1);
                         }

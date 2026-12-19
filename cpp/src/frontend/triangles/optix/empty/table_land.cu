@@ -270,11 +270,13 @@ namespace bolt::device_table {
                     const int p = sc.grid_piece[i++];
                     const Piece& rp = sc.pieces[p];
                     if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.shared)) {
-                        const int k = take(&b.count->pairs, 1, b.pair_room, b.count, FULL_CHUNK);
+                        const bool wide = rp.polygons > WIDE_POLYGONS;
+                        const int k =
+                            take(wide ? &b.count->wide : &b.count->pairs, 1, b.pair_room, b.count, FULL_CHUNK);
                         if (k < 0) {
                             return;
                         }
-                        b.pairs[k] = {at, p};
+                        b.pairs[wide ? b.pair_room - 1 - k : k] = {at, p};
                     }
                 } else {
                     if (++iu > u1) {
@@ -333,31 +335,21 @@ namespace bolt::device_table {
             b.hits[at] = hit;
         }
 
-        // A fragment's overlap with a piece, added by entry.
-        __global__ void overlap_kernel(TableScene sc, Batch b, int count) {
-            const int at = blockIdx.x * THREADS + threadIdx.x;
-            if (at >= count) {
-                return;
+        // Adds to `a` the overlap of a fragment with the polygon q of a piece, to `over` its centroid on the sending
+        // face times it.
+        __device__ void add_polygon(const TableScene& sc, const Done& f, const V2* there, int n, int q, Real* a,
+                                    V2* over, bool* refused) {
+            V2 c;
+            const Real part = overlap(sc.vertices, there, n, f.there_area, sc.polygons[q], &c, refused);
+            if (part > 0) {
+                *a += part;
+                const V2 y = c - f.y0;
+                *over = *over + part * (f.x0 + (cross(y, f.yv) / f.det) * f.xu + (cross(f.yu, y) / f.det) * f.xv);
             }
-            Done& f = b.done[b.pairs[at].done];
-            const Piece& rp = sc.pieces[b.pairs[at].piece];
-            V2 there[FRAGMENT_ROOM];
-            const int n = load(b.there, f, there);
-            Real a = 0;
-            V2 over{0, 0};
-            bool refused = false;
-            for (int q = rp.polygon; q < rp.polygon + rp.polygons; ++q) {
-                V2 c;
-                const Real part = overlap(sc.vertices, there, n, f.there_area, sc.polygons[q], &c, &refused);
-                if (part > 0) {
-                    a += part;
-                    const V2 y = c - f.y0;
-                    over = over + part * (f.x0 + (cross(y, f.yv) / f.det) * f.xu + (cross(f.yu, y) / f.det) * f.xv);
-                }
-            }
-            if (refused) {
-                atomicOr(&b.count->refused, REFUSED_VERTICES);
-            }
+        }
+
+        // The overlap `a` of a fragment with a piece, added by entry.
+        __device__ void add_overlap(const TableScene& sc, const Batch& b, Done& f, const Piece& rp, Real a, V2 over) {
             if (a <= sc.touch * least(rp.polygon_area, f.there_area)) {
                 return;
             }
@@ -376,6 +368,58 @@ namespace bolt::device_table {
                 const Real v[5] = {w * squares[3 * q], w * squares[3 * q] * offset.x, w * squares[3 * q] * offset.y,
                                    w * squares[3 * q + 1], w * squares[3 * q + 2]};
                 add_entry(b, leaf.node.column, rp.entry + q, v);
+            }
+        }
+
+        // The pairs of few polygons, a thread a pair.
+        __global__ void overlap_kernel(TableScene sc, Batch b, int count) {
+            const int at = blockIdx.x * THREADS + threadIdx.x;
+            if (at >= count) {
+                return;
+            }
+            Done& f = b.done[b.pairs[at].done];
+            const Piece& rp = sc.pieces[b.pairs[at].piece];
+            V2 there[FRAGMENT_ROOM];
+            const int n = load(b.there, f, there);
+            Real a = 0;
+            V2 over{0, 0};
+            bool refused = false;
+            for (int q = rp.polygon; q < rp.polygon + rp.polygons; ++q) {
+                add_polygon(sc, f, there, n, q, &a, &over, &refused);
+            }
+            if (refused) {
+                atomicOr(&b.count->refused, REFUSED_VERTICES);
+            }
+            add_overlap(sc, b, f, rp, a, over);
+        }
+
+        // Those of many, a warp a pair: each of its threads every 32nd polygon, then the sum of the threads'.
+        __global__ void wide_kernel(TableScene sc, Batch b, int count) {
+            constexpr unsigned int ALL = 0xffffffffU;
+            const int lane = threadIdx.x % 32, at = blockIdx.x * (THREADS / 32) + threadIdx.x / 32;
+            if (at >= count) {
+                return;
+            }
+            const Pair& pair = b.pairs[b.pair_room - 1 - at];
+            Done& f = b.done[pair.done];
+            const Piece& rp = sc.pieces[pair.piece];
+            V2 there[FRAGMENT_ROOM];
+            const int n = load(b.there, f, there);
+            Real a = 0;
+            V2 over{0, 0};
+            bool refused = false;
+            for (int q = rp.polygon + lane; q < rp.polygon + rp.polygons; q += 32) {
+                add_polygon(sc, f, there, n, q, &a, &over, &refused);
+            }
+            if (refused) {
+                atomicOr(&b.count->refused, REFUSED_VERTICES);
+            }
+            for (int k = 16; k > 0; k /= 2) {
+                a += __shfl_xor_sync(ALL, a, k);
+                over = {over.x + __shfl_xor_sync(ALL, over.x, k), over.y + __shfl_xor_sync(ALL, over.y, k)};
+            }
+            if (lane == 0) {
+                add_overlap(sc, b, f, rp, a, over);
             }
         }
 
@@ -465,8 +509,14 @@ namespace bolt::device_table {
     void weigh_squares(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {
         weigh_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n);
     }
-    void add_overlaps(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {
-        overlap_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n);
+    void add_overlaps(const TableScene& scene, const Batch& batch, int n, int wide, cudaStream_t s) {
+        constexpr int WARPS = THREADS / 32;
+        if (n > 0) {
+            overlap_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n);
+        }
+        if (wide > 0) {
+            wide_kernel<<<(wide + WARPS - 1) / WARPS, THREADS, 0, s>>>(scene, batch, wide);
+        }
     }
     void add_landings(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {
         column_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n);

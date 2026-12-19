@@ -122,7 +122,9 @@ namespace bolt::device_table {
         int state;
     };
     constexpr int LANDS = 0, ALL_SUNK = 1, ALL_LOST = 2;
-    // A landing fragment and a piece its box meets.
+    // A landing fragment and a piece its box meets. Those with a piece of more than WIDE_POLYGONS polygons lie at the
+    // end of the batch's pairs, the last first: a warp takes one of them, a thread a polygon.
+    constexpr int WIDE_POLYGONS = 8;
     struct Pair {
         int done, piece;
     };
@@ -142,7 +144,7 @@ namespace bolt::device_table {
     // Those after `refused` are a chunk's.
     struct Counters {
         int nodes, leaves, used, full, refused;
-        int handed, taken, done, vertices, weights, pairs;
+        int handed, taken, done, vertices, weights, pairs, wide;
     };
     constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_SLOTS = 4, FULL_CHUNK = 8;
     constexpr int REFUSED_VERTICES = 1;
@@ -193,7 +195,7 @@ namespace bolt::device_table {
     void split_fragments(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s);
     void carry_fragments(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     void weigh_squares(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
-    void add_overlaps(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
+    void add_overlaps(const TableScene& scene, const Batch& batch, int n, int wide, cudaStream_t s);
     void add_landings(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     // The table emptied, and its entries in the order (column, entry): the keys, then the five values of each.
     void clear_sums(const Batch& batch, cudaStream_t s);
