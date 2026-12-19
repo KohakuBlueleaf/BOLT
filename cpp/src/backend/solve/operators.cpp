@@ -601,8 +601,9 @@ namespace bolt {
     }  // namespace
 
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene, const FieldBuildCounts& counts,
-                                const StorageMode& mode, const Carrier* carrier, const Channels* channels) {
-        if (cells.size() != scene.cell_entries.size()) {
+                                const StorageMode& mode, const Carrier* carrier, const Channels* channels,
+                                const std::vector<std::shared_ptr<const BuiltFieldPart>>* made) {
+        if (cells.size() != scene.cell_entries.size() || (made && made->size() != cells.size())) {
             throw std::invalid_argument("prepare_operators: the cells of the assembly");
         }
         Operators ops;
@@ -627,7 +628,7 @@ namespace bolt {
                 expressing.push_back(u);
             } else if (cell.rays.present()) {
                 const long misses = cache.misses;
-                ops.built[u] = cache.get(cell, entries, counts);
+                ops.built[u] = made && (*made)[u] ? (*made)[u] : cache.get(cell, entries, counts);
                 const BuiltFieldPart& built = *ops.built[u];
                 ops.losses[u] = std::shared_ptr<const FieldLosses>(ops.built[u], &built.losses);
                 if (cache.misses > misses) {

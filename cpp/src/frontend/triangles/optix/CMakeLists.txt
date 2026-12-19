@@ -54,6 +54,7 @@ target_link_libraries(bolt_frontend_triangles_optix_fp32 PUBLIC bolt_frontend_tr
 
 add_executable(build_field_gpu ${BOLT_ROOT}/apps/frontend/triangles/build_field_gpu.cpp)
 target_link_libraries(build_field_gpu PRIVATE bolt_frontend_triangles_optix_fp32 bolt_backend_assembly_fp32
+                      bolt_backend_solve_fp32
                       bolt_unified_fp32 bolt_scene_fp32 bolt_core_fp32)
 target_compile_definitions(build_field_gpu PRIVATE BOLT_OUT_DIR="${BOLT_ROOT}/out")
 

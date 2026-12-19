@@ -33,6 +33,7 @@
 #include "bolt/backend/assembly/assemble.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
+#include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
@@ -238,6 +239,66 @@ namespace {
                     walks_ms);
     }
 
+    // The sparse values of two scenes' operators, joined by cell, block, row and column (a place one of them does not
+    // have counts as 0 there): the differences, and the largest of those of a column's sum.
+    void print_operators_difference(const Operators& a, const Operators& b) {
+        constexpr Real LARGE = 1e-3;
+        long values = 0, alone = 0, large = 0, columns = 0, columns_large = 0, unlike = 0;
+        Real most = 0.0, sum = 0.0, column_most = 0.0;
+        for (std::size_t u = 0; u < a.parts.size(); ++u) {
+            if (!a.parts[u] && !b.parts[u]) {
+                continue;
+            }
+            if (!a.parts[u] || !b.parts[u] || a.parts[u]->blocks.size() != b.parts[u]->blocks.size()) {
+                ++unlike;
+                continue;
+            }
+            for (std::size_t k = 0; k < a.parts[u]->blocks.size(); ++k) {
+                const Block &p = a.parts[u]->blocks[k], &q = b.parts[u]->blocks[k];
+                const auto *x = std::get_if<SparseBlock>(&p.payload), *y = std::get_if<SparseBlock>(&q.payload);
+                if (!x || !y || p.arrival != q.arrival || !(p.from == q.from) || !(p.to == q.to)) {
+                    ++unlike;
+                    continue;
+                }
+                struct Both {
+                    Colour d;
+                    int in = 0;
+                };
+                std::map<std::pair<int, int>, Both> at;
+                for (std::size_t i = 0; i < x->vals.size(); ++i) {
+                    Both& e = at[{x->cols[i], x->rows[i]}];
+                    e.d = e.d + x->vals[i];
+                    e.in |= 1;
+                }
+                for (std::size_t i = 0; i < y->vals.size(); ++i) {
+                    Both& e = at[{y->cols[i], y->rows[i]}];
+                    e.d = e.d - y->vals[i];
+                    e.in |= 2;
+                }
+                const auto size = [](Colour d) { return std::max({std::fabs(d.x), std::fabs(d.y), std::fabs(d.z)}); };
+                std::map<int, Colour> column;
+                for (const auto& [place, e] : at) {
+                    most = std::max(most, size(e.d));
+                    sum += size(e.d);
+                    large += size(e.d) > LARGE ? 1 : 0;
+                    alone += e.in != 3 ? 1 : 0;
+                    ++values;
+                    column[place.first] = column[place.first] + e.d;
+                }
+                for (const auto& [c, d] : column) {
+                    ++columns;
+                    columns_large += size(d) > LARGE ? 1 : 0;
+                    column_most = std::max(column_most, size(d));
+                }
+            }
+        }
+        std::printf("operators against the host's: blocks unlike %ld; values %ld, in one only %ld, differ by at most "
+                    "%.3e, in the mean %.3e, by more than %.0e %ld; columns' sums %ld, differ by at most %.3e, by more "
+                    "than %.0e %ld\n",
+                    unlike, values, alone, most, values > 0 ? sum / static_cast<Real>(values) : Real(0.0), LARGE, large,
+                    columns, column_most, LARGE, columns_large);
+    }
+
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
@@ -361,7 +422,7 @@ namespace {
             table_ms = milliseconds_since(t1);
             return made;
         };
-        const AssembledScene assembled =
+        AssembledScene assembled =
             assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false, make_table);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
@@ -645,6 +706,28 @@ namespace {
             if (same[c] != SIZE_MAX) {
                 built[c] = built[same[c]];
                 host_built[c] = host_built[same[c]];
+            }
+        }
+        // The operators of the solve from the device's product (the landing rule, the ray shares, the sparse blocks);
+        // with cpu=1 those of the host's as well, value by value.
+        {
+            std::vector<UnifiedCell> host_cells;
+            AssembledScene host_scene;
+            if (cpu) {
+                host_cells = unified.cells;
+                host_scene = assembled;
+            }
+            t0 = Clock::now();
+            nvtxRangePushA("operators");
+            const Operators ops = prepare_operators(unified.cells, assembled, counts, {}, nullptr, nullptr, &built);
+            nvtxRangePop();
+            const Real operators_ms = milliseconds_since(t0);
+            std::printf(
+                "operators %.1f ms, built here %ld cells; from the scene to the operators on the wall: %.1f ms\n",
+                operators_ms, ops.builds, build_wall_ms + operators_ms);
+            if (cpu) {
+                print_operators_difference(
+                    prepare_operators(host_cells, host_scene, counts, {}, nullptr, nullptr, &host_built), ops);
             }
         }
         for (std::size_t i = 0; i < walked.size(); ++i) {
