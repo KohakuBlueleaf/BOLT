@@ -1,15 +1,102 @@
 // The scene's triangles packed and sent to the device once (device_triangles.hpp).
+#include <omp.h>
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include "../device_memory.hpp"
 #include "../empty/table_arrays.hpp"
 #include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
 
 namespace bolt {
+
+    namespace {
+
+        using device_walk::check;
+        using device_walk::V3;
+
+        // The triangles packed for the device.
+        struct Packed {
+            device_walk::HostBlock corners, two_sided;
+            // Triangles first .. last packed; their largest |coordinate|.
+            Real pack(const std::vector<Triangle>& from, std::size_t first, std::size_t last) {
+                V3* to = reinterpret_cast<V3*>(corners.data);
+                int* sides = reinterpret_cast<int*>(two_sided.data);
+                Real size = 0.0;
+                for (std::size_t i = first; i < last; ++i) {
+                    const Triangle& t = from[i];
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        const Vec3 p = t.p[k];
+                        to[3 * i + k] = {p.x, p.y, p.z};
+                        size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
+                    }
+                    sides[i] = t.two_sided ? 1 : 0;
+                }
+                return size;
+            }
+        };
+
+        // The triangles packed by the threads here in runs, each run sent up as soon as it is packed, by one thread
+        // that packs while none is ready. Waited for: the users read them on streams of their own. Returns the
+        // largest |coordinate|.
+        Real send_up(const std::vector<Triangle>& from, char* corners, char* two_sided) {
+            constexpr std::size_t RUN = std::size_t(1) << 15;
+            const std::size_t count = from.size(), runs = (count + RUN - 1) / RUN;
+            // Memory not zeroed first: the threads that fill it are the first to touch it.
+            Packed packed;
+            packed.corners.allocate(3 * count * sizeof(V3));
+            packed.two_sided.allocate(count * sizeof(int));
+            const device_walk::Stream s;
+            cudaError_t status = cudaSuccess;
+            std::atomic<std::size_t> next{0};
+            std::vector<std::atomic<bool>> ready(runs);
+            Real size = 0.0;
+#pragma omp parallel reduction(max : size) if (runs > 1)
+            {
+                // One more run packed; false where none is left.
+                const auto pack_one = [&]() {
+                    const std::size_t r = next.fetch_add(1);
+                    if (r >= runs) {
+                        return false;
+                    }
+                    size = std::max(size, packed.pack(from, r * RUN, std::min(count, (r + 1) * RUN)));
+                    ready[r].store(true, std::memory_order_release);
+                    return true;
+                };
+                if (omp_get_thread_num() == 0) {
+                    const auto send = [&](char* to, const device_walk::HostBlock& block, std::size_t r,
+                                          std::size_t bytes) {
+                        const std::size_t at = r * RUN * bytes, end = std::min(count, (r + 1) * RUN) * bytes;
+                        const cudaError_t sent =
+                            cudaMemcpyAsync(to + at, block.data + at, end - at, cudaMemcpyHostToDevice, s.stream);
+                        status = status == cudaSuccess ? sent : status;
+                    };
+                    for (std::size_t r = 0; r < runs; ++r) {
+                        while (!ready[r].load(std::memory_order_acquire)) {
+                            if (!pack_one()) {
+                                std::this_thread::yield();
+                            }
+                        }
+                        send(corners, packed.corners, r, 3 * sizeof(V3));
+                        send(two_sided, packed.two_sided, r, sizeof(int));
+                    }
+                } else {
+                    while (pack_one()) {
+                    }
+                }
+            }
+            check(status, "the triangles up");
+            check(cudaStreamSynchronize(s.stream), "the triangles up");
+            return size;
+        }
+
+    }  // namespace
 
     struct DeviceTriangles::Held {
         std::mutex guard;
@@ -25,8 +112,6 @@ namespace bolt {
     DeviceTriangles::~DeviceTriangles() = default;
 
     DeviceTriangles::View DeviceTriangles::of(const Scene& scene) {
-        using device_walk::check;
-        using device_walk::V3;
         const std::lock_guard<std::mutex> lock(held_->guard);
         if (held_->scene) {
             if (held_->scene != &scene) {
@@ -34,37 +119,11 @@ namespace bolt {
             }
             return held_->view;
         }
-        const int n = static_cast<int>(scene.triangles.size());
-        const std::size_t count = static_cast<std::size_t>(n);
-        // Memory not zeroed first: the threads that fill it are the first to touch it.
-        device_walk::HostBlock corner_room, side_room;
-        corner_room.allocate(3 * count * sizeof(V3));
-        side_room.allocate(count * sizeof(int));
-        V3* corners = reinterpret_cast<V3*>(corner_room.data);
-        int* two_sided = reinterpret_cast<int*>(side_room.data);
-        Real size = 0.0;
-#pragma omp parallel for schedule(static) reduction(max : size) if (n > 1024)
-        for (int i = 0; i < n; ++i) {
-            const Triangle& t = scene.triangles[static_cast<std::size_t>(i)];
-            for (int k = 0; k < 3; ++k) {
-                const Vec3 p = t.p[k];
-                corners[3 * static_cast<std::size_t>(i) + static_cast<std::size_t>(k)] = {p.x, p.y, p.z};
-                size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
-            }
-            two_sided[i] = t.two_sided ? 1 : 0;
-        }
+        const std::size_t count = scene.triangles.size();
         held_->corners.allocate(3 * count * sizeof(V3));
         held_->two_sided.allocate(count * sizeof(int));
-        // Waited for here: the users read them on streams of their own.
-        cudaStream_t s = nullptr;
-        check(cudaStreamCreate(&s), "cudaStreamCreate");
-        check(cudaMemcpyAsync(held_->corners.data, corners, 3 * count * sizeof(V3), cudaMemcpyHostToDevice, s),
-              "the triangles up");
-        check(cudaMemcpyAsync(held_->two_sided.data, two_sided, count * sizeof(int), cudaMemcpyHostToDevice, s),
-              "the triangles' sides up");
-        check(cudaStreamSynchronize(s), "cudaStreamSynchronize");
-        check(cudaStreamDestroy(s), "cudaStreamDestroy");
-        held_->view = {held_->corners.data, held_->two_sided.data, n, size};
+        const Real size = send_up(scene.triangles, held_->corners.data, held_->two_sided.data);
+        held_->view = {held_->corners.data, held_->two_sided.data, static_cast<int>(count), size};
         held_->scene = &scene;
         return held_->view;
     }
