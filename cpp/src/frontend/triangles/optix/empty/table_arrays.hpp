@@ -118,15 +118,22 @@ namespace bolt::device_table {
     };
     constexpr std::size_t BY_ENTRY_REALS = 12;
 
+    // The launches of a batch whose nodes are counted.
+    constexpr int LEVELS = 32;
     // What the kernels count, and what stops a batch (a buffer full).
     struct Counters {
-        int nodes, leaves, used, full;
+        // The nodes put in their queue, and those of the launch that divides: [from, to).
+        int nodes, from, to;
+        int leaves, used, full;
+        // By launch, the nodes that waited.
+        int launches, waiting[LEVELS];
     };
     constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_SLOTS = 4;
 
     // A batch's buffers.
     struct Batch {
-        Node *nodes, *next;
+        // A ring of node_room (a power of two): those divided are written over.
+        Node* nodes;
         Leaf* leaves;
         Slot* slots;
         ColumnSums* sums;
@@ -144,8 +151,9 @@ namespace bolt::device_table {
                     cudaStream_t s);
     void list_faces(const TableScene& scene, const unsigned int* masks, cudaStream_t s);
     void running_sums(int* counts, int* first, int n, cudaStream_t s);
-    // The first nodes of the batch's columns, into batch.next.
+    // The first nodes of the batch's columns into the queue, and the next launch's: `width` of those that wait at most.
     void first_nodes(const TableScene& scene, const Batch& batch, cudaStream_t s);
+    void next_nodes(const Batch& batch, int width, cudaStream_t s);
     // The table emptied, and its entries in the order (column, entry): the out-entry of each by `column_entry`.
     void clear_sums(const Batch& batch, cudaStream_t s);
     std::size_t sort_bytes(int room);

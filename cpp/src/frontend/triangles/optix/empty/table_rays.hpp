@@ -1,5 +1,5 @@
 // The nodes of the table by rays (OptiX), traced against the pieces that have entries and, behind them, the faces: what
-// a ray meets first is where its light lands. A level of nodes is divided by lines from the pieces' centroids; the
+// a ray meets first is where its light lands. The nodes are divided by lines from the pieces' centroids; the
 // nodes that are not divided further are landed by rays stratified over their piece and their directions.
 #pragma once
 #include <optix.h>
@@ -39,10 +39,13 @@ namespace bolt::device_table {
         ~SurfaceStructure();
         SurfaceStructure(const SurfaceStructure&) = delete;
         SurfaceStructure& operator=(const SurfaceStructure&) = delete;
-        // A level of nodes (`n` of batch.nodes) divided into batch.next or added to batch.leaves.
-        void divide(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) const;
+        // The batch of the launches that follow.
+        void take(const TableScene& scene, const Batch& batch, cudaStream_t s) const;
+        // The nodes of the queue that next_nodes gave the launch, `n` at most, divided: their parts added to the queue
+        // or to the leaves.
+        void divide(int n, cudaStream_t s) const;
         // The first `nodes` leaves of the batch landed.
-        void land(const TableScene& scene, const Batch& batch, int nodes, cudaStream_t s) const;
+        void land(int nodes, cudaStream_t s) const;
 
     private:
         struct Impl;

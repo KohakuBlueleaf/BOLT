@@ -248,6 +248,18 @@ namespace bolt::device_table {
             }
             return at;
         }
+        // The first of n places in the nodes' queue, each at its number modulo the room; or -1.
+        __device__ __forceinline__ int take_nodes(const Batch& b, int n) {
+            const int at = atomicAdd(&b.count->nodes, n);
+            if (at + n - b.count->from > b.node_room) {
+                atomicOr(&b.count->full, FULL_NODES);
+                return -1;
+            }
+            return at;
+        }
+        __device__ __forceinline__ Node& node_at(const Batch& b, int i) {
+            return b.nodes[i & (b.node_room - 1)];
+        }
 
     }  // namespace
 

@@ -37,6 +37,10 @@ namespace bolt {
         // The first batch's out-entries, and the share of a buffer the next batch is sized to fill.
         constexpr int FIRST_COLUMNS = 1 << 14;
         constexpr Real FILL = 0.6;
+        // A launch put on the stream before the nodes it divides are counted: wider than the batch before says, by this
+        // ratio and this many threads.
+        constexpr Real WIDER = 1.25;
+        constexpr int LEAST_WIDTH = 4096;
 
         V2 flat(Vec2 v) {
             return {v.x, v.y};
@@ -439,7 +443,7 @@ namespace bolt {
         tm.reach = ms_since(t0);
 
         // The batches' buffers.
-        Array<Node> nodes(dev), next(dev);
+        Array<Node> nodes(dev);
         Array<Leaf> leaves(dev);
         Array<int> at(dev), at_alt(dev);
         Array<Slot> slots(dev);
@@ -449,13 +453,12 @@ namespace bolt {
         Array<unsigned long long> keys(dev), keys_alt(dev);
         Array<char> scratch(dev);
         Batch b{};
-        b.nodes = nodes.make(NODE_ROOM);
-        b.next = next.make(NODE_ROOM);
+        b.nodes = nodes.make(2 * static_cast<std::size_t>(NODE_ROOM));
         b.leaves = leaves.make(LEAF_ROOM);
         b.slots = slots.make(SLOT_ROOM);
         b.classes = classes.make(static_cast<std::size_t>(CLASS_ROOM) * 4);
         b.count = counters.make(1);
-        b.node_room = NODE_ROOM;
+        b.node_room = 2 * NODE_ROOM;
         b.leaf_room = LEAF_ROOM;
         b.slot_mask = SLOT_ROOM - 1;
         b.sums = sums.make(static_cast<std::size_t>(columns));
@@ -480,6 +483,8 @@ namespace bolt {
         };
         std::vector<std::unique_ptr<EntryBlock>> parts;
         int size = FIRST_COLUMNS;
+        // By launch of the batch before, the nodes that waited an out-entry.
+        std::vector<Real> waited;
         for (int column = 0; column < columns;) {
             size = std::max(1, std::min(size, columns - column));
             // The batch's classes: the faces its out-entries meet, and the sink of each.
@@ -499,15 +504,29 @@ namespace bolt {
             t0 = Clock::now();
             check(cudaMemsetAsync(b.count, 0, sizeof(Counters), dev.stream), "the counts emptied");
             first_nodes(sc, b, dev.stream);
-            read();
-            int most_nodes = seen.nodes;
-            while (seen.nodes > 0 && seen.full == 0) {
-                std::swap(b.nodes, b.next);
-                const int n = seen.nodes;
-                check(cudaMemsetAsync(&b.count->nodes, 0, sizeof(int), dev.stream), "a count emptied");
-                structure.divide(sc, b, n, dev.stream);
+            structure.take(sc, b, dev.stream);
+            // As many launches as the batch before took, as wide as its nodes were, put on the stream without a wait;
+            // what they leave, launch by launch.
+            for (const Real w : waited) {
+                const int width = static_cast<int>(
+                    std::min(w * static_cast<Real>(size) * WIDER + LEAST_WIDTH, static_cast<Real>(NODE_ROOM)));
+                next_nodes(b, width, dev.stream);
+                structure.divide(width, dev.stream);
+            }
+            for (;;) {
+                next_nodes(b, b.node_room, dev.stream);
                 read();
-                most_nodes = std::max(most_nodes, seen.nodes);
+                if (seen.to == seen.from) {
+                    break;
+                }
+                structure.divide(seen.to - seen.from, dev.stream);
+            }
+            const int most_nodes = *std::max_element(seen.waiting, seen.waiting + LEVELS);
+            if (seen.full == 0) {
+                waited.clear();
+                for (int k = 0; k < seen.launches; ++k) {
+                    waited.push_back(static_cast<Real>(seen.waiting[k]) / static_cast<Real>(size));
+                }
             }
             tm.nodes += ms_since(t0);
             const int made = std::min(seen.leaves, LEAF_ROOM);
@@ -515,7 +534,7 @@ namespace bolt {
                 t0 = Clock::now();
                 clear_sums(b, dev.stream);
                 if (made > 0) {
-                    structure.land(sc, b, made, dev.stream);
+                    structure.land(made, dev.stream);
                 }
                 read();
                 tm.land += ms_since(t0);
@@ -548,9 +567,7 @@ namespace bolt {
 
         t0 = Clock::now();
         // The largest buffers given back before the parts are put together.
-        for (Array<Node>* a : {&nodes, &next}) {
-            a->release();
-        }
+        nodes.release();
         leaves.release();
         slots.release();
         std::size_t total = 0;
