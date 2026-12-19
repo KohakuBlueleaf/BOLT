@@ -53,11 +53,11 @@ namespace bolt::device_table {
         V2 left;
         Real right, rise, per, turn;
     };
-    // A piece in a grid cell's list, with what most of those who pass by ask of it: its box, and its number of polygons
+    // A piece in a grid cell's list, with what most of those who pass by ask of it: its box, and its number of edges
     // (0 when its part is shared).
     struct alignas(8) GridPiece {
         V2 lo, hi;
-        int piece, polygons;
+        int piece, edges;
     };
     struct Loop {
         Real area;
@@ -154,9 +154,9 @@ namespace bolt::device_table {
         int state;
     };
     constexpr int LANDS = 0, ALL_SUNK = 1, ALL_LOST = 2;
-    // A landing fragment and a piece its box meets. Those with a piece of more than WIDE_POLYGONS polygons lie at the
-    // end of the batch's pairs, the last first: a warp takes one of them, a thread a polygon.
-    constexpr int WIDE_POLYGONS = 8;
+    // A landing fragment and a piece its box meets. Those with a piece of more than FEW_EDGES edges lie at the end of
+    // the batch's pairs, the last first: a warp takes one of them.
+    constexpr int FEW_EDGES = 8;
     struct Pair {
         int done, piece;
     };
@@ -176,7 +176,7 @@ namespace bolt::device_table {
     // Those after `refused` are a chunk's.
     struct Counters {
         int nodes, leaves, used, full, refused;
-        int receivers, handed, taken, claimed, finished, done, vertices, weights, pairs, wide, broad;
+        int receivers, handed, taken, claimed, finished, done, vertices, weights, pairs, long_pairs, broad;
     };
     constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_SLOTS = 4, FULL_CHUNK = 8;
     constexpr int REFUSED_VERTICES = 1, REFUSED_RECEIVERS = 2;
@@ -231,7 +231,7 @@ namespace bolt::device_table {
     void split_broad(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     void carry_fragments(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     void weigh_squares(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
-    void add_overlaps(const TableScene& scene, const Batch& batch, int n, int wide, cudaStream_t s);
+    void add_overlaps(const TableScene& scene, const Batch& batch, int n, int many, cudaStream_t s);
     void add_landings(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     // The table emptied, and its entries in the order (column, entry): the keys, then the five values of each.
     void clear_sums(const Batch& batch, cudaStream_t s);

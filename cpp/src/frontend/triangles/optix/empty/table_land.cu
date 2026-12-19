@@ -141,17 +141,6 @@ namespace bolt::device_table {
             to.area += w * Real(0.5) * (under0 + under1);
             to.moment = to.moment + (w / Real(6)) * ((2 * under0 + under1) * a + (under0 + 2 * under1) * b);
         }
-        // Adds what an edge of a piece's outline adds with all of a fragment's, about the fragment's y0.
-        __device__ void add_edge(const Edge& edge, const V2* there, const Done& f, Overlap& to) {
-            const Edge q = seen_from(edge, f.y0);
-            V2 c = there[f.n - 1] - f.y0;
-            for (int k = 0; k < f.n; ++k) {
-                const V2 d = there[k] - f.y0;
-                add_edges(edge_of(c, d), q, to);
-                c = d;
-            }
-        }
-
         __device__ int load(const V2* pool, const Done& f, V2* v) {
             for (int i = 0; i < f.n; ++i) {
                 v[i] = pool[f.vertex + i];
@@ -239,9 +228,8 @@ namespace bolt::device_table {
                 for (int iv = v0, i = 0, end = 0;;) {
                     if (i < end) {
                         const GridPiece rp = sc.grid_pieces[i++];
-                        if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y ||
-                              rp.polygons == 0)) {
-                            visit(rp.piece, rp.polygons > WIDE_POLYGONS ? 1 : 0);
+                        if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.edges == 0)) {
+                            visit(rp.piece, rp.edges > FEW_EDGES ? 1 : 0);
                         }
                     } else if (iv <= v1) {
                         const int row = to.grid + to.nu * iv++;
@@ -254,19 +242,19 @@ namespace bolt::device_table {
             };
             // Counted, then written into places taken at once.
             int met[2] = {0, 0}, place[2] = {0, 0};
-            each_met([&](int, int wide) { ++met[wide]; });
-            for (int wide = 0; wide < 2; ++wide) {
-                if (met[wide] > 0) {
-                    place[wide] =
-                        take(wide != 0 ? &b.count->wide : &b.count->pairs, met[wide], b.pair_room, b.count, FULL_CHUNK);
-                    if (place[wide] < 0) {
+            each_met([&](int, int many) { ++met[many]; });
+            for (int many = 0; many < 2; ++many) {
+                if (met[many] > 0) {
+                    place[many] = take(many != 0 ? &b.count->long_pairs : &b.count->pairs, met[many], b.pair_room,
+                                       b.count, FULL_CHUNK);
+                    if (place[many] < 0) {
                         return;
                     }
                 }
             }
-            each_met([&](int piece, int wide) {
-                const int k = place[wide]++;
-                b.pairs[wide != 0 ? b.pair_room - 1 - k : k] = {at, piece};
+            each_met([&](int piece, int many) {
+                const int k = place[many]++;
+                b.pairs[many != 0 ? b.pair_room - 1 - k : k] = {at, piece};
             });
         }
 
@@ -341,7 +329,7 @@ namespace bolt::device_table {
             }
         }
 
-        // The pairs of few polygons, a thread a pair.
+        // The pairs of few edges, a thread a pair.
         __global__ void overlap_kernel(TableScene sc, Batch b, int count) {
             const int at = blockIdx.x * THREADS + threadIdx.x;
             if (at >= count) {
@@ -351,12 +339,19 @@ namespace bolt::device_table {
             const Piece& rp = sc.pieces[b.pairs[at].piece];
             Overlap o{0, {0, 0}};
             for (int e = rp.edge; e < rp.edge + rp.edges; ++e) {
-                add_edge(sc.edges[e], b.there + f.vertex, f, o);
+                const Edge q = seen_from(sc.edges[e], f.y0);
+                V2 c = b.there[f.vertex + f.n - 1] - f.y0;
+                for (int k = 0; k < f.n; ++k) {
+                    const V2 d = b.there[f.vertex + k] - f.y0;
+                    add_edges(edge_of(c, d), q, o);
+                    c = d;
+                }
             }
             add_overlap(sc, b, f, rp, o);
         }
 
-        // Those of many, a warp a pair: each of its threads every 32nd edge, then the sum of the threads'.
+        // Those of more, a warp a pair: the steps, an edge of the piece with one of the fragment each, every 32nd edge
+        // to a thread, then the sum of the threads'.
         __global__ void wide_kernel(TableScene sc, Batch b, int count) {
             constexpr unsigned int ALL = 0xffffffffU;
             const int lane = threadIdx.x % 32, at = blockIdx.x * (THREADS / 32) + threadIdx.x / 32;
@@ -367,8 +362,13 @@ namespace bolt::device_table {
             Done& f = b.done[pair.done];
             const Piece& rp = sc.pieces[pair.piece];
             Overlap o{0, {0, 0}};
-            for (int e = rp.edge + lane; e < rp.edge + rp.edges; e += 32) {
-                add_edge(sc.edges[e], b.there + f.vertex, f, o);
+            for (int k = 0; k < f.n; ++k) {
+                // The same edge of the fragment for all the threads.
+                const Edge p =
+                    edge_of(b.there[f.vertex + k] - f.y0, b.there[f.vertex + (k + 1 < f.n ? k + 1 : 0)] - f.y0);
+                for (int e = rp.edge + lane; e < rp.edge + rp.edges; e += 32) {
+                    add_edges(p, seen_from(sc.edges[e], f.y0), o);
+                }
             }
             for (int k = 16; k > 0; k /= 2) {
                 o.area += __shfl_xor_sync(ALL, o.area, k);
@@ -460,13 +460,12 @@ namespace bolt::device_table {
     void weigh_squares(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {
         weigh_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n);
     }
-    void add_overlaps(const TableScene& scene, const Batch& batch, int n, int wide, cudaStream_t s) {
-        constexpr int WARPS = THREADS / 32;
+    void add_overlaps(const TableScene& scene, const Batch& batch, int n, int many, cudaStream_t s) {
         if (n > 0) {
             overlap_kernel<<<(n + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n);
         }
-        if (wide > 0) {
-            wide_kernel<<<(wide + WARPS - 1) / WARPS, THREADS, 0, s>>>(scene, batch, wide);
+        if (many > 0) {
+            wide_kernel<<<(many + THREADS / 32 - 1) / (THREADS / 32), THREADS, 0, s>>>(scene, batch, many);
         }
     }
     void add_landings(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {

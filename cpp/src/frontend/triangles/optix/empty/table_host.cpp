@@ -405,7 +405,7 @@ namespace bolt {
         for (std::size_t i = 0; i < in_grid.size(); ++i) {
             const int p = flat_itf.grid_piece[i];
             const Piece& piece = flat_itf.pieces[static_cast<std::size_t>(p)];
-            in_grid[i] = {piece.lo, piece.hi, p, piece.shared != 0 ? 0 : piece.polygons};
+            in_grid[i] = {piece.lo, piece.hi, p, piece.edges};
         }
         sc.grid_pieces = grid_pieces.upload(in_grid);
         sc.senders = senders.upload(flat_itf.senders);
@@ -576,18 +576,18 @@ namespace bolt {
             read();
             ++tm.launches;
             // The pairs from both ends of their list must not have met.
-            if (seen.full != 0 || seen.pairs > PAIR_ROOM - seen.wide) {
+            if (seen.full != 0 || seen.pairs > PAIR_ROOM - seen.long_pairs) {
                 return false;
             }
-            if (seen.pairs + seen.wide > 0) {
+            if (seen.pairs + seen.long_pairs > 0) {
                 weigh_squares(sc, b, seen.weights, dev.stream);
-                add_overlaps(sc, b, seen.pairs, seen.wide, dev.stream);
+                add_overlaps(sc, b, seen.pairs, seen.long_pairs, dev.stream);
             }
             add_landings(sc, b, seen.done, dev.stream);
             read();
             tm.launches += 3;
             tm.fragments += seen.done;
-            tm.pairs += seen.pairs + seen.wide;
+            tm.pairs += seen.pairs + seen.long_pairs;
             return true;
         };
         std::vector<Taken> parts;
@@ -633,7 +633,7 @@ namespace bolt {
                     if (land_chunk()) {
                         first += b.chunk;
                         // A list at most half full: the next chunk may be larger.
-                        if (seen.done < DONE_ROOM / 2 && seen.pairs + seen.wide < PAIR_ROOM / 2 &&
+                        if (seen.done < DONE_ROOM / 2 && seen.pairs + seen.long_pairs < PAIR_ROOM / 2 &&
                             seen.weights < b.weight_room / 2) {
                             chunk = std::min(CHUNK_ROOM, chunk + chunk / 4 + 1);
                         }
