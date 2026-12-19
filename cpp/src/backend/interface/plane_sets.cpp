@@ -1,4 +1,5 @@
 #include "plane_sets.hpp"
+#include "../assembly/settings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -67,13 +68,20 @@ namespace bolt {
     }  // namespace
 
     ConvexSet merge_convex(ConvexSet s) {
+        // After a successful join at a, every earlier row has already
+        // failed against all unchanged polygons. Only its pair with the
+        // replacement at a can now succeed. Resume normal order at a.
+        const bool fast = s.size() > 8 && assembly2::enabled();
+        std::size_t changed = 0;
         bool merged = true;
         while (merged) {
             merged = false;
             for (std::size_t a = 0; a < s.size() && !merged; ++a) {
                 Vec2 alo, ahi;
                 bounds(s[a], alo, ahi);
-                for (std::size_t b = a + 1; b < s.size() && !merged; ++b) {
+                const bool revisit = fast && a < changed;
+                const std::size_t end = revisit ? changed + 1 : s.size();
+                for (std::size_t b = revisit ? changed : a + 1; b < end && !merged; ++b) {
                     Vec2 blo, bhi;
                     bounds(s[b], blo, bhi);
                     if (!boxes_overlap(alo, ahi, blo, bhi)) {
@@ -105,6 +113,7 @@ namespace bolt {
                             }
                             s[a] = std::move(m);
                             s.erase(s.begin() + static_cast<std::ptrdiff_t>(b));
+                            changed = a;
                             merged = true;
                             break;
                         }

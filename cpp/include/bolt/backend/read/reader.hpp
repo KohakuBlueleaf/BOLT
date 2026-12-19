@@ -35,6 +35,9 @@
 #include "bolt/unified/locate.hpp"
 
 namespace bolt {
+    namespace read2 {
+        struct Wave;
+    }
 
     // Visit disjoint cell-local chords in world ray order with the RGB transmission
     // from the receiver to each chord. Does not call the row or launch a new ray.
@@ -305,6 +308,7 @@ namespace bolt {
         int gather_cells() const { return field_ ? field_->cells_a_side() : 0; }
 
     private:
+        friend struct read2::Wave;
         struct Packet;
         struct Run;
         Colour trace_meeting(const FirstMeeting&, std::uint64_t line, int rep, ReadStats*, LookupTally*, SiteBatch*,
@@ -443,6 +447,7 @@ namespace bolt {
         std::vector<std::unique_ptr<Reconstruction>> recon_;
         LightMaps lights_;
         std::vector<std::vector<std::string>> product_names_;
+        std::vector<std::vector<const std::vector<Colour>*>> flight_products_;
         // The empty space's cell, or -1.
         int empty_ = -1;
         // Every source of the scene can be connected to: only then may a line read (the

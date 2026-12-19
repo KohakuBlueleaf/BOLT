@@ -2,6 +2,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "../assembly_parallel.hpp"
 #include "build_stages.hpp"
 #include "bolt/core/numerics.hpp"
 
@@ -88,7 +89,7 @@ namespace bolt::interface_build {
         itf.face_nu.assign(NF, 0);
         itf.face_nv.assign(NF, 0);
         itf.grid.assign(NF, {});
-        for (int c = 0; c < R; ++c) {
+        assembly_parallel::run(R, [&](int c) {
             const Region& r = itf.regions[c];
             if (!cells[c].grid_counts.empty()) {
                 for (int f = 0; f < itf.face_count(c); ++f) {
@@ -124,7 +125,7 @@ namespace bolt::interface_build {
                 const int fi = itf.face_index(c, f);
                 itf.grid[fi].assign(itf.face_nu[fi] * itf.face_nv[fi], {});
             }
-        }
+        });
     }
 
 }  // namespace bolt::interface_build

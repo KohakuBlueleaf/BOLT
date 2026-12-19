@@ -1,6 +1,8 @@
+#include "../disabled_stage.hpp"
 #include "bolt/backend/empty/table.hpp"
 #include "coverage.hpp"
 #include "bolt/core/query_counts.hpp"
+#include "bolt/core/snapshot.hpp"
 
 #include "bolt/unified/ray_share.hpp"
 
@@ -11,9 +13,16 @@
 #include <functional>
 #include <map>
 #include <stdexcept>
+#include <type_traits>
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+
+#include "../assembly/batch.hpp"
+#include "../assembly/compare.hpp"
+#include "../assembly/probes.hpp"
+#include "../assembly/prepare.hpp"
+#include "../assembly/table_rows.hpp"
 
 namespace bolt {
 
@@ -781,6 +790,7 @@ namespace bolt {
 
             // The mean d_n over the part with rho in [lo, hi] (the part must have mass).
             Real mean_dn(Real lo, Real hi) const { return moment(lo, hi) / mass(lo, hi); }
+            Real wave_dn(Real lo, Real hi) const { return moment<assembly2::BandCuts>(lo, hi) / mass(lo, hi); }
 
             // The part with rho in [lo, hi] as an L of at most two rectangles of the square's
             // coordinates, each with its share of the part's measure.
@@ -825,14 +835,17 @@ namespace bolt {
             // its width above it, and A' = [r in the a side] clamp(r - b_lo) + clamp(r - a_lo)
             // [r in the b side]), so on each stretch it is alpha + beta r, found from the
             // stretch's middle.
-            Real moment(Real r1, Real r2) const {
-                std::vector<Real> cuts{r1, r2};
+            template <class Cuts = std::vector<Real>> Real moment(Real r1, Real r2) const {
+                Cuts cuts{r1, r2};
                 for (const Real e : {alo_, ahi_, blo_, bhi_}) {
                     if (e > r1 && e < r2) {
                         cuts.push_back(e);
                     }
                 }
-                std::sort(cuts.begin(), cuts.end());
+                if constexpr (std::is_same_v<Cuts, assembly2::BandCuts>)
+                    cuts.sort();
+                else
+                    std::sort(cuts.begin(), cuts.end());
                 // clamp(r - lo, w) on the stretch around `mid`: alpha + beta r.
                 const auto clamp_line = [](Real mid, Real lo, Real w) {
                     return mid <= lo       ? std::array<Real, 2>{0.0, 0.0}
@@ -878,8 +891,9 @@ namespace bolt {
         struct Leaf {
             Real weight;
             Vec2 point;
-            std::vector<Rect> rects;
+            assembly2::Rectangles<Rect> rects;
             bool divided;
+            Vec3 direction{};
         };
 
         // The nodes of one out-entry (a piece by a direction square): the square divided by
@@ -911,6 +925,12 @@ namespace bolt {
                 centroid_ = pp.point(cs);
             }
 
+            Vec3 origin() const { return centroid_; }
+            void prepare_probes(const assembly2::Geometry* g) {
+                geometry_ = g;
+                probes_.prepare(itf_, centroid_);
+            }
+
             // The nodes of square (ku, kv) among the faces `faces` of its bundle: the square cut
             // at the lines a = 0 and b = 0 (a node lies in one quadrant of the disc
             // coordinates), each part divided. The nodes left at the cap with a landing that
@@ -924,6 +944,7 @@ namespace bolt {
                         regions_.push_back(f.cell);
                     }
                 }
+                probes_.select(itf_, regions_);
                 const Real x0 = static_cast<Real>(ku) / K_, x1 = static_cast<Real>(ku + 1) / K_;
                 const Real y0 = static_cast<Real>(kv) / K_, y1 = static_cast<Real>(kv + 1) / K_;
                 std::vector<std::array<Real, 2>> xs{{x0, x1}}, ys{{y0, y1}};
@@ -964,6 +985,8 @@ namespace bolt {
             int K_ = 1;
             std::vector<int> regions_;
             Vec3 centroid_;
+            assembly2::Probes probes_;
+            const assembly2::Geometry* geometry_ = nullptr;
 
             Vec3 direction(Vec2 st) const { return face_square_direction(frame_, st, true); }
 
@@ -1066,6 +1089,8 @@ namespace bolt {
                     ++n_.decision_centroids;
                 }
                 if constexpr (!BOLT_RASTER_CONSTRUCTION) {
+                    if (!probes_.rows.empty())
+                        return probes_.first(itf_, index_, regions_, centroid_, w);
                     return first_face(itf_, index_, regions_, centroid_, w);
                 }
                 int id = 0;
@@ -1134,7 +1159,9 @@ namespace bolt {
                 if (!pr.unit_made) {
                     const Real t0 = h / dot(pr.d0, rf.normal);
                     n_.decision_finds += 1;
-                    const int e = find_entry_at(itf_, r, f, centroid_ + t0 * pr.d0, pr.d0);
+                    const Vec3 at = centroid_ + t0 * pr.d0;
+                    const int e =
+                        geometry_ ? geometry_->entry(itf_, r, f, at, pr.d0) : find_entry_at(itf_, r, f, at, pr.d0);
                     if (e >= 0) {
                         pr.unit = std::sqrt(itf_.pieces[itf_.entry_piece(e)].area);
                     } else {
@@ -1171,6 +1198,42 @@ namespace bolt {
                     return;
                 }
                 n_.visits += 1;
+                if (!probes_.rows.empty()) {
+                    const auto& a = assembly2::Angular<Rect>::get(nd, geo);
+                    const int rr = NODE_CAP / nd.pd, rt = NODE_CAP / (a.radial ? nd.py : nd.px);
+                    Probe pr;
+                    pr.d0 = a.direction(frame_, 0);
+                    Real mr = 0, mt = 0;
+                    auto radial = [&] { return move(a.direction(frame_, 1), a.direction(frame_, 2), pr); };
+                    auto tangent = [&] { return move(a.direction(frame_, 3), a.direction(frame_, 4), pr); };
+                    if (c_ > 0) {
+                        pr.f0 = first(pr.d0);
+                        if (rr >= 2)
+                            mr = radial();
+                        if (rt >= 2)
+                            mt = tangent();
+                    }
+                    const int tr = parts(mr, rr), tt = parts(mt, rt);
+                    if (tr >= 2 || tt >= 2) {
+                        // Copy the bounds before recursion can evict a slot.
+                        children(nd, geo, out, tr, tt, a.radial, a.lo, a.hi);
+                    } else {
+                        const Real weight = mass * static_cast<Real>(K_ * K_) / 4;
+                        if (c_ > 0) {
+                            if (rr < 2)
+                                mr = radial();
+                            if (rt < 2)
+                                mt = tangent();
+                            const Real cap = c_ * (1.0 - numerics().strata_count_tie);
+                            if (mr > cap || mt > cap) {
+                                ++n_.at_cap;
+                                n_.cap_weight += weight;
+                            }
+                        }
+                        out->push_back({weight, a.point, a, nd.divided, pr.d0});
+                    }
+                    return;
+                }
                 // The band the part actually holds, the part as rectangles, its centroid and
                 // its box in the square's own coordinates.
                 const Real lo = std::max(nd.lo, geo.rmin), hi = std::min(nd.hi, geo.rmax);
@@ -1238,58 +1301,13 @@ namespace bolt {
                     out->push_back({weight, point, std::vector<Rect>(part.r, part.r + part.n), nd.divided});
                     return;
                 }
-                // The slices across the tangential coordinate (over the part's box, in the
-                // square's own coordinate: equal measure), each cut into its strata equal in
-                // d_n.
-                Node whole = nd;
-                if (t_tangent > 1) {
-                    if (x_radial) {
-                        whole.y0 = box_lo.y;
-                        whole.y1 = box_hi.y;
-                    } else {
-                        whole.x0 = box_lo.x;
-                        whole.x1 = box_hi.x;
-                    }
-                }
-                for (int j = 0; j < t_tangent; ++j) {
-                    Node slice = whole;
-                    slice.divided = true;
-                    if (t_tangent > 1) {
-                        const Real f0 = static_cast<Real>(j) / t_tangent, f1 = static_cast<Real>(j + 1) / t_tangent;
-                        if (x_radial) {
-                            slice.y0 = j == 0 ? whole.y0 : whole.y0 + (whole.y1 - whole.y0) * f0;
-                            slice.y1 = j + 1 == t_tangent ? whole.y1 : whole.y0 + (whole.y1 - whole.y0) * f1;
-                            slice.py = nd.py * t_tangent;
-                        } else {
-                            slice.x0 = j == 0 ? whole.x0 : whole.x0 + (whole.x1 - whole.x0) * f0;
-                            slice.x1 = j + 1 == t_tangent ? whole.x1 : whole.x0 + (whole.x1 - whole.x0) * f1;
-                            slice.px = nd.px * t_tangent;
-                        }
-                    }
-                    // The measure of the slice's rectangle, made once for the slice (the node's
-                    // own where it is not cut across).
-                    const RectMeasure own(t_tangent > 1 ? RectMeasure(slice.x0, slice.x1, slice.y0, slice.y1) : geo);
-                    if (t_radial < 2) {
-                        divide(slice, own, out);
-                        continue;
-                    }
-                    const Real slo = std::max(slice.lo, own.rmin), shi = std::min(slice.hi, own.rmax);
-                    if (!(shi > slo)) {
-                        divide(slice, own, out);
-                        continue;
-                    }
-                    const Real dlo = std::sqrt(std::max<Real>(0.0, 1 - shi * shi));
-                    const Real dhi = std::sqrt(std::max<Real>(0.0, 1 - slo * slo));
-                    slice.pd = nd.pd * t_radial;
-                    for (int k = 0; k < t_radial; ++k) {
-                        const Real dk = dlo + (dhi - dlo) * k / t_radial;
-                        const Real dk1 = dlo + (dhi - dlo) * (k + 1) / t_radial;
-                        Node stratum = slice;
-                        stratum.hi = k == 0 ? shi : std::sqrt(std::max<Real>(0.0, 1 - dk * dk));
-                        stratum.lo = k + 1 == t_radial ? slo : std::sqrt(std::max<Real>(0.0, 1 - dk1 * dk1));
-                        divide(stratum, own, out);
-                    }
-                }
+                children(nd, geo, out, t_radial, t_tangent, x_radial, box_lo, box_hi);
+            }
+
+            void children(const Node& nd, const RectMeasure& geo, std::vector<Leaf>* out, int t_radial, int t_tangent,
+                          bool x_radial, Vec2 box_lo, Vec2 box_hi) {
+                assembly2::slices(nd, geo, t_radial, t_tangent, x_radial, box_lo, box_hi,
+                                  [&](const Node& child, const RectMeasure& own) { divide(child, own, out); });
             }
         };
 
@@ -1371,7 +1389,7 @@ namespace bolt {
 
         struct Projections {
             std::vector<Projection> slots;
-            Projection& get(int face, int k, const std::vector<Rect>& rects) {
+            Projection& get(int face, int k, const assembly2::Rectangles<Rect>& rects) {
                 if (slots.empty()) {
                     slots.resize(4096);
                 }
@@ -1386,7 +1404,7 @@ namespace bolt {
                     (!rects.empty() && std::memcmp(t.rects.data(), rects.data(), rects.size() * sizeof(Rect)) != 0)) {
                     t.face = face;
                     t.square = k;
-                    t.rects = rects;
+                    t.rects.assign(rects.begin(), rects.end());
                     t.dirs.clear();
                     t.moment = {};
                     t.weights.by_face.clear();
@@ -1397,7 +1415,8 @@ namespace bolt {
 
     }  // namespace
 
-    EmptyTable empty_table(const Interface& itf, int s, Real c, bool retain_cover) {
+    static EmptyTable build_table(const Interface& itf, int s, Real c, bool retain_cover, bool fast) {
+        static const DisabledStage gpu("BOLT_GPU_ASSEMBLY", "upstream projections reuse receiver templates");
         if (s < 1) {
             throw std::invalid_argument("empty_table: s must be at least 1");
         }
@@ -1428,7 +1447,12 @@ namespace bolt {
         const auto clock0 = std::chrono::steady_clock::now();
         const ReceiverIndex index(itf);
         const BundleReach reach(itf);
+        assembly2::Context acceleration(itf, index, retain_cover, fast);
+        assembly2::Templates<Node, RectMeasure, Rect> wave;
+        wave.build<NodeRule>(acceleration, itf, index, reach, c, counted);
         const auto clock1 = std::chrono::steady_clock::now();
+        assembly2::TableRows rows;
+        rows.run(acceleration, itf, wave, s, piece_medians, polygon_area_centroid);
         Projections templates;
 #pragma omp parallel for schedule(dynamic) private(templates)
         for (int p = 0; p < P; ++p) {
@@ -1438,19 +1462,35 @@ namespace bolt {
             }
             const Frame frame = itf.regions[piece.cell].frame(piece.face);
             const int K = itf.K_of(piece.cell);
+            if (rows.complete(p, itf, t, counted[p], wave, by_piece[p], moments_by_piece[p]))
+                continue;
             const bool reuse = K > 4 || itf.n_of(piece.cell) > 8;
             const BundleReach::OfPiece of_piece = reach.of(p);
             std::vector<FaceRef> faces, node_faces;
             std::vector<Leaf> leaves;
             EmptyTable::Counts& n = counted[p];
             NodeRule rule(itf, index, p, c, &n);
+            if (!wave.active && acceleration.geometry && !BOLT_RASTER_CONSTRUCTION)
+                rule.prepare_probes(acceleration.geometry.get());
             const Vec2 medians = piece_medians(itf.pieces[p].polygons);
+            assembly2::Batch<Leaf> batch;
+            if (wave.active)
+                wave.leaves(p, frame, K, batch.squares, n, rows, rule, of_piece);
+            batch.prepare(acceleration, itf, p, of_piece, rule, medians, polygon_area_centroid);
             receiver_cover::Basis basis;
             for (int k = 0; k < K * K; ++k) {
+                if (rows.active &&
+                    rows.emit(p, k, itf.entry(p, SIDE_OUT, k), t, n, by_piece[p], moments_by_piece[p],
+                              wave.positions[wave.starts[p] + k + 1] - wave.positions[wave.starts[p] + k]))
+                    continue;
                 // The faces the bundle can meet, once; the nodes of the square by the bound.
-                of_piece.square(k, &faces);
-                rule.nodes(k % K, k / K, faces, &leaves);
-                SumsN<5> column;
+                if (acceleration.geometry) {
+                    leaves.swap(batch.squares[k]);
+                } else {
+                    of_piece.square(k, &faces);
+                    rule.nodes(k % K, k / K, faces, &leaves);
+                }
+                assembly2::Column<SumsN<5>> column(bool(acceleration.geometry), ne);
                 std::map<int, receiver_cover::Row> hats;
                 // The landings by position quarter of the piece: face (-1 the sink) -> its share in each.
                 std::map<int, std::array<Real, SUB_CELLS>> landed;
@@ -1460,9 +1500,14 @@ namespace bolt {
                 const Vec2 centre{Real((k % K + 0.5) / K), Real((k / K + 0.5) / K)};
                 for (const Leaf& leaf : leaves) {
                     // The faces of the square's list that this node's one direction can meet.
-                    const Vec3 d_node = face_square_direction(frame, leaf.point, true);
-                    of_piece.direction_among(d_node, faces, &node_faces);
-                    const Landing l = land(itf, index, node_faces, p, d_node, &medians, retain_cover);
+                    Landing original;
+                    const Landing& l = [&]() -> const Landing& {
+                        if (acceleration.geometry)
+                            return batch.consume(acceleration, itf, index, p, medians);
+                        const Vec3 d_node = face_square_direction(frame, leaf.point, true);
+                        of_piece.direction_among(d_node, faces, &node_faces);
+                        return original = land(itf, index, node_faces, p, d_node, &medians, retain_cover);
+                    }();
                     n.directions += 1;
                     depth_sum += leaf.weight * l.depth_mass;
                     depth_weight += leaf.weight * l.landed_mass;
@@ -1607,20 +1652,82 @@ namespace bolt {
             t.counts.resolved_empty += n.resolved_empty;
             t.counts.winner_tests += n.winner_tests;
         }
-        for (const std::vector<std::array<Real, 4>>& m : moments_by_piece) {
-            t.M.insert(t.M.end(), m.begin(), m.end());
-        }
-        for (const Triplets& b : by_piece) {
-            t.G.rows.insert(t.G.rows.end(), b.rows.begin(), b.rows.end());
-            t.G.cols.insert(t.G.cols.end(), b.cols.begin(), b.cols.end());
-            t.G.vals.insert(t.G.vals.end(), b.vals.begin(), b.vals.end());
+        if (rows.direct) {
+            rows.merge(itf, t, by_piece, moments_by_piece);
+        } else {
+            if (acceleration.residual) {
+                std::size_t size = 0;
+                for (const auto& b : by_piece)
+                    size += b.vals.size();
+                t.G.rows.reserve(size);
+                t.G.cols.reserve(size);
+                t.G.vals.reserve(size);
+                t.M.reserve(size);
+            }
+            for (const std::vector<std::array<Real, 4>>& m : moments_by_piece) {
+                t.M.insert(t.M.end(), m.begin(), m.end());
+            }
+            for (const Triplets& b : by_piece) {
+                t.G.rows.insert(t.G.rows.end(), b.rows.begin(), b.rows.end());
+                t.G.cols.insert(t.G.cols.end(), b.cols.begin(), b.cols.end());
+                t.G.vals.insert(t.G.vals.end(), b.vals.begin(), b.vals.end());
+            }
         }
         t.counts.values = static_cast<long>(t.G.vals.size());
         const auto clock3 = std::chrono::steady_clock::now();
         t.counts.set_up_seconds = std::chrono::duration<Real>(clock1 - clock0).count();
         t.counts.loop_seconds = std::chrono::duration<Real>(clock2 - clock1).count();
         t.counts.merge_seconds = std::chrono::duration<Real>(clock3 - clock2).count();
+        if (fast)
+            acceleration.report();
         return t;
+    }
+
+    // The table through the snapshot store: every member, once.
+    template <class A, class T>
+        requires std::is_same_v<std::remove_const_t<T>, Triplets>
+    void describe(A& a, T& t) {
+        a(t.rows, t.cols, t.vals);
+    }
+    template <class A, class T>
+        requires std::is_same_v<std::remove_const_t<T>, EmptyTable::Cover>
+    void describe(A& a, T& t) {
+        a(t.end, t.node, t.fraction, t.patches, t.clips, t.polygon_tests, t.fan_triangles, t.moment_terms, t.max_error,
+          t.invalid);
+    }
+    template <class A, class T>
+        requires std::is_same_v<std::remove_const_t<T>, EmptyTable>
+    void describe(A& a, T& t) {
+        a(t.cover, t.cover_support_tests, t.s, t.c, t.G, t.M, t.sink_moment, t.lost_moment, t.sink, t.lines,
+          t.landing_enabled, t.retained, t.geometric_sink, t.lines_moment, t.spread, t.distance, t.lost, t.counts);
+    }
+    // A member added to the table changes its size: name it in describe() above, then update the size here.
+    static_assert(sizeof(Real) == 4 ? sizeof(EmptyTable) == 624 && sizeof(EmptyTable::Cover) == 120
+                                    : sizeof(EmptyTable) == 640 && sizeof(EmptyTable::Cover) == 128,
+                  "a member of EmptyTable changed: name it in describe()");
+    static_assert(std::is_trivially_copyable_v<EmptyTable::Counts> && sizeof(Triplets) == 72);
+
+    EmptyTable empty_table(const Interface& itf, int s, Real c, bool retain_cover) {
+        const auto make = [&] {
+            auto result = build_table(itf, s, c, retain_cover, assembly2::enabled());
+            if (assembly2::check())
+                assembly2::verify(result, build_table(itf, s, c, retain_cover, false));
+            return result;
+        };
+        if (snapshot::mode() == snapshot::Mode::OFF) {
+            return make();
+        }
+#ifdef BOLT_CUDA_ASSEMBLY
+        // The table's device path makes the CUDA context before every later stage: a replayed table does too.
+        if (snapshot::mode() == snapshot::Mode::REPLAY && assembly2::enabled() && !assembly2::host() && !retain_cover &&
+            sizeof(Real) == sizeof(float)) {
+            assembly2::touch_context();
+        }
+#endif
+        const std::string item = "empty-table-" + std::to_string(s) + "-" + std::to_string(c) + "-" +
+                                 std::to_string(int(retain_cover)) + "-" + std::to_string(itf.pieces.size()) + "-" +
+                                 std::to_string(itf.entry_count());
+        return snapshot::recall<EmptyTable>(snapshot::item_name(item), make);
     }
 
 }  // namespace bolt

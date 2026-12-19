@@ -18,6 +18,7 @@
 // line that misses a listed face by no more than rounding (a case at a face's edge), which
 // is counted. A line that meets no listed face meets no region.
 #pragma once
+#include <functional>
 
 #include <cstdint>
 #include <memory>
@@ -83,6 +84,14 @@ namespace bolt {
         Real distance = 0.0;
     };
 
+#ifdef BOLT_CUDA_KEPT
+    class SceneImage;
+    namespace channel_gpu {
+        struct Device;
+        struct Input;
+    }  // namespace channel_gpu
+#endif
+
     class Channels {
     public:
         // The channels of `scene`, assembled from the cells `carrier` holds, in the same
@@ -138,7 +147,22 @@ namespace bolt {
         std::pair<const std::pair<int, int>*, const std::pair<int, int>*> list(int out) const;
 
     private:
+#ifdef BOLT_CUDA_KEPT
+        std::shared_ptr<channel_gpu::Device> device_;
+        std::shared_ptr<channel_gpu::Input> input_;
+
+    public:
+        // The binding owns the host mirror used by CPU rays and the independent
+        // device CSR used by resident kept. The latter never needs a readback.
+        void prepare_device(SceneImage* image);
+        void build_device(bool custom_scan, const std::function<void()>& submitted = {});
+        void verify_device() const;
+        auto device_channels() const { return device_; }
+
+    private:
+#endif
         friend struct ChannelsExperiment;
+        friend struct KeptChannelView;
 
         struct Plane {
             Vec3 point{}, normal{};
@@ -149,7 +173,7 @@ namespace bolt {
 
         // The listed faces of every exposed bundle: the faces its lines can reach first, by
         // geometry alone (see the file's header).
-        void reach_of_exposed_bundles();
+        void reach_of_exposed_bundles(bool fast);
 
         // The old search, as it was: across a shared part, else the first region. Only
         // `next` (for the lines described above) and the experiment call it.

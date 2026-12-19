@@ -6,6 +6,7 @@
 
 #include <vector>
 
+#include "bolt/unified/answer_batch.hpp"
 #include "bolt/unified/entries.hpp"
 
 namespace bolt {
@@ -22,6 +23,9 @@ namespace bolt {
         // given) says the side. A point that rounding left on no piece takes the
         // nearest within numerics().entry_settle of the grid cell's side.
         int find(int face, Vec2 st, Vec3 w, bool* out = nullptr) const;
+        // The locator's tables and the entries' (polygons, groups, refs) into a cell's plain-data tables
+        // (answer_batch.hpp), whose faces are there already.
+        void export_to(AnswerTables* t) const;
 
     private:
         struct Face {
@@ -30,6 +34,12 @@ namespace bolt {
             // The pieces of each grid cell (iu + nu * iv).
             std::vector<std::vector<int>> pieces;
         };
+        // BOLT_LOCATE_FAST=1 (off by default): the same choice with less work: a polygon's margin is
+        // cut short once it is below the settle margin (it can then name no piece), the half-open
+        // test is made only where the margin is not negative (it cannot hold elsewhere), and the
+        // edges' lengths are kept (by piece, polygon and edge, the same sqrt).
+        bool fast_ = false;
+        std::vector<std::vector<std::vector<Real>>> lengths_;
         const CellGeometry* geometry_;
         const CellEntries* entries_;
         std::vector<Face> faces_;

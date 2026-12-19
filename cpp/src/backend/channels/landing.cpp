@@ -3,15 +3,20 @@
 namespace bolt {
 
     Lander::Lander(const Carrier& carrier, const AssembledScene& scene, const Channels& channels)
-        : carrier_(&carrier), scene_(&scene), channels_(&channels),
-          locators_(static_cast<std::size_t>(carrier.count())) {
+        : carrier_(&carrier), scene_(&scene), channels_(&channels), owned_(static_cast<std::size_t>(carrier.count())),
+          locators_(owned_.data()) {
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             if (cell.geometry.has_region()) {
-                locators_[static_cast<std::size_t>(c)] =
+                owned_[static_cast<std::size_t>(c)] =
                     std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
             }
         }
+    }
+
+    Lander::Lander(const Carrier& carrier, const AssembledScene& scene, const Channels& channels,
+                   const std::vector<std::unique_ptr<EntryLocator>>& locators)
+        : carrier_(&carrier), scene_(&scene), channels_(&channels), locators_(locators.data()) {
     }
 
     int Lander::in_entry(int cell, int face, Vec2 st, Vec3 point, Vec3 direction, std::uint64_t key) const {

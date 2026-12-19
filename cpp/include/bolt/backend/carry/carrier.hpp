@@ -95,6 +95,7 @@ namespace bolt {
         int inside(Vec3 p) const;
 
     private:
+        friend struct ReadCarrierView;
         struct WorldFace {
             Vec3 point{}, normal{};
             // The face polygon's box in the world.

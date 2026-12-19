@@ -1,3 +1,12 @@
+#include "early_maps.hpp"
+#include "bolt/core/numerics.hpp"
+#include <cstdlib>
+#include <chrono>
+#include <type_traits>
+#include <mutex>
+#if defined(BOLT_CUDA_KEPT) && defined(BOLT_CUDA_DEPOSIT)
+#include <cuda_runtime_api.h>
+#endif
 #include "bolt/backend/frame/stage.hpp"
 
 #include <algorithm>
@@ -199,28 +208,81 @@ namespace bolt {
             stage.needs = {product::LAMP_MAPS, product::SOURCE_CARRIERS};
             stage.makes = {product::LIGHT_MAPS};
         }
-        stage.run = [counts, maps, name = stage.name](StageContext& ctx, StageCost& cost) {
-            if (!maps) {
-                return;
-            }
-            std::vector<LampSide::LightMap> lamp_maps =
-                std::move(ctx.products.get<std::vector<LampSide::LightMap>>(product::LAMP_MAPS));
-            const long from_lamp = static_cast<long>(lamp_maps.size());
-            PencilCounts made;
-            std::vector<LampSide::LightMap> all = read_light_maps(
-                ctx.carrier, ctx.scene, counts, ctx.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS),
-                std::move(lamp_maps), &made);
-            cost.dispatched = made.traced_points + made.merged_lines;
-            cost.geometric = {{"map triangles submitted", static_cast<OpCount>(made.triangles_submitted)},
-                              {"map lattice points tested", static_cast<OpCount>(made.points_tested)},
-                              {"map lattice points covered", static_cast<OpCount>(made.points_covered)},
-                              {"map edges looked up", static_cast<OpCount>(made.edges_looked_up)}};
-            cost.note = text("maps: %ld of the lamp end's pencils, %ld made for the read", from_lamp,
-                             static_cast<long>(all.size()) - from_lamp);
-            ctx.products.make(product::LIGHT_MAPS, std::move(all), name);
-        };
+        stage.run = frame_detail::ReadMaps{counts, maps, {}};
         return stage;
     }
+
+    void frame_detail::ReadMaps::operator()(StageContext& ctx, StageCost& cost) {
+        const char* name = "read maps";
+        if (!maps) {
+            return;
+        }
+        std::vector<LampSide::LightMap> lamp_maps =
+            std::move(ctx.products.get<std::vector<LampSide::LightMap>>(product::LAMP_MAPS));
+        const long from_lamp = static_cast<long>(lamp_maps.size());
+        PencilCounts made;
+        std::vector<LampSide::LightMap> all = read_light_maps(
+            ctx.carrier, ctx.scene, counts, ctx.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS),
+            std::move(lamp_maps), &made, false, &ready);
+        made.add(work);
+        cost.dispatched = made.traced_points + made.merged_lines;
+        cost.geometric = {{"map triangles submitted", static_cast<OpCount>(made.triangles_submitted)},
+                          {"map lattice points tested", static_cast<OpCount>(made.points_tested)},
+                          {"map lattice points covered", static_cast<OpCount>(made.points_covered)},
+                          {"map edges looked up", static_cast<OpCount>(made.edges_looked_up)}};
+        cost.note = text("maps: %ld of the lamp end's pencils, %ld made for the read", from_lamp,
+                         static_cast<long>(all.size()) - from_lamp);
+        ctx.products.make(product::LIGHT_MAPS, std::move(all), name);
+    }
+
+    namespace {
+        // One immutable binding per stage instance. The lamp products and
+        // illumination do not enter exit_relation. Rebind after edits to
+        // geometry, transport, materials or operator data.
+        struct BoundRelation {
+            std::mutex lock;
+            Products retained;
+            std::weak_ptr<const void> scene, ops, carrier, cells;
+            std::weak_ptr<const void> chosen;
+            std::string settings;
+            StageCost cost;
+            int device = -1;
+        };
+
+        std::string kept_settings() {
+            // Cache keys are process-local. Preserve every bit of the numerical
+            // settings without formatting all coefficients on each lamp update.
+            static_assert(std::is_trivially_copyable_v<Numerics>);
+            std::string key(reinterpret_cast<const char*>(&numerics()), sizeof(Numerics));
+            for (auto name : {"BOLT_GPU_FAST",
+                              "BOLT_GPU_KEPT3",
+                              "BOLT_GPU_KEPT4",
+                              "BOLT_KEPT4_DEVICE_G",
+                              "BOLT_KEPT4_CRT",
+                              "BOLT_KEPT4_G_SCAN",
+                              "BOLT_KEPT_NATIVE_GPU_PUB",
+                              "BOLT_KEPT4_OVERLAP",
+                              "BOLT_KEPT4_ACCOUNT",
+                              "BOLT_KEPT4_COMPACT",
+                              "BOLT_KEPT4_EARLY_MIRROR",
+                              "BOLT_KEPT4_SURVEY",
+                              "BOLT_KEPT4_PROJECT",
+                              "BOLT_KEPT4_ARENA",
+                              "BOLT_KEPT4_AUX",
+                              "BOLT_KEPT4_TRUNCATE",
+                              "BOLT_KEPT4_RELATIVE_CUT",
+                              "BOLT_KEPT3_TREE",
+                              "BOLT_GPU_KEPT3_CHECK",
+                              "BOLT_GPU_KEPT2_CHECK"}) {
+                key += '|';
+                if (auto value = std::getenv(name)) {
+                    key += '=';
+                    key += value;
+                }
+            }
+            return key;
+        }
+    }  // namespace
 
     Stage kept_relation_stage(const KeptCounts& counts) {
         Stage stage;
@@ -228,39 +290,83 @@ namespace bolt {
         stage.when = When::BEFORE_LOOP;
         stage.needs = {product::SCENE, product::OPERATORS, product::CARRIER, product::KEPT_CELLS, product::CHANNELS};
         stage.makes = {product::KEPT_RELATION};
-        stage.run = [name = stage.name, counts](StageContext& ctx, StageCost& cost) {
+        const char* reuse = std::getenv("BOLT_KEPT4_CACHE");
+        auto cache = reuse && *reuse == '1' ? std::make_shared<BoundRelation>() : nullptr;
+        stage.run = [name = stage.name, counts, cache](StageContext& ctx, StageCost& cost) {
+            using Clock = std::chrono::steady_clock;
+            const bool profile = cache && std::getenv("BOLT_KEPT4_CACHE_TIMES");
+            const auto stamp = [profile] { return profile ? Clock::now() : Clock::time_point{}; };
+            const auto start = stamp();
             const std::vector<char>& chosen = ctx.products.get<std::vector<char>>(product::KEPT_CELLS);
+            std::unique_lock<std::mutex> guard;
+            std::string settings;
+            int device = -1;
+            if (cache) {
+                guard = std::unique_lock(cache->lock);
+                const auto locked = stamp();
+                settings = kept_settings();
+                const auto configured = stamp();
+#if defined(BOLT_CUDA_KEPT) && defined(BOLT_CUDA_DEPOSIT)
+                if (cudaGetDevice(&device) != cudaSuccess)
+                    throw std::runtime_error("kept relation: cannot identify current CUDA device");
+#endif
+                const auto selected = stamp();
+                // Like the transport products, the mask is immutable for a binding.
+                // Replacing the mask product forces a miss, even for equal contents.
+                if (cache->scene.lock().get() == &ctx.scene && cache->ops.lock().get() == &ctx.ops &&
+                    cache->carrier.lock().get() == &ctx.carrier && cache->cells.lock().get() == &ctx.cells &&
+                    cache->device == device && cache->chosen.lock().get() == &chosen && cache->settings == settings &&
+                    cache->retained.has(product::KEPT_RELATION)) {
+                    const auto validated = stamp();
+                    ctx.products.share_from(cache->retained, product::KEPT_RELATION);
+                    cost.note = cache->cost.note;
+                    cost.stored = cache->cost.stored;
+                    cost.entries = cache->cost.entries;
+                    if (profile) {
+                        const auto published = stamp();
+                        const auto ms = [](auto a, auto b) {
+                            return std::chrono::duration<double, std::milli>(b - a).count();
+                        };
+                        std::printf("KEPT_CACHE hit=1 lock_ms=%.6f settings_ms=%.6f device_ms=%.6f "
+                                    "identity_ms=%.6f publish_ms=%.6f\n",
+                                    ms(start, locked), ms(locked, configured), ms(configured, selected),
+                                    ms(selected, validated), ms(validated, published));
+                    } else
+                        std::printf("KEPT_CACHE hit=1\n");
+                    return;
+                }
+            }
             KeptLedger ledger;
             EntryRelation relation = exit_relation(ctx.carrier, ctx.scene, ctx.ops, chosen, counts, &ledger,
                                                    &ctx.products.get<Channels>(product::CHANNELS));
             // The ledger per unit flux of every in-entry, summed with the in-entries'
             // measures: what a field of one radiance in every in-entry of the chosen
             // cells does (shares of the emitted flux).
-            Colour emitted{}, dropped{}, kept{}, landed{}, absorbed{}, sink{}, cut{}, unresolved{}, lost{}, laid{};
-            // The in-entries (G) first; the private unknowns' rows (H) come after them, per unit of the
-            // unknown (their kept shares are summed apart).
-            Colour h_kept{}, g_kept{};
+            auto& [emitted, dropped, kept, landed, absorbed, sink, cut, unresolved, lost, laid, g_kept, h_kept] =
+                ledger.totals;
             const std::size_t entry_count = static_cast<std::size_t>(ctx.scene.numbering.entry_count);
-            for (std::size_t g = entry_count; g < ledger.kept.size(); ++g) {
-                h_kept = h_kept + ledger.kept[g];
-            }
-            for (std::size_t e = 0; e < ledger.kept.size() && e < entry_count; ++e) {
-                g_kept = g_kept + ledger.kept[e];
-            }
-            for (std::size_t e = 0; e < ledger.emitted.size() && e < entry_count; ++e) {
-                const Real m = ctx.scene.measure(static_cast<int>(e));
-                emitted = emitted + m * ledger.emitted[e];
-                dropped = dropped + m * ledger.dropped[e];
-                kept = kept + m * ledger.kept[e];
-                landed = landed + m * ledger.landed[e];
-                absorbed = absorbed + m * ledger.absorbed[e];
-                sink = sink + m * ledger.sink[e];
-                lost = lost + m * ledger.lost[e];
-                cut = cut + m * ledger.cut[e];
-                if (e < ledger.unresolved.size()) {
-                    unresolved = unresolved + m * ledger.unresolved[e];
+            if (!ledger.reduced) {
+                for (std::size_t g = entry_count; g < ledger.kept.size(); ++g) {
+                    h_kept = h_kept + ledger.kept[g];
                 }
-                laid = laid + m * ledger.laid_in[e];
+                for (std::size_t e = 0; e < ledger.kept.size() && e < entry_count; ++e) {
+                    g_kept = g_kept + ledger.kept[e];
+                }
+                for (std::size_t e = 0; e < ledger.emitted.size() && e < entry_count; ++e) {
+                    const Real m = ctx.scene.measure(static_cast<int>(e));
+                    emitted = emitted + m * ledger.emitted[e];
+                    dropped = dropped + m * ledger.dropped[e];
+                    kept = kept + m * ledger.kept[e];
+                    landed = landed + m * ledger.landed[e];
+                    absorbed = absorbed + m * ledger.absorbed[e];
+                    sink = sink + m * ledger.sink[e];
+                    lost = lost + m * ledger.lost[e];
+                    cut = cut + m * ledger.cut[e];
+                    if (e < ledger.unresolved.size()) {
+                        unresolved = unresolved + m * ledger.unresolved[e];
+                    }
+                    laid = laid + m * ledger.laid_in[e];
+                }
             }
             const Real total = emitted.x + emitted.y + emitted.z;
             const auto share = [total](Colour c) {
@@ -302,6 +408,19 @@ namespace bolt {
             cost.channel = ledger.channel;
             cost.stored = {{"G and H (rows, kept and lost by unknown)", static_cast<OpCount>(relation.stored())}};
             ctx.products.make(product::KEPT_RELATION, std::move(relation), name);
+            if (cache && ctx.products.has(product::CELLS)) {
+                cache->retained = Products{};
+                cache->scene = ctx.products.identity(product::SCENE);
+                cache->ops = ctx.products.identity(product::OPERATORS);
+                cache->carrier = ctx.products.identity(product::CARRIER);
+                cache->cells = ctx.products.identity(product::CELLS);
+                cache->chosen = ctx.products.identity(product::KEPT_CELLS);
+                cache->settings = std::move(settings);
+                cache->device = device;
+                cache->cost = cost;
+                cache->retained.share_from(ctx.products, product::KEPT_RELATION);
+                std::printf("KEPT_CACHE hit=0\n");
+            }
         };
         return stage;
     }

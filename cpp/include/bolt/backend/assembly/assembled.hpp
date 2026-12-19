@@ -79,6 +79,8 @@ namespace bolt {
         // an exposed part; computed by nodes in every square (the bound c) and an s x s rule
         // of sub-directions (EmptyTable::c and ::s).
         EmptyTable table;
+        // Optional copy of the original global ordering, before cell-local renumbering.
+        std::vector<std::vector<Neighbour>> correction_neighbours;
 
         // The measure nu = area x pi / K^2 of a global entry (BIN).
         Real measure(int entry) const { return faces.measure(entry); }

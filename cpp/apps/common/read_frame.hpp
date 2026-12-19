@@ -3,6 +3,7 @@
 // from the keys (read_keys.hpp). Header only: every program is built twice (one real type each) from its own source.
 #pragma once
 #include "bolt/backend/solve/relation.hpp"
+#include "bolt/backend/solve/gpu_bridge.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -37,6 +38,7 @@
 #include "bolt/scene/scenes.hpp"
 #include "bolt/scene/toy_scenes.hpp"
 #include "camera_key.hpp"
+#include "../../src/geometry/load_check.hpp"
 #include "progress.hpp"
 #include "read_keys.hpp"
 #include "region_resolution.hpp"
@@ -79,9 +81,16 @@ namespace bolt::setup {
         }
     };
 
+    // Replay needs the same bound cells, options and map stages, without a solve.
+    struct BoundSetup {
+        FrameCounts counts;
+        std::vector<Stage> stages;
+    };
+
     // Builds the frame of the keys (docs/implementation.md 7): the one frame every read of a run is made on.
     inline void build_read_frame(ReadFrame& rf, const std::string& name, int width, int height, const ReadKeys& rk,
-                                 bool retain_paths = false, bool want_flight = false) {
+                                 bool retain_paths = false, bool want_flight = false,
+                                 FrameCounts* measured_counts = nullptr, BoundSetup* bound = nullptr) {
         const std::map<std::string, std::string>& keys = rk.keys;
         const auto key = [&](const char* k) { return rk.key(k); };
         const auto real = [&](const char* k) { return rk.real(k); };
@@ -131,6 +140,7 @@ namespace bolt::setup {
             events = events > 0 ? events : 64;
             steps = steps > 0 ? steps : 4 * events;
         } else {
+            load::Session load_time;
             Scene loaded = load_scene(name, width, height);
             if (keys.count("cam")) {
                 apply_camera_key(loaded, keys.at("cam"), width, height);
@@ -160,6 +170,7 @@ namespace bolt::setup {
             kind.lattice.direction_tent = key("tent") != 0;
             const auto grid = key("nk") ? balanced_counts(*scene, n, K) : std::vector<CellCounts>{};
             UnifiedScene unified = unified_scene(scene, n, K, grid, kind);
+            load_time.finish();
             std::string kinds;
             for (const std::string& k : unified.kinds) {
                 kinds += (kinds.empty() ? "" : ", ") + k;
@@ -226,6 +237,18 @@ namespace bolt::setup {
                                      share == ShareSetting::NEEDED;
             fc.emitter.join = static_cast<Real>(key("ejoin")) / 100.0;
             fc.emitter.max_points = static_cast<int>(key("emax"));
+            if (const char* sm = std::getenv("BOLT_SOLVE_STORAGE")) {
+                if (std::strcmp(sm, "dense") == 0)
+                    fc.storage.format = BlockFormat::DENSE;
+                else if (std::strcmp(sm, "low_rank") == 0)
+                    fc.storage.format = BlockFormat::LOW_RANK;
+                else if (std::strcmp(sm, "sparse") == 0)
+                    fc.storage.format = BlockFormat::SPARSE;
+            }
+            if (const char* st = std::getenv("BOLT_SOLVE_STORAGE_TOL")) {
+                if (st[0] != '\0')
+                    fc.storage.tolerance = static_cast<Real>(std::atof(st));
+            }
             fc.emitter.pilot = rays;
             say_begin("the frame: assembly, builder, the stages, the loop");
             std::vector<Stage> stages = standard_stages(lamp);
@@ -238,7 +261,16 @@ namespace bolt::setup {
                     append_projection_stages(stages, static_cast<int>(rk.key("leaves")));
                 }
             }
-            frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
+            if (bound) {
+                *bound = {fc, std::move(stages)};
+                frame = std::make_unique<FrameResult>(bind_frame(std::move(cells), fc));
+            } else {
+                const auto warm = gpu::warm_frame();
+                frame = std::make_unique<FrameResult>(run_frame(std::move(cells), fc, stages));
+                if (measured_counts) {
+                    *measured_counts = fc;
+                }
+            }
             if (frame->emitter_report.pieces > 0) {
                 std::printf("emitter points: %ld pieces, %ld refined by their pilot, points %ld -> %ld, pilot lattice "
                             "points %ld; by count p:",
@@ -250,9 +282,11 @@ namespace bolt::setup {
                 }
                 std::printf("\n");
             }
-            std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
-                        frame->cells().size(), frame->scene().numbering.entry_count, frame->seconds,
-                        frame->solution().rounds, frame->solution().last_change);
+            if (!bound) {
+                std::printf("frame: %zu cells, %d entries, %.1f s; solve %d rounds, last change %.1e\n",
+                            frame->cells().size(), frame->scene().numbering.entry_count, frame->seconds,
+                            frame->solution().rounds, frame->solution().last_change);
+            }
         } else {
             // Path tracing by the cells: the assembly (the entries the cells are bound to) and the binding the
             // frame does (a cell with a region and no ray part, or that gives the field part only, has the

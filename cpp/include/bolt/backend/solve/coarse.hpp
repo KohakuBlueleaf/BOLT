@@ -13,6 +13,8 @@
 // R T d at each correction by applying them to X d (one application a correction).
 #pragma once
 
+#include <future>
+#include <memory>
 #include <vector>
 
 #include "bolt/backend/solve/operators.hpp"
@@ -44,8 +46,14 @@ namespace bolt {
         // F: the rows of the chosen cells' KEPT blocks are left out of R F and G's rows
         // are summed into the blocks of their out-entries (the relation must outlive
         // the object).
+        // With `factored` false only the level's rows are made (R T, the groups, the shares before the
+        // dark set): a level to be factored for a dark set by the constructor below.
         CoarseLevel(const Operators& ops, const AssembledScene& scene, const Transport& transport, int b,
-                    const EntryRelation* relation = nullptr, const std::vector<char>* dark = nullptr);
+                    const EntryRelation* relation = nullptr, const std::vector<char>* dark = nullptr,
+                    bool factored = true, std::shared_future<void> transport_ready = {});
+        // The rows of `rows` (shared, not made again) with the shares, A_c and its factors of the
+        // dark set `dark`: the level the first constructor makes with this dark set, bit for bit.
+        CoarseLevel(const CoarseLevel& rows, const std::vector<char>* dark);
 
         // u += P A_c^-1 (R T d), d the last plain round's change (by unknown).
         void correct(const std::vector<Colour>& d, std::vector<Colour>& u) const;
@@ -57,11 +65,44 @@ namespace bolt {
         OpCount build_count() const { return build_count_; }
         OpCount correction_count() const { return correction_count_; }
         // The values of the coarse rows R T it holds (the factors of A_c are n_c^2 a channel).
-        long row_values() const { return static_cast<long>(rt_.size()); }
+        long row_values() const { return static_cast<long>(rows_->rt.size()); }
         long apply_passes() const { return apply_passes_; }
         bool has_apply() const { return has_apply_; }
 
+        // The GPU solve's view of the level (backend/solve/gpu_bridge.cpp): the rows R T, the
+        // groups with their shares, and the factored A_c solved in place a channel.
+        const SparseRows& rt_rows() const { return rows_->RT; }
+        const std::vector<Colour>& rt_values() const { return rows_->rt; }
+        const std::vector<std::vector<int>>& groups() const { return rows_->entries; }
+        const std::vector<Real>& shares() const { return share_of_entry_; }
+        void solve_channel(int ch, std::vector<Real>& b) const;
+        // The factors of A_c (row-major LU with partial pivoting, the pivot row of each step), a channel.
+        const std::vector<Real>& lu(int ch) const { return lu_[ch]; }
+        const std::vector<int>& pivots(int ch) const { return pivot_[ch]; }
+
+        // The same rows (another level made from them by the second constructor shares them).
+        bool same_rows(const CoarseLevel& other) const { return rows_ == other.rows_; }
+        // Made once a level: no two levels alive at once have the same serial.
+        unsigned long serial() const { return serial_; }
+        // The same of the rows (shared by the levels made from one level's rows).
+        unsigned long rows_serial() const { return rows_->serial; }
+
     private:
+        // What the level is made of whatever the dark set: by global unknown its coarse unknown
+        // (-1 for an in-entry); by coarse unknown its out-entries (a block's) or private unknowns
+        // (a private set's) and the share of the block's measure, or 1/count, each holds; R T
+        // (rows coarse unknowns, columns unknowns) with its values as Colours beside RT.cols.
+        struct Rows {
+            unsigned long serial = 0;
+            std::vector<int> block_of_entry;
+            std::vector<Real> share;
+            std::vector<std::vector<int>> entries;
+            SparseRows RT;
+            std::vector<Colour> rt;
+        };
+        // The shares restricted to the dark set, A_c and its factors.
+        void factor_for(const std::vector<char>* dark);
+
         const Operators& ops_;
         const EntryRelation* relation_ = nullptr;
         const AssembledScene& scene_;
@@ -70,15 +111,10 @@ namespace bolt {
         bool has_apply_ = false;
         OpCount build_count_ = 0, correction_count_ = 0;
         long apply_passes_ = 0;
-        // By global unknown: its coarse unknown (-1 for an in-entry); by coarse unknown: its
-        // out-entries (a block's) or private unknowns (a private set's) and the share of the
-        // block's measure, or 1/count, each holds.
-        std::vector<int> block_of_entry_;
+        unsigned long serial_ = 0;
+        std::shared_ptr<const Rows> rows_;
+        // The shares of this level's dark set, by global unknown.
         std::vector<Real> share_of_entry_;
-        std::vector<std::vector<int>> entries_;
-        // R T: rows coarse unknowns, columns unknowns (out-entries and private unknowns).
-        SparseRows RT_;
-        std::vector<Colour> rt_;  // R T's values, beside RT_.cols
         std::vector<Real> lu_[3];
         std::vector<int> pivot_[3];
     };

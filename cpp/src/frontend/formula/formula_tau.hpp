@@ -26,6 +26,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -193,7 +194,13 @@ namespace bolt {
         // the scene and the world point of the cell's frame (the albedo at a point).
         Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin, const PatchSet& patches,
                         const std::vector<Piece>& pieces, const CellEntries& entries, const FormulaCounts& counts,
-                        const LobeBudgetFn* lobe = nullptr, const EventStartFn* start = nullptr);
+                        const LobeBudgetFn* lobe = nullptr, const EventStartFn* start = nullptr,
+                        const LobeLatticeFn* joint = nullptr);
+
+        // compute_tau's tables of the cell `name` on `entries` through the snapshot store (bolt/core/snapshot.hpp):
+        // `compute()` itself, unless the test pipeline records or replays them.
+        Tau recall_tau(const std::string& name, const CellEntries& entries, int leaving,
+                       const std::function<Tau()>& compute);
 
     }  // namespace detail
 

@@ -1,0 +1,2 @@
+# scope_replay --revision reports the exported commit.
+cpp/apps/backend/solve/scope_replay.cpp export-subst

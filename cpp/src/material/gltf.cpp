@@ -1,3 +1,4 @@
+#include "../scene/load_tables.hpp"
 #include "bolt/material/gltf.hpp"
 
 #include <algorithm>
@@ -111,7 +112,7 @@ namespace bolt {
         }
 
         const Tables& tables() {
-            static const Tables t = build_tables();
+            static const Tables t = load::material_table(build_tables);
             return t;
         }
 
@@ -452,7 +453,7 @@ namespace bolt {
         }
 
         const CoatTables& coat_tables() {
-            static const CoatTables t = build_coat_tables();
+            static const CoatTables t = load::material_table(build_coat_tables);
             return t;
         }
 
@@ -484,6 +485,11 @@ namespace bolt {
     RoughTableData rough_table_data() {
         const Tables& t = tables();
         return {NODES, t.a1.data(), t.a5.data(), t.mean1.data(), t.mean5.data(), t.cumulative.data(), t.total.data()};
+    }
+
+    CoatTableData coat_table_data() {
+        const CoatTables& t = coat_tables();
+        return {t.m1.data(), t.m5.data(), t.scatter.data(), t.diffuse.data(), t.lambert.data()};
     }
 
     LayerAlbedo layer_mean(Real roughness) {
@@ -536,7 +542,24 @@ namespace bolt {
         return p;
     }
 
-    LawResponse rough_response(const RoughPrepared& p, const Frame& side, Vec3 wo, Vec3 wi) {
+    Colour rough_diffuse(const RoughPrepared& p, LayerAlbedo incoming) {
+        const Colour ei = layer_e(p.l, incoming);
+        auto base_of = [&](int c, Real i) -> Real {
+            return p.has_diffuse[c] ? p.diffuse_prefix[c] * (1.0 - i) / p.diffuse_denominator[c] : Real(0.0);
+        };
+        return {base_of(0, ei.x), base_of(1, ei.y), base_of(2, ei.z)};
+    }
+
+    RoughBudgets rough_budgets(const RoughPrepared& p) {
+        if (!p.above) {
+            return {};
+        }
+        const TermAlbedos t = term_albedos(p.l, p.ao);
+        return {t.specular + t.scatter, t.diffuse};
+    }
+
+    template <bool reflected_only>
+    static LawResponse response_terms(const RoughPrepared& p, const Frame& side, Vec3 wo, Vec3 wi) {
         LawResponse r;
         const Real ci = dot(side.m, wi);
         if (!p.above || !(ci > 0.0)) {
@@ -550,22 +573,24 @@ namespace bolt {
         // The reflections: the metal's and the dielectric layer's, by their Fresnel
         // terms at o.h, with their multiple scattering.
         const Colour fresnel = l.metallic * schlick(l.base, oh) + (1.0 - l.metallic) * schlick(l.f0_dielectric, oh);
-        const LayerAlbedo ai = layer_albedo(ci, l.roughness);
+        // Reflected weight and mixture PDF use only A1. A5 belongs to the diffuse term.
+        const LayerAlbedo ai = reflected_only ? LayerAlbedo{bilinear(tables().a1, axis(ci), axis(l.roughness)), 0}
+                                              : layer_albedo(ci, l.roughness);
         const Real k = p.has_k ? p.one_minus_ao * (1.0 - ai.a1) / p.pi_denominator : 0.0;
         const Colour ms = k * p.ms_colour;
-        // The diffuse base under the layer (the coupling).
-        const Colour ei = layer_e(l, ai);
-        auto base_of = [&](int c, Real i) -> Real {
-            return p.has_diffuse[c] ? p.diffuse_prefix[c] * (1.0 - i) / p.diffuse_denominator[c] : Real(0.0);
-        };
-        const Colour diffuse{base_of(0, ei.x), base_of(1, ei.y), base_of(2, ei.z)};
         r.reflected = (D * V) * fresnel + ms;
-        r.diffuse = diffuse;
-        r.f = r.reflected + r.diffuse;
+        if constexpr (!reflected_only) {
+            r.diffuse = rough_diffuse(p, ai);
+            r.f = r.reflected + r.diffuse;
+        }
         // (The scatter technique's albedo at ci is the one just read for the diffuse base.)
         r.pdf = p.specular_g1 * D / p.four_co + p.share_scatter * scatter_density(p.total, ai.a1, ci) +
                 p.share_diffuse * ci / PI;
         return r;
+    }
+
+    LawResponse rough_response(const RoughPrepared& p, const Frame& side, Vec3 wo, Vec3 wi) {
+        return response_terms<false>(p, side, wo, wi);
     }
 
     LawResponse rough_response(const Material& m, const Frame& side, Vec3 wo, Vec3 wi) {
@@ -579,10 +604,10 @@ namespace bolt {
     namespace {
 
         // The supremum over the cosine mu_i in (0, 1] of the scatter technique's density
-        // (1 - A1(mu_i)) mu_i / (pi N): A1 is bilinear in (sqrt(mu_i), sqrt(roughness)) over the table's nodes, so at the
-        // roughness it is linear in x = 47 sqrt(mu_i) between two nodes, and on one interval the numerator
-        // (p + q x) (x / 47)^2 is a cubic whose largest value on the interval is at an end or at the root
-        // x = -2p / (3q) of its derivative: the exact supremum, over the intervals.
+        // (1 - A1(mu_i)) mu_i / (pi N): A1 is bilinear in (sqrt(mu_i), sqrt(roughness)) over the table's nodes, so at
+        // the roughness it is linear in x = 47 sqrt(mu_i) between two nodes, and on one interval the numerator (p + q
+        // x) (x / 47)^2 is a cubic whose largest value on the interval is at an end or at the root x = -2p / (3q) of
+        // its derivative: the exact supremum, over the intervals.
         Real scatter_density_sup(Real roughness) {
             const Real total = scatter_total(roughness);
             if (!(total > 0.0)) {
@@ -637,7 +662,8 @@ namespace bolt {
         return rough_density_bound(rough_prepare(m, cos_o));
     }
 
-    LawSample rough_sample(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
+    template <bool reflected>
+    static LawSample sample_term(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
         LawSample out;
         if (!p.above) {
             return out;
@@ -655,12 +681,20 @@ namespace bolt {
             wi = to_world(side, Vec3{r * std::cos(phi), r * std::sin(phi), z});
         }
         out.direction = wi;
-        const LawResponse resp = rough_response(p, side, wo, wi);
+        const LawResponse resp = response_terms<reflected>(p, side, wo, wi);
         out.pdf = resp.pdf;
         if (resp.pdf > 0.0) {
-            out.weight = (dot(side.m, wi) / resp.pdf) * resp.f;
+            out.weight = (dot(side.m, wi) / resp.pdf) * (reflected ? resp.reflected : resp.f);
         }
         return out;
+    }
+
+    LawSample rough_sample(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
+        return sample_term<false>(p, side, wo, u_lobe, u);
+    }
+
+    LawSample rough_reflected_sample(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {
+        return sample_term<true>(p, side, wo, u_lobe, u);
     }
 
     LawSample rough_sample(const Material& m, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u) {

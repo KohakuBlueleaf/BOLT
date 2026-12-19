@@ -1,3 +1,6 @@
+#include "../read2.hpp"
+#include "flight_batch.hpp"
+#include <unordered_map>
 #include "transport.hpp"
 #include "fit.hpp"
 #include "bolt/core/numerics.hpp"
@@ -166,11 +169,17 @@ namespace bolt {
         }
     }
 
+#include "flight_batch.inc"
+
     // Estimate the low-frequency defect on connected receiver charts. For each
     // nodal test function, replace only the broad integral, distributing the
     // correction in proportion to the existing nonnegative angular response.
     void compose_broad(const BroadLayout& layout, const CarryCamera& camera, std::span<SpatialSample> samples,
                        ReadStats& stats) {
+        if (read2::enabled() && !samples.empty() && samples.size() <= (1u << 21)) {
+            read2::correct(layout, camera, samples, stats);
+            return;
+        }
         using Key = std::array<int, 5>;
         std::map<Key, BroadNode> nodes;
         const auto front = normalize(camera.forward);

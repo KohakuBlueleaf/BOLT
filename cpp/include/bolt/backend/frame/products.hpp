@@ -40,6 +40,15 @@ namespace bolt {
             return *static_cast<const T*>(find(name, std::type_index(typeid(T))));
         }
 
+        // Share a published product across registries without a deep copy.
+        void share_from(const Products& source, const std::string& name) {
+            if (!entries_.emplace(name, source.entries_.at(name)).second)
+                throw std::invalid_argument("product already made: " + name);
+        }
+        // A weak binding key cannot keep a scene alive or mistake a later
+        // object at a recycled address for the original product.
+        std::weak_ptr<const void> identity(const std::string& name) const { return entries_.at(name).value; }
+
         bool has(const std::string& name) const { return entries_.count(name) != 0; }
 
         // The names made, in alphabetical order, and the stage that made each.

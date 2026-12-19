@@ -74,6 +74,10 @@ namespace bolt {
         const FieldSolution& solution() const { return products.get<FieldSolution>(product::SOLUTION); }
     };
 
+    // Keep both scratch vectors alive through the initial solve and every correction.
+    void bind_solve_sources(const FrameResult& r, const FrameCounts& counts, SolveOptions& solve_options,
+                            std::vector<Colour>& emission, std::vector<char>& local);
+
     // The order the stages run in: indices into the list, the stages before the loop and
     // the stages after it, each in an order their needs allow (the list's order where
     // they allow it).
@@ -93,6 +97,11 @@ namespace bolt {
     // the stages. `cells` are bound (to one assembly's entries) and moved into the result.
     // Counts below 1 for the lattices throw std::invalid_argument.
     FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts, const std::vector<Stage>& stages);
+
+    // The same live bindings as run_frame, stopping before any stage or solve. For
+    // stage replay: opaque cell callbacks have to be rebound in this process.
+    FrameResult bind_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts);
+    KeptCounts frame_kept_counts(const FrameCounts& counts);
 
     // The same from cells already bound (the arrangements' bind(), a host that assembles
     // itself): the scene and the operators are taken as they are (the cells must be the

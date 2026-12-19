@@ -1,7 +1,14 @@
+#include "../stage_options.hpp"
+#include "../assembly_parallel.hpp"
+#include "settings.hpp"
 #include "bolt/backend/assembly/assemble.hpp"
+
+#include "../assembly_phases.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <future>
 #include <stdexcept>
 
 namespace bolt {
@@ -17,12 +24,6 @@ namespace bolt {
         CellEntries entries_of(const Interface& itf, int c, const std::vector<std::vector<Neighbour>>& neighbours,
                                const std::vector<std::vector<Neighbour>>& across, std::vector<int>& local_of_piece,
                                std::vector<int>& ids) {
-            ids.clear();
-            for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
-                if (itf.pieces[p].cell == c) {
-                    ids.push_back(p);
-                }
-            }
             auto key = [&](int p) {
                 const PositionPiece& q = itf.pieces[p];
                 const int fi = itf.face_index(c, q.face);
@@ -71,8 +72,14 @@ namespace bolt {
 
         // The scene from the interface of its cells with a region; `face_cell_of` is by
         // cell given (-1: no region).
-        AssembledScene assembled(Interface itf, const std::vector<int>& face_cell_of, int handover_m, int table_s,
-                                 Real table_c, bool retain_cover = false) {
+        AssembledScene assembled(assembly_phases::Clock::time_point start, const std::vector<AssemblyCell>& cells,
+                                 const std::vector<int>& face_cell_of, int handover_m, int table_s, Real table_c,
+                                 bool retain_cover = false) {
+            using namespace assembly_phases;
+            const auto input = Clock::now();
+            InterfaceTimes times;
+            Interface itf = build(cells, times);
+            const auto interface = Clock::now();
             AssembledScene out;
             out.faces = std::move(itf);
             const Interface& f = out.faces;
@@ -83,9 +90,18 @@ namespace bolt {
                     out.cell_of_face_cell[face_cell_of[u]] = static_cast<int>(u);
                 }
             }
-            out.handover = hand_over(f, handover_m);
+            const auto mapped = Clock::now();
+            std::future<Triplets> pending;
+            if (assembly2::enabled() && gpu_default_on("BOLT_GPU_ASSEMBLY2_STAGING") && !retain_cover)
+                pending = std::async(std::launch::async, [&f, handover_m] { return hand_over(f, handover_m); });
+            else
+                out.handover = hand_over(f, handover_m);
             out.handover_m = handover_m;
+            const auto hand = Clock::now();
             out.table = empty_table(f, table_s, table_c, retain_cover);
+            if (pending.valid())
+                out.handover = pending.get();
+            const auto empty = Clock::now();
             // The cells' entries and the numbering.
             EntryNumbering& num = out.numbering;
             num.entry_count = f.entry_count();
@@ -96,15 +112,22 @@ namespace bolt {
             num.side_of.assign(num.entry_count, 0);
             num.unknown_count = num.entry_count;
             out.cell_entries.assign(face_cell_of.size(), {});
-            const std::vector<std::vector<Neighbour>> neighbours = piece_neighbours(f);
+            const auto allocated = Clock::now();
+            auto neighbours = piece_neighbours(f);
             const std::vector<std::vector<Neighbour>> across = piece_neighbours_across(f);
+            const auto adjacent = Clock::now();
             std::vector<int> local_of_piece(f.pieces.size(), -1);
-            for (std::size_t u = 0; u < face_cell_of.size(); ++u) {
+            // Neighbours, including across-part neighbours, stay in the same
+            // cell. Each job owns all local piece indices and global entries it uses.
+            std::vector<std::vector<int>> pieces(f.regions.size());
+            for (std::size_t p = 0; p < f.pieces.size(); ++p)
+                pieces[f.pieces[p].cell].push_back(static_cast<int>(p));
+            assembly_parallel::run(face_cell_of.size(), [&](std::size_t u) {
                 const int c = face_cell_of[u];
                 if (c < 0) {
-                    continue;
+                    return;
                 }
-                std::vector<int> ids;
+                auto& ids = pieces[c];
                 const CellEntries& e = out.cell_entries[u] = entries_of(f, c, neighbours, across, local_of_piece, ids);
                 for (int i = 0; i < e.in_count(); ++i) {
                     const int g = f.entry(ids[e.in_ref[i].piece], SIDE_IN, e.in_ref[i].square);
@@ -120,7 +143,23 @@ namespace bolt {
                     num.local_of[g] = i;
                     num.side_of[g] = SIDE_OUT;
                 }
-            }
+            });
+            if (stage_options::fast())
+                out.correction_neighbours = std::move(neighbours);
+            if (!assembly_phases::enabled() && !assembly2::enabled())
+                return out;
+            const auto done = Clock::now();
+            const auto& n = out.table.counts;
+            std::fprintf(stderr,
+                         "ASSEMBLY_PHASES total_ms=%.3f input_ms=%.3f interface_ms=%.3f grids_ms=%.3f shared_ms=%.3f "
+                         "exposed_ms=%.3f supports_ms=%.3f cuts_ms=%.3f pieces_ms=%.3f twins_ms=%.3f number_ms=%.3f "
+                         "map_ms=%.3f handover_ms=%.3f table_ms=%.3f setup_ms=%.3f loop_ms=%.3f merge_ms=%.3f "
+                         "allocate_ms=%.3f neighbours_ms=%.3f entries_ms=%.3f directions=%ld decision_lines=%ld\n",
+                         ms(start, done), ms(start, input), ms(input, interface), times.grids, times.shared,
+                         times.exposed, times.supports, times.cuts, times.pieces, times.twins, times.number,
+                         ms(interface, mapped), ms(mapped, hand), ms(hand, empty), n.set_up_seconds * 1000.,
+                         n.loop_seconds * 1000., n.merge_seconds * 1000., ms(empty, allocated), ms(allocated, adjacent),
+                         ms(adjacent, done), n.directions, n.decision_lines);
             return out;
         }
 
@@ -152,6 +191,7 @@ namespace bolt {
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s, Real table_c,
                             bool retain_cover) {
+        const auto start = assembly_phases::Clock::now();
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -160,15 +200,16 @@ namespace bolt {
                 in.push_back(assembly_cell(cells[u]));
             }
         }
-        return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c, retain_cover);
+        return assembled(start, in, face_cell_of, handover_m, table_s, table_c, retain_cover);
     }
 
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m, int table_s, Real table_c) {
+        const auto start = assembly_phases::Clock::now();
         std::vector<int> face_cell_of(cells.size());
         for (std::size_t u = 0; u < cells.size(); ++u) {
             face_cell_of[u] = static_cast<int>(u);
         }
-        return assembled(build_interface(cells), face_cell_of, handover_m, table_s, table_c);
+        return assembled(start, cells, face_cell_of, handover_m, table_s, table_c);
     }
 
     void number_private_unknowns(AssembledScene& scene, const std::vector<UnifiedCell>& cells) {

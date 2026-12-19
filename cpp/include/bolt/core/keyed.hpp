@@ -7,11 +7,12 @@
 #include <limits>
 
 #include "bolt/core/real.hpp"
+#include "bolt/core/host_device.hpp"
 
 namespace bolt {
 
     // A bijective 64-bit mix (the finaliser of splitmix64).
-    inline std::uint64_t mix64(std::uint64_t z) {
+    BOLT_HOST_DEVICE inline std::uint64_t mix64(std::uint64_t z) {
         z += 0x9e3779b97f4a7c15ULL;
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
         z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
@@ -21,7 +22,8 @@ namespace bolt {
     // The uniform number in [0, 1) of the key (stream, sample, event, purpose): the top
     // bits of the hash, as many as Real's mantissa holds, so the value is exact and
     // below 1.
-    inline Real keyed_uniform(std::uint64_t stream, std::uint64_t sample, std::uint64_t event, std::uint64_t purpose) {
+    BOLT_HOST_DEVICE inline Real keyed_uniform(std::uint64_t stream, std::uint64_t sample, std::uint64_t event,
+                                               std::uint64_t purpose) {
         std::uint64_t h = mix64(stream);
         h = mix64(h ^ sample);
         h = mix64(h ^ event);

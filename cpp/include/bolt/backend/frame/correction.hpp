@@ -12,11 +12,13 @@
 #include <vector>
 
 #include "bolt/backend/frame/stage.hpp"
+#include "bolt/backend/frame/solve_stage_times.hpp"
 #include "bolt/backend/solve/solve.hpp"
 
 namespace bolt {
 
     class EntryRelation;
+    struct DepositPlan;
 
     namespace product {
         constexpr const char* CORRECTION_PRIVATE = "correction_private";
@@ -28,12 +30,25 @@ namespace bolt {
         constexpr const char* CORRECTION_OUT_OTHER = "correction_out_other";
     }  // namespace product
 
+    // Optional replay diagnostic. Snapshot before the accept/reject branch.
+    struct CorrectionProbe {
+        std::vector<Colour> u, xu, in_field, source, laid;
+    };
+
     // The solution after `order` corrections from `first` (the solve with the source S and the
     // light laid in `laid_in`); `cost` gets the row of the added solves.
     FieldSolution corrected_solution(const std::vector<UnifiedCell>& cells, const Operators& ops,
                                      const AssembledScene& scene, const std::vector<Colour>& S,
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
                                      const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
-                                     OutSlopes* accepted_slopes = nullptr);
+                                     OutSlopes* accepted_slopes = nullptr, SolveStageTimes* times = nullptr,
+                                     DepositPlan* plan = nullptr, CorrectionProbe* probe = nullptr);
+
+    // Materialize the already voted GPU field with its actual RHS and the donor's split-flight products.
+    FieldSolution
+    publish_accepted(const std::vector<UnifiedCell>& cells, const Operators& ops, const AssembledScene& scene,
+                     const std::vector<Colour>& S, const std::vector<Colour>& laid_in, const SolveOptions& options,
+                     const EntryRelation* relation, FieldSolution first, const std::vector<Colour>& corrected_source,
+                     const std::vector<Colour>& corrected_laid, StageCost* cost, OutSlopes* accepted_slopes);
 
 }  // namespace bolt

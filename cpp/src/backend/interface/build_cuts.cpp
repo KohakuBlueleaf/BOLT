@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../assembly_parallel.hpp"
 #include "build_stages.hpp"
 #include "plane_sets.hpp"
 #include "bolt/core/numerics.hpp"
@@ -16,7 +17,7 @@ namespace bolt::interface_build {
         // where the contacts lie on the line.
         std::vector<std::vector<FaceCut>> cuts(itf.face_total());
         {
-            for (int c = 0; c < R; ++c) {
+            assembly_parallel::run(R, [&](int c) {
                 for (int f = 0; f < itf.face_count(c); ++f) {
                     const int fi = itf.face_index(c, f);
                     const PlaneCoords pc = itf.plane(c, f);
@@ -85,7 +86,7 @@ namespace bolt::interface_build {
                         cuts[fi].push_back({{l.n, l.base}, l.base + l.lo * l.dir, l.base + l.hi * l.dir});
                     }
                 }
-            }
+            });
         }
         return cuts;
     }

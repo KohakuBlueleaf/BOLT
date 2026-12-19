@@ -1,4 +1,8 @@
 #include "follow.hpp"
+#ifdef BOLT_CUDA_KEPT
+#include "cuda/geometry.hpp"
+#endif
+#include "bolt/unified/answer_batch.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -364,7 +368,18 @@ namespace bolt {
         // unknowns it names, in the assembly's numbering, added to the follower's S.
         class Follower::Rows : public Receiver {
         public:
-            explicit Rows(Follower& f) : f_(f) {}
+            explicit Rows(Follower& f) : f_(f) {
+                if (f.walks) {
+                    written.swap(f.row_scratch_);
+                    incident_written.swap(f.incident_scratch_);
+                }
+            }
+            ~Rows() override {
+                if (f_.walks) {
+                    written.swap(f_.row_scratch_);
+                    incident_written.swap(f_.incident_scratch_);
+                }
+            }
             // A cell's first visit in KEPT mode: its rows are the MIXED block's: discarded.
             bool discard = false;
             void begin(int cell) {
@@ -380,13 +395,13 @@ namespace bolt {
             Colour give_back(Real r) {
                 Colour taken{};
                 for (const auto& [g, w] : written) {
-                    f_.buffer_[g] = f_.buffer_[g] - r * w;
+                    f_.deposit(g, -(r * w));
                     taken = taken + r * w;
                 }
                 // The incident light is shared exactly as the row is: the share r of it goes on with
                 // the event's field-law line.
                 for (const auto& [g, w] : incident_written) {
-                    f_.buffer_[3 * f_.unknowns_ + g] = f_.buffer_[3 * f_.unknowns_ + g] - r * w;
+                    f_.deposit(3 * f_.unknowns_ + g, -(r * w));
                 }
                 sum = sum - taken;
                 return taken;
@@ -395,11 +410,11 @@ namespace bolt {
             void restore(Real r) {
                 Colour taken{};
                 for (const auto& [g, w] : written) {
-                    f_.buffer_[g] = f_.buffer_[g] + r * w;
+                    f_.deposit(g, r * w);
                     taken = taken + r * w;
                 }
                 for (const auto& [g, w] : incident_written) {
-                    f_.buffer_[3 * f_.unknowns_ + g] = f_.buffer_[3 * f_.unknowns_ + g] + r * w;
+                    f_.deposit(3 * f_.unknowns_ + g, r * w);
                 }
                 sum = sum + taken;
             }
@@ -407,9 +422,16 @@ namespace bolt {
                 if (f_.tally_ || discard) {
                     return;
                 }
+                // Only a zero-share survey can skip materializing these rows.
+                // Event decisions still consume the exact count and ordered sum.
+                if (f_.rows_unread_) {
+                    sum = sum + weight;
+                    ++calls;
+                    return;
+                }
                 const std::size_t g = static_cast<std::size_t>(f_.global_unknown(cell_, u));
-                f_.touch(g);
-                f_.buffer_[g] = f_.buffer_[g] + weight;
+
+                f_.deposit(g, weight);
                 sum = sum + weight;
                 calls += 1;
                 written.push_back({g, weight});
@@ -419,12 +441,12 @@ namespace bolt {
             // the row is (give_back, restore). It holds no correction: the correction's source is not
             // light a line brought.
             void add_incident(const Unknown& u, Colour incident) override {
-                if (f_.tally_ || discard) {
+                if (f_.tally_ || discard || f_.rows_unread_) {
                     return;
                 }
                 const std::size_t g = static_cast<std::size_t>(f_.global_unknown(cell_, u));
-                f_.touch(3 * f_.unknowns_ + g);
-                f_.buffer_[3 * f_.unknowns_ + g] = f_.buffer_[3 * f_.unknowns_ + g] + incident;
+
+                f_.deposit(3 * f_.unknowns_ + g, incident);
                 incident_written.push_back({g, incident});
             }
             std::vector<std::pair<std::size_t, Colour>> written, incident_written;
@@ -439,12 +461,12 @@ namespace bolt {
 
         Follower::Follower(const Carrier& carrier, const AssembledScene& scene,
                            const std::vector<std::unique_ptr<EntryLocator>>& locators, const Channels& channels,
-                           const LampCounts& counts, TallyArrays* tally)
+                           const LampCounts& counts, TallyArrays* tally, bool sparse)
             : carrier_(carrier), scene_(scene), locators_(locators), channels_(channels), counts_(counts),
               tally_(tally), unknowns_(static_cast<std::size_t>(scene.numbering.unknown_count)) {
             if (!tally_) {
-                buffer_.assign(4 * unknowns_, Colour{});
-                marked_.assign(4 * unknowns_, 0);
+                buffer_.init(4 * unknowns_, sparse);
+                marked_.init(4 * unknowns_, sparse);
             }
         }
 
@@ -457,8 +479,8 @@ namespace bolt {
 
         void Follower::cross(int entry, Colour weight) {
             const std::size_t i = 2 * unknowns_ + static_cast<std::size_t>(entry);
-            touch(i);
-            buffer_[i] = buffer_[i] + weight;
+
+            deposit(i, weight);
         }
 
         int Follower::global_unknown(int cell, const Unknown& u) const {
@@ -495,6 +517,25 @@ namespace bolt {
         }
 
         void Follower::leave(Packet* p, int face, Vec2 st) {
+#ifdef BOLT_CUDA_KEPT
+            // Consume this channel and the receiver's first intersection once.
+            // Missing bundles and near misses stay on the live search.
+            if (const auto* hit = std::exchange(crossing, nullptr); hit && hit->channel) {
+                ++geometry_steps;
+                if (hit->cell < 0) {
+                    p->at = Packet::At::SINK;
+                } else {
+                    p->at = Packet::At::ENTER;
+                    p->cell = hit->cell;
+                    p->face = hit->face;
+                    p->st = hit->st;
+                    p->point = hit->point;
+                    if (hit->content)
+                        meeting = &hit->meeting;
+                }
+                return;
+            }
+#endif
             Leaving line;
             line.cell = p->cell;
             line.face = face;
@@ -597,7 +638,7 @@ namespace bolt {
 
         void Follower::follow(int cell, const Line& emitted, std::uint64_t key) {
             ledger_.lines += 1;
-            ledger_.emitted = ledger_.emitted + emitted.weight;
+            book(&LampLedger::emitted, emitted.weight);
             ++ledger_.dispatched;
             run(start(cell, emitted, key));
         }
@@ -617,7 +658,10 @@ namespace bolt {
             if (kept_) {
                 return;
             }
-            landed_ = landed_ + power;
+            if (!log_)
+                landed_ = landed_ + power;
+            else if (p.turns.empty() && !p.longer)
+                log_->landings.push_back({{}, p.in_entry, power});
             if (p.turns.empty() && !p.longer) {
                 return;
             }
@@ -627,6 +671,10 @@ namespace bolt {
             } else {
                 key.push_back(p.source);
                 key.insert(key.end(), p.turns.begin(), p.turns.end());
+            }
+            if (log_) {
+                log_->landings.push_back({std::move(key), p.in_entry, power});
+                return;
             }
             Colour& slot = sequences_[key][p.in_entry];
             slot = slot + power;
@@ -685,7 +733,7 @@ namespace bolt {
         void Follower::follow_enter(int cell, int face, Vec2 st, Vec3 direction, Colour weight, std::uint64_t key) {
             const UnifiedCell& c = carrier_.cell(cell);
             ledger_.lines += 1;
-            ledger_.emitted = ledger_.emitted + weight;
+            book(&LampLedger::emitted, weight);
             Packet p;
             p.weight = weight;
             p.key = key;
@@ -835,7 +883,7 @@ namespace bolt {
         bool Follower::leaving_exit(int cell, const LeavingDraw& draw, std::uint64_t key, ExitRecord* record) {
             const UnifiedCell& c = carrier_.cell(cell);
             ledger_.lines += 1;
-            ledger_.emitted = ledger_.emitted + draw.weight;
+            book(&LampLedger::emitted, draw.weight);
             Line line;
             line.carries = Line::Carries::LIGHT;
             line.start = Line::Start::LEAVE;
@@ -849,7 +897,8 @@ namespace bolt {
                 void add(const Unknown&, Colour) override {}
             } discard;
             ++ledger_.dispatched;
-            const Answer a = c.rays.answer(line, discard);
+            const Answer a =
+                walks && walks[cell].answer ? walks[cell].answer(line, discard) : c.rays.answer(line, discard);
             ledger_.steps += 1;
             if (a.kind != Answer::Kind::PASS) {
                 if (a.kind == Answer::Kind::EVENT) {
@@ -860,19 +909,19 @@ namespace bolt {
                            (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0)) {
                     // Ended by a work budget (a line trapped in glass): booked apart, neither absorbed
                     // nor lost, as the walk books it; the rest of the weight is absorbed.
-                    ledger_.unresolved = ledger_.unresolved + a.unresolved;
+                    book(&LampLedger::unresolved, a.unresolved);
                     ledger_.unresolved_lines += 1;
-                    ledger_.absorbed = ledger_.absorbed + (draw.weight - a.unresolved);
+                    book(&LampLedger::absorbed, (draw.weight - a.unresolved));
                 } else {
-                    ledger_.absorbed = ledger_.absorbed + draw.weight;
+                    book(&LampLedger::absorbed, draw.weight);
                 }
                 return false;
             }
             ledger_.passes += 1;
-            ledger_.absorbed = ledger_.absorbed + (draw.weight - a.weight);
+            book(&LampLedger::absorbed, (draw.weight - a.weight));
             const int out = locators_[static_cast<std::size_t>(cell)]->find(a.face, a.st, a.direction);
             if (out < 0) {
-                ledger_.lost = ledger_.lost + a.weight;
+                book(&LampLedger::lost, a.weight);
                 return false;
             }
             ExitRecord r;
@@ -965,7 +1014,7 @@ namespace bolt {
                                   std::uint64_t key, const Entry& e, const LatticeBeam* beam) {
             ledger_.lines += 1;
             ledger_.pencil_points += 1;
-            ledger_.emitted = ledger_.emitted + weight;
+            book(&LampLedger::emitted, weight);
             if (!(largest(weight) > 0.0)) {
                 return -1.0;
             }
@@ -985,7 +1034,7 @@ namespace bolt {
                 p.beam_growth_v = beam->growth_v;
             }
             if (hit_cell < 0) {
-                ledger_.sink = ledger_.sink + weight;
+                book(&LampLedger::sink, weight);
                 return std::numeric_limits<Real>::infinity();
             }
             const UnifiedCell& cell = carrier_.cell(hit_cell);
@@ -1067,8 +1116,7 @@ namespace bolt {
                 if (!c.rays.present() || c.declaration.gives == Gives::FIELD_ONLY) {
                     break;
                 }
-                const std::uint64_t answer_key =
-                    mix64(p.key ^ KEY_STEP ^ mix64(static_cast<std::uint64_t>(p.cell) + 1));
+                const std::uint64_t answer_key = step_key(p.key, p.cell);
                 Line line;
                 line.carries = Line::Carries::LIGHT;
                 line.weight = p.weight;
@@ -1237,10 +1285,10 @@ namespace bolt {
             k = std::clamp(k, 1, static_cast<int>(numerics().quad_k_max));
             // The whole power is the cell's, as the corners carried it (what the turns took off
             // is booked): none is made at a caustic, the quad says only where.
-            ledger_.emitted = ledger_.emitted + power;
+            book(&LampLedger::emitted, power);
             ledger_.lines += static_cast<long>(k) * k;  // the sub-lines walked below, one each
             ledger_.pencil_points += 1;
-            ledger_.absorbed = ledger_.absorbed + (power - arriving);
+            book(&LampLedger::absorbed, (power - arriving));
             emission_crossing(source, origin, direction, power);
             const Real share = 1.0 / static_cast<Real>(k * k);
             for (int m = 0; m < k; ++m) {
@@ -1354,6 +1402,10 @@ namespace bolt {
             }
         }
 
+        std::uint64_t Follower::step_key(std::uint64_t key, int cell) {
+            return mix64(key ^ KEY_STEP ^ mix64(static_cast<std::uint64_t>(cell) + 1));
+        }
+
         void Follower::run(Packet first, std::optional<std::uint64_t> entry_hint) {
             Rows rows(*this);
             std::vector<Packet>& stack = stack_;
@@ -1370,26 +1422,26 @@ namespace bolt {
                         leave(&p, -1, Vec2{});
                         advance_beam(&p, empty_from);
                         if (p.at == Packet::At::ENTER) {
-                            ledger_.entered = ledger_.entered + p.weight;
+                            book(&LampLedger::entered, p.weight);
                         } else if (p.at == Packet::At::SINK && p.first == Packet::First::WORLD_IN) {
                             tally_->miss = tally_->miss + p.weight;
                             p.first = Packet::First::NONE;
                         }
                     }
                     if (p.at == Packet::At::SINK) {
-                        ledger_.sink = ledger_.sink + p.weight;
+                        book(&LampLedger::sink, p.weight);
                         break;
                     }
                     if (!(largest(p.weight) > 0.0)) {
                         break;
                     }
                     if (largest(p.weight) <= p.cut_at) {
-                        ledger_.cut = ledger_.cut + p.weight;
+                        book(&LampLedger::cut, p.weight);
                         ledger_.cut_by_weight += 1;
                         break;
                     }
                     if (p.events >= counts_.max_events || p.steps >= counts_.max_steps) {
-                        ledger_.cut = ledger_.cut + p.weight;
+                        book(&LampLedger::cut, p.weight);
                         ledger_.cut_by_count += 1;
                         break;
                     }
@@ -1397,8 +1449,7 @@ namespace bolt {
                     // The key of this answer is the line's and the cell's: it does not depend
                     // on how many cells the line passed on the way (so the first segment may be
                     // taken from a map and the line resumed at its first cell).
-                    const std::uint64_t answer_key =
-                        mix64(p.key ^ KEY_STEP ^ mix64(static_cast<std::uint64_t>(p.cell) + 1));
+                    const std::uint64_t answer_key = step_key(p.key, p.cell);
                     ledger_.steps += 1;
                     if (p.at == Packet::At::LEAVE && p.events > 0) {
                         ++ledger_.dispatched;
@@ -1458,12 +1509,12 @@ namespace bolt {
                         if (p.at != Packet::At::ENTER) {
                             // A cell with no ray part gives no answer to a line that
                             // starts inside it or leaves an event: the line ends.
-                            ledger_.absorbed = ledger_.absorbed + p.weight;
+                            book(&LampLedger::absorbed, p.weight);
                             break;
                         }
                         // It lands in the in-entry that holds its point and direction.
                         if (in < 0) {
-                            ledger_.lost = ledger_.lost + p.weight;
+                            book(&LampLedger::lost, p.weight);
                             break;
                         }
                         if (!tally_) {
@@ -1473,13 +1524,13 @@ namespace bolt {
                             const std::size_t g = static_cast<std::size_t>(p.in_entry);
                             if (path)
                                 path->visits.push_back({p.in_entry, p.preceding, p.weight, p.history, true});
-                            touch(unknowns_ + g);
-                            buffer_[unknowns_ + g] = buffer_[unknowns_ + g] + p.weight;
+
+                            deposit(unknowns_ + g, p.weight);
                             if (!p.mixed) {
                                 land(p, p.weight);
                             }
                         }
-                        ledger_.laid_in = ledger_.laid_in + p.weight;
+                        book(&LampLedger::laid_in, p.weight);
                         break;
                     }
                     // A ray enters a cell that carries it: the crossing (not the entry a relation's
@@ -1527,10 +1578,21 @@ namespace bolt {
                     p.turned |= image_source;
                     rows.begin(p.cell);
                     rows.discard = home_visit;
-                    const Answer a = c.rays.answer(line, rows);
+                    const RayWalk* walk = walks ? &walks[p.cell] : nullptr;
+#ifdef BOLT_CUDA_KEPT
+                    line.meeting = std::exchange(meeting, nullptr);
+#endif
+                    const auto* batch = std::exchange(prepared, nullptr);
+                    if (batch && (prepared_key != line.key || prepared_cell != p.cell))
+                        throw std::logic_error("GPU_KEPT2 batch replay order");
+                    const Answer a = batch                  ? batch->answer(prepared_index, line, rows)
+                                     : walk && walk->answer ? walk->answer(line, rows)
+                                                            : c.rays.answer(line, rows);
+
                     // Retain arrivals AFTER an optical interaction; only lamp merge_into consumes this lane.
                     const auto record_incidence = [&](Real multiplier) {
-                        if (!counts_.want_flight || event_records_ || kept_ != p.before_response())
+                        if (!counts_.want_flight || (event_records_ && !keep_survey_rows) ||
+                            kept_ != p.before_response())
                             return;
                         for (const auto& [j, v] : rows.incident_written) {
                             if (kept_)
@@ -1544,15 +1606,15 @@ namespace bolt {
                         case Answer::Kind::ENDED:
                             if (a.unresolved.x > 0.0 || a.unresolved.y > 0.0 || a.unresolved.z > 0.0) {
                                 // Ended by the cell's work budget (a line trapped in glass).
-                                ledger_.unresolved = ledger_.unresolved + a.unresolved;
+                                book(&LampLedger::unresolved, a.unresolved);
                                 ledger_.unresolved_lines += 1;
-                                ledger_.absorbed = ledger_.absorbed + (p.weight - a.unresolved);
+                                book(&LampLedger::absorbed, (p.weight - a.unresolved));
                                 break;
                             }
-                            ledger_.absorbed = ledger_.absorbed + p.weight;
+                            book(&LampLedger::absorbed, p.weight);
                             break;
                         case Answer::Kind::EMIT:
-                            ledger_.absorbed = ledger_.absorbed + p.weight;
+                            book(&LampLedger::absorbed, p.weight);
                             break;
                         case Answer::Kind::PASS: {
                             const bool turns = !continues_straight(line, a.direction);
@@ -1562,7 +1624,7 @@ namespace bolt {
                             }
                             const Vec3 d = turns ? c.placement.to_world_direction(a.direction) : p.direction;
                             ledger_.passes += 1;
-                            ledger_.absorbed = ledger_.absorbed + (p.weight - a.weight);
+                            book(&LampLedger::absorbed, (p.weight - a.weight));
                             // A line of the lamp end or the relation that took a field-law line
                             // in this cell: its exit is shared (ray_share).
                             const bool exits_held = !tally_ && p.held;
@@ -1591,15 +1653,15 @@ namespace bolt {
                                     const int out =
                                         locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                     if (out < 0) {
-                                        ledger_.lost = ledger_.lost + a.weight;
+                                        book(&LampLedger::lost, a.weight);
                                         break;
                                     }
                                     const std::size_t g = static_cast<std::size_t>(
                                         scene_.numbering.out_global[static_cast<std::size_t>(p.cell)]
                                                                    [static_cast<std::size_t>(out)]);
-                                    touch(g);
-                                    buffer_[g] = buffer_[g] + a.weight;
-                                    ledger_.s_exits = ledger_.s_exits + a.weight;
+
+                                    deposit(g, a.weight);
+                                    book(&LampLedger::s_exits, a.weight);
                                     break;
                                 }
                             }
@@ -1695,7 +1757,7 @@ namespace bolt {
                                 const int out =
                                     locators_[static_cast<std::size_t>(p.cell)]->find(a.face, a.st, a.direction);
                                 if (out < 0) {
-                                    ledger_.lost = ledger_.lost + a.weight;
+                                    book(&LampLedger::lost, a.weight);
                                     break;
                                 }
                                 const int g =
@@ -1718,9 +1780,9 @@ namespace bolt {
                                     break;
                                 }
                                 // With no stage to share it, the whole line is the field's (r = 0).
-                                touch(static_cast<std::size_t>(g));
-                                buffer_[static_cast<std::size_t>(g)] = buffer_[static_cast<std::size_t>(g)] + a.weight;
-                                ledger_.s_exits = ledger_.s_exits + a.weight;
+
+                                deposit(static_cast<std::size_t>(g), a.weight);
+                                book(&LampLedger::s_exits, a.weight);
                                 break;
                             } else {
                                 // A ray leaves the cell: the crossing.
@@ -1773,11 +1835,11 @@ namespace bolt {
                             if (event_r > 0.0) {
                                 event_taken = rows.give_back(event_r);
                                 record_incidence(-event_r);
-                                ledger_.event_given = ledger_.event_given + event_taken;
+                                book(&LampLedger::event_given, event_taken);
                             }
                             bool event_line_made = false;
                             if (!tally_ && !home_visit) {
-                                ledger_.s_rows = ledger_.s_rows + rows.sum;
+                                book(&LampLedger::s_rows, rows.sum);
                                 if (!p.mixed && has_row) {
                                     land(p, rows.sum);
                                 }
@@ -1798,7 +1860,8 @@ namespace bolt {
                                     const std::uint64_t purpose = PURPOSE_LINE + 2 * i;
                                     const Vec2 u{keyed_uniform(counts_.stream, 0, answer_key, purpose),
                                                  keyed_uniform(counts_.stream, 0, answer_key, purpose + 1)};
-                                    const LineDraw d = c.rays.line(a.handle, i, u);
+                                    const LineDraw d =
+                                        walk && walk->line ? walk->line(a.handle, i, u) : c.rays.line(a.handle, i, u);
                                     ledger_.line_draws += 1;
                                     if (!(largest(p.weight * d.weight) > 0.0)) {
                                         continue;
@@ -1837,8 +1900,8 @@ namespace bolt {
                                     // gave back stays the field's, counted, never lost.
                                     rows.restore(event_r);
                                     record_incidence(event_r);
-                                    ledger_.event_restored = ledger_.event_restored + event_taken;
-                                    ledger_.s_rows = ledger_.s_rows + event_taken;
+                                    book(&LampLedger::event_restored, event_taken);
+                                    book(&LampLedger::s_rows, event_taken);
                                     // The restored weight is the field's after all: it lands where the
                                     // rest of the row did (the landing was booked before the restore).
                                     if (!p.mixed) {
@@ -1908,8 +1971,7 @@ namespace bolt {
                                 // absorbed there) is the MIXED block's, not carried.
                                 dropped_ = dropped_ + (p.weight - carried);
                             } else {
-                                ledger_.absorbed =
-                                    ledger_.absorbed + (p.weight - (tally_ ? Colour{} : rows.sum) - carried);
+                                book(&LampLedger::absorbed, (p.weight - (tally_ ? Colour{} : rows.sum) - carried));
                             }
                             break;
                         }

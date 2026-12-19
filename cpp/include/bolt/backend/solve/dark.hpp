@@ -11,6 +11,7 @@
 // LIT unknown of its from-set.
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
@@ -29,6 +30,17 @@ namespace bolt {
         OpCount edges = 0;
         long dark_entries = 0, dark_private = 0;
     };
+
+    // The graph the reachability walks (the blocks' and the transport's edges by source): a
+    // function of the structure alone, made before the right-hand side is known.
+    struct DarkGraph;
+    std::shared_ptr<const DarkGraph> dark_graph(const Operators& ops, const AssembledScene& scene,
+                                                const EntryRelation* relation);
+
+    // The dark set of `rhs` and `laid_in` over a graph made by dark_graph for the same structure.
+    DarkSet dark_unknowns(const DarkGraph& graph, const Operators& ops, const AssembledScene& scene,
+                          const std::vector<Colour>& rhs, const std::vector<Colour>& laid_in,
+                          const EntryRelation* relation);
 
     // `rhs`: the solve's right-hand side b = S + F laid_in; `laid_in`: the flux laid on the
     // in-entries (both by unknown). `relation`: null or the relation of the chosen cells.

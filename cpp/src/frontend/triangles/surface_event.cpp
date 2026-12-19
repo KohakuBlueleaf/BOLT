@@ -454,6 +454,87 @@ namespace bolt {
 
         }  // namespace
 
+        namespace {
+            // Flat textured patches often have identical cosine directions and table coordinates
+            // across events. The base colour, viewer and coverage still apply separately at every hit.
+            struct CosineGrid {
+                Frame frame{};
+                Real roughness = 0;
+                std::array<Vec2, 16> numbers{};
+                std::array<Vec3, 16> directions{};
+                std::array<Real, 16> cosines{};
+                std::array<LayerAlbedo, 16> albedos{};
+                bool valid = false;
+            };
+
+            const CosineGrid& cosine_grid(const Frame& frame, Real roughness, std::span<const Vec2> us) {
+                static thread_local CosineGrid grid;
+                if (!grid.valid || std::memcmp(&grid.frame, &frame, sizeof frame) != 0 ||
+                    std::memcmp(&grid.roughness, &roughness, sizeof roughness) != 0 ||
+                    std::memcmp(grid.numbers.data(), us.data(), us.size_bytes()) != 0) {
+                    grid.frame = frame;
+                    grid.roughness = roughness;
+                    for (std::size_t k = 0; k < us.size(); ++k) {
+                        grid.numbers[k] = us[k];
+                        grid.directions[k] = lambert_direction(frame, false, us[k]);
+                        grid.cosines[k] = dot(grid.directions[k], frame.m);
+                        grid.albedos[k] = layer_albedo(grid.cosines[k], roughness);
+                    }
+                    grid.valid = true;
+                }
+                return grid;
+            }
+        }  // namespace
+
+        bool surface_lattice(const MetSurface& s, const Handle& h, int i, std::span<const Vec2> us,
+                             std::span<LineDraw> draws, Colour* budget, std::span<Colour> raw,
+                             const RoughPrepared* law) {
+            const bool field = i == s.layout.n;
+            if (s.layout.coat || (s.layout.straight && i == s.layout.straight_index) ||
+                (!law && (s.kind != SurfaceKind::LAMBERT || !field))) {
+                return false;
+            }
+            if (law) {
+                const RoughBudgets b = rough_budgets(*law);
+                *budget = s.cover * (field ? b.diffuse : b.reflected);
+            } else {
+                *budget = s.cover * s.material.rho;
+            }
+            const Vec3 wo = -1.0 * s.along;
+            const CosineGrid* grid =
+                field && law && !s.shaded && us.size() == 16 ? &cosine_grid(s.law, law->l.roughness, us) : nullptr;
+            for (std::size_t k = 0; k < us.size(); ++k) {
+                LineDraw& d = draws[k];
+                d.origin = s.point;
+                Colour weight;
+                if (field) {
+                    // An unshaded law's frame already is side_frame(front, back).
+                    d.direction = grid ? grid->directions[k] : lambert_direction(s.law, false, us[k]);
+                    const Real ci = grid ? grid->cosines[k] : dot(d.direction, s.law.m);
+                    d.density = ci / PI;
+                    if (!law) {
+                        weight = s.material.rho;
+                    } else if (law->above && ci > 0.0) {
+                        const auto ai = grid ? grid->albedos[k] : layer_albedo(ci, law->l.roughness);
+                        weight = PI * rough_diffuse(*law, ai);
+                    } else {
+                        weight = {};
+                    }
+                } else {
+                    const Real u = keyed_uniform(h.word[0], bits(us[k].x), bits(us[k].y), PURPOSE_LOBE);
+                    const LawSample draw = rough_reflected_sample(*law, s.law, wo, u, us[k]);
+                    d.direction = draw.direction;
+                    d.density = draw.pdf;
+                    weight = draw.weight;
+                }
+                // surface_lobe counts even the directions surface_line drops. Scale the original
+                // weight by zero on a drop, preserving even the sign of a zero channel.
+                raw[k] = s.cover * weight;
+                d.weight = s.shaded && !same_side(s.side.m, s.law.m, d.direction) ? Real(0) * weight : raw[k];
+            }
+            return true;
+        }
+
         LineDraw surface_line(const MetSurface& s, const Handle& handle, int i, Vec2 u, const RoughPrepared* law) {
             const LineLayout& L = s.layout;
             const Vec3 wo = -1.0 * s.along;
@@ -721,7 +802,7 @@ namespace bolt {
         // epsilon: 7.6e-6 in single and 1.4e-14 in double precision), above the rounding of the evaluation of the
         // density that it bounds. Fixed by (the event, i): the law's normal and the viewer, never a direction.
         std::optional<LineDensityBound> surface_line_density_bound(const MetSurface& s, int i,
-                                                                      const RoughPrepared* law) {
+                                                                   const RoughPrepared* law) {
             if (i != 0 || s.kind != SurfaceKind::ROUGH || !surface_line_connectable(s, i)) {
                 return std::nullopt;
             }

@@ -18,6 +18,8 @@ namespace bolt {
     public:
         // The carrier, scene and channels must outlive this.
         Lander(const Carrier& carrier, const AssembledScene& scene, const Channels& channels);
+        Lander(const Carrier& carrier, const AssembledScene& scene, const Channels& channels,
+               const std::vector<std::unique_ptr<EntryLocator>>& locators);
 
         // The global in-entry that a line lands on after it leaves the cell `cell` by the face
         // `face` at the face point `st` (the world point and the unit world direction, the
@@ -29,7 +31,8 @@ namespace bolt {
         const Carrier* carrier_;
         const AssembledScene* scene_;
         const Channels* channels_;
-        std::vector<std::unique_ptr<EntryLocator>> locators_;
+        std::vector<std::unique_ptr<EntryLocator>> owned_;
+        const std::unique_ptr<EntryLocator>* locators_;
     };
 
 }  // namespace bolt

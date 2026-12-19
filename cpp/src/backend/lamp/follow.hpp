@@ -2,6 +2,8 @@
 // one line of LIGHT from cell to cell (docs/implementation.md 6.5, 6.6). Not a header of the
 // module's interface.
 #pragma once
+#include "read2/lamp_array.hpp"
+#include "read2/lamp_log.hpp"
 
 #include <array>
 #include <cstdint>
@@ -24,6 +26,12 @@
 #include "bolt/unified/ray_share.hpp"
 
 namespace bolt {
+    struct AnswerBatchOut;
+#ifdef BOLT_CUDA_KEPT
+    namespace kept_gpu {
+        struct Hit;
+    }
+#endif
     namespace lamp_detail {
 
         // The lines of the lattice are cut into blocks of this many lines; a block is
@@ -316,7 +324,7 @@ namespace bolt {
             // chain, one drawn line an event off it (6.5, the lines of an event).
             Follower(const Carrier& carrier, const AssembledScene& scene,
                      const std::vector<std::unique_ptr<EntryLocator>>& locators, const Channels& channels,
-                     const LampCounts& counts, TallyArrays* tally = nullptr);
+                     const LampCounts& counts, TallyArrays* tally = nullptr, bool sparse = false);
 
             // Follows the line `emitted` (the source's own, in the cell's frame) of the
             // cell `cell`, with its key; the lines of its events too (6.5, 6.6).
@@ -328,6 +336,18 @@ namespace bolt {
             // The shares of the events with a row (the pilot's, make_event_shares; null: the
             // counts' constant). With `records` the follower appends every first event with a row
             // of a never-mixed line (the pilot pass of that function).
+            static std::uint64_t step_key(std::uint64_t key, int cell);
+#ifdef BOLT_CUDA_KEPT
+            const kept_gpu::Hit* crossing = nullptr;
+            const LineMeeting* meeting = nullptr;
+            long long geometry_steps = 0;
+#endif
+            const AnswerBatchOut* prepared = nullptr;
+            std::uint64_t prepared_key = 0;
+            int prepared_index = 0, prepared_cell = -1;
+            bool keep_survey_rows = false;
+            const RayWalk* walks = nullptr;
+            void rows_unread(bool on) { rows_unread_ = on; }
             void set_event_shares(const EventShares* shares) { event_shares_ = shares; }
             void record_events(std::vector<EventRecord>* records, int bundle) {
                 event_records_ = records;
@@ -444,8 +464,8 @@ namespace bolt {
                 const Colour absorbed{Real((1.0 - reflectance.x) * power.x), Real((1.0 - reflectance.y) * power.y),
                                       Real((1.0 - reflectance.z) * power.z)};
                 ledger_.lines += 1;
-                ledger_.emitted = ledger_.emitted + absorbed;
-                ledger_.absorbed = ledger_.absorbed + absorbed;
+                book(&LampLedger::emitted, absorbed);
+                book(&LampLedger::absorbed, absorbed);
             }
 
             // The crossings of the first segment of a line a map gave: of the faces
@@ -461,6 +481,8 @@ namespace bolt {
             std::vector<std::pair<int, Colour>> straight;
             bool image_source = false;
             std::vector<std::pair<std::size_t, Colour>> after;
+            void count_centre_probe() { ++ledger_.dispatched; }
+            void record_flux(read2::LampLog* log) { log_ = log; }
             void merge_into(LampSide* out, SequenceMap* sequences, Colour* landed);
 
             // The ledger of the lines followed since the last take (the tally's batch).
@@ -498,6 +520,21 @@ namespace bolt {
             // A start of the packet from a source line.
             Packet start(int cell, const Line& emitted, std::uint64_t key);
             int global_unknown(int cell, const Unknown& u) const;
+            read2::LampLog* log_ = nullptr;
+            void book(Colour LampLedger::* field, Colour value) {
+                if (log_)
+                    log_->book.emplace_back(field, value);
+                else
+                    ledger_.*field = ledger_.*field + value;
+            }
+            void deposit(std::size_t index, Colour value) {
+                if (log_) {
+                    log_->flux.push_back({int(index), value});
+                    return;
+                }
+                touch(index);
+                buffer_[index] = buffer_[index] + value;
+            }
             void touch(std::size_t index);
             // A ray crosses the global entry `entry` with `weight` (the lamp end's and the
             // relation's crossings).
@@ -513,13 +550,14 @@ namespace bolt {
             const std::vector<std::unique_ptr<EntryLocator>>& locators_;
             const Channels& channels_;
             LampCounts counts_;
+            bool rows_unread_ = false;
             TallyArrays* tally_ = nullptr;
             std::size_t unknowns_ = 0;
             // S at [0, unknowns_), laid_in at [unknowns_, 2 unknowns_), the crossings at
             // [2 unknowns_, 3 unknowns_), the incident light of the rows (parallel to S) at
             // [3 unknowns_, 4 unknowns_), and which of them were touched, in the order they were.
-            std::vector<Colour> buffer_;
-            std::vector<char> marked_;
+            read2::LampArray<Colour> buffer_;
+            read2::LampArray<char> marked_;
             std::vector<std::size_t> touched_;
             const std::vector<char>* chosen_ = nullptr;
             const std::vector<SourceCarrier>* carriers_ = nullptr;
@@ -542,6 +580,7 @@ namespace bolt {
             LampLedger ledger_;
             SequenceMap sequences_;
             Colour landed_{};
+            std::vector<std::pair<std::size_t, Colour>> row_scratch_, incident_scratch_;
             std::vector<Packet> stack_;
             // The lines an event goes on with, before they are put on the stack.
             std::vector<Packet> lines_;

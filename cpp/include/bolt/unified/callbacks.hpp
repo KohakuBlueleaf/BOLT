@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -15,8 +16,11 @@
 #include "bolt/unified/source.hpp"
 
 namespace bolt {
+    namespace detail {
+        class Correction;
+    }
 
-    // When a callback runs: once before the solve or once after it. What a cell does
+    // The callback phases are before and after the solve (see Callback::independent). What a cell does
     // inside the solve's loop is a block of its field part in the APPLY format (a split
     // of its operator), never a callback.
     enum class CallbackWhen { BEFORE_SOLVE, AFTER_SOLVE };
@@ -75,6 +79,15 @@ namespace bolt {
         std::vector<std::string> products;
         // The item itself.
         std::function<void(CellVectors&)> run;
+        // Independent items may run on a worker. AFTER_SOLVE can run alongside other cells'
+        // items. BEFORE_SOLVE can overlap the loop, which must not depend on its side effects.
+        // Leave false for callbacks that require cell order or share unsynchronised state.
+        bool independent = false;
+        // For measuring the solve again. If this item caches results, start with its
+        // state at binding and restore the original state when the returned guard dies.
+        std::function<std::shared_ptr<void>()> isolate_solve_cache;
+        // Optional view of bound formula moments for the resident correction.
+        std::function<const detail::Correction*()> moments;
     };
 
     struct Callbacks {

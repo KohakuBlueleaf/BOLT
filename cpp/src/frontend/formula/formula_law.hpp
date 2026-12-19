@@ -81,6 +81,8 @@ namespace bolt {
         void set_fine_reference(int points);
         struct Response {
             std::vector<LawLine> branches, density, narrow;
+            // Slot count before zero weights are removed from branches.
+            int branch_slots = 0;
             std::vector<LobeReport> lobes;
             // The budgets of the known lobes and the weights of the branches, summed (a channel each),
             // the quadrature loss, the excess and the shortfall of the raw estimates, the flux the law
@@ -92,19 +94,42 @@ namespace bolt {
         Response respond(const RayPart& rays, const Handle& handle, int lines, int lattice, long* drawn = nullptr,
                          std::uint32_t narrow = 0, const LobeBudgetFn* lobe = nullptr);
 
+        // Scratch owned by a single walk thread. Reuse the buffers, never the
+        // accumulated weights, between answers.
+        struct LatticeScratch {
+            std::vector<Vec2> numbers;
+            std::vector<Colour> raw, stored;
+        };
+        struct WalkResponse {
+            LawSplit split;
+            std::vector<LineDraw> draws;
+            LatticeScratch lattice;
+            std::vector<LawLine> density;
+        };
+        inline LineDraw law_draw(const RayPart& rays, const RayWalk* direct, const Handle& h, int i, Vec2 u) {
+            return direct && direct->line ? direct->line(h, i, u) : rays.line(h, i, u);
+        }
+        void split_into(const RayPart& rays, const Handle& handle, int lines, LawSplit& split, long* drawn = nullptr,
+                        const RayWalk* direct = nullptr);
+
         // The k-th draw of the lattice of the lobe `line` of the event, shifted by `shift`, with the
         // weight it is STORED with (the budget's share above, or the old estimate's 1 / lattice^2
         // share): what the cell sends for a narrow lobe, the same total as the table saw whatever the
         // shift (a different shift changes the direction distribution only).
         LineDraw lattice_line(const RayPart& rays, const LobeBudgetFn* lobe, const Handle& handle, int line,
-                              int lattice, Vec2 shift, int k);
+                              int lattice, Vec2 shift, int k, const LobeLatticeFn* joint = nullptr,
+                              LatticeScratch* scratch = nullptr, const RayWalk* direct = nullptr);
 
         // The same response with the split by scale decided from its own draws (no draw twice):
         // the lines of the response are classed by `narrow_lines`' rule and `*narrow` takes the
         // bits. The draws, and so the response, are those of `respond` after `narrow_lines`.
+        // `narrow_weights` false: the narrow lobes' stored weights and accounts are not made (`narrow` and the
+        // narrow lobes' budgets stay empty; every other field is the same), for a caller that reads neither.
         Response respond_by_scale(const RayPart& rays, const Handle& handle, int lines, int lattice, int K, Vec3 axis,
                                   long* drawn, std::uint32_t* narrow, int* narrow_count,
-                                  const LobeBudgetFn* lobe = nullptr, const Vec2* shift = nullptr);
+                                  const LobeBudgetFn* lobe = nullptr, const Vec2* shift = nullptr,
+                                  const LobeLatticeFn* joint = nullptr, WalkResponse* walk = nullptr,
+                                  const RayWalk* direct = nullptr, bool narrow_weights = true);
 
         // The sum of the stored weights of a response, a channel each (branches, wide and narrow
         // density): what the cell represents of an arrival before the directions are placed on states.

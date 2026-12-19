@@ -20,6 +20,7 @@ namespace bolt {
         // area.
         Callback irradiance;
         irradiance.when = CallbackWhen::AFTER_SOLVE;
+        irradiance.independent = true;
         irradiance.takes = {CallbackTakes::IN_FIELD};
         irradiance.products = {"irradiance"};
         irradiance.run = [box](CellVectors& v) {

@@ -11,6 +11,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 #include <vector>
 
 #include "bolt/core/colour.hpp"
@@ -30,5 +31,10 @@ namespace bolt {
     // arrivals of each material and lobe; slow), or a negative value where the callback does not make one.
     using LobeBudgetFn = std::function<bool(const Handle& handle, int line, const std::vector<Vec2>& us, Colour* budget,
                                             std::vector<Colour>* raw, Colour* reference, int fine)>;
+
+    // Optional joint evaluation for formula cells. One draw supplies both the public line (after the
+    // shading normal test) and the raw weight (before it). False asks for the separate calls as usual.
+    using LobeLatticeFn = std::function<bool(const Handle&, int line, std::span<const Vec2> us,
+                                             std::span<LineDraw> draws, Colour* budget, std::span<Colour> raw)>;
 
 }  // namespace bolt

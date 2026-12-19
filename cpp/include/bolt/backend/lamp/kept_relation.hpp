@@ -17,6 +17,8 @@
 // sent to the sink, cut). The keys are those of the in-entry and the line (and the cell the
 // answer is asked of), so a run is reproducible and the same for any number of threads.
 #pragma once
+#include "bolt/backend/lamp/kept_totals.hpp"
+
 
 #include <cstdint>
 #include <vector>
@@ -68,6 +70,8 @@ namespace bolt {
         // the lines (the channels).
         long lines = 0, answers = 0, events = 0, passes = 0, line_draws = 0, in_entries = 0;
         ChannelCounts channel;
+        bool reduced = false;
+        KeptTotals totals{};
     };
 
     // Both makers exclude FIELD_ONLY cells from `by_lines`, even with framework table rays.

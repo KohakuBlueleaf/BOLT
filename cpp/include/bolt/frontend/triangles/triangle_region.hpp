@@ -64,6 +64,7 @@ namespace bolt {
         // formula kind reads to build a passive response; an empty answer (false) for a medium's
         // collision and for the laws that give none.
         LobeBudgetFn lobe_of() const;
+        LobeLatticeFn lattice_of() const;
         // Where a surface event of this region is, by its handle (event_place.hpp): what the formula kind reads to
         // say which piece, side and point an opaque handle names; false for a medium's collision.
         EventPlaceFn event_place() const;

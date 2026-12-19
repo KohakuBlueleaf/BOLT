@@ -1,5 +1,7 @@
+#include "deposit.hpp"
 #include "bolt/backend/frame/frame.hpp"
 #include "solve_cost.hpp"
+#include "early_maps.hpp"
 #include "bolt/core/query_counts.hpp"
 
 #include <algorithm>
@@ -255,6 +257,8 @@ namespace bolt {
             const auto t0 = Clock::now();
             stage.run(ctx, cost);
             cost.seconds = seconds_since(t0);
+            if (auto* maps = stage.run.target<frame_detail::ReadMaps>(); maps && maps->seconds > 0)
+                cost.seconds += maps->seconds;
             report_queries(stage.name.c_str());
             cost.name = stage.name;
             cost.when = stage.when;
@@ -266,6 +270,72 @@ namespace bolt {
                 }
             }
             costs.push_back(cost);
+        }
+
+        // Use a separate registry for kept. It sees only the bound inputs,
+        // never concurrent insertion of lamp products. Publish after joining.
+        bool concurrent_lamp(const Stage& lamp, const Stage& maps, const Stage& kept, StageContext& ctx,
+                             std::vector<StageCost>& costs, const FrameCounts& counts) {
+#if defined(BOLT_READ2_CUDA) && defined(BOLT_CUDA_KEPT)
+            if (!gpu_default_on("BOLT_FRAME_OVERLAP") || !gpu_default_on("BOLT_FRAME_LAMP") ||
+                !gpu_default_on("BOLT_READ2_OVERLAP") || !gpu_default_on("BOLT_GPU_KEPT3") || !read2::enabled() ||
+                read2::flag("BOLT_READ2_HOST") || QueryLedger::active ||
+                lamp.run.target_type() != lamp_end_stage({}).run.target_type() ||
+                kept.run.target_type() != kept_relation_stage({}).run.target_type())
+                return false;
+            auto* task = maps.run.target<frame_detail::ReadMaps>();
+            if (!task || !task->maps)
+                return false;
+            const auto start = Clock::now();
+            Products inputs = ctx.products;
+            StageContext local{ctx.cells, ctx.scene, ctx.ops, ctx.carrier, inputs};
+            FrameCounts quiet;
+            std::vector<StageCost> side, relation;
+            if (counts.on_begin) {
+                counts.on_begin(lamp.name);
+                counts.on_begin(maps.name);
+                counts.on_begin(kept.name);
+            }
+            int device;
+            read2::check(cudaGetDevice(&device));
+            int team = 1;
+#ifdef _OPENMP
+            team = std::max(1, omp_get_max_threads() / 3);
+#endif
+            auto branch = std::async(std::launch::async, [&, team, device] {
+                read2::check(cudaSetDevice(device));
+#ifdef _OPENMP
+                omp_set_num_threads(team);
+#endif
+                run_stage(lamp, ctx, side, quiet);
+#ifdef _OPENMP
+                omp_set_num_threads(1);
+#endif
+                run_stage(maps, ctx, side, quiet);
+            });
+            run_stage(kept, local, relation, quiet);
+            const auto done = Clock::now();
+            branch.get();
+            ctx.products.share_from(inputs, product::KEPT_RELATION);
+            const auto end = Clock::now();
+            using Ms = std::chrono::duration<double, std::milli>;
+            std::printf("FRAME_BRANCH lamp_ms=%.3f maps_remaining_ms=%.3f kept_ms=%.3f wall_ms=%.3f join_ms=%.3f "
+                        "lamp_team=%d\n",
+                        1000 * side[0].seconds, 1000 * (side[1].seconds - task->seconds),
+                        1000 * relation.front().seconds, Ms(end - start).count(), Ms(end - done).count(), team);
+            costs.push_back(std::move(side[0]));
+            costs.push_back(std::move(side[1]));
+            costs.push_back(std::move(relation.front()));
+            return true;
+#else
+            (void)lamp;
+            (void)maps;
+            (void)kept;
+            (void)ctx;
+            (void)costs;
+            (void)counts;
+            return false;
+#endif
         }
 
         // The channels' row of the cost table (settled), made in `seconds`.
@@ -327,14 +397,26 @@ namespace bolt {
             }
             r.products.make<std::vector<char>>(product::KEPT_CELLS, chosen, "frame");
             StageContext ctx{cells, r.scene(), r.operators(), carrier, r.products};
-            for (const std::size_t i : order.before) {
-                run_stage(stages[i], ctx, r.costs, counts);
+#ifdef BOLT_CUDA_DEPOSIT
+            auto pending = stage_deposit(r.scene(), counts.order);
+#endif
+            for (std::size_t k = 0; k < order.before.size(); ++k) {
+                const auto& stage = stages[order.before[k]];
+                if (k == 0 && order.before.size() == 3 &&
+                    concurrent_lamp(stage, stages[order.before[1]], stages[order.before[2]], ctx, r.costs, counts))
+                    k += 2;
+                else if (k + 1 < order.before.size() &&
+                         read2::overlap(stage, stages[order.before[k + 1]], ctx, r.costs, counts, run_stage))
+                    ++k;
+                else
+                    run_stage(stage, ctx, r.costs, counts);
             }
             // The loop.
             if (counts.on_begin) {
                 counts.on_begin("loop");
             }
             const auto t0 = Clock::now();
+            SolveStageTimes timing;
             const EntryRelation* relation = r.products.has(product::KEPT_RELATION)
                                                 ? &r.products.get<EntryRelation>(product::KEPT_RELATION)
                                                 : nullptr;
@@ -342,58 +424,21 @@ namespace bolt {
             // (the solve copies it; it never holds the correction's source: the corrected solve is
             // given the same).
             SolveOptions solve_options = counts.solve;
+            // What the frame's solves (the loop's and the correction's) share: made once from the
+            // operators' structure (the copies of the options carry it).
+            if (!solve_options.cache) {
+                solve_options.cache = make_solve_cache();
+            }
             std::vector<Colour> emission;
             std::vector<char> local;
-            if (counts.want_flight) {
-                emission.resize(r.scene().numbering.unknown_count);
-                local.resize(cells.size());
-            }
-            if (r.products.has(product::LAMP_INCIDENT)) {
-                if (counts.want_flight && relation && relation->tagged && r.products.has(product::FIRST_EXIT) &&
-                    r.products.has(product::AFTER_FIRST) && r.products.has(product::SOURCE_CARRIERS) &&
-                    r.products.has(product::FIRST_BOUNDARY)) {
-                    const auto& tags = r.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS);
-                    const auto& returned = r.products.get<std::vector<Colour>>(product::FIRST_EXIT);
-                    const auto& after = r.products.get<std::vector<Colour>>(product::AFTER_FIRST);
-                    const auto& boundary = r.products.get<std::vector<Colour>>(product::FIRST_BOUNDARY);
-                    if (returned.size() != emission.size() || after.size() != emission.size() ||
-                        boundary.size() != emission.size() || tags.size() != cells.size())
-                        throw std::logic_error("Flight: inconsistent lamp products");
-                    int receivers = 0;
-                    for (size_t c = 0; c < cells.size(); ++c) {
-                        const auto& cell = cells[c];
-                        const auto& light = cell.source;
-                        const bool region = cell.geometry.has_region();
-                        local[c] = !region || (cell.abilities.has(Ability::FLIGHT_PARTITION) && relation->chosen(c) &&
-                                               !r.operators().built[c]);
-                        if (light.present() &&
-                            !(light.toward && (light.toward_complete || cell.abilities.has(Ability::EMPTY))))
-                            local[c] = false;
-                        if (carries_field(tags[c])) {
-                            for (const auto& t : light.field) {
-                                // IN and OUT source terms are already in the lamp's boundary and exit lanes.
-                                if (t.set.kind == SetKind::IN || t.set.kind == SetKind::OUT)
-                                    continue;
-                                if (t.set.kind != SetKind::PRIVATE)
-                                    throw std::logic_error("invalid Flight source set");
-                                const int k = r.scene().numbering.private_first.at(c).at(t.set.index);
-                                for (size_t i = 0; i < t.values.size(); ++i)
-                                    emission.at(k + i) = emission.at(k + i) + t.values[i];
-                            }
-                        }
-                        receivers += region && local[c];
-                    }
-                    solve_options.flight_local = &local;
-                    solve_options.first_boundary = &boundary;
-                    solve_options.after_first = &after;
-                    solve_options.emit = &emission;
-                    solve_options.lamp_exit = &returned;
-                }
-                solve_options.incident = &r.products.get<std::vector<Colour>>(product::LAMP_INCIDENT);
-            }
+            bind_solve_sources(r, counts, solve_options, emission, local);
+            auto mark = timing.start;
+            timing.charge(timing.bind, mark);
             FieldSolution solution =
                 solve(cells, r.operators(), r.scene(), r.products.get<std::vector<Colour>>(product::S),
                       r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options, relation);
+            timing.charge(timing.solve, mark);
+            ++timing.calls;
             // The fourth block: the lamp end's lines that went on unmixed (their crossings) join the
             // relation's (added to every solution the frame keeps: the corrected one too).
             Real lamp_crossings = 0.0;
@@ -469,18 +514,28 @@ namespace bolt {
             }
             report_queries("loop");
             settle_cost(loop);
+            const bool skip_correction = std::getenv("BOLT_SOLVE_NO_CORRECTION") &&
+                                         std::strcmp(std::getenv("BOLT_SOLVE_NO_CORRECTION"), "1") == 0;
+            const bool do_correction = counts.order > 0 && !skip_correction;
             StageCost correction;
-            if (counts.order > 0) {
+            if (do_correction) {
+                timing.print("loop");
                 if (counts.on_begin) {
                     counts.on_begin("correction");
                 }
+                timing = SolveStageTimes{};
                 // A rejected trial can return the original solve. Add the lamp's
                 // crossings once, regardless of which solution is retained.
                 solution.block_rr = relation_crossings;
+                DepositPlan* plan = nullptr;
+#ifdef BOLT_CUDA_DEPOSIT
+                auto prepared = pending.valid() ? pending.get() : std::shared_ptr<DepositPlan>{};
+                plan = prepared.get();
+#endif
                 solution = corrected_solution(
                     cells, r.operators(), r.scene(), r.products.get<std::vector<Colour>>(product::S),
                     r.products.get<std::vector<Colour>>(product::LAID_IN), solve_options, relation, std::move(solution),
-                    counts.order, &correction, counts.retain_paths ? &r.accepted_slopes : nullptr);
+                    counts.order, &correction, counts.retain_paths ? &r.accepted_slopes : nullptr, &timing, plan);
                 solution.block_rr += lamp_crossings;
                 {
                     // The four blocks at the solution the frame keeps (the corrected one).
@@ -493,15 +548,71 @@ namespace bolt {
             }
             r.products.make<FieldSolution>(product::SOLUTION, std::move(solution), "loop");
             r.costs.push_back(loop);
-            if (counts.order > 0) {
+            if (do_correction) {
                 r.costs.push_back(correction);
             }
+            timing.print(do_correction ? "correction" : "loop");
             for (const std::size_t i : order.after) {
                 run_stage(stages[i], ctx, r.costs, counts);
             }
         }
 
     }  // namespace
+
+    void bind_solve_sources(const FrameResult& r, const FrameCounts& counts, SolveOptions& solve_options,
+                            std::vector<Colour>& emission, std::vector<char>& local) {
+        const auto& cells = r.cells();
+        const auto* relation =
+            r.products.has(product::KEPT_RELATION) ? &r.products.get<EntryRelation>(product::KEPT_RELATION) : nullptr;
+        if (counts.want_flight) {
+            emission.resize(r.scene().numbering.unknown_count);
+            local.resize(cells.size());
+        }
+        if (r.products.has(product::LAMP_INCIDENT)) {
+            if (counts.want_flight && relation && relation->tagged && r.products.has(product::FIRST_EXIT) &&
+                r.products.has(product::AFTER_FIRST) && r.products.has(product::SOURCE_CARRIERS) &&
+                r.products.has(product::FIRST_BOUNDARY)) {
+                const auto& tags = r.products.get<std::vector<SourceCarrier>>(product::SOURCE_CARRIERS);
+                const auto& returned = r.products.get<std::vector<Colour>>(product::FIRST_EXIT);
+                const auto& after = r.products.get<std::vector<Colour>>(product::AFTER_FIRST);
+                const auto& boundary = r.products.get<std::vector<Colour>>(product::FIRST_BOUNDARY);
+                if (returned.size() != emission.size() || after.size() != emission.size() ||
+                    boundary.size() != emission.size() || tags.size() != cells.size())
+                    throw std::logic_error("Flight: inconsistent lamp products");
+                int receivers = 0;
+                for (size_t c = 0; c < cells.size(); ++c) {
+                    const auto& cell = cells[c];
+                    const auto& light = cell.source;
+                    const bool region = cell.geometry.has_region();
+                    local[c] = !region || (cell.abilities.has(Ability::FLIGHT_PARTITION) && relation->chosen(c) &&
+                                           !r.operators().built[c]);
+                    if (light.present() &&
+                        !(light.toward && (light.toward_complete || cell.abilities.has(Ability::EMPTY))))
+                        local[c] = false;
+                    if (carries_field(tags[c])) {
+                        for (const auto& t : light.field) {
+                            // IN and OUT source terms are already in the lamp's boundary and exit lanes.
+                            if (t.set.kind == SetKind::IN || t.set.kind == SetKind::OUT)
+                                continue;
+                            if (t.set.kind != SetKind::PRIVATE)
+                                throw std::logic_error("invalid Flight source set");
+                            const int k = r.scene().numbering.private_first.at(c).at(t.set.index);
+                            for (size_t i = 0; i < t.values.size(); ++i)
+                                emission.at(k + i) = emission.at(k + i) + t.values[i];
+                        }
+                    }
+                    receivers += region && local[c];
+                }
+                solve_options.flight_local = &local;
+                solve_options.first_boundary = &boundary;
+                solve_options.after_first = &after;
+                solve_options.emit = &emission;
+                solve_options.lamp_exit = &returned;
+            }
+            solve_options.incident = &r.products.get<std::vector<Colour>>(product::LAMP_INCIDENT);
+        }
+    }
+
 
     StageOrder order_stages(const std::vector<Stage>& stages) {
         std::map<std::string, std::size_t> maker;
@@ -551,26 +662,28 @@ namespace bolt {
                     }
                 }
             }
-            KeptCounts lines;
-            lines.l_p = counts.builder.l_p;
-            lines.l_d = counts.builder.l_d;
-            lines.max_events = counts.builder.max_events;
-            lines.max_steps = 64 * counts.builder.max_events;
-            lines.stream = counts.builder.stream + 2000;
-            lines.share = counts.builder.share;
-            lines.retain_paths = counts.retain_paths;
-            lines.want_flight = counts.want_flight;
-            all.push_back(kept_relation_stage(lines));
+            all.push_back(kept_relation_stage(frame_kept_counts(counts)));
             return all;
         }
 
     }  // namespace
 
-    FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts, const std::vector<Stage>& given) {
+    KeptCounts frame_kept_counts(const FrameCounts& counts) {
+        KeptCounts lines;
+        lines.l_p = counts.builder.l_p;
+        lines.l_d = counts.builder.l_d;
+        lines.max_events = counts.builder.max_events;
+        lines.max_steps = 64 * counts.builder.max_events;
+        lines.stream = counts.builder.stream + 2000;
+        lines.share = counts.builder.share;
+        lines.retain_paths = counts.retain_paths;
+        lines.want_flight = counts.want_flight;
+        return lines;
+    }
+
+    static FrameResult bind_stages(std::vector<UnifiedCell> cells, const FrameCounts& counts,
+                                   frame_detail::ReadMaps* maps) {
         check_counts(counts);
-        const std::vector<Stage> stages = with_relation_stage(given, counts);
-        const StageOrder order = order_stages(stages);
-        const auto t_all = Clock::now();
         FrameResult r;
         std::vector<UnifiedCell>& bound =
             r.products.make<std::vector<UnifiedCell>>(product::CELLS, std::move(cells), "frame");
@@ -592,9 +705,21 @@ namespace bolt {
             counts.on_begin("builder");
         }
         t0 = Clock::now();
+        auto early = frame_detail::start_maps(maps, r.carrier(), scene, counts, r);
+        const bool refined = early.valid();
+        const auto build_start = Clock::now();
         Operators ops =
             prepare_operators(bound, scene, counts.builder, counts.storage, &r.products.get<Carrier>(product::CARRIER),
                               &r.products.get<Channels>(product::CHANNELS));
+        const auto built = Clock::now();
+        if (early.valid()) {
+            early.get();
+            using Ms = std::chrono::duration<double, std::milli>;
+            std::printf("FRAME_MAPS count=%zu active_ms=%.3f builder_ms=%.3f launch_ms=%.3f join_ms=%.3f\n",
+                        maps->ready.size(), 1000 * maps->seconds, Ms(built - build_start).count(),
+                        Ms(build_start - t0).count(), Ms(Clock::now() - built).count());
+            t0 += Clock::now() - built + (build_start - t0);
+        }
         for (std::size_t c = 0; c < bound.size(); ++c) {
             UnifiedCell& cell = bound[c];
             // A cell with a field part and no ray part, or that gives the field part
@@ -606,9 +731,28 @@ namespace bolt {
         r.costs.push_back(builder_row(ops, seconds_since(t0)));
         report_queries("builder");
         r.costs.push_back(channels_row);
-        r.emitter_report = refine_emitter_points(bound, counts.emitter);
+        if (!refined)
+            r.emitter_report = refine_emitter_points(bound, counts.emitter);
         report_queries("emitter_points");
         r.products.make<Operators>(product::OPERATORS, std::move(ops), "frame");
+        return r;
+    }
+
+    FrameResult bind_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts) {
+        return bind_stages(std::move(cells), counts, nullptr);
+    }
+
+    FrameResult run_frame(std::vector<UnifiedCell> cells, const FrameCounts& counts, const std::vector<Stage>& given) {
+        check_counts(counts);
+        std::vector<Stage> stages = with_relation_stage(given, counts);
+        const StageOrder order = order_stages(stages);
+        const auto t_all = Clock::now();
+        frame_detail::ReadMaps* maps = nullptr;
+        if (gpu_default_on("BOLT_FRAME_OVERLAP") && order.before.size() == 3 &&
+            stages[order.before[0]].run.target_type() == lamp_end_stage({}).run.target_type() &&
+            stages[order.before[2]].run.target_type() == kept_relation_stage({}).run.target_type())
+            maps = stages[order.before[1]].run.target<frame_detail::ReadMaps>();
+        FrameResult r = bind_stages(std::move(cells), counts, maps);
         run_from_bound(r, counts, stages, order);
         r.seconds = seconds_since(t_all);
         return r;
