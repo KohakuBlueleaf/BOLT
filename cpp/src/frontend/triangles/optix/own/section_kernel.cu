@@ -3,6 +3,7 @@
 #include "../device_memory.hpp"
 #include "../empty/table_geometry.cuh"
 #include "section_arrays.hpp"
+#include <climits>
 #include <cub/cub.cuh>
 
 namespace bolt::device_section {
@@ -24,24 +25,45 @@ namespace bolt::device_section {
             }
         }
 
+        // A warp whose triangles are of one mesh (most: a mesh's lie together in the scene) makes its box among its
+        // threads, and one of them sends it; the threads of another warp send their own.
         __global__ void mesh_boxes_kernel(int n, const int* mesh, const int* material, const int* transmits,
                                           const V3* corners, unsigned* lo, unsigned* hi, int* glass) {
             const int i = blockIdx.x * THREADS + threadIdx.x;
-            if (i >= n || mesh[i] < 0) {
+            const int m = i < n ? mesh[i] : -1;
+            unsigned low[3] = {~0u, ~0u, ~0u}, high[3] = {0, 0, 0};
+            int through = INT_MAX;
+            if (m >= 0) {
+                for (int k = 0; k < 3; ++k) {
+                    const V3 p = corners[3 * i + k];
+                    const unsigned at[3] = {ordered(p.x), ordered(p.y), ordered(p.z)};
+                    for (int c = 0; c < 3; ++c) {
+                        low[c] = min(low[c], at[c]);
+                        high[c] = max(high[c], at[c]);
+                    }
+                }
+                through = transmits[material[i]] != 0 ? i : INT_MAX;
+            }
+            int one = 0;
+            __match_all_sync(0xFFFFFFFFu, m, &one);
+            if (one != 0) {
+                for (int step = 16; step > 0; step /= 2) {
+                    for (int c = 0; c < 3; ++c) {
+                        low[c] = min(low[c], __shfl_xor_sync(0xFFFFFFFFu, low[c], step));
+                        high[c] = max(high[c], __shfl_xor_sync(0xFFFFFFFFu, high[c], step));
+                    }
+                    through = min(through, __shfl_xor_sync(0xFFFFFFFFu, through, step));
+                }
+            }
+            if (m < 0 || (one != 0 && threadIdx.x % 32 != 0)) {
                 return;
             }
-            const int m = mesh[i];
-            for (int k = 0; k < 3; ++k) {
-                const V3 p = corners[3 * i + k];
-                atomicMin(lo + 3 * m, ordered(p.x));
-                atomicMin(lo + 3 * m + 1, ordered(p.y));
-                atomicMin(lo + 3 * m + 2, ordered(p.z));
-                atomicMax(hi + 3 * m, ordered(p.x));
-                atomicMax(hi + 3 * m + 1, ordered(p.y));
-                atomicMax(hi + 3 * m + 2, ordered(p.z));
+            for (int c = 0; c < 3; ++c) {
+                atomicMin(lo + 3 * m + c, low[c]);
+                atomicMax(hi + 3 * m + c, high[c]);
             }
-            if (transmits[material[i]] != 0) {
-                atomicMin(glass + m, i);
+            if (through != INT_MAX) {
+                atomicMin(glass + m, through);
             }
         }
 
