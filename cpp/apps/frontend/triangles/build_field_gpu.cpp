@@ -385,6 +385,9 @@ namespace {
 
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
+        // Every kernel loaded while the device starts, beside the threads' own work: loaded at its first launch, each
+        // stage waits for its kernels.
+        setenv("CUDA_MODULE_LOADING", "EAGER", 0);
         setup::Arguments taken;
         if (!setup::take_arguments(
                 argc, argv,

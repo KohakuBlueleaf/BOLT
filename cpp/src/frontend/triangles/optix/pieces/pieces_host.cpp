@@ -9,52 +9,27 @@
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
+#include "../device_steps.hpp"
 #include "held_pieces.hpp"
 
 namespace bolt {
 
-    namespace device_table {
-        void running_sums(int* counts, int* first, int n, cudaStream_t s);
-    }
-
     namespace {
 
         using namespace device_pieces;
+        using device_steps::bits_of;
+        using device_steps::down;
+        using device_steps::empty;
+        using device_steps::room;
+        using device_steps::summed;
+        using device_steps::Upload;
         using device_walk::check;
         using device_walk::Layout;
         using device_walk::PoolBlock;
 
-        V3 flat(Vec3 v) {
-            return {v.x, v.y, v.z};
-        }
+        using device_steps::flat;
         V2 flat(Vec2 v) {
             return {v.x, v.y};
-        }
-        // The least number of bits that write every number below n.
-        int bits_of(long long n) {
-            int bits = 1;
-            while ((1LL << bits) < n) {
-                ++bits;
-            }
-            return bits;
-        }
-        template <class T> T* room(PoolBlock& block, std::size_t count) {
-            block.allocate(count * sizeof(T));
-            return reinterpret_cast<T*>(block.data);
-        }
-        void empty(void* at, std::size_t bytes, cudaStream_t s) {
-            check(cudaMemsetAsync(at, 0, bytes, s), "counts emptied");
-        }
-        // The running sums of n counts, the sum of all at first[n].
-        void summed(int* counts, int* first, int n, cudaStream_t s) {
-            empty(counts + n, sizeof(int), s);
-            device_table::running_sums(counts, first, n + 1, s);
-        }
-        template <class T> T down(const T* from, cudaStream_t s, const char* what) {
-            T value;
-            check(cudaMemcpyAsync(&value, from, sizeof value, cudaMemcpyDeviceToHost, s), what);
-            check(cudaStreamSynchronize(s), what);
-            return value;
         }
         Counters counted(const PieceArrays& a, cudaStream_t s) {
             const Counters c = down(a.count, s, "the pieces' counts down");
@@ -175,29 +150,6 @@ namespace bolt {
             return g;
         }
 
-        // Places the given arrays in one block of the host and copies it up.
-        struct Upload {
-            Layout layout;
-            std::vector<char> host;
-            std::vector<std::pair<std::size_t, std::pair<const void*, std::size_t>>> parts;
-            template <class T> std::size_t place(const std::vector<T>& v) {
-                const std::size_t at = layout.place<T>(v.size());
-                parts.push_back({at, {v.data(), v.size() * sizeof(T)}});
-                return at;
-            }
-            void send(PoolBlock& block, cudaStream_t s) {
-                host.resize(layout.size);
-                for (const auto& [at, from] : parts) {
-                    if (from.second > 0) {
-                        std::memcpy(host.data() + at, from.first, from.second);
-                    }
-                }
-                block.allocate(layout.size);
-                check(cudaMemcpyAsync(block.data, host.data(), layout.size, cudaMemcpyHostToDevice, s),
-                      "the parts' sets up");
-            }
-        };
-
         // What the kernels leave for the host besides the pieces.
         struct Left {
             std::vector<Real> class_area;
@@ -286,7 +238,7 @@ namespace bolt {
             Upload up;
             const std::size_t at_faces = up.place(g.faces), at_cuts = up.place(g.cuts), at_parts = up.place(g.parts),
                               at_sources = up.place(g.sources), at_corners = up.place(g.corners);
-            up.send(given, s);
+            up.send(given, s, "the parts' sets up");
             a.faces = reinterpret_cast<const PlaneFace*>(given.data + at_faces);
             a.cuts = reinterpret_cast<const CutLine*>(given.data + at_cuts);
             a.parts = reinterpret_cast<const PartIn*>(given.data + at_parts);
