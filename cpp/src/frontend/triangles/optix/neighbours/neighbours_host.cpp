@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
+#include <vector>
 
 #include "../device_memory.hpp"
 #include "bolt/core/numerics.hpp"
@@ -32,7 +34,7 @@ namespace bolt {
         }
         std::vector<Piece> pieces(itf.pieces.size());
         std::vector<int> polygon_start{0};
-        std::vector<float> vertices;
+        std::vector<Real> vertices;
         std::vector<int> bin_of(itf.pieces.size()), vertex_polygon;
         for (int p = 0; p < count; ++p) {
             const PositionPiece& q = itf.pieces[p];
@@ -73,7 +75,7 @@ namespace bolt {
         Layout layout;
         const std::size_t at_pieces = layout.place<Piece>(pieces.size()), at_faces = layout.place<Face>(faces.size()),
                           at_polygons = layout.place<int>(polygon_start.size()),
-                          at_vertices = layout.place<float>(vertices.size()),
+                          at_vertices = layout.place<Real>(vertices.size()),
                           at_bins = layout.place<int>(bin_start.size()), at_order = layout.place<int>(order.size()),
                           at_count = layout.place<int>(pieces.size()), at_start = layout.place<int>(pieces.size() + 1),
                           at_items = layout.place<int>(pieces.size() + 1),
@@ -95,7 +97,7 @@ namespace bolt {
         const Arrays in{reinterpret_cast<const Piece*>(block.data + at_pieces),
                         reinterpret_cast<const Face*>(block.data + at_faces),
                         reinterpret_cast<const int*>(block.data + at_polygons),
-                        reinterpret_cast<const float*>(block.data + at_vertices),
+                        reinterpret_cast<const Real*>(block.data + at_vertices),
                         reinterpret_cast<const int*>(block.data + at_owner),
                         reinterpret_cast<const int*>(block.data + at_bins),
                         reinterpret_cast<const int*>(block.data + at_order),
@@ -130,9 +132,9 @@ namespace bolt {
         std::vector<Found> found(static_cast<std::size_t>(start.back()));
         DeviceBlock room, partial;
         room.allocate(found.size() * sizeof(Found));
-        partial.allocate(static_cast<std::size_t>(item_start.back()) * sizeof(float));
+        partial.allocate(static_cast<std::size_t>(item_start.back()) * sizeof(Real));
         Found* device_found = reinterpret_cast<Found*>(room.data);
-        float* device_partial = reinterpret_cast<float*>(partial.data);
+        Real* device_partial = reinterpret_cast<Real*>(partial.data);
         list_candidates(in, device_start, device_found);
         if (item_start.back() > 0) {
             share_edges(in, device_start, device_found, device_items, item_start.back(), device_partial);
@@ -145,7 +147,7 @@ namespace bolt {
 #pragma omp parallel for schedule(dynamic, 256)
         for (int p = 0; p < count; ++p) {
             for (int k = start[p]; k < start[p + 1]; ++k) {
-                if (found[k].length > 0.0f) {
+                if (found[k].length > 0) {
                     (found[k].same_part ? out.same : out.across)[p].push_back({found[k].piece, found[k].length});
                 }
             }

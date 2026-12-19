@@ -3,30 +3,32 @@
 // order[bin_start[b] .. bin_start[b + 1]).
 #pragma once
 
+#include "bolt/core/real.hpp"
+
 namespace bolt::device_near {
 
     struct Piece {
-        float lo[2], hi[2];  // the box of its polygons in the face's (s, t)
+        Real lo[2], hi[2];  // the box of its polygons in the face's (s, t)
         int face, face_bins, nu, nv, iu, iv, part;
         int first_polygon, polygon_count;
     };
     struct Face {
-        float origin[3], eu[3], ev[3];
+        Real origin[3], eu[3], ev[3];
     };
     struct Found {
         int piece;
-        float length;  // 0: the two share no edge
+        Real length;  // 0: the two share no edge
         int same_part;
     };
     struct Arrays {
         const Piece* pieces;
         const Face* faces;
         const int* polygon_start;  // by polygon, its first vertex; one more at the end
-        const float* vertices;     // (s, t) a vertex
+        const Real* vertices;     // (s, t) a vertex
         const int* vertex_polygon;
         const int* bin_start;
         const int* order;
-        float edge;  // numerics' neighbour_edge
+        Real edge;  // numerics' neighbour_edge
         int piece_count;
     };
 
@@ -38,8 +40,8 @@ namespace bolt::device_near {
     // item_start[a] .. item_start[a + 1], its candidates one after another, each with a's edges in order.
     // partial[item]: the length that edge shares with the candidate.
     void share_edges(const Arrays& in, const int* start, const Found* found, const int* item_start, int items,
-                     float* partial);
+                     Real* partial);
     // found[k].length: the sum of its items, in the edges' order.
-    void sum_edges(const Arrays& in, const int* start, const int* item_start, const float* partial, Found* found);
+    void sum_edges(const Arrays& in, const int* start, const int* item_start, const Real* partial, Found* found);
 
 }  // namespace bolt::device_near

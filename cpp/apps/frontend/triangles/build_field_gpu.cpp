@@ -436,7 +436,7 @@ namespace {
                 return host_made();
             }
             PieceNeighbours made = device_piece_neighbours(itf);
-            std::printf("neighbours on the device: %.1f ms\n", static_cast<double>(milliseconds_since(t1)));
+            std::printf("neighbours on the device: %.1f ms\n", milliseconds_since(t1));
             if (near_place == "check") {
                 const PieceNeighbours want = host_made();
                 // Members are compared exactly; of the lengths the largest relative difference.
@@ -458,7 +458,7 @@ namespace {
                 compare(want.same, made.same);
                 compare(want.across, made.across);
                 std::printf("neighbours check: %lld neighbours, %lld lists differ in members, lengths by %.2e at most\n",
-                            values, differ, static_cast<double>(largest));
+                            values, differ, largest);
             }
             return made;
         };
