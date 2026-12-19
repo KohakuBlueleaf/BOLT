@@ -38,6 +38,8 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/group_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/cut_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/cut_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/own/twice_kernel.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/own/twice_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/supports/merge_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/supports/merge_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_reach.cu

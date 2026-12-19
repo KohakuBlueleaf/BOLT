@@ -363,7 +363,7 @@ namespace bolt {
     namespace {
 
         // refuse_invalid with the scene's plane_groups.
-        void refuse_invalid(const Scene& s, const std::vector<int>& plane) {
+        void refuse_invalid(const Scene& s, const std::vector<int>& plane, const TwiceCheck& none_twice = {}) {
             guard::CellScope scope;
             for (std::size_t m = 0; m < s.materials.size(); ++m) {
                 const Colour r = s.materials[m].rho;
@@ -373,6 +373,9 @@ namespace bolt {
                                                     " has an albedo outside [0, 1) (" + std::to_string(v) + ")");
                     }
                 }
+            }
+            if (none_twice && none_twice(s, plane)) {
+                return;
             }
             // The triangles plane after plane, each plane's in their order: those of plane g from first_of[g].
             const int planes = plane.empty() ? 0 : *std::max_element(plane.begin(), plane.end()) + 1;
@@ -648,7 +651,8 @@ namespace bolt {
 
     }  // namespace
 
-    Ownership own_scene(const Scene& s, const PlaneGrouper& grouper, const CutMaker& cut_maker) {
+    Ownership own_scene(const Scene& s, const PlaneGrouper& grouper, const CutMaker& cut_maker,
+                        const TwiceCheck& none_twice) {
         refuse_overlapping_regions(s);
         guard::CellScope scope;
         // The cut asked for outside, beside the grouping.
@@ -667,7 +671,7 @@ namespace bolt {
         if (!(grouper && grouper(s, plane))) {
             plane = plane_groups(s);
         }
-        refuse_invalid(s, plane);
+        refuse_invalid(s, plane, none_twice);
         const std::vector<RegionPlanes> planes = canonical_planes(s);
         std::vector<Real> thickness;
         for (const Region& r : s.regions) {

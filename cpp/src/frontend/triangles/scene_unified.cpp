@@ -57,14 +57,15 @@ namespace bolt {
     }  // namespace
 
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K, const std::vector<CellCounts>& counts,
-                               const KindChoice& kind, const PlaneGrouper& grouper, const CutMaker& cut) {
+                               const KindChoice& kind, const PlaneGrouper& grouper, const CutMaker& cut,
+                               const TwiceCheck& none_twice) {
         // A medium fills the region it names (validate_media refuses one outside its range).
         validate_media(*scene);
         std::vector<const Medium*> medium_of(scene->regions.size(), nullptr);
         for (const Medium& m : scene->media) {
             medium_of[static_cast<std::size_t>(m.region)] = &m;
         }
-        const Ownership own = own_scene(*scene, grouper, cut);
+        const Ownership own = own_scene(*scene, grouper, cut, none_twice);
         const MeshIndex meshes = mesh_index(scene->triangles);
         const Real tolerance = numerics().plane_group_distance * scene_size(*scene);
         // The cells' surfaces: a thread a cell, for none needs another's; of those that refuse, the first is told.

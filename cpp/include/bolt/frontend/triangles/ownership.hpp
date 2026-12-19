@@ -105,7 +105,11 @@ namespace bolt {
     // here do. `cut`, when given, is asked for the triangles' cut beside the grouping; where it gives none the threads
     // here make it.
     using PlaneGrouper = std::function<bool(const Scene&, std::vector<int>&)>;
-    Ownership own_scene(const Scene& scene, const PlaneGrouper& grouper = {}, const CutMaker& cut = {});
+    // `none_twice`, when given, is asked for refuse_invalid's search; true: no surface is given twice; false: the
+    // threads here search.
+    using TwiceCheck = std::function<bool(const Scene&, const std::vector<int>&)>;
+    Ownership own_scene(const Scene& scene, const PlaneGrouper& grouper = {}, const CutMaker& cut = {},
+                        const TwiceCheck& none_twice = {});
 
     // The plane number of every triangle: triangles whose corners lie in one plane (to
     // plane_group_distance of the scene's extent) share it.

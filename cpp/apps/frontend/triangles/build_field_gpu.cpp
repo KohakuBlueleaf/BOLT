@@ -35,6 +35,7 @@
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
 #include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
 #include "bolt/frontend/triangles/optix/own/device_groups.hpp"
+#include "bolt/frontend/triangles/optix/own/device_twice.hpp"
 #include "bolt/frontend/triangles/optix/supports/device_merge.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/own/device_cut.hpp"
@@ -306,13 +307,13 @@ namespace {
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
-        if (!setup::take_arguments(
-                argc, argv,
-                {"SCENE WIDTH HEIGHT [key=value ...]",
-                 3,
-                 {"n",   "K",         "lp",     "ld",         "events", "stream", "batch", "share", "handon", "field",
-                  "cpu", "materials", "device", "post_check", "repeat", "table",  "near",  "group", "cut",    "merge"}},
-                &taken)) {
+        if (!setup::take_arguments(argc, argv,
+                                   {"SCENE WIDTH HEIGHT [key=value ...]",
+                                    3,
+                                    {"n",      "K",      "lp",    "ld",    "events",    "stream", "batch",
+                                     "share",  "handon", "field", "cpu",   "materials", "device", "post_check",
+                                     "repeat", "table",  "near",  "group", "cut",       "merge",  "twice"}},
+                                   &taken)) {
             return 2;
         }
         if (taken.positional.size() != 3) {
@@ -367,6 +368,12 @@ namespace {
         const std::string merge_place = word("merge", "device");
         if (merge_place != "device" && merge_place != "host" && merge_place != "check") {
             std::fprintf(stderr, "build_field_gpu: merge= is device, host or check\n");
+            return 2;
+        }
+        // twice=host: the search for a surface given twice by the threads here.
+        const std::string twice_place = word("twice", "device");
+        if (twice_place != "device" && twice_place != "host") {
+            std::fprintf(stderr, "build_field_gpu: twice= is device or host\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -464,7 +471,18 @@ namespace {
                 return true;
             };
         }
-        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter);
+        TwiceCheck none_twice;
+        if (device && twice_place != "host") {
+            none_twice = [&](const Scene& sc, const std::vector<int>& plane) {
+                const auto t1 = Clock::now();
+                long long pairs = 0;
+                const bool none = device_none_twice(sc, plane, &pairs);
+                std::printf("surfaces given twice sought on the device: %lld pairs, %s, %.1f ms\n", pairs,
+                            none ? "none" : "some", milliseconds_since(t1));
+                return none;
+            };
+        }
+        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter, none_twice);
         const Real cells_ms = milliseconds_since(t0);
         // A table the device refuses (an interface beyond its kernels' room) is the host's.
         Real table_ms = 0.0;
