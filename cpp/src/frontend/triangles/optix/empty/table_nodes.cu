@@ -258,7 +258,7 @@ namespace bolt::device_table {
                 const int K = sc.regions[ask.own.region].K;
                 const int at = take(&b.count->leaves, 1, b.leaf_room, b.count, FULL_LEAVES);
                 if (at >= 0) {
-                    b.leaves[at] = {nd, mass * static_cast<Real>(K * K) / 4, pt};
+                    b.leaves[at] = {nd, mass * static_cast<Real>(K * K) / 4, pt, ctr};
                 }
                 return;
             }

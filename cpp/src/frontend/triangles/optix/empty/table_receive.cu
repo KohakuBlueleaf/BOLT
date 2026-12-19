@@ -168,17 +168,9 @@ namespace bolt::device_table {
             if (lane != 0) {
                 return;
             }
-            // The sub-directions' mean offset from the square's centre: that of the rectangles they stand in.
+            // The sub-directions' mean offset from the square's centre.
             const int K = sc.regions[own.region].K, q = sc.columns[col].square;
-            const V2 centre{(q % K + Real(0.5)) / K, (q / K + Real(0.5)) / K};
-            Rect rects[2];
-            const int n = RectMeasure(leaf.node.x0, leaf.node.x1, leaf.node.y0, leaf.node.y1)
-                              .part(leaf.node.lo, leaf.node.hi, rects);
-            V2 mean{0, 0};
-            for (int k = 0; k < n; ++k) {
-                const Rect& rc = rects[k];
-                mean = mean + rc.share * (V2{Real(0.5) * (rc.x0 + rc.x1), Real(0.5) * (rc.y0 + rc.y1)} - centre);
-            }
+            const V2 mean = leaf.mean - V2{(q % K + Real(0.5)) / K, (q / K + Real(0.5)) / K};
             b.info[i] = {d, mean, at, pid, found, to};
         }
 

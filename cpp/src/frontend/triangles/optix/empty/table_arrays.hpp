@@ -89,7 +89,8 @@ namespace bolt::device_table {
     struct Leaf {
         Node node;
         Real weight;
-        V2 point;
+        // Where its direction and its sub-directions' mean stand in the square.
+        V2 point, mean;
     };
     struct Fragment {
         V2 v[FRAGMENT_ROOM];
