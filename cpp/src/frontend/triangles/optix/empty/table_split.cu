@@ -67,14 +67,12 @@ namespace bolt::device_table {
                 hi = {-least_of(in ? -p.v.x : Real(INFINITY)), -least_of(in ? -p.v.y : Real(INFINITY))};
             }
 
-            // geometry's tidy: a vertex close to the last one kept goes, and those at the end close to the first.
-            __device__ void tidy(Loops& p, Real merge) const {
+            // geometry's tidy: a vertex within `tol` of the last one kept goes, and those at the end close to the
+            // first.
+            __device__ void tidy(Loops& p, Real tol) const {
                 if (p.n < 3) {
                     p.n = 0;
                 }
-                V2 lo, hi;
-                bounds_of(p, lo, hi);
-                const Real tol = merge * most(hi.x - lo.x, hi.y - lo.y);
                 const auto close = [tol](V2 a, V2 b) {
                     return magnitude(a.x - b.x) <= tol && magnitude(a.y - b.y) <= tol;
                 };
@@ -123,7 +121,7 @@ namespace bolt::device_table {
 
             // geometry's clip: the part of p where `side * value` is at least 0, each thread its own new vertices;
             // `over` set, and nothing left, where they are more than the group's.
-            __device__ Loops clip(const Loops& p, Real value, Real side, Real merge, bool* over) const {
+            __device__ Loops clip(const Loops& p, Real value, Real side, Real tol, bool* over) const {
                 const V2 b = next_vertex(p);
                 const Real fa = side * value,
                            fb = side * __shfl_sync(ALL, value, base + (lane + 1 < p.n ? lane + 1 : 0));
@@ -149,7 +147,7 @@ namespace bolt::device_table {
                 }
                 const V2 from_vertex = of(p.v, source), from_cut = of(crossed, source);
                 out.v = second != 0 ? from_cut : from_vertex;
-                tidy(out, merge);
+                tidy(out, tol);
                 return out;
             }
         };
@@ -365,7 +363,9 @@ namespace bolt::device_table {
                     if (any(fresh)) {
                         Loops p = f;
                         p.n = fresh ? p.n : 0;
-                        g.tidy(p, sc.vertex_merge);
+                        V2 lo, hi;
+                        g.bounds_of(p, lo, hi);
+                        g.tidy(p, sc.vertex_merge * most(hi.x - lo.x, hi.y - lo.y));
                         if (fresh) {
                             f = p;
                         }
@@ -384,6 +384,8 @@ namespace bolt::device_table {
                 const ReceiverPlane owners = held ? planes[owner] : ReceiverPlane{{0, 0}, 0, 0};
                 V2 lo, hi;
                 g.bounds_of(f, lo, hi);
+                // How close vertices of its parts become one: by its own size, not each part's.
+                const Real tol = sc.vertex_merge * most(hi.x - lo.x, hi.y - lo.y);
                 // The next receiver that takes a part: W looked at together.
                 int r = node.receivers;
                 bool seek = live && next < node.receivers;
@@ -497,8 +499,8 @@ namespace bolt::device_table {
                     Loops away{p.v, all ? p.n : 0};
                     if (any(part)) {
                         const Loops q{p.v, part ? p.n : 0};
-                        const Loops outside = g.clip(q, value, Real(-1), sc.vertex_merge, &over);
-                        const Loops inside = g.clip(q, value, Real(1), sc.vertex_merge, &over);
+                        const Loops outside = g.clip(q, value, Real(-1), tol, &over);
+                        const Loops inside = g.clip(q, value, Real(1), tol, &over);
                         const Real area = g.area(outside);
                         if (part) {
                             away = {outside.v, outside.n > 0 && area > 0 ? outside.n : 0};
