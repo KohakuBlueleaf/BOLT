@@ -393,9 +393,10 @@ namespace {
         // The hand-over's lattice and the empty space's table: read_scene's (hm=8, TABLE_S = 8).
         constexpr int HANDOVER_M = 8, TABLE_S = 8;
 
-        // The device's start and the walks' pipeline (of no scene), made on a thread of their own beside the scene's
-        // setup on the host.
+        // The device's start, then the table's and the walks' pipelines (of no scene), made on a thread of their own
+        // beside the scene's setup on the host.
         const auto t_build = Clock::now();
+        std::unique_ptr<TablePipeline> table_pipeline;
         std::unique_ptr<WalkPipeline> pipeline;
         Real device_ms = 0.0;
         std::exception_ptr device_error;
@@ -405,6 +406,7 @@ namespace {
                 try {
                     nvtxRangePushA("setup: device start and walk pipeline (beside the scene's)");
                     device_ms = device_start();
+                    table_pipeline = std::make_unique<TablePipeline>();
                     pipeline = std::make_unique<WalkPipeline>();
                     nvtxRangePop();
                 } catch (...) {
@@ -520,7 +522,7 @@ namespace {
             bool host = !device || table_place == "host";
             if (!host) {
                 try {
-                    table_there.emplace(table_on_device(itf, s, c));
+                    table_there.emplace(table_on_device(itf, s, c, *table_pipeline));
                     bringing = std::thread([&]() {
                         try {
                             table_down = table_there->host();

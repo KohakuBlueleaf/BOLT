@@ -19,6 +19,7 @@
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
 #include "bolt/unified/ray_share.hpp"
 #include "table_arrays.hpp"
+#include "table_rays.hpp"
 
 namespace bolt {
 
@@ -31,12 +32,8 @@ namespace bolt {
         using device_walk::PoolBlock;
 
         // The buffers of a batch, in elements; a batch that outgrows one is made again with half its out-entries.
-        constexpr int NODE_ROOM = 1 << 22, LEAF_ROOM = 1 << 22, HANDED_ROOM = 1 << 18, SLOT_ROOM = 1 << 22,
-                      ENTRY_ROOM = 3 << 20, CLASS_ROOM = 1 << 22;
-        // Those of a chunk of nodes, whose landings are made together; a chunk that outgrows one is made again with
-        // half its nodes.
-        constexpr int CHUNK_ROOM = 1 << 18, RECEIVER_ROOM = 3 << 20, DONE_ROOM = 1 << 21, VERTEX_ROOM = 3 << 22,
-                      PAIR_ROOM = 3 << 21, WEIGHT_SQUARES = 1 << 24;
+        constexpr int NODE_ROOM = 1 << 22, LEAF_ROOM = 1 << 22, SLOT_ROOM = 1 << 22, ENTRY_ROOM = 3 << 20,
+                      CLASS_ROOM = 1 << 22;
         // The first batch's out-entries, and the share of a buffer the next batch is sized to fill.
         constexpr int FIRST_COLUMNS = 1 << 14;
         constexpr Real FILL = 0.6;
@@ -74,9 +71,6 @@ namespace bolt {
                 const bolt::Region& r = itf.regions[static_cast<std::size_t>(c)];
                 const int K = itf.K_of(c);
                 most_K = std::max(most_K, K);
-                if (K * K > SQUARE_ROOM) {
-                    refuse("more direction squares a face than the kernels hold");
-                }
                 Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
                 const int first = static_cast<int>(out.faces.size());
                 for (int f = 0; f < r.face_count(); ++f) {
@@ -146,8 +140,9 @@ namespace bolt {
             }
         }
 
-        // The edges whose sums over x are the polygons' (table_land.cu, add_edges): the upright ones have none, those
-        // two polygons share cancel, level ones as far as they lie on each other.
+        // The edges by which a point is found inside the polygons (table_rays.cu, piece_at: the turns of those below
+        // it): the upright ones have no say, those two polygons share cancel, level ones as far as they lie on each
+        // other.
         std::vector<Edge> outline(const std::vector<bolt::Polygon>& polygons) {
             std::vector<Edge> sloped, out;
             struct Step {
@@ -212,9 +207,6 @@ namespace bolt {
                 g.polygons = static_cast<int>(q.polygons.size());
                 g.shared = itf.parts[static_cast<std::size_t>(q.part)].shared ? 1 : 0;
                 for (const bolt::Polygon& poly : q.polygons) {
-                    if (!g.shared && poly.size() > static_cast<std::size_t>(FRAGMENT_ROOM)) {
-                        refuse("more vertices a piece's polygon than the kernels hold");
-                    }
                     out.polygons.push_back(
                         {area(poly), static_cast<int>(out.vertices.size()), static_cast<int>(poly.size())});
                     for (const Vec2 v : poly) {
@@ -417,7 +409,8 @@ namespace bolt {
         return t;
     }
 
-    DeviceTable table_on_device(const Interface& itf, int s, Real c, DeviceTableTimes* times) {
+    DeviceTable table_on_device(const Interface& itf, int s, Real c, const TablePipeline& pipeline,
+                                DeviceTableTimes* times) {
         if (s < 1) {
             throw std::invalid_argument("table_on_device: s must be at least 1");
         }
@@ -487,16 +480,11 @@ namespace bolt {
             refuse("more faces than the kernels hold");
         }
         sc.words = (sc.face_count + 31) / 32;
-        sc.s = s;
         sc.c = c;
         const Numerics& num = numerics();
         sc.channel_pad = num.channel_pad;
         sc.plane_reach = num.strata_plane_reach;
         sc.count_tie = num.strata_count_tie;
-        sc.vertex_merge = num.polygon_vertex_merge;
-        sc.sliver = num.landing_fragment_sliver;
-        sc.touch = num.landing_touch_overlap;
-        sc.square_boundary = num.square_boundary;
         sc.entry_settle = num.entry_settle;
         dev.wait();
         tm.upload = ms_since(t0);
@@ -534,21 +522,10 @@ namespace bolt {
         // The batches' buffers.
         Array<Node> nodes(dev), next(dev);
         Array<Leaf> leaves(dev);
-        Array<int> at(dev), at_alt(dev), weighed(dev);
-        Array<Handed> handed(dev);
-        Array<int> ready(dev);
+        Array<int> at(dev), at_alt(dev);
         Array<Slot> slots(dev);
         Array<ColumnSums> sums(dev);
         Array<Real> classes(dev);
-        Array<NodeInfo> info(dev);
-        Array<Receiver> receivers(dev);
-        Array<ReceiverBox> receiver_boxes(dev);
-        Array<ReceiverPlane> receiver_planes(dev);
-        Array<Done> done(dev);
-        Array<V2> fragment_vertices(dev), there(dev);
-        Array<Real> weights(dev);
-        Array<unsigned long long> hits(dev);
-        Array<Pair> pairs(dev);
         Array<Counters> counters(dev);
         Array<unsigned long long> keys(dev), keys_alt(dev);
         Array<char> scratch(dev);
@@ -556,37 +533,12 @@ namespace bolt {
         b.nodes = nodes.make(NODE_ROOM);
         b.next = next.make(NODE_ROOM);
         b.leaves = leaves.make(LEAF_ROOM);
-        b.handed = handed.make(HANDED_ROOM);
-        b.ready = ready.make(HANDED_ROOM);
-        check(cudaMemsetAsync(b.ready, 0, HANDED_ROOM * sizeof(int), dev.stream), "the places emptied");
         b.slots = slots.make(SLOT_ROOM);
         b.classes = classes.make(static_cast<std::size_t>(CLASS_ROOM) * 4);
         b.count = counters.make(1);
         b.node_room = NODE_ROOM;
         b.leaf_room = LEAF_ROOM;
-        b.handed_room = HANDED_ROOM;
         b.slot_mask = SLOT_ROOM - 1;
-        b.info = info.make(CHUNK_ROOM);
-        b.receivers = receivers.make(RECEIVER_ROOM);
-        b.boxes = receiver_boxes.make(RECEIVER_ROOM);
-        b.planes = receiver_planes.make(RECEIVER_ROOM);
-        b.done = done.make(DONE_ROOM);
-        b.vertices = fragment_vertices.make(VERTEX_ROOM);
-        b.there = there.make(VERTEX_ROOM);
-        b.pairs = pairs.make(PAIR_ROOM);
-        b.square_count = 0;
-        for (const Cell& cell : flat_itf.regions) {
-            b.square_count = std::max(b.square_count, cell.K * cell.K);
-        }
-        b.weight_room = WEIGHT_SQUARES / b.square_count;
-        b.weighed = weighed.make(static_cast<std::size_t>(b.weight_room) * 2);
-        b.weights =
-            weights.make(static_cast<std::size_t>(b.weight_room) * 3 * static_cast<std::size_t>(b.square_count));
-        b.hits = hits.make(static_cast<std::size_t>(b.weight_room));
-        b.receiver_room = RECEIVER_ROOM;
-        b.done_room = DONE_ROOM;
-        b.vertex_room = VERTEX_ROOM;
-        b.pair_room = PAIR_ROOM;
         b.sums = sums.make(static_cast<std::size_t>(columns));
         keys.make(ENTRY_ROOM);
         keys_alt.make(ENTRY_ROOM);
@@ -599,69 +551,15 @@ namespace bolt {
         check(cudaMemsetAsync(held->by_entry.get(), 0, held->entries * BY_ENTRY_REALS * sizeof(Real), dev.stream),
               "the table's numbers by entry emptied");
 
+        t0 = Clock::now();
+        const FaceStructure structure(pipeline, flat_itf.faces, dev.stream);
+        tm.structure = ms_since(t0);
         Counters seen{};
         const auto read = [&]() {
             download(dev, &seen, b.count, 1);
             dev.wait();
-            if (seen.refused != 0) {
-                refuse("more vertices a fragment, or receivers a node, than the kernels hold");
-            }
-        };
-        const auto empty = [&](int* counter) {
-            check(cudaMemsetAsync(counter, 0, sizeof(int), dev.stream), "a count emptied");
-        };
-        // The landings of the nodes [b.first, b.first + b.chunk); false when the chunk outgrew a list, with nothing of
-        // it added to the sums.
-        const auto land_chunk = [&]() {
-            check(cudaMemsetAsync(&b.count->receivers, 0, sizeof(Counters) - offsetof(Counters, receivers), dev.stream),
-                  "a chunk's counts emptied");
-            list_receivers(sc, b, dev.stream);
-            ++b.number;
-            split_fragments(sc, b, b.chunk, dev.stream);
-            read();
-            tm.launches += 2;
-            tm.handed_on += seen.handed + seen.broad;
-            // The fragments from both ends of their list must not have met.
-            if (seen.full != 0 || seen.handed > HANDED_ROOM - seen.broad) {
-                return false;
-            }
-            if (seen.broad > 0) {
-                const int broad = seen.broad;
-                for (int* counter : {&b.count->handed, &b.count->taken, &b.count->claimed, &b.count->finished}) {
-                    empty(counter);
-                }
-                ++b.number;
-                split_broad(sc, b, broad, dev.stream);
-                read();
-                ++tm.launches;
-                tm.handed_on += seen.handed;
-                if (seen.full != 0 || seen.handed > HANDED_ROOM - broad) {
-                    return false;
-                }
-            }
-            if (seen.done == 0) {
-                return true;
-            }
-            carry_fragments(sc, b, seen.done, dev.stream);
-            read();
-            ++tm.launches;
-            // The pairs from both ends of their list must not have met.
-            if (seen.full != 0 || seen.pairs > PAIR_ROOM - seen.long_pairs) {
-                return false;
-            }
-            if (seen.pairs + seen.long_pairs > 0) {
-                weigh_squares(sc, b, seen.weights, dev.stream);
-                add_overlaps(sc, b, seen.pairs, seen.long_pairs, dev.stream);
-            }
-            add_landings(sc, b, seen.done, dev.stream);
-            read();
-            tm.launches += 3;
-            tm.fragments += seen.done;
-            tm.pairs += seen.pairs + seen.long_pairs;
-            return true;
         };
         std::vector<std::unique_ptr<EntryBlock>> parts;
-        int chunk = CHUNK_ROOM;
         int size = FIRST_COLUMNS;
         for (int column = 0; column < columns;) {
             size = std::max(1, std::min(size, columns - column));
@@ -687,7 +585,7 @@ namespace bolt {
             while (seen.nodes > 0 && seen.full == 0) {
                 std::swap(b.nodes, b.next);
                 const int n = seen.nodes;
-                empty(&b.count->nodes);
+                check(cudaMemsetAsync(&b.count->nodes, 0, sizeof(int), dev.stream), "a count emptied");
                 divide_nodes(sc, b, n, dev.stream);
                 read();
                 most_nodes = std::max(most_nodes, seen.nodes);
@@ -697,29 +595,10 @@ namespace bolt {
             if (seen.full == 0) {
                 t0 = Clock::now();
                 clear_sums(b, dev.stream);
-                for (int first = 0; first < made && seen.full == 0;) {
-                    b.first = first;
-                    b.chunk = std::min(chunk, made - first);
-                    if (land_chunk()) {
-                        first += b.chunk;
-                        // A list at most half full: the next chunk may be larger.
-                        if (seen.done < DONE_ROOM / 2 && seen.pairs + seen.long_pairs < PAIR_ROOM / 2 &&
-                            seen.weights < b.weight_room / 2) {
-                            chunk = std::min(CHUNK_ROOM, chunk + chunk / 4 + 1);
-                        }
-                        continue;
-                    }
-                    if ((seen.full & FULL_SLOTS) != 0) {
-                        break;
-                    }
-                    if (b.chunk == 1) {
-                        refuse("more fragments a node than the lists hold");
-                    }
-                    ++tm.halved;
-                    chunk = b.chunk / 2;
-                    empty(&b.count->full);
-                    seen.full = 0;
+                if (made > 0) {
+                    structure.land(sc, b, made, dev.stream);
                 }
+                read();
                 tm.land += ms_since(t0);
             }
             if (seen.full == 0 && seen.used > ENTRY_ROOM) {
@@ -755,11 +634,6 @@ namespace bolt {
         }
         leaves.release();
         slots.release();
-        receivers.release();
-        done.release();
-        fragment_vertices.release();
-        there.release();
-        weights.release();
         std::size_t total = 0;
         for (const auto& p : parts) {
             total += p->count;

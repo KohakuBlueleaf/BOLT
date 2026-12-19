@@ -145,23 +145,6 @@ namespace bolt::device_table {
                 hi = {most(hi.x, p[i].x), most(hi.y, p[i].y)};
             }
         }
-        // table.cpp's polygon_area_centroid.
-        __device__ Real area_centroid(const V2* p, int n, V2 origin, V2* centroid) {
-            Real twice = 0;
-            V2 m{0, 0};
-            for (int i = 0; i < n; ++i) {
-                const V2 u = p[i] - origin, v = p[i + 1 == n ? 0 : i + 1] - origin;
-                const Real cr = u.x * v.y - v.x * u.y;
-                twice += cr;
-                m = m + cr * (u + v);
-            }
-            if (twice == 0) {
-                *centroid = p[0];
-                return 0;
-            }
-            *centroid = (Real(1) / (Real(3) * twice)) * m + origin;
-            return magnitude(Real(0.5) * twice);
-        }
 
         struct Rect {
             Real x0, x1, y0, y1, share;
@@ -255,16 +238,6 @@ namespace bolt::device_table {
                 return sum / mass(lo, hi);
             }
         };
-
-        // The half-plane where an affine function (value + grad . (st - at)) is at least 0; 1 everywhere, -1 nowhere.
-        __device__ int positive(Real value, V2 grad, V2 at, HalfPlane* h) {
-            const Real g2 = dot(grad, grad);
-            if (g2 == 0) {
-                return value > 0 ? 1 : -1;
-            }
-            *h = {grad, at - (value / g2) * grad};
-            return 0;
-        }
 
         // A place of an array of `room` taken with the others of `n`, or -1 (the buffer full, marked).
         __device__ __forceinline__ int take(int* counter, int n, int room, Counters* count, int full) {

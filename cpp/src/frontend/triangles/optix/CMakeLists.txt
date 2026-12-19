@@ -23,6 +23,14 @@ target_compile_definitions(bolt_optix_walk_programs PRIVATE BOLT_REAL=float)
 target_compile_options(bolt_optix_walk_programs PRIVATE
                        $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --fmad=false --expt-relaxed-constexpr>)
 
+# The empty space's table's, loaded by table_rays.cpp.
+add_library(bolt_optix_table_programs OBJECT ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_rays.cu)
+set_property(TARGET bolt_optix_table_programs PROPERTY CUDA_PTX_COMPILATION ON)
+target_include_directories(bolt_optix_table_programs PRIVATE ${BOLT_ROOT}/include ${OptiX_INSTALL_DIR}/include)
+target_compile_definitions(bolt_optix_table_programs PRIVATE BOLT_REAL=float)
+target_compile_options(bolt_optix_table_programs PRIVATE
+                       $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo --fmad=false --expt-relaxed-constexpr>)
+
 add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_structures.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/walk/walk_inputs.cpp
@@ -47,10 +55,8 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/supports/merge_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_reach.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_nodes.cu
-            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_receive.cu
-            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_split.cu
-            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_land.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_sums.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_rays.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_host.cpp)
 target_include_directories(bolt_frontend_triangles_optix_fp32 PUBLIC ${BOLT_ROOT}/include)
 target_include_directories(bolt_frontend_triangles_optix_fp32 PRIVATE ${OptiX_INSTALL_DIR}/include)
@@ -61,8 +67,9 @@ set_property(TARGET bolt_frontend_triangles_optix_fp32 PROPERTY COMPILE_OPTIONS
 target_compile_options(bolt_frontend_triangles_optix_fp32 PRIVATE
                        $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false -lineinfo --expt-relaxed-constexpr>)
 target_compile_definitions(bolt_frontend_triangles_optix_fp32 PRIVATE
-                           BOLT_OPTIX_WALK_PTX="$<TARGET_OBJECTS:bolt_optix_walk_programs>")
-add_dependencies(bolt_frontend_triangles_optix_fp32 bolt_optix_walk_programs)
+                           BOLT_OPTIX_WALK_PTX="$<TARGET_OBJECTS:bolt_optix_walk_programs>"
+                           BOLT_OPTIX_TABLE_PTX="$<TARGET_OBJECTS:bolt_optix_table_programs>")
+add_dependencies(bolt_frontend_triangles_optix_fp32 bolt_optix_walk_programs bolt_optix_table_programs)
 target_link_libraries(bolt_frontend_triangles_optix_fp32 PUBLIC bolt_frontend_triangles_fp32 bolt_backend_empty_fp32 CUDA::cudart)
 
 add_executable(build_field_gpu ${BOLT_ROOT}/apps/frontend/triangles/build_field_gpu.cpp)

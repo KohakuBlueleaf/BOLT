@@ -1,5 +1,7 @@
-// The empty space's table (backend/empty/table.hpp) made on an NVIDIA GPU (CUDA): the same nodes, landings and sums
-// as empty_table's, the sums added in no fixed order. Single precision. Optional (BOLT_WITH_GPU_BUILDER).
+// The empty space's table (backend/empty/table.hpp) made on an NVIDIA GPU (CUDA and OptiX): the same nodes as
+// empty_table's; where their light lands is not computed by overlaps but estimated by rays, the same number from each
+// node, stratified over the piece and the node's directions. The same interface gives the same rays. Single precision.
+// Optional (BOLT_WITH_GPU_BUILDER).
 #pragma once
 
 #include <memory>
@@ -15,14 +17,29 @@ namespace bolt {
         Real flatten = 0.0, upload = 0.0, reach = 0.0;
         // Over the batches of out-entries: the nodes, their landings, the sums by entry.
         Real nodes = 0.0, land = 0.0, sums = 0.0;
+        // The faces' acceleration structure.
+        Real structure = 0.0;
         Real total = 0.0;
-        // The batches made, of them those that outgrew a buffer and were made again smaller, the chunks of nodes that
-        // did; the launches of landings.
-        int batches = 0, outgrown = 0, halved = 0, launches = 0;
-        // The nodes landed, their fragments and the pieces these may meet; the fragments handed on to a later launch.
-        long long leaves = 0, fragments = 0, pairs = 0, handed_on = 0;
+        // The batches made, and of them those that outgrew a buffer and were made again smaller; the nodes landed.
+        int batches = 0, outgrown = 0;
+        long long leaves = 0;
         // The most memory of the device the table held, in bytes (the kernels' own stacks apart).
         long long device_bytes = 0;
+    };
+
+    // The table's OptiX pipeline, of no scene: made once, its time in setup_ms.
+    class TablePipeline {
+    public:
+        struct Impl;
+        TablePipeline();
+        TablePipeline(const TablePipeline&) = delete;
+        TablePipeline& operator=(const TablePipeline&) = delete;
+        ~TablePipeline();
+        Real setup_ms() const;
+        const Impl& impl() const { return *impl_; }
+
+    private:
+        std::unique_ptr<Impl> impl_;
     };
 
     // The table in the device's memory, its values in the order (out-entry, in-entry), and by entry what an out-entry
@@ -41,9 +58,10 @@ namespace bolt {
         std::unique_ptr<Held> held_;
     };
 
-    // The table of `itf` with the s x s rule and the tolerance c, as empty_table(itf, s, c) (no cover; of the counts
-    // only the directions and the values). Throws std::runtime_error, saying which, for an interface that has more
-    // than the kernels' room: directions a side, vertices a polygon.
-    DeviceTable table_on_device(const Interface& itf, int s, Real c, DeviceTableTimes* times = nullptr);
+    // The table of `itf` with the tolerance c, for empty_table(itf, s, c) (no cover; of the counts only the directions
+    // and the values); the rays take the place of the s x s rule, which the table only states. Throws
+    // std::runtime_error, saying which, for an interface that has more than the kernels' room.
+    DeviceTable table_on_device(const Interface& itf, int s, Real c, const TablePipeline& pipeline,
+                                DeviceTableTimes* times = nullptr);
 
 }  // namespace bolt
