@@ -617,10 +617,13 @@ namespace bolt {
         }
     }
 
-    Ownership own_scene(const Scene& s) {
+    Ownership own_scene(const Scene& s, const PlaneGrouper& grouper) {
         refuse_overlapping_regions(s);
         guard::CellScope scope;
-        const std::vector<int> plane = plane_groups(s);
+        std::vector<int> plane;
+        if (!(grouper && grouper(s, plane))) {
+            plane = plane_groups(s);
+        }
         refuse_invalid(s, plane);
         const std::vector<RegionPlanes> planes = canonical_planes(s);
         std::vector<Real> thickness;

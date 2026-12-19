@@ -34,6 +34,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/empty/device_table.hpp"
 #include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
+#include "bolt/frontend/triangles/optix/own/device_groups.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
@@ -307,7 +308,7 @@ namespace {
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
                                     {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device", "post_check", "repeat", "table", "near"}},
+                                     "cpu", "materials", "device", "post_check", "repeat", "table", "near", "group"}},
                                    &taken)) {
             return 2;
         }
@@ -344,6 +345,12 @@ namespace {
         const std::string near_place = word("near", "device");
         if (near_place != "device" && near_place != "host" && near_place != "check") {
             std::fprintf(stderr, "build_field_gpu: near= is device, host or check\n");
+            return 2;
+        }
+        // group=host: the triangles' plane numbers made by the host; group=check: by both, compared.
+        const std::string group_place = word("group", "device");
+        if (group_place != "device" && group_place != "host" && group_place != "check") {
+            std::fprintf(stderr, "build_field_gpu: group= is device, host or check\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -407,7 +414,29 @@ namespace {
         kind.formula = false;
         kind.lattice.l_p = lp;
         kind.lattice.l_d = ld;
-        UnifiedScene unified = unified_scene(scene, n, K, {}, kind);
+        PlaneGrouper grouper;
+        if (device && group_place != "host") {
+            grouper = [&](const Scene& sc, std::vector<int>& group) {
+                const auto t1 = Clock::now();
+                if (!device_plane_groups(sc, group)) {
+                    std::printf("plane groups: the rounds did not end, the host groups\n");
+                    return false;
+                }
+                std::printf("plane groups on the device: %.1f ms\n", milliseconds_since(t1));
+                if (group_place == "check") {
+                    const std::vector<int> want = plane_groups(sc);
+                    long long differ = 0;
+                    for (std::size_t i = 0; i < want.size(); ++i) {
+                        differ += want[i] != group[i] ? 1 : 0;
+                    }
+                    const int groups = want.empty() ? 0 : 1 + *std::max_element(want.begin(), want.end());
+                    std::printf("plane groups check: %zu triangles, %d groups, %lld differ\n", want.size(), groups,
+                                differ);
+                }
+                return true;
+            };
+        }
+        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper);
         const Real cells_ms = milliseconds_since(t0);
         // A table the device refuses (an interface beyond its kernels' room) is the host's.
         Real table_ms = 0.0;

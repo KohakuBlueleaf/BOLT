@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <vector>
 
 #include "bolt/core/frame.hpp"
@@ -69,7 +70,10 @@ namespace bolt {
     // A two-sided surface lying in a face's plane is two one-sided surfaces: the
     // cell each side looks out of owns that side (a piece whose corners are turned over
     // where it is the back), after the clipping to the region.
-    Ownership own_scene(const Scene& scene);
+    // `grouper`, when given, makes the plane numbers (plane_groups') elsewhere; where it returns false, the threads
+    // here do.
+    using PlaneGrouper = std::function<bool(const Scene&, std::vector<int>&)>;
+    Ownership own_scene(const Scene& scene, const PlaneGrouper& grouper = {});
 
     // The plane number of every triangle: triangles whose corners lie in one plane (to
     // plane_group_distance of the scene's extent) share it.
