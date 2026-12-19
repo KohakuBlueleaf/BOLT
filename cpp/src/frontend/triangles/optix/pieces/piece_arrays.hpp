@@ -48,11 +48,15 @@ namespace bolt::device_pieces {
     // Tile (u, v) of the wide x wide an item's box is divided in, a thread's work: the fewer the covers of the item
     // (first to end among the sorted), the fewer its tiles.
     struct Tile {
-        int item, first, end, wide, u, v;
+        // With one polygon of the part's region.
+        int item, first, end, wide, u, v, source;
     };
-    // Fewer covers than this a tile in the mean, up to so many tiles a side; and the bits of a tile's number in
-    // SEQ_BITS.
-    constexpr int TILE_COVERS = 2, TILES_WIDE = 8, TILE_BITS = 6;
+    // Fewer covers than this a tile in the mean, up to so many tiles a side.
+    constexpr int TILE_COVERS = 2, TILES_WIDE = 8;
+    // The fragments a warp of split_items holds, and the warps of a kernel whose warps take their work as they go: no
+    // more than the device runs at once, and no more than one for so many tiles.
+    constexpr int POOL = 128, TILES_A_WARP = 1;
+    int warps_for(int count, int each);
     // A fragment of an item: convex, of one contact class and one side of each line that cuts it.
     struct Fragment {
         int item, label, seq, n, at, root;
@@ -77,19 +81,41 @@ namespace bolt::device_pieces {
         Real area;
     };
 
-    // A fragment a thread holds while it is divided: what is left of it (corners v), the cover that divides it
+    // A fragment held while it is divided, of tile `tile`: what is left of it (corners v), the cover that divides it
     // and those of its edges yet to cut it (`found`; without it the cover is yet to be found, from `next` on).
     struct Held {
-        int n, next, label;
+        int n, next, label, tile;
         unsigned edges;
         bool found;
         V2 v[ROOM];
     };
 
     // A buffer too small (made again, larger), and a room too small (the host makes the pieces).
-    constexpr int FULL_FRAGMENTS = 1, FULL_CORNERS = 2, REFUSED_ROOM = 4, REFUSED_STACK = 8, REFUSED_KEY = 16;
+    constexpr int FULL_FRAGMENTS = 1, FULL_CORNERS = 2, REFUSED_ROOM = 4, REFUSED_STACK = 8, REFUSED_KEY = 16,
+                  FULL_TILES = 32, FULL_PAIRS = 64;
     struct Counters {
-        int items, tiles, covers, fragments, cut, corners, groups, pieces, dropped, polygons, piece_corners, full;
+        int items, tiles, covers, fragments, cut, corners, pairs, round, taken, pieces, dropped, polygons,
+            piece_corners, full;
+    };
+
+    // Two places of one group.
+    struct Pair {
+        int a, b;
+    };
+    // The sorted fragments while they are joined, by place: the fragment, its group's first place, its pairs and the
+    // first of them, what it was joined into (itself: nothing), whether the last round joined it or left it waiting
+    // (then its component), what it can be joined with (a round's and the next one's); by group its box.
+    struct Joins {
+        int count, pair_room;
+        int* order;
+        int* group;
+        int* rows;
+        int* first;
+        int* into;
+        int* waits;
+        unsigned long long* pick[2];
+        unsigned* boxes;
+        Pair* pairs;
     };
 
     struct PieceArrays {
@@ -123,8 +149,9 @@ namespace bolt::device_pieces {
         int cover_count;
         // The divided items' tiles.
         Tile* tiles;
-        int tile_count;
-        // What each thread of split_items and cut_fragments holds, STACK each; the fragments some line cuts.
+        int tile_count, tile_room;
+        // What each warp of split_items holds, POOL each, and each thread of cut_fragments, STACK each; the fragments
+        // some line cuts.
         Held* held;
         int* cut_list;
         Fragment* fragments;
@@ -174,7 +201,7 @@ namespace bolt::device_pieces {
     void cover_keys(const PieceArrays& a, int count, unsigned long long* keys, int* ids, cudaStream_t s);
     // The items of one contact class as they are, the rest listed; those divided; all cut by the faces' lines.
     void cover_items(const PieceArrays& a, cudaStream_t s);
-    // Each cover's edges that run along another's of its item marked; those items' tiles listed, then a thread a tile.
+    // Each cover's edges that run along another's of its item marked; those items' tiles listed, then divided.
     void mark_shared(const PieceArrays& a, cudaStream_t s);
     void list_tiles(const PieceArrays& a, cudaStream_t s);
     void split_items(const PieceArrays& a, cudaStream_t s);
@@ -184,12 +211,16 @@ namespace bolt::device_pieces {
     // The fragments' keys (item, class, sides, place); all bits set: of a class that does not exist.
     void fragment_keys(const PieceArrays& a, int count, unsigned long long* keys, int* ids, cudaStream_t s);
 
-    // The groups of several fragments listed; a warp a group: its fragments joined, then (`components`)
-    // its connected components.
-    void list_groups(const PieceArrays& a, const unsigned long long* keys, const int* order, int count, int* groups,
-                     cudaStream_t s);
-    void join_groups(const PieceArrays& a, const unsigned long long* keys, int* order, int count, const int* groups,
-                     int group_count, bool components, cudaStream_t s);
+    // The fragments of one key but for the place in it (a group) joined. By place among the sorted fragments: the
+    // group's first place and those of it before this one (the pairs of each place, the first of each); then the pairs
+    // of a group near each other listed; a round joins those it can (a.count->round: one more than the last that had
+    // any).
+    void place_groups(const PieceArrays& a, const Joins& g, const unsigned long long* keys, const int* order,
+                      cudaStream_t s);
+    void near_pairs(const PieceArrays& a, const Joins& g, int pairs, cudaStream_t s);
+    void join_round(const PieceArrays& a, const Joins& g, int pairs, int round, cudaStream_t s);
+    // The connected components of what is left of each group: every fragment's root, each root's area.
+    void find_components(const PieceArrays& a, const Joins& g, int pairs, cudaStream_t s);
 
     // Each component's polygons in their canonical form, for each side; the pieces of each side; their numbering.
     void side_polygons(const PieceArrays& a, int count, SidePolygon* polygons, unsigned long long* keys, int* ids,

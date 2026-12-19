@@ -211,6 +211,58 @@ namespace bolt {
             return v;
         }
 
+        // The groups of the n fragments sorted by `keys` joined, and divided into components; the fragments' order.
+        const int* joined(const PieceArrays& a, const unsigned long long* keys, const int* order, int n, int pair_room,
+                          PoolBlock& block, PoolBlock& pair_block, bool components, cudaStream_t s) {
+            const std::size_t m = static_cast<std::size_t>(n);
+            Joins g{};
+            Layout l;
+            const std::size_t at_order = l.place<int>(m), at_group = l.place<int>(m), at_rows = l.place<int>(m + 1),
+                              at_first = l.place<int>(m + 1), at_into = l.place<int>(m), at_waits = l.place<int>(m),
+                              at_pick = l.place<unsigned long long>(2 * m), at_boxes = l.place<unsigned>(4 * m);
+            block.allocate(l.size);
+            const auto ints = [&](std::size_t at) { return reinterpret_cast<int*>(block.data + at); };
+            g.count = n;
+            g.order = ints(at_order);
+            g.group = ints(at_group);
+            g.rows = ints(at_rows);
+            g.first = ints(at_first);
+            g.into = ints(at_into);
+            g.waits = ints(at_waits);
+            g.pick[0] = reinterpret_cast<unsigned long long*>(block.data + at_pick);
+            g.pick[1] = g.pick[0] + m;
+            g.boxes = reinterpret_cast<unsigned*>(block.data + at_boxes);
+            place_groups(a, g, keys, order, s);
+            summed(g.rows, g.first, n, s);
+            const int all = down(g.first + n, s, "the pairs' number down");
+            int near = 0;
+            empty(&a.count->pairs, 2 * sizeof(int), s);  // and the rounds
+            if (all > 0) {
+                g.pair_room = std::max(pair_room, 16 * n + 4096);
+                g.pairs = room<Pair>(pair_block, static_cast<std::size_t>(g.pair_room));
+                near_pairs(a, g, all, s);
+                const Counters c = counted(a, s);
+                if (c.full != 0) {
+                    return g.order;
+                }
+                near = c.pairs;
+                // So many rounds before the host asks whether the last had any join left.
+                constexpr int ROUNDS = 6;
+                for (int round = 0; near > 0;) {
+                    for (int k = 0; k < ROUNDS; ++k) {
+                        join_round(a, g, near, round++, s);
+                    }
+                    if (down(&a.count->round, s, "the rounds down") < round) {
+                        break;
+                    }
+                }
+            }
+            if (components) {
+                find_components(a, g, near, s);
+            }
+            return g.order;
+        }
+
         // The kernels in order: the pieces held on the device, and what they leave.
         std::shared_ptr<HeldPieces> made(const Given& g, Left& left) {
             static_assert(sizeof(Real) == sizeof(0.0F), "the device's pieces are made in single precision");
@@ -304,7 +356,8 @@ namespace bolt {
             a.made = &a.count->fragments;
             int cover_room = 2 * a.meeting_count + 4096;
             PoolBlock cover_block(s), cover_key_block(s), cover_order_block(s), tile_block(s), held_block(s),
-                cut_block(s);
+                cut_block(s), join_block(s), cover_join_block(s), pair_block(s);
+            int pair_room = 0;
             a.corner_room = 24 * a.fragment_room;
             for (;;) {
                 a.fragments = room<Fragment>(fragment_block, static_cast<std::size_t>(a.fragment_room));
@@ -327,26 +380,27 @@ namespace bolt {
                     if (c.full == 0 && c.covers > 0) {
                         const std::size_t n = static_cast<std::size_t>(c.covers);
                         unsigned long long* k = room<unsigned long long>(cover_key_block, 2 * n);
-                        int* ids = room<int>(cover_order_block, 3 * n);
+                        int* ids = room<int>(cover_order_block, 2 * n);
                         cover_keys(b, c.covers, k, ids, s);
                         sort_pairs(k, k + n, ids, ids + n, c.covers,
                                    SEQ_BITS + CUT_BITS + LABEL_BITS + bits_of(c.items + 2LL), s);
-                        list_groups(b, k + n, ids + n, c.covers, ids + 2 * n, s);
-                        c = counted(a, s);
-                        if (c.groups > 0) {
-                            join_groups(b, k + n, ids + n, c.covers, ids + 2 * n, c.groups, false, s);
-                            empty(&a.count->groups, sizeof(int), s);
-                        }
+                        const int* joined_order =
+                            joined(b, k + n, ids + n, c.covers, pair_room, cover_join_block, pair_block, false, s);
                         a.covers = b.covers;
                         a.cover_keys = k + n;
-                        a.cover_order = ids + n;
+                        a.cover_order = joined_order;
                         a.cover_count = c.covers;
-                        a.tiles = room<Tile>(tile_block, n);
+                        a.tile_room = std::max(a.tile_room, 2 * c.covers + 4096);
+                        a.tiles = room<Tile>(tile_block, static_cast<std::size_t>(a.tile_room));
                         mark_shared(a, s);
                         list_tiles(a, s);
-                        a.tile_count = counted(a, s).tiles;
-                        a.held = room<Held>(held_block, static_cast<std::size_t>(STACK) * a.tile_count);
-                        split_items(a, s);
+                        c = counted(a, s);
+                        a.tile_count = c.tiles;
+                        if (c.full == 0 && c.tiles > 0) {
+                            a.held = room<Held>(held_block,
+                                                static_cast<std::size_t>(POOL) * warps_for(c.tiles, TILES_A_WARP));
+                            split_items(a, s);
+                        }
                     }
                 }
                 if (!g.cuts.empty()) {
@@ -371,15 +425,11 @@ namespace bolt {
                     unsigned long long* k = room<unsigned long long>(sort_block, 4 * n);
                     int* ids = room<int>(group_block, 6 * n);
                     unsigned long long* sorted = k + 2 * n;
-                    int *order = ids + 2 * n, *groups = ids + 4 * n;
+                    int* order = ids + 2 * n;
                     fragment_keys(a, c.fragments, k, ids, s);
                     sort_pairs(k, sorted, ids, order, c.fragments,
                                SEQ_BITS + CUT_BITS + LABEL_BITS + bits_of(c.items + 2LL), s);
-                    list_groups(a, sorted, order, c.fragments, groups, s);
-                    c = counted(a, s);
-                    if (c.groups > 0) {
-                        join_groups(a, sorted, order, c.fragments, groups, c.groups, true, s);
-                    }
+                    joined(a, sorted, order, c.fragments, pair_room, join_block, pair_block, true, s);
                     // Each side's polygons, and its pieces.
                     const int sides = 2 * c.fragments;
                     SidePolygon* polygons = room<SidePolygon>(side_block, 2 * n);
@@ -446,7 +496,9 @@ namespace bolt {
                 // Made again with room for what was asked for (a full buffer still counts).
                 a.fragment_room = std::max(a.fragment_room, c.fragments + c.fragments / 4);
                 cover_room = std::max(cover_room, c.covers + c.covers / 4);
+                a.tile_room = std::max(a.tile_room, c.tiles);
                 a.corner_room = std::max(2 * a.corner_room, 2 * c.corners);
+                pair_room = c.pairs + c.pairs / 4;
                 const int known = c.items;
                 empty(a.count, sizeof(Counters), s);
                 check(cudaMemcpyAsync(&a.count->items, &known, sizeof known, cudaMemcpyHostToDevice, s),

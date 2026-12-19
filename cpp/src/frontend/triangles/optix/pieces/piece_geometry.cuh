@@ -97,6 +97,12 @@ namespace bolt::device_pieces {
                 turned(p, 4);
             }
         }
+        __host__ __device__ __forceinline__ int least_of(int a, int b) {
+            return a < b ? a : b;
+        }
+        __device__ __forceinline__ int most_of(int a, int b) {
+            return a < b ? b : a;
+        }
         __host__ int blocks(long long n) {
             return static_cast<int>((n + THREADS - 1) / THREADS);
         }
