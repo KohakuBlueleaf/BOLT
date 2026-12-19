@@ -10,6 +10,7 @@
 
 #include "bolt/backend/carry/camera.hpp"
 #include "bolt/frontend/formula/formula_cell.hpp"
+#include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/scene_cells.hpp"
 #include "bolt/frontend/triangles/triangle_region.hpp"
 #include "bolt/scene/types.hpp"
@@ -60,7 +61,7 @@ namespace bolt {
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
                                const std::vector<CellCounts>& counts = {}, const KindChoice& kind = {},
                                const PlaneGrouper& grouper = {}, const CutMaker& cut = {},
-                               const TwiceCheck& none_twice = {});
+                               const TwiceCheck& none_twice = {}, const SectionMaker& sections = {});
 
     // The scene's pinhole as the back end's camera.
     CarryCamera carry_camera(const Camera& camera);

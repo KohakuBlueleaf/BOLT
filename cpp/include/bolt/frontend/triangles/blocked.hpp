@@ -4,6 +4,7 @@
 // assembly takes the result as the cell's own.
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "bolt/geometry/slice.hpp"
@@ -31,5 +32,31 @@ namespace bolt {
     // the cell).
     std::vector<std::vector<BodySection>> body_sections(const Scene& scene, const MeshIndex& meshes,
                                                         const Region& region);
+
+    // A face's plane and its box widened, as the sections take them.
+    struct SectionFace {
+        PlaneCoords plane;
+        Vec3 lo, hi;
+    };
+    // The meshes' sections made elsewhere: by mesh its box and the material that gives a glass body its volume (-1:
+    // none); by face the meshes that may cut it (jobs[first[f] .. first[f + 1]), in the meshes' order) with their
+    // segments at +0 and -0 of the plane.
+    struct MadeSections {
+        struct Job {
+            int mesh;
+            std::vector<Segment> up, down;
+        };
+        std::vector<Vec3> lo, hi;
+        std::vector<int> glass;
+        std::vector<int> first;
+        std::vector<Job> jobs;
+    };
+    // Makes the sections of the faces given; false: the threads here do.
+    using SectionMaker = std::function<bool(const Scene&, const std::vector<SectionFace>&, MadeSections&)>;
+    // Every region's faces in order (region after region).
+    std::vector<SectionFace> section_faces(const Scene& scene);
+    // blocked_sets and body_sections of the region whose faces are from `first` on, from the sections made.
+    std::vector<ConvexSet> blocked_sets(const MadeSections& made, const Region& region, int first);
+    std::vector<std::vector<BodySection>> body_sections(const MadeSections& made, const Region& region, int first);
 
 }  // namespace bolt

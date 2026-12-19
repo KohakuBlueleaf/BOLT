@@ -86,4 +86,79 @@ namespace bolt {
         return blocked_sets(mesh_index(scene.triangles), region);
     }
 
+    std::vector<SectionFace> section_faces(const Scene& scene) {
+        std::vector<SectionFace> out;
+        for (const Region& region : scene.regions) {
+            for (int f = 0; f < region.face_count(); ++f) {
+                const RegionFace rf = region.face(f);
+                SectionFace face{{rf.origin, rf.eu, rf.ev}, {}, {}};
+                face_box(region, f, &face.lo, &face.hi);
+                out.push_back(face);
+            }
+        }
+        return out;
+    }
+
+    namespace {
+
+        // blocked_set of one mesh from its segments, appended to `out`.
+        void append_section(const MadeSections::Job& job, ConvexSet& out) {
+            if (job.up.empty() || job.down.empty()) {
+                return;
+            }
+            ConvexSet both = intersect(trapezoids(job.up), trapezoids(job.down));
+            for (Polygon& p : both) {
+                out.push_back(std::move(p));
+            }
+        }
+
+    }  // namespace
+
+    std::vector<ConvexSet> blocked_sets(const MadeSections& made, const Region& region, int first) {
+        std::vector<ConvexSet> out;
+        for (int f = 0; f < region.face_count(); ++f) {
+            const std::size_t at = static_cast<std::size_t>(first + f);
+            ConvexSet all;
+            for (int j = made.first[at]; j < made.first[at + 1]; ++j) {
+                append_section(made.jobs[static_cast<std::size_t>(j)], all);
+            }
+            out.push_back(intersect(all, ConvexSet{face_polygon_st(region, f)}));
+        }
+        return out;
+    }
+
+    std::vector<std::vector<BodySection>> body_sections(const MadeSections& made, const Region& region, int first) {
+        std::vector<std::vector<BodySection>> out(static_cast<std::size_t>(region.face_count()));
+        for (int f = 0; f < region.face_count(); ++f) {
+            const std::size_t at = static_cast<std::size_t>(first + f);
+            const RegionFace rf = region.face(f);
+            for (int j = made.first[at]; j < made.first[at + 1]; ++j) {
+                const MadeSections::Job& job = made.jobs[static_cast<std::size_t>(j)];
+                const std::size_t k = static_cast<std::size_t>(job.mesh);
+                if (made.glass[k] < 0) {
+                    continue;
+                }
+                // The mesh's box (widened) on one side of the face's plane: no section.
+                bool above = true, below = true;
+                for (int corner = 0; corner < 8; ++corner) {
+                    const Vec3 c{(corner & 1) ? made.hi[k].x : made.lo[k].x, (corner & 2) ? made.hi[k].y : made.lo[k].y,
+                                 (corner & 4) ? made.hi[k].z : made.lo[k].z};
+                    const Real d = dot(c - rf.origin, rf.normal);
+                    above = above && d > 0.0;
+                    below = below && d < 0.0;
+                }
+                if (above || below) {
+                    continue;
+                }
+                ConvexSet one;
+                append_section(job, one);
+                ConvexSet section = intersect(one, ConvexSet{face_polygon_st(region, f)});
+                if (!section.empty()) {
+                    out[static_cast<std::size_t>(f)].push_back({std::move(section), made.glass[k]});
+                }
+            }
+        }
+        return out;
+    }
+
 }  // namespace bolt

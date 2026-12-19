@@ -58,7 +58,7 @@ namespace bolt {
 
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K, const std::vector<CellCounts>& counts,
                                const KindChoice& kind, const PlaneGrouper& grouper, const CutMaker& cut,
-                               const TwiceCheck& none_twice) {
+                               const TwiceCheck& none_twice, const SectionMaker& sections) {
         // A medium fills the region it names (validate_media refuses one outside its range).
         validate_media(*scene);
         std::vector<const Medium*> medium_of(scene->regions.size(), nullptr);
@@ -66,7 +66,14 @@ namespace bolt {
             medium_of[static_cast<std::size_t>(m.region)] = &m;
         }
         const Ownership own = own_scene(*scene, grouper, cut, none_twice);
-        const MeshIndex meshes = mesh_index(scene->triangles);
+        // The meshes' sections made outside, or the meshes indexed for the threads here.
+        MadeSections made;
+        std::vector<int> face_first{0};
+        for (const Region& r : scene->regions) {
+            face_first.push_back(face_first.back() + r.face_count());
+        }
+        const bool sliced = sections && sections(*scene, section_faces(*scene), made);
+        const MeshIndex meshes = sliced ? MeshIndex{} : mesh_index(scene->triangles);
         const Real tolerance = numerics().plane_group_distance * scene_size(*scene);
         // The cells' surfaces: a thread a cell, for none needs another's; of those that refuse, the first is told.
         const int cell_count = static_cast<int>(scene->regions.size());
@@ -84,8 +91,10 @@ namespace bolt {
                 refusals[c] = kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
                                            : "the line-built kind was asked for";
                 // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
-                regions[c].emplace(scene, i, own.cells[c], cell_n, cell_K, blocked_sets(meshes, r), tolerance,
-                                   refusals[c].empty() ? nullptr : medium_of[c], body_sections(*scene, meshes, r));
+                regions[c].emplace(scene, i, own.cells[c], cell_n, cell_K,
+                                   sliced ? blocked_sets(made, r, face_first[c]) : blocked_sets(meshes, r), tolerance,
+                                   refusals[c].empty() ? nullptr : medium_of[c],
+                                   sliced ? body_sections(made, r, face_first[c]) : body_sections(*scene, meshes, r));
             } catch (...) {
                 failures[c] = std::current_exception();
             }

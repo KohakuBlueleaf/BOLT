@@ -36,6 +36,7 @@
 #include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
 #include "bolt/frontend/triangles/optix/own/device_groups.hpp"
 #include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
+#include "bolt/frontend/triangles/optix/own/device_sections.hpp"
 #include "bolt/frontend/triangles/optix/own/device_twice.hpp"
 #include "bolt/frontend/triangles/optix/supports/device_merge.hpp"
 #include "bolt/backend/solve/operators.hpp"
@@ -311,9 +312,9 @@ namespace {
         if (!setup::take_arguments(argc, argv,
                                    {"SCENE WIDTH HEIGHT [key=value ...]",
                                     3,
-                                    {"n",      "K",      "lp",    "ld",    "events",    "stream", "batch",
-                                     "share",  "handon", "field", "cpu",   "materials", "device", "post_check",
-                                     "repeat", "table",  "near",  "group", "cut",       "merge",  "twice"}},
+                                    {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",  "share",
+                                     "handon", "field", "cpu", "materials", "device", "post_check", "repeat", "table",
+                                     "near",   "group", "cut", "merge",     "twice",  "sections"}},
                                    &taken)) {
             return 2;
         }
@@ -375,6 +376,12 @@ namespace {
         const std::string twice_place = word("twice", "device");
         if (twice_place != "device" && twice_place != "host") {
             std::fprintf(stderr, "build_field_gpu: twice= is device or host\n");
+            return 2;
+        }
+        // sections=host: the meshes indexed and cut by the threads here.
+        const std::string section_place = word("sections", "device");
+        if (section_place != "device" && section_place != "host") {
+            std::fprintf(stderr, "build_field_gpu: sections= is device or host\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -485,7 +492,17 @@ namespace {
                 return none;
             };
         }
-        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter, none_twice);
+        SectionMaker section_maker;
+        if (device && section_place != "host") {
+            section_maker = [&](const Scene& sc, const std::vector<SectionFace>& faces, MadeSections& made) {
+                const auto t1 = Clock::now();
+                const bool done = device_sections(sc, faces, triangles, made);
+                std::printf("meshes' sections on the device: %zu jobs, %.1f ms\n", made.jobs.size(),
+                            milliseconds_since(t1));
+                return done;
+            };
+        }
+        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter, none_twice, section_maker);
         const Real cells_ms = milliseconds_since(t0);
         // A table the device refuses (an interface beyond its kernels' room) is the host's.
         Real table_ms = 0.0;
