@@ -36,6 +36,7 @@
 #include "bolt/frontend/triangles/optix/neighbours/device_neighbours.hpp"
 #include "bolt/frontend/triangles/optix/own/device_groups.hpp"
 #include "bolt/backend/solve/operators.hpp"
+#include "bolt/frontend/triangles/optix/own/device_cut.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
@@ -304,12 +305,13 @@ namespace {
     int program_main(int argc, char** argv) {
         numerics_from_args(argc, argv);
         setup::Arguments taken;
-        if (!setup::take_arguments(argc, argv,
-                                   {"SCENE WIDTH HEIGHT [key=value ...]",
-                                    3,
-                                    {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field",
-                                     "cpu", "materials", "device", "post_check", "repeat", "table", "near", "group"}},
-                                   &taken)) {
+        if (!setup::take_arguments(
+                argc, argv,
+                {"SCENE WIDTH HEIGHT [key=value ...]",
+                 3,
+                 {"n", "K", "lp", "ld", "events", "stream", "batch", "share", "handon", "field", "cpu", "materials",
+                  "device", "post_check", "repeat", "table", "near", "group", "cut"}},
+                &taken)) {
             return 2;
         }
         if (taken.positional.size() != 3) {
@@ -351,6 +353,12 @@ namespace {
         const std::string group_place = word("group", "device");
         if (group_place != "device" && group_place != "host" && group_place != "check") {
             std::fprintf(stderr, "build_field_gpu: group= is device, host or check\n");
+            return 2;
+        }
+        // cut=host: the triangles cut by the threads here.
+        const std::string cut_place = word("cut", "device");
+        if (cut_place != "device" && cut_place != "host") {
+            std::fprintf(stderr, "build_field_gpu: cut= is device or host\n");
             return 2;
         }
         const long repeat = integer("repeat", 1);
@@ -436,7 +444,19 @@ namespace {
                 return true;
             };
         }
-        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper);
+        CutMaker cutter;
+        if (device && cut_place != "host") {
+            cutter = [&](const CutScene& c, TriangleCut& cut) {
+                const auto t1 = Clock::now();
+                if (!device_cut(c, cut)) {
+                    std::printf("cut: the device gives none, the host cuts\n");
+                    return false;
+                }
+                std::printf("cut on the device: %zu pieces, %.1f ms\n", cut.pieces.size(), milliseconds_since(t1));
+                return true;
+            };
+        }
+        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter);
         const Real cells_ms = milliseconds_since(t0);
         // A table the device refuses (an interface beyond its kernels' room) is the host's.
         Real table_ms = 0.0;

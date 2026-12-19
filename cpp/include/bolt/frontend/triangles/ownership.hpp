@@ -50,6 +50,37 @@ namespace bolt {
         Real unowned_area = 0.0;
     };
 
+    // The question of the triangles' cut as flat arrays, for a maker of it outside own_scene. A face: the plane its two
+    // cells share with the sign that turns its normal outward (a point's distance is sign x normal . (p - point)); the
+    // region's own plane (turn x along . (p - base) - half); its outward normal. A region: its faces, and whether it is
+    // too thin for the tolerance (a triangle in a plane of its faces is then refused).
+    struct CutFace {
+        Vec3 normal, point, base, along, outward;
+        Real sign = 1.0, turn = 1.0, half = 0.0;
+    };
+    struct CutRegion {
+        int face = 0, faces = 0;
+        bool thin = false;
+    };
+    struct CutScene {
+        const Scene& scene;
+        std::vector<CutRegion> regions;
+        std::vector<CutFace> faces;
+        // The tolerance of "in a face's plane", and the share of a triangle below which a piece is dropped.
+        Real tolerance = 0.0, sliver = 0.0;
+    };
+    // The answer: the pieces by triangle, region and place in the fan, and by triangle the area kept and dropped.
+    struct CutPiece {
+        std::array<Vec3, 3> p;
+        Real area = 0.0;
+        int triangle = -1, region = -1, face = -1, flipped = 0;
+    };
+    struct TriangleCut {
+        std::vector<CutPiece> pieces;
+        std::vector<Real> owned_area, dropped_area;
+    };
+    using CutMaker = std::function<bool(const CutScene&, TriangleCut&)>;
+
     // Refuses a scene the specification does not admit (std::invalid_argument, saying
     // why): an albedo outside [0, 1) in a channel (docs/implementation.md 1), or two
     // triangles of one plane facing the same way that overlap with a positive area (one
@@ -71,9 +102,10 @@ namespace bolt {
     // cell each side looks out of owns that side (a piece whose corners are turned over
     // where it is the back), after the clipping to the region.
     // `grouper`, when given, makes the plane numbers (plane_groups') elsewhere; where it returns false, the threads
-    // here do.
+    // here do. `cut`, when given, is asked for the triangles' cut beside the grouping; where it gives none the threads
+    // here make it.
     using PlaneGrouper = std::function<bool(const Scene&, std::vector<int>&)>;
-    Ownership own_scene(const Scene& scene, const PlaneGrouper& grouper = {});
+    Ownership own_scene(const Scene& scene, const PlaneGrouper& grouper = {}, const CutMaker& cut = {});
 
     // The plane number of every triangle: triangles whose corners lie in one plane (to
     // plane_group_distance of the scene's extent) share it.

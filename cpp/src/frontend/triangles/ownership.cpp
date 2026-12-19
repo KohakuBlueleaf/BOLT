@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <future>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -617,9 +618,51 @@ namespace bolt {
         }
     }
 
-    Ownership own_scene(const Scene& s, const PlaneGrouper& grouper) {
+    namespace {
+
+        // The question of the cut (CutScene) from the regions' canonical planes.
+        CutScene cut_scene(const Scene& s, const std::vector<RegionPlanes>& planes,
+                           const std::vector<Real>& thickness) {
+            CutScene out{s, {}, {}, 0.0, numerics().owned_sliver};
+            for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
+                const Region& r = s.regions[ri];
+                out.tolerance = numerics().owner_face_plane * planes[ri].front().size;
+                out.regions.push_back(
+                    {static_cast<int>(out.faces.size()), r.face_count(), !(out.tolerance < thickness[ri])});
+                for (int f = 0; f < r.face_count(); ++f) {
+                    const FacePlane& shared = planes[ri][static_cast<std::size_t>(f)];
+                    CutFace face{shared.normal, shared.point, r.centre, {}, r.face(f).normal, shared.sign, 1.0, 0.0};
+                    if (r.is_box()) {
+                        face.along = r.axis[static_cast<std::size_t>(f / 2)];
+                        face.turn = f % 2 == 1 ? 1.0 : -1.0;
+                        face.half = r.half[f / 2];
+                    } else {
+                        face.base = r.planes[static_cast<std::size_t>(f)].point;
+                        face.along = r.planes[static_cast<std::size_t>(f)].normal;
+                    }
+                    out.faces.push_back(face);
+                }
+            }
+            return out;
+        }
+
+    }  // namespace
+
+    Ownership own_scene(const Scene& s, const PlaneGrouper& grouper, const CutMaker& cut_maker) {
         refuse_overlapping_regions(s);
         guard::CellScope scope;
+        // The cut asked for outside, beside the grouping.
+        TriangleCut given;
+        std::future<bool> giving;
+        if (cut_maker && !s.regions.empty()) {
+            giving = std::async(std::launch::async, [&s, &given, &cut_maker]() {
+                std::vector<Real> half;
+                for (const Region& r : s.regions) {
+                    half.push_back(half_thickness(r));
+                }
+                return cut_maker(cut_scene(s, canonical_planes(s), half), given);
+            });
+        }
         std::vector<int> plane;
         if (!(grouper && grouper(s, plane))) {
             plane = plane_groups(s);
@@ -649,6 +692,38 @@ namespace bolt {
             std::vector<std::pair<std::size_t, Piece>> pieces;  // the region and the piece
             std::vector<std::pair<std::size_t, Side>> sides;    // the place in `pieces` and the side
             std::exception_ptr failure;
+        };
+        // The piece `part` of triangle i in region ri, whose side it owns lies in `face` (-1: in none).
+        const auto piece_of = [&](std::size_t i, std::size_t ri, int face, const Frame& frame,
+                                  const std::array<Vec3, 3>& part, Real a) {
+            const Triangle& tri = s.triangles[i];
+            const Region& r = s.regions[ri];
+            Piece pc;
+            pc.triangle = static_cast<int>(i);
+            pc.p = part;
+            pc.frame = frame;
+            pc.material = tri.material;
+            // A two-sided surface in a face is one-sided here (the side that looks
+            // out of r); anywhere else both sides are the cell's.
+            pc.two_sided = tri.two_sided && face < 0;
+            pc.mesh = tri.mesh;
+            pc.plane = plane[i];
+            pc.face = face;
+            pc.area = a;
+            if (face >= 0) {
+                for (int k = 0; k < 3; ++k) {
+                    pc.st[k] = face_coords(r, face, region_local(r, part[k]));
+                }
+            }
+            return pc;
+        };
+        // The piece in the triangle's own plane coordinates, for the other side's cover (below).
+        const auto side_polygon = [&](const Triangle& tri, const Frame& front, const std::array<Vec3, 3>& part) {
+            Polygon poly;
+            for (const Vec3& v : part) {
+                poly.push_back({dot(v - tri.p[0], front.t1), dot(v - tri.p[0], front.t2)});
+            }
+            return counter_clockwise(poly);
         };
         const auto cut_triangle = [&](std::size_t i, Cut& out) {
             const Triangle& tri = s.triangles[i];
@@ -716,38 +791,56 @@ namespace bolt {
                         own.dropped_area[i] += a;
                         continue;
                     }
-                    Piece pc;
-                    pc.triangle = static_cast<int>(i);
-                    pc.p = part;
-                    pc.frame = frame;
-                    pc.material = tri.material;
-                    // A two-sided surface in a face is one-sided here (the side that looks
-                    // out of r); anywhere else both sides are the cell's.
-                    pc.two_sided = tri.two_sided && face < 0;
-                    pc.mesh = tri.mesh;
-                    pc.plane = plane[i];
-                    pc.face = face;
-                    pc.area = a;
-                    if (face >= 0) {
-                        for (int k = 0; k < 3; ++k) {
-                            pc.st[k] = face_coords(r, face, region_local(r, part[k]));
-                        }
-                    }
                     own.owned_area[i] += a;
-                    out.pieces.push_back({ri, pc});
+                    out.pieces.push_back({ri, piece_of(i, ri, face, frame, part, a)});
                     if (face >= 0 && tri.two_sided) {
-                        // The piece in the triangle's own plane coordinates, for the other side's cover (below).
-                        Polygon poly;
-                        for (const Vec3& v : part) {
-                            poly.push_back({dot(v - tri.p[0], front.t1), dot(v - tri.p[0], front.t2)});
-                        }
-                        out.sides.push_back({out.pieces.size() - 1, {i, ri, 0, flipped, counter_clockwise(poly)}});
+                        out.sides.push_back(
+                            {out.pieces.size() - 1, {i, ri, 0, flipped, side_polygon(tri, front, part)}});
                     }
                 }
             }
         };
+        const bool made = giving.valid() && giving.get();
+        if (made) {
+            own.owned_area = std::move(given.owned_area);
+            own.dropped_area = std::move(given.dropped_area);
+            // The place of each piece in its cell, then the pieces by several threads.
+            std::vector<std::size_t> place(given.pieces.size()), count(s.regions.size(), 0);
+            for (std::size_t k = 0; k < given.pieces.size(); ++k) {
+                const CutPiece& c = given.pieces[k];
+                const std::size_t ri = static_cast<std::size_t>(c.region), i = static_cast<std::size_t>(c.triangle);
+                place[k] = count[ri]++;
+                if (c.face >= 0 && s.triangles[i].two_sided) {
+                    const Triangle& tri = s.triangles[i];
+                    sides.push_back({i, ri, place[k], c.flipped != 0, side_polygon(tri, triangle_frame(tri.p), c.p)});
+                }
+            }
+            for (std::size_t ri = 0; ri < count.size(); ++ri) {
+                own.cells[ri].resize(count[ri]);
+            }
+#pragma omp parallel if (n > 1024)
+            {
+                {
+                    guard::CellScope cell;
+#pragma omp for schedule(static) nowait
+                    for (std::size_t i = 0; i < n; ++i) {
+                        own.area[i] = triangle_area(s.triangles[i].p);
+                    }
+#pragma omp for schedule(static)
+                    for (std::size_t k = 0; k < given.pieces.size(); ++k) {
+                        const CutPiece& c = given.pieces[k];
+                        const std::array<Vec3, 3>& p = s.triangles[static_cast<std::size_t>(c.triangle)].p;
+                        const Frame frame = triangle_frame(c.flipped != 0 ? std::array<Vec3, 3>{p[0], p[2], p[1]} : p);
+                        own.cells[static_cast<std::size_t>(c.region)][place[k]] =
+                            piece_of(static_cast<std::size_t>(c.triangle), static_cast<std::size_t>(c.region), c.face,
+                                     frame, c.p, c.area);
+                    }
+                }
+                guard::flush();
+            }
+        }
         constexpr std::size_t RUN = 1024;
-        std::vector<Cut> cuts((n + RUN - 1) / RUN);
+        std::vector<Cut> cuts(made ? 0 : (n + RUN - 1) / RUN);
 #pragma omp parallel if (cuts.size() > 1)
         {
             {

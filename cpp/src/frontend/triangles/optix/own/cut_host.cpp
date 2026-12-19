@@ -1,0 +1,139 @@
+// The host's side of the triangles' cut on the device (device_cut.hpp): the scene as flat arrays, the pieces counted,
+// placed by the counts' running sums, written and brought down.
+#include <cstring>
+#include <vector>
+
+#include "../device_memory.hpp"
+#include "bolt/frontend/triangles/optix/own/device_cut.hpp"
+#include "cut_arrays.hpp"
+
+namespace bolt {
+
+    namespace {
+
+        using namespace device_own;
+        using device_walk::check;
+        using device_walk::Clock;
+        using device_walk::ms_since;
+        using device_walk::PoolBlock;
+
+        V3 flat(Vec3 v) {
+            return {v.x, v.y, v.z};
+        }
+
+        struct Stream {
+            cudaStream_t stream = nullptr;
+            Stream() { check(cudaStreamCreate(&stream), "cudaStreamCreate"); }
+            Stream(const Stream&) = delete;
+            Stream& operator=(const Stream&) = delete;
+            ~Stream() { cudaStreamDestroy(stream); }
+            void wait() const { check(cudaStreamSynchronize(stream), "cudaStreamSynchronize"); }
+        };
+
+        template <class T> T* upload(PoolBlock& block, const std::vector<T>& from) {
+            block.allocate(from.size() * sizeof(T));
+            check(
+                cudaMemcpyAsync(block.data, from.data(), from.size() * sizeof(T), cudaMemcpyHostToDevice, block.stream),
+                "the cut's inputs up");
+            return reinterpret_cast<T*>(block.data);
+        }
+        template <class T> T* room(PoolBlock& block, std::size_t count) {
+            block.allocate(count * sizeof(T));
+            return reinterpret_cast<T*>(block.data);
+        }
+        void download(void* to, const void* from, std::size_t bytes, cudaStream_t s) {
+            check(cudaMemcpyAsync(to, from, bytes, cudaMemcpyDeviceToHost, s), "the cut's pieces down");
+        }
+
+    }  // namespace
+
+    bool device_cut(const CutScene& scene, TriangleCut& cut, DeviceCutTimes* times) {
+        static_assert(sizeof(Real) == sizeof(0.0F), "the device's cut is made in single precision");
+        static_assert(sizeof(FlatPiece) == sizeof(CutPiece), "the device writes the pieces as the host reads them");
+        DeviceCutTimes tm;
+        const std::vector<Triangle>& triangles = scene.scene.triangles;
+        const std::size_t n = triangles.size();
+        for (const CutRegion& r : scene.regions) {
+            if (r.faces > FACES_ROOM) {
+                return false;
+            }
+        }
+        if (n == 0) {
+            return false;
+        }
+        auto t0 = Clock::now();
+        std::vector<FlatTriangle> flat_triangles(n);
+#pragma omp parallel for schedule(static) if (n > 1024)
+        for (std::size_t i = 0; i < n; ++i) {
+            const Triangle& t = triangles[i];
+            flat_triangles[i] = {{flat(t.p[0]), flat(t.p[1]), flat(t.p[2])}, t.two_sided ? 1 : 0};
+        }
+        std::vector<FlatFace> faces;
+        for (const CutFace& f : scene.faces) {
+            faces.push_back(
+                {flat(f.normal), flat(f.point), flat(f.base), flat(f.along), flat(f.outward), f.sign, f.turn, f.half});
+        }
+        std::vector<FlatRegion> regions;
+        for (const CutRegion& r : scene.regions) {
+            regions.push_back({r.face, r.faces, r.thin ? 1 : 0});
+        }
+        tm.pack = ms_since(t0);
+
+        t0 = Clock::now();
+        device_walk::kept_pool();
+        const Stream stream;
+        const cudaStream_t s = stream.stream;
+        PoolBlock triangle_block(s), face_block(s), region_block(s), count_block(s), first_block(s), owned_block(s),
+            dropped_block(s), refused_block(s), piece_block(s);
+        const CutArrays arrays{upload(triangle_block, flat_triangles),
+                               upload(region_block, regions),
+                               upload(face_block, faces),
+                               static_cast<int>(n),
+                               static_cast<int>(regions.size()),
+                               scene.tolerance,
+                               scene.sliver};
+        stream.wait();
+        tm.upload = ms_since(t0);
+
+        t0 = Clock::now();
+        int* counts = room<int>(count_block, n + 1);
+        int* first = room<int>(first_block, n + 1);
+        Real* owned = room<Real>(owned_block, n);
+        Real* dropped = room<Real>(dropped_block, n);
+        int* refused = room<int>(refused_block, 1);
+        check(cudaMemsetAsync(counts + n, 0, sizeof(int), s), "the last count emptied");
+        check(cudaMemsetAsync(refused, 0, sizeof(int), s), "the refusal emptied");
+        count_pieces(arrays, counts, owned, dropped, refused, s);
+        device_table::running_sums(counts, first, static_cast<int>(n) + 1, s);
+        int told = 0, total = 0;
+        download(&told, refused, sizeof told, s);
+        download(&total, first + n, sizeof total, s);
+        stream.wait();
+        if (told != 0) {
+            return false;
+        }
+        FlatPiece* pieces = room<FlatPiece>(piece_block, static_cast<std::size_t>(total));
+        write_pieces(arrays, first, pieces, s);
+        stream.wait();
+        tm.kernels = ms_since(t0);
+
+        t0 = Clock::now();
+        cut.pieces.resize(static_cast<std::size_t>(total));
+        cut.owned_area.resize(n);
+        cut.dropped_area.resize(n);
+        download(cut.pieces.data(), pieces, cut.pieces.size() * sizeof(CutPiece), s);
+        download(cut.owned_area.data(), owned, n * sizeof(Real), s);
+        download(cut.dropped_area.data(), dropped, n * sizeof(Real), s);
+        stream.wait();
+        tm.download = ms_since(t0);
+        for (const PoolBlock* b : {&triangle_block, &face_block, &region_block, &count_block, &first_block,
+                                   &owned_block, &dropped_block, &refused_block, &piece_block}) {
+            tm.device_bytes += static_cast<long long>(b->size);
+        }
+        if (times) {
+            *times = tm;
+        }
+        return true;
+    }
+
+}  // namespace bolt

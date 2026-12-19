@@ -59,7 +59,7 @@ namespace bolt {
     // for a two-sided surface lying in a face's plane.
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
                                const std::vector<CellCounts>& counts = {}, const KindChoice& kind = {},
-                               const PlaneGrouper& grouper = {});
+                               const PlaneGrouper& grouper = {}, const CutMaker& cut = {});
 
     // The scene's pinhole as the back end's camera.
     CarryCamera carry_camera(const Camera& camera);
