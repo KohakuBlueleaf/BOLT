@@ -198,5 +198,11 @@ namespace bolt::device_table {
     void SurfaceStructure::land(int nodes, cudaStream_t s) const {
         impl_->launch(impl_->pipeline->land, nodes, s);
     }
+    OptixTraversableHandle SurfaceStructure::handle() const {
+        return impl_->handle;
+    }
+    const int* SurfaceStructure::surface() const {
+        return reinterpret_cast<const int*>(impl_->surface.data);
+    }
 
 }  // namespace bolt::device_table

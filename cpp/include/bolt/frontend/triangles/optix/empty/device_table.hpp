@@ -10,6 +10,10 @@
 
 #include "bolt/backend/empty/table.hpp"
 
+namespace bolt::device_table {
+    struct KeptSurfaces;
+}  // namespace bolt::device_table
+
 namespace bolt {
 
     // The time of each part of table_on_device in milliseconds (the host's clock, the device waited for at the end
@@ -65,6 +69,9 @@ namespace bolt {
         // The table brought to the host; from any thread, one at a time.
         EmptyTable host() const;
         DeviceTableValues values() const;
+        // What the table's rays were traced against, kept as long as the table (table_rays.hpp); null for an interface
+        // with no out-entry on an exposed part.
+        const device_table::KeptSurfaces* surfaces() const;
 
     private:
         std::unique_ptr<Held> held_;

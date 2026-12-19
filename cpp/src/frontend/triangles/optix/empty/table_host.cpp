@@ -284,6 +284,23 @@ namespace bolt {
             check(cudaMemcpyAsync(to, from, bytes, cudaMemcpyDeviceToDevice, d.stream), "the table's parts together");
         }
 
+        // The arrays a TableScene points to, but the faces each column can meet.
+        struct SceneArrays {
+            Array<Face> faces;
+            Array<Cell> regions;
+            Array<Piece> pieces;
+            Array<Loop> polygons;
+            Array<V2> vertices;
+            Array<int> coarse_first, fine_first;
+            Array<Sender> senders;
+            Array<Column> columns;
+            Array<int> column_entry;
+            Array<DirectionBox> boxes;
+            explicit SceneArrays(Device& d)
+                : faces(d), regions(d), pieces(d), polygons(d), vertices(d), coarse_first(d), fine_first(d), senders(d),
+                  columns(d), column_entry(d), boxes(d) {}
+        };
+
     }  // namespace
 
     struct DeviceTable::Held {
@@ -295,6 +312,10 @@ namespace bolt {
         // None for an interface with no out-entry on an exposed part.
         std::unique_ptr<EntryBlock> values;
         Array<Real> by_entry{device};
+        // What the rays were traced against.
+        SceneArrays scene{device};
+        std::unique_ptr<const SurfaceStructure> structure;
+        KeptSurfaces surfaces{};
 
         ByEntry arrays() const {
             Real* at = by_entry.get();
@@ -313,6 +334,10 @@ namespace bolt {
         }
         const Entries e = held_->values->arrays();
         return {e.rows, e.cols, e.vals, e.moments, held_->values->count, held_->device.stream};
+    }
+
+    const KeptSurfaces* DeviceTable::surfaces() const {
+        return held_->structure ? &held_->surfaces : nullptr;
     }
 
     EmptyTable DeviceTable::host() const {
@@ -383,28 +408,20 @@ namespace bolt {
         t0 = Clock::now();
         device_walk::kept_pool();
         Device& dev = held->device;
-        Array<Face> faces(dev);
-        Array<Cell> regions(dev);
-        Array<Piece> pieces(dev);
-        Array<Loop> polygons(dev);
-        Array<V2> vertices(dev);
-        Array<int> coarse_first(dev), fine_first(dev);
-        Array<Sender> senders(dev);
-        Array<Column> column_list(dev);
-        Array<int> column_entry(dev);
-        Array<DirectionBox> boxes(dev);
+        SceneArrays& up = held->scene;
+        Array<int>& column_entry = up.column_entry;
         TableScene sc{};
-        sc.faces = faces.upload(flat_itf.faces);
-        sc.regions = regions.upload(flat_itf.regions);
-        sc.pieces = pieces.upload(flat_itf.pieces);
-        sc.polygons = polygons.upload(flat_itf.polygons);
-        sc.vertices = vertices.upload(flat_itf.vertices);
-        sc.senders = senders.upload(flat_itf.senders);
-        sc.columns = column_list.upload(flat_itf.columns);
+        sc.faces = up.faces.upload(flat_itf.faces);
+        sc.regions = up.regions.upload(flat_itf.regions);
+        sc.pieces = up.pieces.upload(flat_itf.pieces);
+        sc.polygons = up.polygons.upload(flat_itf.polygons);
+        sc.vertices = up.vertices.upload(flat_itf.vertices);
+        sc.senders = up.senders.upload(flat_itf.senders);
+        sc.columns = up.columns.upload(flat_itf.columns);
         column_entry.upload(flat_itf.column_entry);
-        sc.boxes = boxes.upload(flat_itf.boxes);
-        sc.coarse_first = coarse_first.upload(flat_itf.coarse_first);
-        sc.fine_first = fine_first.upload(flat_itf.fine_first);
+        sc.boxes = up.boxes.upload(flat_itf.boxes);
+        sc.coarse_first = up.coarse_first.upload(flat_itf.coarse_first);
+        sc.fine_first = up.fine_first.upload(flat_itf.fine_first);
         sc.face_count = static_cast<int>(flat_itf.faces.size());
         sc.piece_count = static_cast<int>(flat_itf.pieces.size());
         sc.polygon_count = static_cast<int>(flat_itf.polygons.size());
@@ -474,7 +491,10 @@ namespace bolt {
               "the table's numbers by entry emptied");
 
         t0 = Clock::now();
-        const SurfaceStructure structure(pipeline(), sc, dev.stream);
+        held->structure = std::make_unique<const SurfaceStructure>(pipeline(), sc, dev.stream);
+        const SurfaceStructure& structure = *held->structure;
+        held->surfaces = {sc, column_entry.get(), structure.handle(), structure.surface()};
+        held->surfaces.scene.meet_first = held->surfaces.scene.meet_face = nullptr;
         tm.structure = ms_since(t0);
         Counters seen{};
         const auto read = [&]() {
