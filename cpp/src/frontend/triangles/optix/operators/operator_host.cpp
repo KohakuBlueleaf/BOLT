@@ -59,7 +59,7 @@ namespace bolt {
         public:
             DeviceOperatorMaker(std::shared_ptr<DeviceProduct> kept, std::vector<const BuiltFieldPart*> walked,
                                 std::function<void()> complete, const DeviceTable* table)
-                : kept_(std::move(kept)), complete_(std::move(complete)), table_(table) {
+                : kept_(std::move(kept)), table_(table), complete_(std::move(complete)) {
                 for (std::size_t c = 0; c < walked.size(); ++c) {
                     walked_[walked[c]] = c;
                 }
@@ -305,10 +305,10 @@ namespace bolt {
                 const dop::V3* const vals[2] = {a.kept_vals, a.mixed_vals};
                 const Arrival arrival[2] = {Arrival::KEPT, Arrival::MIXED};
 
-                // Each part's two blocks: their room, columns and groups by the threads, rows and values copied down.
+                // Each part's two blocks: their room, columns and groups, rows and values copied down. On one thread:
+                // the room is memory the process has not touched, and threads faulting it in wait on one another.
                 std::vector<std::shared_ptr<FieldPart>> made(n_parts);
                 const long parts_n = static_cast<long>(n_parts);
-#pragma omp parallel for schedule(dynamic, 1)
                 for (long i = 0; i < parts_n; ++i) {
                     const std::size_t m = static_cast<std::size_t>(i);
                     const CellEntries& entries = scene.cell_entries[of_cells[m]];
