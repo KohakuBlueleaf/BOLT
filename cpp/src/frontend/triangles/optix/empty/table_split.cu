@@ -49,6 +49,12 @@ namespace bolt::device_table {
                 }
                 return v;
             }
+            __device__ unsigned int either(unsigned int v) const {
+                for (int k = W / 2; k > 0; k /= 2) {
+                    v |= __shfl_xor_sync(ALL, v, k);
+                }
+                return v;
+            }
             __device__ V2 next_vertex(const Loops& p) const { return of(p.v, lane + 1 < p.n ? lane + 1 : 0); }
             __device__ Real area(const Loops& p) const {
                 const V2 o = of(p.v, 0), q = next_vertex(p);
@@ -379,23 +385,37 @@ namespace bolt::device_table {
                 if (g.votes(cut && nearer == 0 && lane < f.n && ahead > 0) == 0 && nearer == 0) {
                     nearer = -1;
                 }
-                const bool cuts = cut && nearer >= 0;
+                HalfPlane front{};
+                const int in_front = cut ? positive(rv.depth, rv.grad, node.at, &front) : 1;
+                // The half-plane k of r: its shadow's sides, where it is ahead, where it is nearer than the owner.
+                const auto half_plane = [&](int k) {
+                    return k < sides    ? left_of(shadow[k], shadow[k + 1 == sides ? 0 : k + 1])
+                           : k == sides ? front
+                                        : nearer_plane;
+                };
+                // Those each vertex is outside of, put together once for the group: with all of the fragment outside of
+                // one it goes on as it is; else only those that some of it is outside of can cut it.
+                unsigned int outside_of = 0;
+                if (cut && nearer >= 0 && lane < f.n) {
+                    for (int k = 0; k < sides + 2; ++k) {
+                        if ((k != sides || in_front == 0) && (k <= sides || nearer == 0) &&
+                            half_plane(k).value(f.v) < 0) {
+                            outside_of |= 1U << k;
+                        }
+                    }
+                }
+                const unsigned int seen = g.either(outside_of | (lane < f.n ? ~outside_of << 16 : 0U));
+                const bool cuts = cut && nearer >= 0 && (~(seen >> 16) & seen & 0xffffU) == 0;
+                unsigned int todo = cuts ? seen & 0xffffU : 0U;
                 const Loops whole = f;
                 // The groups' own polygon of this step; the others' is empty.
                 Loops p{f.v, cuts ? f.n : 0};
                 int kept = 0;
                 bool over = false;
-                for (int k = 0; any(p.n > 0 && k < sides + 2); ++k) {
-                    HalfPlane h{};
-                    bool by = p.n > 0 && k < sides + 2;
-                    if (by && k < sides) {
-                        h = left_of(shadow[k], shadow[k + 1 == sides ? 0 : k + 1]);
-                    } else if (by && k == sides) {
-                        by = positive(rv.depth, rv.grad, node.at, &h) == 0;
-                    } else if (by) {
-                        by = nearer == 0;
-                        h = nearer_plane;
-                    }
+                while (any(todo != 0)) {
+                    const bool by = todo != 0;
+                    const HalfPlane h = by ? half_plane(__ffs(static_cast<int>(todo)) - 1) : HalfPlane{};
+                    todo &= todo - 1;
                     const Real value = by ? h.value(p.v) : Real(0);
                     const unsigned int out = g.votes(by && lane < p.n && value < 0);
                     const bool all = out != 0 && out == below(p.n), part = out != 0 && !all;
@@ -421,6 +441,9 @@ namespace bolt::device_table {
                     }
                     if (all) {
                         p.n = 0;
+                    }
+                    if (p.n == 0) {
+                        todo = 0;
                     }
                 }
                 const Real area = g.area(p);
