@@ -655,10 +655,13 @@ namespace {
             bool host = !device || table_place == "host";
             if (!host) {
                 try {
-                    table_ready.get_future().get();
-                    std::printf("the table's pipeline: %.1f ms, waited for %.1f ms\n", table_pipeline->setup_ms(),
-                                milliseconds_since(t1));
-                    table_there.emplace(table_on_device(itf, s, c, *table_pipeline));
+                    table_there.emplace(table_on_device(itf, s, c, [&]() -> const TablePipeline& {
+                        const auto t2 = Clock::now();
+                        table_ready.get_future().get();
+                        std::printf("the table's pipeline: %.1f ms, waited for %.1f ms\n", table_pipeline->setup_ms(),
+                                    milliseconds_since(t2));
+                        return *table_pipeline;
+                    }));
                     bringing = std::thread([&]() {
                         try {
                             table_down = table_there->host();
@@ -1008,7 +1011,7 @@ namespace {
                     exits_error = std::current_exception();
                 }
             });
-            maker = device_operator_maker(kept, in_order, exits_complete);
+            maker = device_operator_maker(kept, in_order, exits_complete, table_there ? &*table_there : nullptr);
             if (cpu || post_check) {
                 exits_complete();
             }
@@ -1166,6 +1169,26 @@ namespace {
                 std::printf("operators check: spreads differ by at most %.3e, shares by %.3e, cells of unlike share "
                             "counts %lld\n",
                             spread, share, sizes);
+                const auto most = [](const std::vector<Real>& a, const std::vector<Real>& b) {
+                    Real d = a.size() == b.size() ? Real(0) : Real(1);
+                    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+                        d = std::max(d, std::fabs(a[i] - b[i]));
+                    }
+                    return d;
+                };
+                Real moment = 0.0;
+                for (std::size_t g = 0;
+                     g < std::min(check_scene.table.lines_moment.size(), assembled.table.lines_moment.size()); ++g) {
+                    for (std::size_t i = 0; i < 4; ++i) {
+                        moment = std::max(moment, std::fabs(check_scene.table.lines_moment[g][i] -
+                                                            assembled.table.lines_moment[g][i]));
+                    }
+                }
+                std::printf("table check: values differ by at most %.3e, retained %.3e, sink %.3e, lines' moments "
+                            "%.3e\n",
+                            most(check_scene.table.G.vals, assembled.table.G.vals),
+                            most(check_scene.table.retained, assembled.table.retained),
+                            most(check_scene.table.sink, assembled.table.sink), moment);
             }
             if (cpu) {
                 print_operators_difference(

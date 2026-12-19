@@ -4,9 +4,15 @@
 // Optional (BOLT_WITH_GPU_BUILDER).
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <memory>
 
 #include "bolt/backend/empty/table.hpp"
+
+namespace bolt::device_table {
+    struct KeptSurfaces;
+}  // namespace bolt::device_table
 
 namespace bolt {
 
@@ -42,6 +48,15 @@ namespace bolt {
         std::unique_ptr<Impl> impl_;
     };
 
+    // The table's values as they lie on the device (the order of EmptyTable::G, so by out-entry, its column):
+    // in-entry, out-entry, share and four moments a value; `stream` is the table's.
+    struct DeviceTableValues {
+        const int *rows = nullptr, *cols = nullptr;
+        const Real *vals = nullptr, *moments = nullptr;
+        std::size_t count = 0;
+        void* stream = nullptr;
+    };
+
     // The table in the device's memory, its values in the order (out-entry, in-entry), and by entry what an out-entry
     // has besides them. The kernels' buffers are given back.
     class DeviceTable {
@@ -53,6 +68,10 @@ namespace bolt {
         ~DeviceTable();
         // The table brought to the host; from any thread, one at a time.
         EmptyTable host() const;
+        DeviceTableValues values() const;
+        // What the table's rays were traced against, kept as long as the table (table_rays.hpp); null for an interface
+        // with no out-entry on an exposed part.
+        const device_table::KeptSurfaces* surfaces() const;
 
     private:
         std::unique_ptr<Held> held_;
@@ -60,8 +79,10 @@ namespace bolt {
 
     // The table of `itf` with the tolerance c, for empty_table(itf, s, c) (no cover; of the counts only the directions
     // and the values); the rays take the place of the s x s rule, which the table only states. Throws
-    // std::runtime_error, saying which, for an interface that has more than the kernels' room.
-    DeviceTable table_on_device(const Interface& itf, int s, Real c, const TablePipeline& pipeline,
+    // std::runtime_error, saying which, for an interface that has more than the kernels' room. `pipeline` is asked for
+    // once the steps that trace nothing are done: it may wait for one that is still being made.
+    DeviceTable table_on_device(const Interface& itf, int s, Real c,
+                                const std::function<const TablePipeline&()>& pipeline,
                                 DeviceTableTimes* times = nullptr);
 
 }  // namespace bolt

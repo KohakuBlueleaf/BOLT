@@ -20,6 +20,7 @@ namespace bolt {
         using namespace device_table;
         using device_walk::check;
         using device_walk::DeviceBlock;
+        using device_walk::PoolBlock;
 
         void check_optix(OptixResult r, const char* what) {
             if (r != OPTIX_SUCCESS) {
@@ -127,15 +128,15 @@ namespace bolt::device_table {
 
     struct SurfaceStructure::Impl {
         const TablePipeline::Impl* pipeline = nullptr;
-        DeviceBlock params, gas, surface;
+        PoolBlock params, gas, surface;
         OptixTraversableHandle handle = 0;
+        explicit Impl(cudaStream_t s) : params(s), gas(s), surface(s) {}
         // `n` threads of the raygen program of `programs`.
-        void launch(const OptixShaderBindingTable& programs, const TableScene& scene, const Batch& batch, int n,
-                    cudaStream_t s) const;
+        void launch(const OptixShaderBindingTable& programs, int n, cudaStream_t s) const;
     };
 
     SurfaceStructure::SurfaceStructure(const TablePipeline& pipeline, const TableScene& scene, cudaStream_t s)
-        : impl_(std::make_unique<Impl>()) {
+        : impl_(std::make_unique<Impl>(s)) {
         Impl& im = *impl_;
         im.pipeline = &pipeline.impl();
         const OptixDeviceContext context = im.pipeline->context;
@@ -143,7 +144,7 @@ namespace bolt::device_table {
         const std::size_t corner_count = static_cast<std::size_t>(scene.vertex_count + scene.face_count * FACE_ROOM),
                           triangle_count = static_cast<std::size_t>(scene.vertex_count - 2 * scene.polygon_count +
                                                                     scene.face_count * (FACE_ROOM - 2));
-        DeviceBlock corners, triangles, temp;
+        PoolBlock corners(s), triangles(s), temp(s);
         corners.allocate(corner_count * sizeof(V3));
         triangles.allocate(triangle_count * sizeof(Triangle));
         im.surface.allocate(triangle_count * sizeof(int));
@@ -182,19 +183,26 @@ namespace bolt::device_table {
 
     SurfaceStructure::~SurfaceStructure() = default;
 
-    void SurfaceStructure::Impl::launch(const OptixShaderBindingTable& programs, const TableScene& scene,
-                                        const Batch& batch, int n, cudaStream_t s) const {
-        const RayParams p{scene, batch, handle, reinterpret_cast<const int*>(surface.data)};
-        check(cudaMemcpyAsync(params.data, &p, sizeof p, cudaMemcpyHostToDevice, s), "a launch's parameters up");
-        check_optix(optixLaunch(pipeline->pipeline, s, reinterpret_cast<CUdeviceptr>(params.data), sizeof p, &programs,
-                                static_cast<unsigned>(n), 1, 1),
+    void SurfaceStructure::Impl::launch(const OptixShaderBindingTable& programs, int n, cudaStream_t s) const {
+        check_optix(optixLaunch(pipeline->pipeline, s, reinterpret_cast<CUdeviceptr>(params.data), sizeof(RayParams),
+                                &programs, static_cast<unsigned>(n), 1, 1),
                     "optixLaunch");
     }
-    void SurfaceStructure::divide(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) const {
-        impl_->launch(impl_->pipeline->divide, scene, batch, n, s);
+    void SurfaceStructure::take(const TableScene& scene, const Batch& batch, cudaStream_t s) const {
+        const RayParams p{scene, batch, impl_->handle, reinterpret_cast<const int*>(impl_->surface.data)};
+        check(cudaMemcpyAsync(impl_->params.data, &p, sizeof p, cudaMemcpyHostToDevice, s), "a batch's parameters up");
     }
-    void SurfaceStructure::land(const TableScene& scene, const Batch& batch, int nodes, cudaStream_t s) const {
-        impl_->launch(impl_->pipeline->land, scene, batch, nodes, s);
+    void SurfaceStructure::divide(int n, cudaStream_t s) const {
+        impl_->launch(impl_->pipeline->divide, n, s);
+    }
+    void SurfaceStructure::land(int nodes, cudaStream_t s) const {
+        impl_->launch(impl_->pipeline->land, nodes, s);
+    }
+    OptixTraversableHandle SurfaceStructure::handle() const {
+        return impl_->handle;
+    }
+    const int* SurfaceStructure::surface() const {
+        return reinterpret_cast<const int*>(impl_->surface.data);
     }
 
 }  // namespace bolt::device_table

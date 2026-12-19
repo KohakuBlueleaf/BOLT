@@ -1,6 +1,6 @@
-// The device programs of table_rays.hpp. Divide: a thread a node of a level (table_divide.cuh). Land: a thread a node,
-// its rays one after another, each from a point of the piece along a direction of the node; what it lands on is added
-// to the batch's sums.
+// The device programs of table_rays.hpp. Divide: a thread a node of the queue (table_divide.cuh), those past the last
+// idle. Land: a thread a node, its rays one after another, each from a point of the piece along a direction of the
+// node; what it lands on is added to the batch's sums.
 #include <optix.h>
 
 #include "table_divide.cuh"
@@ -132,7 +132,11 @@ namespace {
 }  // namespace
 
 extern "C" __global__ void __raygen__divide() {
-    divide(params.scene, params.batch, params.batch.nodes[optixGetLaunchIndex().x], traced);
+    const Batch& b = params.batch;
+    const int i = b.count->from + static_cast<int>(optixGetLaunchIndex().x);
+    if (i < b.count->to) {
+        divide(params.scene, b, node_at(b, i), traced);
+    }
 }
 
 extern "C" __global__ void __raygen__land() {

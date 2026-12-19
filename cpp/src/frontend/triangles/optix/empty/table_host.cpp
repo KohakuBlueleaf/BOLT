@@ -37,6 +37,10 @@ namespace bolt {
         // The first batch's out-entries, and the share of a buffer the next batch is sized to fill.
         constexpr int FIRST_COLUMNS = 1 << 14;
         constexpr Real FILL = 0.6;
+        // A launch put on the stream before the nodes it divides are counted: wider than the batch before says, by this
+        // ratio and this many threads.
+        constexpr Real WIDER = 1.25;
+        constexpr int LEAST_WIDTH = 4096;
 
         V2 flat(Vec2 v) {
             return {v.x, v.y};
@@ -280,6 +284,23 @@ namespace bolt {
             check(cudaMemcpyAsync(to, from, bytes, cudaMemcpyDeviceToDevice, d.stream), "the table's parts together");
         }
 
+        // The arrays a TableScene points to, but the faces each column can meet.
+        struct SceneArrays {
+            Array<Face> faces;
+            Array<Cell> regions;
+            Array<Piece> pieces;
+            Array<Loop> polygons;
+            Array<V2> vertices;
+            Array<int> coarse_first, fine_first;
+            Array<Sender> senders;
+            Array<Column> columns;
+            Array<int> column_entry;
+            Array<DirectionBox> boxes;
+            explicit SceneArrays(Device& d)
+                : faces(d), regions(d), pieces(d), polygons(d), vertices(d), coarse_first(d), fine_first(d), senders(d),
+                  columns(d), column_entry(d), boxes(d) {}
+        };
+
     }  // namespace
 
     struct DeviceTable::Held {
@@ -291,6 +312,10 @@ namespace bolt {
         // None for an interface with no out-entry on an exposed part.
         std::unique_ptr<EntryBlock> values;
         Array<Real> by_entry{device};
+        // What the rays were traced against.
+        SceneArrays scene{device};
+        std::unique_ptr<const SurfaceStructure> structure;
+        KeptSurfaces surfaces{};
 
         ByEntry arrays() const {
             Real* at = by_entry.get();
@@ -302,6 +327,18 @@ namespace bolt {
     DeviceTable::DeviceTable(DeviceTable&&) noexcept = default;
     DeviceTable& DeviceTable::operator=(DeviceTable&&) noexcept = default;
     DeviceTable::~DeviceTable() = default;
+
+    DeviceTableValues DeviceTable::values() const {
+        if (!held_->values) {
+            return {};
+        }
+        const Entries e = held_->values->arrays();
+        return {e.rows, e.cols, e.vals, e.moments, held_->values->count, held_->device.stream};
+    }
+
+    const KeptSurfaces* DeviceTable::surfaces() const {
+        return held_->structure ? &held_->surfaces : nullptr;
+    }
 
     EmptyTable DeviceTable::host() const {
         Device& d = held_->device;
@@ -339,8 +376,8 @@ namespace bolt {
         return t;
     }
 
-    DeviceTable table_on_device(const Interface& itf, int s, Real c, const TablePipeline& pipeline,
-                                DeviceTableTimes* times) {
+    DeviceTable table_on_device(const Interface& itf, int s, Real c,
+                                const std::function<const TablePipeline&()>& pipeline, DeviceTableTimes* times) {
         if (s < 1) {
             throw std::invalid_argument("table_on_device: s must be at least 1");
         }
@@ -371,28 +408,20 @@ namespace bolt {
         t0 = Clock::now();
         device_walk::kept_pool();
         Device& dev = held->device;
-        Array<Face> faces(dev);
-        Array<Cell> regions(dev);
-        Array<Piece> pieces(dev);
-        Array<Loop> polygons(dev);
-        Array<V2> vertices(dev);
-        Array<int> coarse_first(dev), fine_first(dev);
-        Array<Sender> senders(dev);
-        Array<Column> column_list(dev);
-        Array<int> column_entry(dev);
-        Array<DirectionBox> boxes(dev);
+        SceneArrays& up = held->scene;
+        Array<int>& column_entry = up.column_entry;
         TableScene sc{};
-        sc.faces = faces.upload(flat_itf.faces);
-        sc.regions = regions.upload(flat_itf.regions);
-        sc.pieces = pieces.upload(flat_itf.pieces);
-        sc.polygons = polygons.upload(flat_itf.polygons);
-        sc.vertices = vertices.upload(flat_itf.vertices);
-        sc.senders = senders.upload(flat_itf.senders);
-        sc.columns = column_list.upload(flat_itf.columns);
+        sc.faces = up.faces.upload(flat_itf.faces);
+        sc.regions = up.regions.upload(flat_itf.regions);
+        sc.pieces = up.pieces.upload(flat_itf.pieces);
+        sc.polygons = up.polygons.upload(flat_itf.polygons);
+        sc.vertices = up.vertices.upload(flat_itf.vertices);
+        sc.senders = up.senders.upload(flat_itf.senders);
+        sc.columns = up.columns.upload(flat_itf.columns);
         column_entry.upload(flat_itf.column_entry);
-        sc.boxes = boxes.upload(flat_itf.boxes);
-        sc.coarse_first = coarse_first.upload(flat_itf.coarse_first);
-        sc.fine_first = fine_first.upload(flat_itf.fine_first);
+        sc.boxes = up.boxes.upload(flat_itf.boxes);
+        sc.coarse_first = up.coarse_first.upload(flat_itf.coarse_first);
+        sc.fine_first = up.fine_first.upload(flat_itf.fine_first);
         sc.face_count = static_cast<int>(flat_itf.faces.size());
         sc.piece_count = static_cast<int>(flat_itf.pieces.size());
         sc.polygon_count = static_cast<int>(flat_itf.polygons.size());
@@ -431,7 +460,7 @@ namespace bolt {
         tm.reach = ms_since(t0);
 
         // The batches' buffers.
-        Array<Node> nodes(dev), next(dev);
+        Array<Node> nodes(dev);
         Array<Leaf> leaves(dev);
         Array<int> at(dev), at_alt(dev);
         Array<Slot> slots(dev);
@@ -441,13 +470,12 @@ namespace bolt {
         Array<unsigned long long> keys(dev), keys_alt(dev);
         Array<char> scratch(dev);
         Batch b{};
-        b.nodes = nodes.make(NODE_ROOM);
-        b.next = next.make(NODE_ROOM);
+        b.nodes = nodes.make(2 * static_cast<std::size_t>(NODE_ROOM));
         b.leaves = leaves.make(LEAF_ROOM);
         b.slots = slots.make(SLOT_ROOM);
         b.classes = classes.make(static_cast<std::size_t>(CLASS_ROOM) * 4);
         b.count = counters.make(1);
-        b.node_room = NODE_ROOM;
+        b.node_room = 2 * NODE_ROOM;
         b.leaf_room = LEAF_ROOM;
         b.slot_mask = SLOT_ROOM - 1;
         b.sums = sums.make(static_cast<std::size_t>(columns));
@@ -463,7 +491,10 @@ namespace bolt {
               "the table's numbers by entry emptied");
 
         t0 = Clock::now();
-        const SurfaceStructure structure(pipeline, sc, dev.stream);
+        held->structure = std::make_unique<const SurfaceStructure>(pipeline(), sc, dev.stream);
+        const SurfaceStructure& structure = *held->structure;
+        held->surfaces = {sc, column_entry.get(), structure.handle(), structure.surface()};
+        held->surfaces.scene.meet_first = held->surfaces.scene.meet_face = nullptr;
         tm.structure = ms_since(t0);
         Counters seen{};
         const auto read = [&]() {
@@ -472,6 +503,8 @@ namespace bolt {
         };
         std::vector<std::unique_ptr<EntryBlock>> parts;
         int size = FIRST_COLUMNS;
+        // By launch of the batch before, the nodes that waited an out-entry.
+        std::vector<Real> waited;
         for (int column = 0; column < columns;) {
             size = std::max(1, std::min(size, columns - column));
             // The batch's classes: the faces its out-entries meet, and the sink of each.
@@ -491,15 +524,29 @@ namespace bolt {
             t0 = Clock::now();
             check(cudaMemsetAsync(b.count, 0, sizeof(Counters), dev.stream), "the counts emptied");
             first_nodes(sc, b, dev.stream);
-            read();
-            int most_nodes = seen.nodes;
-            while (seen.nodes > 0 && seen.full == 0) {
-                std::swap(b.nodes, b.next);
-                const int n = seen.nodes;
-                check(cudaMemsetAsync(&b.count->nodes, 0, sizeof(int), dev.stream), "a count emptied");
-                structure.divide(sc, b, n, dev.stream);
+            structure.take(sc, b, dev.stream);
+            // As many launches as the batch before took, as wide as its nodes were, put on the stream without a wait;
+            // what they leave, launch by launch.
+            for (const Real w : waited) {
+                const int width = static_cast<int>(
+                    std::min(w * static_cast<Real>(size) * WIDER + LEAST_WIDTH, static_cast<Real>(NODE_ROOM)));
+                next_nodes(b, width, dev.stream);
+                structure.divide(width, dev.stream);
+            }
+            for (;;) {
+                next_nodes(b, b.node_room, dev.stream);
                 read();
-                most_nodes = std::max(most_nodes, seen.nodes);
+                if (seen.to == seen.from) {
+                    break;
+                }
+                structure.divide(seen.to - seen.from, dev.stream);
+            }
+            const int most_nodes = *std::max_element(seen.waiting, seen.waiting + LEVELS);
+            if (seen.full == 0) {
+                waited.clear();
+                for (int k = 0; k < seen.launches; ++k) {
+                    waited.push_back(static_cast<Real>(seen.waiting[k]) / static_cast<Real>(size));
+                }
             }
             tm.nodes += ms_since(t0);
             const int made = std::min(seen.leaves, LEAF_ROOM);
@@ -507,7 +554,7 @@ namespace bolt {
                 t0 = Clock::now();
                 clear_sums(b, dev.stream);
                 if (made > 0) {
-                    structure.land(sc, b, made, dev.stream);
+                    structure.land(made, dev.stream);
                 }
                 read();
                 tm.land += ms_since(t0);
@@ -540,9 +587,7 @@ namespace bolt {
 
         t0 = Clock::now();
         // The largest buffers given back before the parts are put together.
-        for (Array<Node>* a : {&nodes, &next}) {
-            a->release();
-        }
+        nodes.release();
         leaves.release();
         slots.release();
         std::size_t total = 0;

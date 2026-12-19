@@ -26,7 +26,7 @@ namespace bolt::device_table {
             return ratio >= room ? room : static_cast<int>(ceil(ratio));
         }
 
-        // The node landed (added to the leaves) or its parts added to the next level.
+        // The node landed (added to the leaves) or its parts added to the queue.
         // `first_met(from, w)`: what a line first meets, a piece, ~ a face or NOTHING.
         template <class FirstMet>
         __device__ __forceinline__ void divide(const TableScene& sc, const Batch& b, const Node& nd,
@@ -103,7 +103,7 @@ namespace bolt::device_table {
                 }
                 return;
             }
-            const int at = take(&b.count->nodes, t_radial * t_tangent, b.node_room, b.count, FULL_NODES);
+            const int at = take_nodes(b, t_radial * t_tangent);
             if (at < 0) {
                 return;
             }
@@ -132,15 +132,16 @@ namespace bolt::device_table {
                         slice.px = static_cast<std::uint8_t>(nd.px * t_tangent);
                     }
                 }
-                Node* out = b.next + at + j * t_radial;
+                const int out = at + j * t_radial;
                 const RectMeasure part(slice.x0, slice.x1, slice.y0, slice.y1);
                 const Real slo = most(slice.lo, part.rmin), shi = least(slice.hi, part.rmax);
                 if (t_radial < 2 || !(shi > slo)) {
-                    out[0] = slice;
+                    node_at(b, out) = slice;
                     // The places of the strata that are not: nodes that hold nothing.
                     for (int k = 1; k < t_radial; ++k) {
-                        out[k] = slice;
-                        out[k].hi = slice.lo;
+                        Node& none = node_at(b, out + k);
+                        none = slice;
+                        none.hi = slice.lo;
                     }
                     continue;
                 }
@@ -148,9 +149,10 @@ namespace bolt::device_table {
                 slice.pd = static_cast<std::uint8_t>(nd.pd * t_radial);
                 for (int k = 0; k < t_radial; ++k) {
                     const Real dk = dlo + (dhi - dlo) * k / t_radial, dk1 = dlo + (dhi - dlo) * (k + 1) / t_radial;
-                    out[k] = slice;
-                    out[k].hi = k == 0 ? shi : sqrt(most(0, 1 - dk * dk));
-                    out[k].lo = k + 1 == t_radial ? slo : sqrt(most(0, 1 - dk1 * dk1));
+                    Node& stratum = node_at(b, out + k);
+                    stratum = slice;
+                    stratum.hi = k == 0 ? shi : sqrt(most(0, 1 - dk * dk));
+                    stratum.lo = k + 1 == t_radial ? slo : sqrt(most(0, 1 - dk1 * dk1));
                 }
             }
         }

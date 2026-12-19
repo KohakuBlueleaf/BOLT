@@ -70,6 +70,22 @@ namespace bolt::device_operators {
         int *kept_first, *mixed_first;
     };
 
+    // The table's values by column (cols sorted), a thread a column: `first` (entries + 1) filled by column_sums.
+    // reach, column, kept: added onto (by entry). line_moments: by column where `wanted`, sum M f / denominator.
+    struct Columns {
+        const int *rows, *cols;
+        const Real *vals, *moments;
+        int values, entries;
+        const Real* fine;
+        int* first;
+        Real *reach, *column, *kept;
+        const unsigned char* wanted;
+        const Real* denominator;
+        Real* line_moments;  // 4 an entry
+    };
+    void column_sums(const Columns& a, void* stream);
+    void line_moments(const Columns& a, void* stream);
+
     void receivers(const Receivers& a, void* stream);
     void shares(const Shares& a, void* stream);
     // share, adds, column_of; then the leads and their scans and the columns' starts (`scratch` of scan_bytes).
