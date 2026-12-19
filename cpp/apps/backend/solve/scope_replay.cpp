@@ -526,8 +526,10 @@ static int program_main(int argc, char** argv) {
 #ifdef BOLT_HAS_KEPT_ARENA
             if (scene_tables && !reuse)
                 layout = resident::loop_layout(*scene_tables);
-            if (layout)
-                rounds = resident::colour_sweeps;
+            if (layout) {
+                const char* pack = std::getenv("BOLT_GPU_ROUND_PACK");
+                rounds = resident::colour_sweeps * (pack && std::atoi(pack) ? 1 : 2);
+            }
 #endif
             const auto correction_ms = solver.field(
                 cached ? nullptr : reinterpret_cast<const float*>(source.data()),
@@ -677,12 +679,19 @@ static int program_main(int argc, char** argv) {
                 options.supplied_field = &raw;
                 options.coarse_block = COARSE_NONE;
                 options.compressed = false;
-                if (!adjusted.empty()) {
-                    options.uncorrected_S = &source;
-                    options.uncorrected_laid_in = &laid;
+                if (adjusted.empty()) {
+                    solution = solve(cells, frame.operators(), frame.scene(), source, laid, options, &relation);
+                } else {
+                    std::vector<Colour> prior(source.size()), corrected(source.size());
+                    solver.read_accepted_inputs(reinterpret_cast<float*>(prior.data()),
+                                                reinterpret_cast<float*>(corrected.data()));
+                    auto donor_options = options;
+                    donor_options.supplied_field = &prior;
+                    auto donor = solve(cells, frame.operators(), frame.scene(), source, laid, donor_options, &relation);
+                    solution = publish_accepted(cells, frame.operators(), frame.scene(), source, laid, options,
+                                                &relation, std::move(donor), corrected, adjusted, &correction,
+                                                counts.retain_paths ? &frame.accepted_slopes : nullptr);
                 }
-                solution = solve(cells, frame.operators(), frame.scene(), source, adjusted.empty() ? laid : adjusted,
-                                 options, &relation);
             }
             std::printf("FIELD_CONSUMER picture=%d ms=%.3f\n", int(need_host), (stamp() - begin) / 1e6);
         }

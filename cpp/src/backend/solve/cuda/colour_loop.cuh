@@ -6,8 +6,8 @@ namespace colour {
         int start, warp, group, single, end;
     };
 
-    __global__ void xu(Range r, const int* order, const int* starts, const unsigned* terms, const float4* in,
-                       float4* x) {
+    template <class H>
+    __global__ void xu(Range r, const int* order, const int* starts, const H* terms, const float4* in, float4* x) {
         compact::active<32>(r.start, r.warp, order, starts, terms, in, x);
         compact::active<8>(r.warp, r.group, order, starts, terms, in, x);
         compact::active<1>(r.group, r.single, order, starts, terms, in, x);
@@ -134,9 +134,9 @@ namespace colour {
         }
     }
 
-    template <int W, bool Mixed>
-    __device__ void apply_range(int first, int end, const int* rows, const int* starts, compact::Terms terms,
-                                const float4* x, const float4* b, float4* out, MixedRows mixed) {
+    template <int W, bool Mixed, class F>
+    __device__ void apply_range(int first, int end, const int* rows, const int* starts, F terms, const float4* x,
+                                const float4* b, float4* out, MixedRows mixed) {
         int lane = threadIdx.x % 32;
         constexpr int per = 32 / W;
         int warp = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
@@ -157,15 +157,17 @@ namespace colour {
         }
     }
 
+    template <class F>
     __global__ void fb_mixed(int side, int first, int end, const int* bounds, const int* rows, const int* starts,
-                             compact::Terms terms, const float4* x, const float4* b, float4* out, MixedRows mixed) {
+                             F terms, const float4* x, const float4* b, float4* out, MixedRows mixed) {
         int mid = bounds[side * 2];
         apply_range<32, true>(first, mid, rows, starts, terms, x, b, out, mixed);
         apply_range<4, true>(mid, end, rows, starts, terms, x, b, out, mixed);
     }
 
-    __global__ void fb(int side, int first, int end, const int* bounds, const int* rows, const int* starts,
-                       compact::Terms terms, const float4* x, const float4* b, float4* out) {
+    template <class F>
+    __global__ void fb(int side, int first, int end, const int* bounds, const int* rows, const int* starts, F terms,
+                       const float4* x, const float4* b, float4* out) {
         const int mid = bounds[side * 2];
         apply_range<32, false>(first, mid, rows, starts, terms, x, b, out, {});
         apply_range<4, false>(mid, end, rows, starts, terms, x, b, out, {});
@@ -177,10 +179,10 @@ namespace colour {
         Buf<float4> history;
         Buf<double> partial, coeff;
 
-        template <bool Mixed>
-        void run(cudaStream_t st, const resident::LoopLayout& layout, int n, const int* fs, const int* hs,
-                 const compact::Plan& pack, const float4* rhs, float4* x, float4* solution,
-                 cudaEvent_t first_application, MixedRows mixed = {}, const MixedGroupView* groups = nullptr) {
+        template <bool Mixed, class F, class H>
+        void run(cudaStream_t st, const resident::LoopLayout& layout, int n, const int* fs, const int* hs, F terms,
+                 const H* h, const float4* rhs, float4* x, float4* solution, cudaEvent_t first_application,
+                 MixedRows mixed = {}, const MixedGroupView* groups = nullptr) {
             StageStorage stage(st);
             int blocks = vec_blocks(n);
             history.reset(size_t(sweeps + 1) * n);
@@ -201,35 +203,41 @@ namespace colour {
             classes<<<blocks, THREADS, 0, st>>>(n, layout.f_first, layout.device_f_logical, fs, keys.p);
             sort(scratch.p);
             compact::boundaries<<<1, 32, 0, st>>>(n, sorted.p, bounds.p);
-            check(cudaMemcpyAsync(history.p, rhs, n * sizeof(float4), cudaMemcpyDeviceToDevice, st), "colour rhs");
-            for (int k = 0; k < sweeps; ++k) {
-                float4* z = history.p + (k + 1) * n;
-                // Preserve the old values of colour one until its H product
-                // has read the new values of colour zero.
-                check(cudaMemcpyAsync(z, z - n, n * sizeof(float4), cudaMemcpyDeviceToDevice, st), "colour iterate");
-                if (k == 0 && first_application)
-                    check(cudaEventRecord(first_application, st), "time first colour application");
-                for (int side = 0; side < 2; ++side) {
-                    const int* e = layout.x_end[side];
-                    Range range{side ? layout.x_end[0][3] : 0, e[0], e[1], e[2], e[3]};
-                    xu<<<blocks, THREADS, 0, st>>>(range, layout.device_x, hs, pack.h.p, z, x);
-                    const int first = side ? layout.f_first : 0, end = side ? n : layout.f_first;
-                    if constexpr (Mixed) {
-                        launch_group_partials(st, Gate{}, groups[side], x, mixed.partial_rgb);
-                        fb_mixed<<<blocks, THREADS, 0, st>>>(side, first, end, bounds.p, rows.p, fs,
-                                                             compact::Terms{pack.f.p}, x, rhs, z, mixed);
-                    } else {
-                        fb<<<blocks, THREADS, 0, st>>>(side, first, end, bounds.p, rows.p, fs, compact::Terms{pack.f.p},
-                                                       x, rhs, z);
+            // Restart from the first minimal-residual combination, keeping the lamp RHS fixed.
+            constexpr int cycles = std::is_same_v<F, FullTerms> ? 2 : 1;
+            for (int cycle = 0; cycle < cycles; ++cycle) {
+                check(cudaMemcpyAsync(history.p, cycle ? solution : rhs, n * sizeof(float4), cudaMemcpyDeviceToDevice,
+                                      st),
+                      "colour rhs");
+                for (int k = 0; k < sweeps; ++k) {
+                    float4* z = history.p + (k + 1) * n;
+                    // Preserve the old values of colour one until its H product
+                    // has read the new values of colour zero.
+                    check(cudaMemcpyAsync(z, z - n, n * sizeof(float4), cudaMemcpyDeviceToDevice, st),
+                          "colour iterate");
+                    if (!cycle && k == 0 && first_application)
+                        check(cudaEventRecord(first_application, st), "time first colour application");
+                    for (int side = 0; side < 2; ++side) {
+                        const int* e = layout.x_end[side];
+                        Range range{side ? layout.x_end[0][3] : 0, e[0], e[1], e[2], e[3]};
+                        xu<<<blocks, THREADS, 0, st>>>(range, layout.device_x, hs, h, z, x);
+                        const int first = side ? layout.f_first : 0, end = side ? n : layout.f_first;
+                        if constexpr (Mixed) {
+                            launch_group_partials(st, Gate{}, groups[side], x, mixed.partial_rgb);
+                            fb_mixed<<<blocks, THREADS, 0, st>>>(side, first, end, bounds.p, rows.p, fs, terms, x, rhs,
+                                                                 z, mixed);
+                        } else {
+                            fb<<<blocks, THREADS, 0, st>>>(side, first, end, bounds.p, rows.p, fs, terms, x, rhs, z);
+                        }
                     }
                 }
+                gram<<<dim3(blocks, 3), THREADS, 0, st>>>(n, reinterpret_cast<const float*>(history.p), partial.p);
+                solve<<<3, THREADS, 0, st>>>(blocks, partial.p, coeff.p);
+                combine<<<blocks, THREADS, 0, st>>>(n, history.p, coeff.p, solution);
+                check_launch("colour minimal residual");
             }
-            gram<<<dim3(blocks, 3), THREADS, 0, st>>>(n, reinterpret_cast<const float*>(history.p), partial.p);
-            solve<<<3, THREADS, 0, st>>>(blocks, partial.p, coeff.p);
-            combine<<<blocks, THREADS, 0, st>>>(n, history.p, coeff.p, solution);
-            check_launch("colour minimal residual");
             std::printf("COLOUR_LOOP sweeps=%d first=%d second=%d x_rows=%d/%d h_terms=%d/%d history_bytes=%zu\n",
-                        sweeps, layout.f_first, n - layout.f_first, layout.x_end[0][3],
+                        sweeps * cycles, layout.f_first, n - layout.f_first, layout.x_end[0][3],
                         layout.x_end[1][3] - layout.x_end[0][3], layout.h_terms[0], layout.h_terms[1],
                         history.n * sizeof(float4));
         }

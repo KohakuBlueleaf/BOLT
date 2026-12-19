@@ -14,12 +14,14 @@
 
 namespace bolt {
 
-    FieldSolution corrected_solution(const std::vector<UnifiedCell>& cells, const Operators& ops,
-                                     const AssembledScene& scene, const std::vector<Colour>& S,
-                                     const std::vector<Colour>& laid_in, const SolveOptions& options,
-                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
-                                     OutSlopes* accepted_slopes, SolveStageTimes* times,
-                                     [[maybe_unused]] DepositPlan* plan, CorrectionProbe* probe) {
+    static FieldSolution correction_impl(const std::vector<UnifiedCell>& cells, const Operators& ops,
+                                         const AssembledScene& scene, const std::vector<Colour>& S,
+                                         const std::vector<Colour>& laid_in, const SolveOptions& options,
+                                         const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
+                                         OutSlopes* accepted_slopes, SolveStageTimes* times,
+                                         [[maybe_unused]] DepositPlan* plan, CorrectionProbe* probe,
+                                         const std::vector<Colour>* accepted_source,
+                                         const std::vector<Colour>* accepted_laid) {
         SolveStageTimes unused;
         auto& timing = times ? *times : unused;
         const bool check = stage_options::enabled("BOLT_STAGE_CHECK");
@@ -212,7 +214,12 @@ namespace bolt {
                 }
             }
             timing.charge(timing.products, mark);
-            if (values == 0) {
+            // These are the inputs actually consumed by the accepted GPU iterate.
+            if (accepted_source) {
+                source = *accepted_source;
+                laid = *accepted_laid;
+            }
+            if (values == 0 && !accepted_source) {
                 break;  // no cell gives a correction: the field is what it was
             }
             std::vector<char> dark_k = dark;
@@ -264,6 +271,8 @@ namespace bolt {
             // fixed point may no longer have that flux. Refuse the whole step
             // (including its products and ledger), not individual coefficients.
             for (const auto* field : {&candidate.u, &candidate.xu, &candidate.in_field}) {
+                if (accepted_source)
+                    break;  // The device already voted on the complete field.
                 int invalid = 0;
                 if (plan) {
 #pragma omp simd reduction(min : rejected_min) reduction(| : invalid)
@@ -346,4 +355,21 @@ namespace bolt {
         return solution;
     }
 
+    FieldSolution corrected_solution(const std::vector<UnifiedCell>& cells, const Operators& ops,
+                                     const AssembledScene& scene, const std::vector<Colour>& S,
+                                     const std::vector<Colour>& laid_in, const SolveOptions& options,
+                                     const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
+                                     OutSlopes* accepted_slopes, SolveStageTimes* times,
+                                     [[maybe_unused]] DepositPlan* plan, CorrectionProbe* probe) {
+        return correction_impl(cells, ops, scene, S, laid_in, options, relation, std::move(first), order, cost,
+                               accepted_slopes, times, plan, probe, nullptr, nullptr);
+    }
+    FieldSolution
+    publish_accepted(const std::vector<UnifiedCell>& cells, const Operators& ops, const AssembledScene& scene,
+                     const std::vector<Colour>& S, const std::vector<Colour>& laid_in, const SolveOptions& options,
+                     const EntryRelation* relation, FieldSolution first, const std::vector<Colour>& corrected_source,
+                     const std::vector<Colour>& corrected_laid, StageCost* cost, OutSlopes* accepted_slopes) {
+        return correction_impl(cells, ops, scene, S, laid_in, options, relation, std::move(first), 1, cost,
+                               accepted_slopes, nullptr, nullptr, nullptr, &corrected_source, &corrected_laid);
+    }
 }  // namespace bolt

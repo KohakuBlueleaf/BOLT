@@ -44,4 +44,11 @@ namespace bolt {
                                      OutSlopes* accepted_slopes = nullptr, SolveStageTimes* times = nullptr,
                                      DepositPlan* plan = nullptr, CorrectionProbe* probe = nullptr);
 
+    // Materialize the already voted GPU field with its actual RHS and the donor's split-flight products.
+    FieldSolution
+    publish_accepted(const std::vector<UnifiedCell>& cells, const Operators& ops, const AssembledScene& scene,
+                     const std::vector<Colour>& S, const std::vector<Colour>& laid_in, const SolveOptions& options,
+                     const EntryRelation* relation, FieldSolution first, const std::vector<Colour>& corrected_source,
+                     const std::vector<Colour>& corrected_laid, StageCost* cost, OutSlopes* accepted_slopes);
+
 }  // namespace bolt

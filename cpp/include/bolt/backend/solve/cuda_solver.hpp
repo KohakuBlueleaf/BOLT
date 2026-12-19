@@ -212,6 +212,7 @@ namespace bolt::cuda {
         // Replay diagnostic on the internal RGB field including IN lanes.
         double field_drift(bool save_reference);
         void read_field(float* result, float* corrected_laid);
+        void read_accepted_inputs(float* donor, float* source);
         void dark_mask(const float* rhs, const float* laid, int entries, char* mask, long long counts[3]);
         void apply(const float* x, float* y, bool with_g, double* ms);
         void upload_coarse(const HostCoarse& c, double* ms);

@@ -3728,16 +3728,22 @@ namespace bolt::cuda {
             }
         };
         if (layout) {
-            if (mode != 6)
-                throw std::invalid_argument("colour sweeps require pack6");
-            if (s.mixed_b) {
-                const MixedGroupView groups[] = {s.mixed_b->mixed_groups(1), s.mixed_b->mixed_groups(2)};
-                s.coloured.run<true>(s.st, *layout, s.n, s.f_start.p, s.H.start.p, s.packed, s.base_rhs.p, s.x.p,
-                                     s.u0.p, first_application, s.mixed_b->mixed_rows(), groups);
-            } else {
-                s.coloured.run<false>(s.st, *layout, s.n, s.f_start.p, s.H.start.p, s.packed, s.base_rhs.p, s.x.p,
-                                      s.u0.p, first_application);
-            }
+            auto run = [&](auto terms, const auto* h) {
+                if (s.mixed_b) {
+                    const MixedGroupView groups[] = {s.mixed_b->mixed_groups(1), s.mixed_b->mixed_groups(2)};
+                    s.coloured.run<true>(s.st, *layout, s.n, s.f_start.p, s.H.start.p, terms, h, s.base_rhs.p, s.x.p,
+                                         s.u0.p, first_application, s.mixed_b->mixed_rows(), groups);
+                } else {
+                    s.coloured.run<false>(s.st, *layout, s.n, s.f_start.p, s.H.start.p, terms, h, s.base_rhs.p, s.x.p,
+                                          s.u0.p, first_application);
+                }
+            };
+            if (mode == 6)
+                run(compact::Terms{s.packed.f.p}, s.packed.h.p);
+            else if (mode == 0)
+                run(FullTerms{s.f_terms.p}, reinterpret_cast<const float2*>(s.H.terms.p));
+            else
+                throw std::invalid_argument("colour sweeps require full precision or pack6");
             current = s.u0.p;
         } else {
             if (first_application)
@@ -3910,6 +3916,12 @@ namespace bolt::cuda {
         s.get_vector(s.trial_raw.p, raw);
         s.get_vector(s.x.p, xu);
         s.get_vector(s.trial_laid.p, adjusted);
+    }
+
+    void Solver::read_accepted_inputs(float* donor, float* source) {
+        auto& s = *impl_;
+        s.get_vector(s.warm_iterate, donor);
+        s.get_vector(s.elements.n ? s.corrected.p : s.source.p, source);
     }
 
     void Solver::read_field(float* result, float* corrected_laid) {

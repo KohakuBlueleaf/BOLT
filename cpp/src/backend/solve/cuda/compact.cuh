@@ -110,9 +110,9 @@ namespace compact {
         }
         ends[category] = a;
     }
-    template<int W>
-    __device__ __forceinline__ void active(int first, int end, const int* order, const int* starts,
-                                            const unsigned* terms, const float4* in, float4* out) {
+    template <int W, class H>
+    __device__ __forceinline__ void active(int first, int end, const int* order, const int* starts, const H* terms,
+                                           const float4* in, float4* out) {
         int lane = threadIdx.x % W;
         int id = (blockIdx.x*blockDim.x + threadIdx.x)/W;
         int step = blockDim.x*gridDim.x/W;
