@@ -12,6 +12,11 @@
 
 namespace bolt {
 
+    // A line that leaves a cell through an exposed part, in the world.
+    struct LandingRay {
+        Vec3 origin, direction;
+    };
+
     class OperatorMaker {
     public:
         virtual ~OperatorMaker() = default;
@@ -21,6 +26,10 @@ namespace bolt {
         virtual void built_complete() = 0;
         // What finds the channels' lists for the landing rule, when it makes its own (empty: the host).
         virtual BundleLister bundle_reach() = 0;
+        // Whether the maker finds by itself where the landing rule's lines go (then no channels are made).
+        virtual bool traces() const = 0;
+        // By ray the in-entry (global) it reaches first, -1 none.
+        virtual std::vector<int> land_rays(const std::vector<LandingRay>& rays) = 0;
         // The landing rule's sums over the columns of the table's `values` values, when the maker holds them (false:
         // the host's). By entry, added onto what is given: reach += sum vals f, column += sum vals,
         // kept += sum vals (1 - f), f = fine[row].

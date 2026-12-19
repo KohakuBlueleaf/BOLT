@@ -1149,6 +1149,18 @@ namespace {
                     std::printf("channels check: %lld entries, %lld lists unlike, listed %ld against %ld\n", lists,
                                 unlike, host.channels->listed_faces(), ops.channels->listed_faces());
                 }
+                long long fine_exits = 0, fine_unlike = 0;
+                for (std::size_t u = 0; u < std::max(host.exit_fine.size(), ops.exit_fine.size()); ++u) {
+                    const std::vector<Real> none;
+                    const std::vector<Real>& a = u < host.exit_fine.size() ? host.exit_fine[u] : none;
+                    const std::vector<Real>& b = u < ops.exit_fine.size() ? ops.exit_fine[u] : none;
+                    for (std::size_t k = 0; k < std::max(a.size(), b.size()); ++k) {
+                        const Real x = k < a.size() ? a[k] : Real(0), y = k < b.size() ? b[k] : Real(0);
+                        fine_exits += x > Real(0) ? 1 : 0;
+                        fine_unlike += x != y ? 1 : 0;
+                    }
+                }
+                std::printf("landing check: %lld lines on fine content, %lld exits unlike\n", fine_exits, fine_unlike);
                 Real spread = 0.0, share = 0.0;
                 long long sizes = 0;
                 for (std::size_t g = 0; g < host.spread.size(); ++g) {

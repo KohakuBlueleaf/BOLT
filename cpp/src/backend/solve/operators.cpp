@@ -5,6 +5,7 @@
 #include "bolt/backend/channels/landing.hpp"
 #include "bolt/backend/solve/operator_maker.hpp"
 #include "bolt/backend/solve/relation.hpp"
+#include "bolt/unified/locate.hpp"
 
 #include <algorithm>
 #include <array>
@@ -225,6 +226,72 @@ namespace bolt {
             merge(sum.stored, one.stored);
         }
 
+        // The landing rule's lines with the maker tracing those that leave through an exposed part; a line through a
+        // shared part meets the twin there. Returns the lines asked.
+        long land_by_maker(const std::vector<UnifiedCell>& cells, const AssembledScene& scene, const Operators& ops,
+                           const std::vector<Real>& reach, OperatorMaker& maker, std::vector<std::vector<Real>>& fine,
+                           std::vector<char>& some) {
+            const EntryNumbering& num = scene.numbering;
+            const Interface& faces = scene.faces;
+            struct Line {
+                std::size_t cell, exit;
+            };
+            std::vector<Line> lines;
+            std::vector<LandingRay> rays;
+            std::vector<std::unique_ptr<EntryLocator>> locators(cells.size());
+            long probes = 0;
+            const auto landed = [&](const Line& l, int land) {
+                if (land >= 0 && ops.fine[static_cast<std::size_t>(land)] > 0.0) {
+                    fine[l.cell][l.exit] = ops.fine[static_cast<std::size_t>(land)];
+                    some[l.cell] = 1;
+                }
+            };
+            for (std::size_t u = 0; u < cells.size(); ++u) {
+                if (!ops.built[u]) {
+                    continue;
+                }
+                const UnifiedCell& cell = cells[u];
+                for (std::size_t k = 0; k < ops.built[u]->exits.size(); ++k) {
+                    const BuiltExit& x = ops.built[u]->exits[k];
+                    if (!x.field_law) {
+                        continue;
+                    }
+                    const int g = num.out_global[u][static_cast<std::size_t>(x.out)];
+                    if (!(reach[static_cast<std::size_t>(g)] > 0.0)) {
+                        continue;
+                    }
+                    ++probes;
+                    const Vec3 point =
+                        cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st));
+                    const Vec3 direction = cell.placement.to_world_direction(x.direction);
+                    const PositionPiece& piece = faces.pieces[static_cast<std::size_t>(faces.entry_piece(g))];
+                    const Part& part = faces.parts[static_cast<std::size_t>(piece.part)];
+                    if (!part.shared) {
+                        lines.push_back({u, k});
+                        rays.push_back({point, direction});
+                        continue;
+                    }
+                    const bool on_a = piece.cell == part.cell_a && piece.face == part.face_a;
+                    const auto c = static_cast<std::size_t>(
+                        scene.cell_of_face_cell[static_cast<std::size_t>(on_a ? part.cell_b : part.cell_a)]);
+                    const int f = on_a ? part.face_b : part.face_a;
+                    const UnifiedCell& next = cells[c];
+                    if (!locators[c]) {
+                        locators[c] = std::make_unique<EntryLocator>(next.geometry, scene.cell_entries[c]);
+                    }
+                    const int in = locators[c]->find(
+                        f, next.geometry.faces[static_cast<std::size_t>(f)].coords(next.placement.to_local(point)),
+                        next.placement.to_local_direction(direction));
+                    landed({u, k}, in < 0 ? -1 : num.in_global[c][static_cast<std::size_t>(in)]);
+                }
+            }
+            const std::vector<int> lands = maker.land_rays(rays);
+            for (std::size_t r = 0; r < lines.size(); ++r) {
+                landed(lines[r], lands[r]);
+            }
+            return probes;
+        }
+
         // The landing rule's exits and columns (see prepare_operators).
         // The carrier and the channels are the frame's (made once, before this); absent, made here.
         void landing_rule(std::vector<UnifiedCell>& cells, AssembledScene& scene, Operators& ops,
@@ -280,22 +347,6 @@ namespace bolt {
             // The exits: where each line of a column that can reach fine content lands.
             // Made here only when none was given; then kept in the operators (ops.carrier,
             // ops.channels) for a frame that binds these cells itself.
-            const Carrier* carrier = given_carrier;
-            if (!carrier) {
-                std::vector<const UnifiedCell*> pointers;
-                for (const UnifiedCell& c : cells) {
-                    pointers.push_back(&c);
-                }
-                ops.carrier = std::make_shared<Carrier>(pointers);
-                carrier = ops.carrier.get();
-            }
-            const Channels* channels = given_channels;
-            if (!channels) {
-                ops.channels =
-                    std::make_shared<Channels>(*carrier, scene, maker ? maker->bundle_reach() : BundleLister{});
-                channels = ops.channels.get();
-            }
-            const Lander landing(*carrier, scene, *channels);
             ops.exit_fine.assign(cells.size(), {});
             // Every cell's exits in one loop (a loop a cell would have the threads wait on one another).
             std::vector<std::vector<Real>> fine(cells.size());
@@ -308,34 +359,57 @@ namespace bolt {
                 first[u + 1] = first[u] + fine[u].size();
             }
             std::vector<char> some(cells.size(), 0);
-            const long all_exits = static_cast<long>(first.back());
             long probes = 0;
+            // A maker that traces finds the landings by itself: no carrier, no channels.
+            if (maker && !given_channels && maker->traces()) {
+                probes = land_by_maker(cells, scene, ops, reach, *maker, fine, some);
+            } else {
+                const Carrier* carrier = given_carrier;
+                if (!carrier) {
+                    std::vector<const UnifiedCell*> pointers;
+                    for (const UnifiedCell& c : cells) {
+                        pointers.push_back(&c);
+                    }
+                    ops.carrier = std::make_shared<Carrier>(pointers);
+                    carrier = ops.carrier.get();
+                }
+                const Channels* channels = given_channels;
+                if (!channels) {
+                    ops.channels =
+                        std::make_shared<Channels>(*carrier, scene, maker ? maker->bundle_reach() : BundleLister{});
+                    channels = ops.channels.get();
+                }
+                const Lander landing(*carrier, scene, *channels);
+                const long all_exits = static_cast<long>(first.back());
 #pragma omp parallel reduction(+ : probes)
-            {
-                std::size_t u = 0;
+                {
+                    std::size_t u = 0;
 #pragma omp for schedule(dynamic, 256)
-                for (long i = 0; i < all_exits; ++i) {
-                    const std::size_t at = static_cast<std::size_t>(i);
-                    if (at < first[u] || at >= first[u + 1]) {
-                        u = static_cast<std::size_t>(std::upper_bound(first.begin(), first.end(), at) - first.begin()) -
-                            1;
-                    }
-                    const std::size_t k = at - first[u];
-                    const BuiltExit& x = ops.built[u]->exits[k];
-                    if (!x.field_law ||
-                        !(reach[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(x.out)])] > 0.0)) {
-                        continue;
-                    }
-                    ++probes;
-                    const UnifiedCell& cell = cells[u];
-                    const int land = landing.in_entry(
-                        static_cast<int>(u), x.face, x.st,
-                        cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st)),
-                        cell.placement.to_world_direction(x.direction), x.key);
-                    if (land >= 0 && ops.fine[static_cast<std::size_t>(land)] > 0.0) {
-                        fine[u][k] = ops.fine[static_cast<std::size_t>(land)];
+                    for (long i = 0; i < all_exits; ++i) {
+                        const std::size_t at = static_cast<std::size_t>(i);
+                        if (at < first[u] || at >= first[u + 1]) {
+                            u = static_cast<std::size_t>(std::upper_bound(first.begin(), first.end(), at) -
+                                                         first.begin()) -
+                                1;
+                        }
+                        const std::size_t k = at - first[u];
+                        const BuiltExit& x = ops.built[u]->exits[k];
+                        if (!x.field_law ||
+                            !(reach[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(x.out)])] >
+                              0.0)) {
+                            continue;
+                        }
+                        ++probes;
+                        const UnifiedCell& cell = cells[u];
+                        const int land = landing.in_entry(
+                            static_cast<int>(u), x.face, x.st,
+                            cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st)),
+                            cell.placement.to_world_direction(x.direction), x.key);
+                        if (land >= 0 && ops.fine[static_cast<std::size_t>(land)] > 0.0) {
+                            fine[u][k] = ops.fine[static_cast<std::size_t>(land)];
 #pragma omp atomic write
-                        some[u] = 1;
+                            some[u] = 1;
+                        }
                     }
                 }
             }

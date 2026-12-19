@@ -76,6 +76,12 @@ namespace bolt {
                 return [this](const BundleProblem& q) { return device_bundle_lists(q, kept_->stream); };
             }
 
+            bool traces() const override { return false; }
+
+            std::vector<int> land_rays(const std::vector<LandingRay>&) override {
+                throw std::logic_error("device operators: no lines are traced");
+            }
+
             bool column_sums(std::size_t values, const std::vector<Real>& fine, std::vector<Real>& reach,
                              std::vector<Real>& column, std::vector<Real>& kept) override {
                 const DeviceTableValues v = table_ ? table_->values() : DeviceTableValues{};
