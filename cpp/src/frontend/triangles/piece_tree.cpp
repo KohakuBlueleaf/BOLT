@@ -1,3 +1,4 @@
+#include "bolt/unified/answer_export.hpp"
 #include "bolt/frontend/triangles/piece_tree.hpp"
 
 #include <algorithm>
@@ -190,6 +191,16 @@ namespace bolt {
             ++q->winners;
         }
         return hit;
+    }
+
+    void PieceTree::export_to(TriangleExport* out) const {
+        out->nodes.clear();
+        if (answer_detail::AnswerExport::current)
+            out->nodes.reserve(nodes_.size());
+        for (const Node& n : nodes_) {
+            out->nodes.push_back({n.lo, n.hi, n.first, n.count, n.second});
+        }
+        out->members = members_;
     }
 
 }  // namespace bolt

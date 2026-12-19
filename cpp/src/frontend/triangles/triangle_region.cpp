@@ -1,15 +1,21 @@
+#include "bolt/unified/answer_export.hpp"
+#include "bolt/unified/answer_light.hpp"
+#include "bolt/core/fast.hpp"
 #include "bolt/frontend/triangles/triangle_region.hpp"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <optional>
 #include <stdexcept>
 
 #include "region_content.hpp"
+#include "bolt/unified/answer_batch.hpp"
+#include "bolt/unified/answer_tap.hpp"
 #include "bolt/frontend/triangles/footprint.hpp"
 #include "region_emitters.hpp"
 #include "region_medium.hpp"
@@ -289,23 +295,30 @@ namespace bolt {
         Answer answer(const Line& line) const {
             Meeting m;
             Vec3 start = line.origin;
-            switch (line.start) {
-                case Line::Start::ENTER:
+#if defined(BOLT_CUDA_KEPT) || defined(BOLT_READ_GEOMETRY)
+            if (line.meeting) {
+                m = *line.meeting;
+                if (line.start == Line::Start::ENTER)
                     start = content.geometry().faces[static_cast<std::size_t>(line.face)].point(line.st);
-                    m = content.enter(line.face, line.st, line.direction, line.visibility_hint);
-                    break;
-                case Line::Start::LEAVE:
-                    m = is_scatter(line.handle) ? content.start(line.origin, line.direction)
-                                                : content.leave(piece_of(line.handle), line.origin, line.direction);
-                    break;
-                case Line::Start::INSIDE:
-                    // A line that starts ON a face (an emitter that lies in it looks out of the
-                    // region) goes out by that face at once; it does not meet the surface it
-                    // starts from.
-                    m = line.face >= 0 ? content.start_on_face(line.face, line.origin, line.direction)
-                                       : content.start(line.origin, line.direction);
-                    break;
-            }
+            } else
+#endif
+                switch (line.start) {
+                    case Line::Start::ENTER:
+                        start = content.geometry().faces[static_cast<std::size_t>(line.face)].point(line.st);
+                        m = content.enter(line.face, line.st, line.direction, line.visibility_hint);
+                        break;
+                    case Line::Start::LEAVE:
+                        m = is_scatter(line.handle) ? content.start(line.origin, line.direction)
+                                                    : content.leave(piece_of(line.handle), line.origin, line.direction);
+                        break;
+                    case Line::Start::INSIDE:
+                        // A line that starts ON a face (an emitter that lies in it looks out of the
+                        // region) goes out by that face at once; it does not meet the surface it
+                        // starts from.
+                        m = line.face >= 0 ? content.start_on_face(line.face, line.origin, line.direction)
+                                           : content.start(line.origin, line.direction);
+                        break;
+                }
             Answer a;
             if (medium) {
                 // The medium cuts the line where its flight ends before its first meeting.
@@ -420,6 +433,21 @@ namespace bolt {
             }
             const auto& e = p->event(h);
             return surface_lobe(e.surface, h, i, us, budget, raw, reference, fine, p->law_of(e));
+        };
+    }
+
+    LobeLatticeFn TriangleRegion::lattice_of() const {
+        const char* fast = fast_setting("BOLT_LAW_FAST");
+        if (!fast || std::strcmp(fast, "1") != 0) {
+            return {};
+        }
+        return [p = parts_](const Handle& h, int i, std::span<const Vec2> us, std::span<LineDraw> draws, Colour* budget,
+                            std::span<Colour> raw) {
+            if (is_scatter(h)) {
+                return false;
+            }
+            const auto& e = p->event(h);
+            return surface_lattice(e.surface, h, i, us, draws, budget, raw, p->law_of(e));
         };
     }
 
@@ -554,14 +582,58 @@ namespace bolt {
             }
         }
 
-        c.rays.answer = [p](const Line& line, Receiver&) { return p->answer(line); };
-        c.rays.line = [p](const Handle& h, int i, Vec2 u) {
+#if defined(BOLT_CUDA_KEPT) || defined(BOLT_READ_GEOMETRY)
+        c.rays.trace_geometry = [p](TraceReceiver& out) { p->content.export_geometry(out); };
+        c.rays.trace_start = [](const Handle& h) { return h.collision || is_scatter(h) ? -1 : piece_of(h); };
+#endif
+        auto answer = [p](const Line& line, Receiver&) { return p->answer(line); };
+        // A medium or glass body leaves the cell uncovered. Unsupported pieces (including textures
+        // without the optional surface tables) stay on the host.
+        c.rays.tables = [p]() -> std::shared_ptr<const AnswerTables> {
+            auto t = std::make_shared<AnswerTables>();
+            if (auto* draft = answer_detail::AnswerExport::current)
+                draft->meeting = t;
+            p->content.export_meeting(t.get());
+            t->covered = !p->medium && !p->has_bodies;
+            export_answer_surfaces(*p->scene, p->content, t.get());
+            if (AnswerTap* tap = answer_tap(); tap && t->surface) {
+                tap->surface_reference(t->surface.get(), [p](const Handle& h) {
+                    const auto& s = p->event(h).surface;
+                    return AnswerSurfaceInputs{s.point,       s.along,          s.law,   s.material.rho, s.cover,
+                                               s.coat.factor, s.coat.roughness, s.shaded};
+                });
+            }
+            auto* light = answer_detail::light_export;
+            if (light && t->covered && t->surface && !t->pieces.empty()) {
+                const auto& pcs = p->content.pieces();
+                const auto kind = surface_kind(p->scene->materials[pcs.front().material]);
+                light->classify(*p->scene, pcs, kind == SurfaceKind::GLASS, kind == SurfaceKind::LAMBERT);
+            }
+            for (std::size_t i = 0; i < t->pieces.size(); ++i) {
+                const Piece& pc = p->content.pieces()[i];
+                const Material& m = p->scene->materials[static_cast<std::size_t>(pc.material)];
+                const Material& own = p->scene->materials[static_cast<std::size_t>(
+                    p->scene->triangles[static_cast<std::size_t>(pc.triangle)].material)];
+                const bool emits = m.emitted.x > 0.0 || m.emitted.y > 0.0 || m.emitted.z > 0.0;
+                if (transmits(surface_kind(m)) || (emits && !light) || (!t->surface && own.base_texture >= 0) ||
+                    line_layout(m).straight) {
+                    t->pieces[i].flags |= AnswerTables::HOST_MEETING;
+                }
+                if (light && (light->mask.factor > 0 || light->glass.ior > 0 || light->fog.sheet > 0))
+                    t->pieces[i].flags &= ~AnswerTables::HOST_MEETING;
+                t->pieces[i].lines = event_lines(m);
+                t->pieces[i].rho = own.rho;
+            }
+            return t;
+        };
+        auto line_draw = [p](const Handle& h, int i, Vec2 u) {
             if (is_scatter(h)) {
                 return scatter_line(*p->medium, h, i, u);
             }
             const auto& e = p->event(h);
             return surface_line(e.surface, h, i, u, p->law_of(e));
         };
+        c.rays.set_walk(std::move(answer), std::move(line_draw));
         // A sharp lobe of the medium is followed by lines: no connection draws it (the
         // kernel of a scattering is then 0), a surface's kernel is its own.
         c.rays.kernel = [p](const Handle& h, const Toward& to) {

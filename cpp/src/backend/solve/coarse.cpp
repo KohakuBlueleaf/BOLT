@@ -1,12 +1,20 @@
 #include "bolt/backend/solve/coarse.hpp"
 
 #include "bolt/backend/solve/relation.hpp"
+#include "bolt/backend/solve/gpu_bridge.hpp"
+#include <omp.h>
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <chrono>
+#include <cstdio>
+#include <atomic>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <stdexcept>
+#include <utility>
 #include <variant>
 
 namespace bolt {
@@ -82,9 +90,11 @@ namespace bolt {
 
         // One entry of a bucket: the source unknown of an entry of F's row sum, with
         // its value.
+        // Trivial (no member initializers), so the bucket array is allocated without being
+        // written: every slot is written once by the fill passes, by the thread that owns it.
         struct RowEntry {
-            int unknown = 0;
-            Colour value{};
+            int unknown;
+            Real x, y, z;
         };
 
         bool has_apply_block(const Operators& ops) {
@@ -169,10 +179,12 @@ namespace bolt {
         for (std::size_t f = 0; f < itf.face_nu.size(); ++f) {
             largest = std::max({largest, itf.face_nu[f], itf.face_nv[f]});
         }
+        // The private sets do not depend on the block size: counted once.
+        const int private_count = static_cast<int>(private_sets(scene.numbering).size());
         for (int b = 1; b < largest; b *= 2) {
             int nc = 0;
             coarse_blocks(scene, b, &nc);
-            nc += static_cast<int>(private_sets(scene.numbering).size());
+            nc += private_count;
             const Real factor = static_cast<Real>(nc) * nc * nc / 3.0;
             if (factor <= COARSE_FACTOR_APPLICATIONS * apply_values) {
                 *unknowns = nc;
@@ -180,13 +192,26 @@ namespace bolt {
             }
         }
         coarse_blocks(scene, COARSE_FACE, unknowns);
-        *unknowns += static_cast<int>(private_sets(scene.numbering).size());
+        *unknowns += private_count;
         return COARSE_FACE;
     }
 
+    namespace {
+        std::atomic<unsigned long> next_serial{1};
+    }  // namespace
+
     CoarseLevel::CoarseLevel(const Operators& ops, const AssembledScene& scene, const Transport& transport, int b,
-                             const EntryRelation* relation, const std::vector<char>* dark)
-        : ops_(ops), relation_(relation), scene_(scene), transport_(transport) {
+                             const EntryRelation* relation, const std::vector<char>* dark, bool factored,
+                             std::shared_future<void> transport_ready)
+        : ops_(ops), relation_(relation), scene_(scene), transport_(transport), serial_(next_serial++) {
+        const auto t_start = std::chrono::steady_clock::now();
+        auto made = std::make_shared<Rows>();
+        made->serial = next_serial++;
+        std::vector<int>& block_of_entry_ = made->block_of_entry;
+        std::vector<Real>& base_share = made->share;
+        std::vector<std::vector<int>>& entries_ = made->entries;
+        SparseRows& RT_ = made->RT;
+        std::vector<Colour>& rt_ = made->rt;
         const Interface& itf = scene.faces;
         const EntryNumbering& num = scene.numbering;
         const int N = num.unknown_count;
@@ -196,7 +221,7 @@ namespace bolt {
         const std::vector<int> block_of_piece = coarse_blocks(scene, b, &nc_);
         // By unknown (the out-entries' blocks, then the private sets: see below).
         block_of_entry_.assign(static_cast<std::size_t>(N), -1);
-        share_of_entry_.assign(static_cast<std::size_t>(N), 0.0);
+        base_share.assign(static_cast<std::size_t>(N), 0.0);
         entries_.assign(static_cast<std::size_t>(nc_), {});
         std::vector<Real> measure(static_cast<std::size_t>(nc_), 0.0);
         for (int e = 0; e < nE; ++e) {
@@ -206,13 +231,13 @@ namespace bolt {
             const int c = block_of_piece[static_cast<std::size_t>(itf.entry_piece(e))];
             block_of_entry_[static_cast<std::size_t>(e)] = c;
             entries_[static_cast<std::size_t>(c)].push_back(e);
-            share_of_entry_[static_cast<std::size_t>(e)] = scene.measure(e);
+            base_share[static_cast<std::size_t>(e)] = scene.measure(e);
             measure[static_cast<std::size_t>(c)] += scene.measure(e);
         }
         for (int e = 0; e < nE; ++e) {
             const int c = block_of_entry_[static_cast<std::size_t>(e)];
             if (c >= 0) {
-                share_of_entry_[static_cast<std::size_t>(e)] /= measure[static_cast<std::size_t>(c)];
+                base_share[static_cast<std::size_t>(e)] /= measure[static_cast<std::size_t>(c)];
             }
         }
         // The private unknowns: a cell's private unknowns belong to that cell's coarse space, one
@@ -226,10 +251,337 @@ namespace bolt {
             for (int i = 0; i < set[1]; ++i) {
                 const int g = set[0] + i;
                 block_of_entry_[static_cast<std::size_t>(g)] = c;
-                share_of_entry_[static_cast<std::size_t>(g)] = 1.0 / static_cast<Real>(set[1]);
+                base_share[static_cast<std::size_t>(g)] = 1.0 / static_cast<Real>(set[1]);
                 entries_[static_cast<std::size_t>(c)].push_back(g);
             }
         }
+        const auto t_bucket = std::chrono::steady_clock::now();
+        // (R F): the SPARSE rows of F that end on out-entries or private unknowns, summed into
+        // their coarse unknown, by the source unknown (an in-entry, or a private unknown): a bucket
+        // a coarse unknown, the cells' blocks' entries in cell, block and triplet order, then G's in
+        // the order of its rows. Made by counting into one array (a coarse unknown's entries in the
+        // order above): the cells in parallel when every coarse unknown is one cell's (its entries
+        // come from that cell's blocks alone), G's rows in parallel by ranges kept in order.
+        const int cells = static_cast<int>(ops.parts.size());
+        const auto taken_block = [&](std::size_t u, const Block& blk) {
+            if (blk.from.kind == SetKind::PRODUCT || blk.to.kind == SetKind::PRODUCT || blk.to.kind == SetKind::IN) {
+                return false;
+            }
+            if (blk.format() == BlockFormat::APPLY) {
+                return false;
+            }
+            // G stands in the place of a chosen cell's KEPT in -> out block.
+            return !(relation && relation->chosen(u) && blk.arrival == Arrival::KEPT && blk.from.kind == SetKind::IN &&
+                     blk.to.kind == SetKind::OUT);
+        };
+        // Calls put(row, source, value) for the entries of cell u's blocks, in order.
+        const auto cell_entries = [&](std::size_t u, auto&& put) {
+            for (const Block& blk : ops.parts[u]->blocks) {
+                if (!taken_block(u, blk)) {
+                    continue;
+                }
+                const auto read = [&](const SparseBlock& sb) {
+                    const bool scaled = relation && relation->chosen(u) && blk.from.kind == SetKind::PRIVATE &&
+                                        blk.to.kind == SetKind::OUT;
+                    for (std::size_t k = 0; k < sb.vals.size(); ++k) {
+                        const int out = unknown_of(num, u, blk.to, sb.rows[k]);
+                        const int row = block_of_entry_[static_cast<std::size_t>(out)];
+                        if (row < 0) {
+                            continue;
+                        }
+                        // A chosen cell's exit of its private light: only the share (1 - r) stays the field's.
+                        const Real keep = scaled ? relation->scale_of(out) : Real(1.0);
+                        put(row, unknown_of(num, u, blk.from, sb.cols[k]), keep * sb.vals[k]);
+                    }
+                };
+                // The rows of a block of any stored format: its values as triplets.
+                if (blk.format() == BlockFormat::SPARSE) {
+                    read(std::get<SparseBlock>(blk.payload));
+                } else {
+                    read(triplets_of(blk));
+                }
+            }
+        };
+        // Whether each coarse unknown is fed by one cell's blocks only (its out-entries and private
+        // unknowns are that cell's).
+        bool by_cell = true;
+        {
+            std::vector<int> owner(static_cast<std::size_t>(nc_), -1);
+            for (int u = 0; u < cells && by_cell; ++u) {
+                const auto own = [&](int g) {
+                    const int c = block_of_entry_[static_cast<std::size_t>(g)];
+                    if (c >= 0) {
+                        int& o = owner[static_cast<std::size_t>(c)];
+                        by_cell = by_cell && (o < 0 || o == u);
+                        o = u;
+                    }
+                };
+                for (const int e : num.out_global[static_cast<std::size_t>(u)]) {
+                    own(e);
+                }
+                if (ops.parts[static_cast<std::size_t>(u)]) {
+                    const auto& sets = ops.parts[static_cast<std::size_t>(u)]->sets;
+                    for (std::size_t k = 0;
+                         k < sets.size() && k < num.private_first[static_cast<std::size_t>(u)].size(); ++k) {
+                        for (int i = 0; i < sets[k].count; ++i) {
+                            own(num.private_first[static_cast<std::size_t>(u)][k] + i);
+                        }
+                    }
+                }
+            }
+        }
+        // G's rows in ranges (a range's entries of a coarse unknown after the earlier ranges').
+        const int g_rows = relation ? relation->unknowns : 0;
+        const int ranges = g_rows > 0 ? std::min(g_rows, 1024) : 0;
+        const auto range_begin = [&](int r) {
+            return static_cast<int>(static_cast<long long>(g_rows) * r / std::max(ranges, 1));
+        };
+        const auto g_entries = [&](int r, auto&& put) {
+            for (int in = range_begin(r); in < range_begin(r + 1); ++in) {
+                for (int k = relation->row_start[static_cast<std::size_t>(in)];
+                     k < relation->row_start[static_cast<std::size_t>(in) + 1]; ++k) {
+                    const int row =
+                        block_of_entry_[static_cast<std::size_t>(relation->row_out[static_cast<std::size_t>(k)])];
+                    if (row >= 0) {
+                        put(row, in, relation->row_weight[static_cast<std::size_t>(k)]);
+                    }
+                }
+            }
+        };
+        const std::size_t ncs = static_cast<std::size_t>(nc_);
+        // Counts: of the blocks' entries a coarse unknown, and of G's a range and coarse unknown.
+        std::vector<std::int64_t> block_count(ncs, 0);
+        std::vector<std::int64_t> g_count(static_cast<std::size_t>(ranges) * ncs, 0);
+        if (by_cell) {
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int u = 0; u < cells; ++u) {
+                if (ops.parts[static_cast<std::size_t>(u)]) {
+                    cell_entries(static_cast<std::size_t>(u),
+                                 [&](int row, int, const Colour&) { ++block_count[static_cast<std::size_t>(row)]; });
+                }
+            }
+        } else {
+            for (int u = 0; u < cells; ++u) {
+                if (ops.parts[static_cast<std::size_t>(u)]) {
+                    cell_entries(static_cast<std::size_t>(u),
+                                 [&](int row, int, const Colour&) { ++block_count[static_cast<std::size_t>(row)]; });
+                }
+            }
+        }
+#pragma omp parallel for schedule(dynamic, 4)
+        for (int r = 0; r < ranges; ++r) {
+            std::int64_t* count = &g_count[static_cast<std::size_t>(r) * ncs];
+            g_entries(r, [&](int row, int, const Colour&) { ++count[row]; });
+        }
+        // Where each coarse unknown's entries begin, and each part's cursor in it.
+        std::vector<std::int64_t> bucket_start(ncs + 1, 0);
+        std::vector<std::int64_t> block_cursor(ncs);
+        for (std::size_t c = 0; c < ncs; ++c) {
+            std::int64_t at = bucket_start[c];
+            block_cursor[c] = at;
+            at += block_count[c];
+            for (int r = 0; r < ranges; ++r) {
+                std::int64_t& n = g_count[static_cast<std::size_t>(r) * ncs + c];
+                const std::int64_t here = n;
+                n = at;  // now the range's cursor
+                at += here;
+            }
+            bucket_start[c + 1] = at;
+        }
+        // Default-initialised (left unwritten): the counts above give every slot exactly one writer.
+        const std::unique_ptr<RowEntry[]> bucket_entries(new RowEntry[static_cast<std::size_t>(bucket_start[ncs])]);
+        const OpCount products_made = static_cast<OpCount>(bucket_start[ncs]);
+        const auto block_put = [&](int row, int source, const Colour& v) {
+            bucket_entries[static_cast<std::size_t>(block_cursor[static_cast<std::size_t>(row)]++)] = {source, v.x, v.y,
+                                                                                                       v.z};
+        };
+        if (by_cell) {
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int u = 0; u < cells; ++u) {
+                if (ops.parts[static_cast<std::size_t>(u)]) {
+                    cell_entries(static_cast<std::size_t>(u), block_put);
+                }
+            }
+        } else {
+            for (int u = 0; u < cells; ++u) {
+                if (ops.parts[static_cast<std::size_t>(u)]) {
+                    cell_entries(static_cast<std::size_t>(u), block_put);
+                }
+            }
+        }
+#pragma omp parallel for schedule(dynamic, 4)
+        for (int r = 0; r < ranges; ++r) {
+            std::int64_t* cursor = &g_count[static_cast<std::size_t>(r) * ncs];
+            g_entries(r, [&](int row, int source, const Colour& v) {
+                bucket_entries[static_cast<std::size_t>(cursor[row]++)] = {source, v.x, v.y, v.z};
+            });
+        }
+        g_count = {};
+        OpCount products = products_made;
+        const auto t_rt = std::chrono::steady_clock::now();
+        // R T = (R F) X: a block's row of R F, then each in-entry source times its row
+        // of H, a private source straight through. Each thread holds two dense rows.
+        std::vector<std::vector<int>> cols(static_cast<std::size_t>(nc_));
+        std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(nc_));
+        // Grouping and R F only read the scene and source blocks. H is first
+        // needed here, after the ordered coarse buckets have been written.
+        if (transport_ready.valid())
+            transport_ready.get();
+        const SparseRows& H = transport.H;
+        // The largest buckets first (each row is made alone: the order of the rows changes nothing).
+        std::vector<int> by_size(ncs);
+        for (int c = 0; c < nc_; ++c) {
+            by_size[static_cast<std::size_t>(c)] = c;
+        }
+        std::stable_sort(by_size.begin(), by_size.end(), [&](int a, int b) {
+            return bucket_start[static_cast<std::size_t>(a) + 1] - bucket_start[static_cast<std::size_t>(a)] >
+                   bucket_start[static_cast<std::size_t>(b) + 1] - bucket_start[static_cast<std::size_t>(b)];
+        });
+#pragma omp parallel reduction(+ : products)
+        {
+            std::vector<Colour> rf(static_cast<std::size_t>(N)), acc(static_cast<std::size_t>(N));
+            // The unknowns a row touched, as bits (read in increasing order) and as a list.
+            const std::size_t words = (static_cast<std::size_t>(N) + 63) / 64;
+            std::vector<std::uint64_t> rf_used(words, 0), used(words, 0);
+            std::vector<int> rf_touched, touched;
+            const auto mark = [](std::vector<std::uint64_t>& bits, std::vector<int>& list, std::size_t i) {
+                std::uint64_t& w = bits[i >> 6];
+                const std::uint64_t bit = std::uint64_t(1) << (i & 63);
+                if (!(w & bit)) {
+                    w |= bit;
+                    list.push_back(static_cast<int>(i));
+                }
+            };
+            // Puts the list in increasing order and clears the bits: a sort where the list is short,
+            // else a pass over the words between its least and its largest.
+            const auto in_order = [words](std::vector<std::uint64_t>& bits, std::vector<int>& list) {
+                if (list.size() * 32 < words) {
+                    std::sort(list.begin(), list.end());
+                    for (const int i : list) {
+                        bits[static_cast<std::size_t>(i) >> 6] = 0;
+                    }
+                    return;
+                }
+                const auto [lo, hi] = std::minmax_element(list.begin(), list.end());
+                const std::size_t w0 = static_cast<std::size_t>(*lo) >> 6, w1 = static_cast<std::size_t>(*hi) >> 6;
+                std::size_t k = 0;
+                for (std::size_t w = w0; w <= w1; ++w) {
+                    std::uint64_t word = bits[w];
+                    while (word) {
+                        list[k++] = static_cast<int>(w * 64 + static_cast<std::size_t>(__builtin_ctzll(word)));
+                        word &= word - 1;
+                    }
+                    bits[w] = 0;
+                }
+            };
+#pragma omp for schedule(dynamic, 1)
+            for (int ci = 0; ci < nc_; ++ci) {
+                const int c = by_size[static_cast<std::size_t>(ci)];
+                for (std::int64_t q = bucket_start[static_cast<std::size_t>(c)];
+                     q < bucket_start[static_cast<std::size_t>(c) + 1]; ++q) {
+                    const RowEntry& s = bucket_entries[static_cast<std::size_t>(q)];
+                    const std::size_t j = static_cast<std::size_t>(s.unknown);
+                    mark(rf_used, rf_touched, j);
+                    rf[j] = rf[j] + Colour{s.x, s.y, s.z};
+                }
+                // Increasing source, a fixed order of the sums.
+                in_order(rf_used, rf_touched);
+                for (const int ji : rf_touched) {
+                    const std::size_t j = static_cast<std::size_t>(ji);
+                    const Colour f = rf[j];
+                    if (ji < nE) {
+                        // X d on IN also carries the change of a relation deposit, if present.
+                        if (relation && relation->col_start[j] != relation->col_start[j + 1]) {
+                            mark(used, touched, j);
+                            acc[j] = acc[j] + f;
+                            products += 1;
+                        }
+                        products += H.start[j + 1] - H.start[j];
+                        for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
+                            const std::size_t o = static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
+                            mark(used, touched, o);
+                            acc[o] = acc[o] + H.vals[static_cast<std::size_t>(bb)] * f;
+                        }
+                    } else {
+                        mark(used, touched, j);
+                        acc[j] = acc[j] + f;
+                        products += 1;
+                    }
+                    rf[j] = {};
+                }
+                rf_touched.clear();
+                in_order(used, touched);
+                std::vector<int>& row_cols = cols[static_cast<std::size_t>(c)];
+                std::vector<Colour>& row_vals = vals[static_cast<std::size_t>(c)];
+                row_cols.reserve(touched.size());
+                row_vals.reserve(touched.size());
+                for (const int o : touched) {
+                    row_cols.push_back(o);
+                    row_vals.push_back(acc[static_cast<std::size_t>(o)]);
+                    acc[static_cast<std::size_t>(o)] = {};
+                }
+                touched.clear();
+            }
+        }
+        const auto t_pack = std::chrono::steady_clock::now();
+        // R T by rows, with its values as Colours kept beside the columns.
+        RT_.start.assign(static_cast<std::size_t>(nc_) + 1, 0);
+        for (int c = 0; c < nc_; ++c) {
+            RT_.start[static_cast<std::size_t>(c) + 1] =
+                RT_.start[static_cast<std::size_t>(c)] + static_cast<int>(cols[static_cast<std::size_t>(c)].size());
+        }
+        // One allocation each at the final size (no regrowth copies), and each row's buffers freed
+        // once copied, so the peak holds the rows and the packed arrays only briefly per row.
+        const std::size_t rt_size = static_cast<std::size_t>(RT_.start[static_cast<std::size_t>(nc_)]);
+        RT_.cols.reserve(RT_.cols.size() + rt_size);
+        std::vector<Colour> rt_vals;
+        rt_vals.reserve(rt_size);
+        for (int c = 0; c < nc_; ++c) {
+            // Moved out: the locals free the row's storage at the end of the iteration.
+            const std::vector<int> row_cols = std::move(cols[static_cast<std::size_t>(c)]);
+            const std::vector<Colour> row_vals = std::move(vals[static_cast<std::size_t>(c)]);
+            RT_.cols.insert(RT_.cols.end(), row_cols.begin(), row_cols.end());
+            rt_vals.insert(rt_vals.end(), row_vals.begin(), row_vals.end());
+        }
+        rt_ = std::move(rt_vals);
+        build_count_ = products + static_cast<OpCount>(rt_.size());
+        correction_count_ =
+            static_cast<OpCount>(rt_.size()) + static_cast<OpCount>(nc_) * nc_ + static_cast<OpCount>(N);
+        {
+            const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+            const auto now = std::chrono::steady_clock::now();
+            std::printf("COARSE_ROWS nc=%d groups_ms=%.1f bucket_ms=%.1f rt_ms=%.1f pack_ms=%.1f products=%lld "
+                        "rt_values=%zu\n",
+                        nc_, ms(t_start, t_bucket), ms(t_bucket, t_rt), ms(t_rt, t_pack), ms(t_pack, now),
+                        static_cast<long long>(products), rt_.size());
+        }
+        rows_ = std::move(made);
+        if (factored) {
+            factor_for(dark);
+        }
+    }
+
+    CoarseLevel::CoarseLevel(const CoarseLevel& rows, const std::vector<char>* dark)
+        : ops_(rows.ops_), relation_(rows.relation_), scene_(rows.scene_), transport_(rows.transport_), nc_(rows.nc_),
+          has_apply_(rows.has_apply_), build_count_(rows.build_count_), correction_count_(rows.correction_count_),
+          serial_(next_serial++), rows_(rows.rows_) {
+        factor_for(dark);
+    }
+
+    void CoarseLevel::factor_for(const std::vector<char>* dark) {
+        const EntryNumbering& num = scene_.numbering;
+        const int N = num.unknown_count;
+        const int nE = num.entry_count;
+        const Operators& ops = ops_;
+        const AssembledScene& scene = scene_;
+        const EntryRelation* relation = relation_;
+        const SparseRows& H = transport_.H;
+        const std::vector<int>& block_of_entry_ = rows_->block_of_entry;
+        const std::vector<std::vector<int>>& entries_ = rows_->entries;
+        const SparseRows& RT_ = rows_->RT;
+        const std::vector<Colour>& rt_ = rows_->rt;
+        share_of_entry_ = rows_->share;
+        apply_passes_ = 0;
         // The fine operator cannot reach a structurally dark unknown. Prolong
         // only on the same reachable subspace, including when building R T P.
         // An entirely dark block has a zero P column, hence an identity column in A_c.
@@ -253,141 +605,6 @@ namespace bolt {
                 }
             }
         }
-        // (R F): the SPARSE rows of F that end on out-entries or private unknowns, summed into
-        // their coarse unknown, by the source unknown (an in-entry, or a private unknown).
-        std::vector<std::vector<RowEntry>> bucket(static_cast<std::size_t>(nc_));
-        OpCount products = 0;
-        for (std::size_t u = 0; u < ops.parts.size(); ++u) {
-            if (!ops.parts[u]) {
-                continue;
-            }
-            for (const Block& blk : ops.parts[u]->blocks) {
-                if (blk.from.kind == SetKind::PRODUCT || blk.to.kind == SetKind::PRODUCT ||
-                    blk.to.kind == SetKind::IN) {
-                    continue;
-                }
-                if (blk.format() == BlockFormat::APPLY) {
-                    continue;
-                }
-                if (relation && relation->chosen(u) && blk.arrival == Arrival::KEPT && blk.from.kind == SetKind::IN &&
-                    blk.to.kind == SetKind::OUT) {
-                    continue;  // G stands in its place
-                }
-                // The rows of a block of any stored format: its values as triplets.
-                const SparseBlock s = triplets_of(blk);
-                for (std::size_t k = 0; k < s.vals.size(); ++k) {
-                    const int out = unknown_of(num, u, blk.to, s.rows[k]);
-                    const int row = block_of_entry_[static_cast<std::size_t>(out)];
-                    if (row < 0) {
-                        continue;
-                    }
-                    // A chosen cell's exit of its private light: only the share (1 - r) stays the field's.
-                    const Real keep = relation && relation->chosen(u) && blk.from.kind == SetKind::PRIVATE &&
-                                              blk.to.kind == SetKind::OUT
-                                          ? relation->scale_of(out)
-                                          : Real(1.0);
-                    bucket[static_cast<std::size_t>(row)].push_back(
-                        {unknown_of(num, u, blk.from, s.cols[k]), keep * s.vals[k]});
-                    products += 1;
-                }
-            }
-        }
-        // R keeps G's OUT and private targets. IN transfers have no coarse unknown.
-        if (relation) {
-            for (int in = 0; in < relation->unknowns; ++in) {
-                for (int k = relation->row_start[static_cast<std::size_t>(in)];
-                     k < relation->row_start[static_cast<std::size_t>(in) + 1]; ++k) {
-                    const int out = relation->row_out[static_cast<std::size_t>(k)];
-                    const int row = block_of_entry_[static_cast<std::size_t>(out)];
-                    if (row < 0) {
-                        continue;
-                    }
-                    bucket[static_cast<std::size_t>(row)].push_back(
-                        {in, relation->row_weight[static_cast<std::size_t>(k)]});
-                    products += 1;
-                }
-            }
-        }
-        // R T = (R F) X: a block's row of R F, then each in-entry source times its row
-        // of H, a private source straight through. Each thread holds two dense rows.
-        std::vector<std::vector<int>> cols(static_cast<std::size_t>(nc_));
-        std::vector<std::vector<Colour>> vals(static_cast<std::size_t>(nc_));
-        const SparseRows& H = transport.H;
-#pragma omp parallel reduction(+ : products)
-        {
-            std::vector<Colour> rf(static_cast<std::size_t>(N)), acc(static_cast<std::size_t>(N));
-            std::vector<char> rf_used(static_cast<std::size_t>(N), 0), used(static_cast<std::size_t>(N), 0);
-            std::vector<int> rf_touched, touched;
-#pragma omp for schedule(dynamic, 4)
-            for (int c = 0; c < nc_; ++c) {
-                for (const RowEntry& s : bucket[static_cast<std::size_t>(c)]) {
-                    const std::size_t j = static_cast<std::size_t>(s.unknown);
-                    if (!rf_used[j]) {
-                        rf_used[j] = 1;
-                        rf_touched.push_back(s.unknown);
-                    }
-                    rf[j] = rf[j] + s.value;
-                }
-                // Increasing source, a fixed order of the sums.
-                std::sort(rf_touched.begin(), rf_touched.end());
-                for (const int ji : rf_touched) {
-                    const std::size_t j = static_cast<std::size_t>(ji);
-                    const Colour f = rf[j];
-                    const auto touch = [&](std::size_t o) {
-                        if (!used[o]) {
-                            used[o] = 1;
-                            touched.push_back(static_cast<int>(o));
-                        }
-                    };
-                    if (ji < nE) {
-                        // X d on IN also carries the change of a relation deposit, if present.
-                        if (relation && relation->col_start[j] != relation->col_start[j + 1]) {
-                            touch(j);
-                            acc[j] = acc[j] + f;
-                            products += 1;
-                        }
-                        products += H.start[j + 1] - H.start[j];
-                        for (int bb = H.start[j]; bb < H.start[j + 1]; ++bb) {
-                            const std::size_t o = static_cast<std::size_t>(H.cols[static_cast<std::size_t>(bb)]);
-                            touch(o);
-                            acc[o] = acc[o] + H.vals[static_cast<std::size_t>(bb)] * f;
-                        }
-                    } else {
-                        touch(j);
-                        acc[j] = acc[j] + f;
-                        products += 1;
-                    }
-                    rf[j] = {};
-                    rf_used[j] = 0;
-                }
-                rf_touched.clear();
-                std::sort(touched.begin(), touched.end());
-                for (const int o : touched) {
-                    cols[static_cast<std::size_t>(c)].push_back(o);
-                    vals[static_cast<std::size_t>(c)].push_back(acc[static_cast<std::size_t>(o)]);
-                    acc[static_cast<std::size_t>(o)] = {};
-                    used[static_cast<std::size_t>(o)] = 0;
-                }
-                touched.clear();
-            }
-        }
-        // R T by rows, with its values as Colours kept beside the columns.
-        RT_.start.assign(static_cast<std::size_t>(nc_) + 1, 0);
-        for (int c = 0; c < nc_; ++c) {
-            RT_.start[static_cast<std::size_t>(c) + 1] =
-                RT_.start[static_cast<std::size_t>(c)] + static_cast<int>(cols[static_cast<std::size_t>(c)].size());
-        }
-        std::vector<Colour> rt_vals;
-        for (int c = 0; c < nc_; ++c) {
-            RT_.cols.insert(RT_.cols.end(), cols[static_cast<std::size_t>(c)].begin(),
-                            cols[static_cast<std::size_t>(c)].end());
-            rt_vals.insert(rt_vals.end(), vals[static_cast<std::size_t>(c)].begin(),
-                           vals[static_cast<std::size_t>(c)].end());
-        }
-        rt_ = std::move(rt_vals);
-        build_count_ = products + static_cast<OpCount>(rt_.size());
-        correction_count_ =
-            static_cast<OpCount>(rt_.size()) + static_cast<OpCount>(nc_) * nc_ + static_cast<OpCount>(N);
         // A_c = I - (R T) P, a channel; (R T)'s columns (out-entries and private unknowns) times the
         // shares.
         const std::size_t n2 = static_cast<std::size_t>(nc_) * static_cast<std::size_t>(nc_);
@@ -436,7 +653,10 @@ namespace bolt {
                 }
             }
         }
-        for (int ch = 0; ch < 3; ++ch) {
+        // Three independent matrices, with the same pivot order within each.
+        // Avoid hundreds of large team launches competing with support construction.
+        const bool channels = gpu::inside_enabled() && nc_ >= 128 && omp_get_max_threads() >= 3;
+        auto make_channel = [&](int ch) {
             lu_[ch].assign(n2, 0.0);
             for (int c = 0; c < nc_; ++c) {
                 for (int q = 0; q < nc_; ++q) {
@@ -446,10 +666,34 @@ namespace bolt {
                 }
             }
             factor(lu_[ch], pivot_[ch], nc_);
+        };
+        if (!channels) {
+            for (int ch = 0; ch < 3; ++ch)
+                make_channel(ch);
+            return;
         }
+        std::exception_ptr failed[3];
+#pragma omp parallel for num_threads(3)
+        for (int ch = 0; ch < 3; ++ch) {
+            try {
+                make_channel(ch);
+            } catch (...) {
+                failed[ch] = std::current_exception();
+            }
+        }
+        for (const auto& error : failed)
+            if (error)
+                std::rethrow_exception(error);
+    }
+
+    void CoarseLevel::solve_channel(int ch, std::vector<Real>& b) const {
+        lu_solve(lu_[ch], pivot_[ch], nc_, b);
     }
 
     void CoarseLevel::correct(const std::vector<Colour>& d, std::vector<Colour>& u) const {
+        const SparseRows& RT_ = rows_->RT;
+        const std::vector<Colour>& rt_ = rows_->rt;
+        const std::vector<std::vector<int>>& entries_ = rows_->entries;
         std::vector<Colour> r(static_cast<std::size_t>(nc_));
         for (int c = 0; c < nc_; ++c) {
             Colour s{};

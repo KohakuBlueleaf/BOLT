@@ -136,7 +136,7 @@ namespace bolt {
     UnifiedCell formula_cell(UnifiedCell lines, std::shared_ptr<const Scene> scene, const std::vector<Piece>& pieces,
                              const FormulaCounts& counts, const Medium* medium = nullptr, const std::string& name = "",
                              LobeBudgetFn lobe = {}, EventPlaceFn place = {}, EventStartFn start = {},
-                             LobeKernelFn lobe_kernel = {});
+                             LobeKernelFn lobe_kernel = {}, LobeLatticeFn lattice = {});
 
     // What the formula cells have computed so far in this process (the cost table's builder row
     // has their lines, segments and counts as the parts say them, `FieldPart::made`): their regular lines (each carried

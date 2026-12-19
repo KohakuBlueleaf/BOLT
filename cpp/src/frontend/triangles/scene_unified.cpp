@@ -13,6 +13,8 @@
 #include "bolt/frontend/triangles/triangle_region.hpp"
 #include "bolt/geometry/slice.hpp"
 #include "bolt/material/medium.hpp"
+#include "../../geometry/load_cells.hpp"
+#include "../../geometry/load_meshes.hpp"
 
 namespace bolt {
 
@@ -60,12 +62,20 @@ namespace bolt {
         for (const Medium& m : scene->media) {
             medium_of[static_cast<std::size_t>(m.region)] = &m;
         }
+        if (load::session)
+            load::session->generate = load::session->lap();
         const Ownership own = own_scene(*scene);
-        const MeshIndex meshes = mesh_index(scene->triangles);
+        if (load::session)
+            load::session->clip = load::session->lap();
+        const load::Meshes index(*scene);
         const Real tolerance = numerics().plane_group_distance * scene_size(*scene);
         UnifiedScene out;
-        for (std::size_t c = 0; c < scene->regions.size(); ++c) {
+        if (load::session)
+            load::session->mesh = load::session->lap();
+        load::cells(out, scene->regions.size(), [&](std::size_t c, UnifiedScene& out, bool fast) {
             const Region& r = scene->regions[c];
+            MeshIndex local;
+            const auto& meshes = index.select(r, fast, local);
             const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
             const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
             const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
@@ -78,7 +88,7 @@ namespace bolt {
             if (refusal.empty()) {
                 out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c], kind.lattice, medium_of[c],
                                                  r.name, region.lobe_of(), region.event_place(), region.event_start(),
-                                                 region.lobe_kernel_of()));
+                                                 region.lobe_kernel_of(), region.lattice_of()));
                 out.kinds.push_back(medium_of[c] ? "formula (with its medium)" : "formula");
             } else {
                 out.cells.push_back(region.unified_cell());
@@ -86,7 +96,7 @@ namespace bolt {
             }
             out.pieces.push_back(region.piece_count());
             out.emitters.push_back(region.emitter_count());
-        }
+        });
         for (const Real a : own.dropped_area) {
             out.dropped_area += a;
         }

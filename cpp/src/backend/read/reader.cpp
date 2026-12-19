@@ -1,3 +1,17 @@
+#ifdef BOLT_CUDA_READ
+#include "wave.hpp"
+#include "cuda/camera_roots.hpp"
+#ifdef BOLT_READ2_RESIDENT
+#include "ray_tail.hpp"
+#include "area_sample.hpp"
+#endif
+#include "bolt/backend/pencil/lookup.hpp"
+#endif
+#include "sample_cost.hpp"
+#include "flight_samples.hpp"
+#include "read2.hpp"
+#include "flight_scratch.hpp"
+#include "../disabled_stage.hpp"
 #include "bolt/backend/read/reader.hpp"
 #include "bolt/backend/channels/channels.hpp"
 #include "angular/split_domain.hpp"
@@ -13,6 +27,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <exception>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -175,6 +190,16 @@ namespace bolt {
 
     // The state of the sample in hand.
     struct Reader::Run {
+#ifdef BOLT_CUDA_READ
+        const LineMeeting* cached = nullptr;
+        const read2::Seed* seed = nullptr;
+#ifdef BOLT_READ2_RESIDENT
+        const read2::Primary* primary = nullptr;
+        bool primary_used = false;
+        int primary_draws = 0;
+#endif
+        read2::Lane* area = nullptr;
+#endif
         SiteBatch* batch = nullptr;
         SpatialSample* receiver = nullptr;
         // The slot of this camera line in a repeated Flight read (reader.hpp, FlightPrefix), or none.
@@ -287,7 +312,9 @@ namespace bolt {
             if (!prepared || !items.empty())
                 return false;
             ProjectedRead value;
+            read2::Tick projection;
             const bool ok = prepared->query(id, x, away, law, value);
+            projection.charge(read2::PROJECT);
             stats->projection_mac += value.products;
             stats->projection_response += value.response_terms;
             stats->row_entries += value.products + value.response_terms;
@@ -354,6 +381,8 @@ namespace bolt {
     Reader::Reader(const Carrier& carrier, const ReadInputs& inputs, const ReadOptions& options)
         : carrier_(carrier), in_(inputs), options_(options), connector_(carrier),
           lights_(carrier, inputs.light_maps, inputs.edge, inputs.patch_split, options.direct) {
+        static const DisabledStage gpu("BOLT_GPU_READ",
+                                       "first flight, receiver sky and visibility keys use the upstream reader");
         if (((hybrid() || flight()) && (options.push != 1 || options.gather != GatherMode::SPLIT || inputs.split)) ||
             (options.strategy == ReadStrategy::FIELD && options.push != 0)) {
             throw std::invalid_argument("hybrid/flight need an unprojected one-push split; field needs push=0");
@@ -426,16 +455,47 @@ namespace bolt {
         if (scene.cell_entries.size() != static_cast<std::size_t>(carrier.count())) {
             throw std::invalid_argument("read: the assembly is not of the carrier's cells");
         }
+        const bool parallel_inputs = read2::enabled() && split_flight() && gpu_default_on("BOLT_READ2_PREP");
+        locators_.resize(carrier.count());
+        recon_.resize(carrier.count());
+        const auto build_cell = [&](int i) {
+            const auto& geometry = carrier.cell(i).geometry;
+            if (geometry.has_region()) {
+                locators_[i] = std::make_unique<EntryLocator>(geometry, scene.cell_entries[i]);
+                recon_[i] = std::make_unique<Reconstruction>(geometry, scene.cell_entries[i]);
+            }
+        };
+        if (parallel_inputs) {
+            std::exception_ptr failure;
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int i = 0; i < carrier.count(); ++i) {
+                try {
+                    build_cell(i);
+                } catch (...) {
+#pragma omp critical(read2_inputs)
+                    if (!failure)
+                        failure = std::current_exception();
+                }
+            }
+            if (failure)
+                std::rethrow_exception(failure);
+        }
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             const std::size_t i = static_cast<std::size_t>(c);
-            locators_.push_back(cell.geometry.has_region()
-                                    ? std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[i])
-                                    : nullptr);
-            recon_.push_back(cell.geometry.has_region()
-                                 ? std::make_unique<Reconstruction>(cell.geometry, scene.cell_entries[i])
-                                 : nullptr);
+            if (!parallel_inputs)
+                build_cell(c);
             product_names_.push_back(cell.callbacks.product_names());
+            if (read2::enabled() && split_flight()) {
+                auto& table = flight_products_.emplace_back();
+                if (i < in_.solution->products.size()) {
+                    const auto& products = in_.solution->products[i];
+                    for (const auto& name : product_names_.back()) {
+                        auto it = products.find(name);
+                        table.push_back(it == products.end() ? nullptr : &it->second);
+                    }
+                }
+            }
             if (cell.abilities.has(Ability::EMPTY)) {
                 empty_ = c;
             }
@@ -713,7 +773,13 @@ namespace bolt {
         return scale * (options_.reconstruct ? rec : one);
     }
 
+#ifdef BOLT_CUDA_READ
+#include "wave.inc"
+#endif
     Colour Reader::run(Packet p, Run& r, bool bare) const {
+#ifdef BOLT_CUDA_READ
+        const auto* cached = std::exchange(r.cached, nullptr);
+#endif
         Colour L{};
         int view_index = std::exchange(p.direction_sample, -1);
         int pass_face = -1;
@@ -910,6 +976,9 @@ namespace bolt {
                 p.hit_share != 1 && std::binary_search(surface_sources_.begin(), surface_sources_.end(), cell);
             const Real hit_share = split_hit ? p.hit_share : Real(1);
             Line line;
+#ifdef BOLT_CUDA_READ
+            line.meeting = std::exchange(cached, nullptr);
+#endif
             line.carries = Line::Carries::RADIANCE;
             line.weight = p.weight;
             line.key = p.key;
@@ -978,13 +1047,18 @@ namespace bolt {
                                   options_.mode[static_cast<std::size_t>(cell)] == ReadMode::ROW;
             RowSum row_sum(*this, cell);
             LookupRow lookup_row;
+            read2::Scratch items(lookup_row.items, read2::enabled() && split_flight());
             if (split_flight() && r.lookup && !bare && !p.reader && !p.ray_only && !p.slots_only && !r.batch &&
                 !r.fragment && p.pushes < options_.push && c.rays.kernel && c.rays.line &&
                 size_t(cell) < directional_.size() && directional_[cell].projection.query) {
                 lookup_row.prepared = &directional_[cell].projection;
                 lookup_row.stats = &st;
             }
-            Receiver& receiver = r.lookup   ? static_cast<Receiver&>(lookup_row)
+            read2::IgnoredRow sink;
+            const bool unused =
+                !flight_products_.empty() && r.lookup && p.ray_only && (bare || !(p.observe_broad > 0) || !r.receiver);
+            Receiver& receiver = unused     ? static_cast<Receiver&>(sink)
+                                 : r.lookup ? static_cast<Receiver&>(lookup_row)
                                  : row_mode ? static_cast<Receiver&>(row_sum)
                                             : discard;
             line.rows = r.lookup || row_mode;
@@ -992,7 +1066,28 @@ namespace bolt {
             // are made as ever above, and every draw that follows has its own key.
             FlightPrefix* const prefix = p.steps == 1 && !bare && !p.reader && !p.events ? r.prefix : nullptr;
             const bool reused = prefix != nullptr && prefix->cell == cell;
+            read2::Tick answer_cost;
+#ifdef BOLT_READ2_RESIDENT
+            const auto* root = std::exchange(r.primary, nullptr);
+            if (root && line.start == Line::Start::ENTER && p.steps == 1 && !reused) {
+                if (root->hit.directional_row) {
+                    r.primary_used = lookup_row.project(root->hit.flight_chart, root->hit.point, -line.direction,
+                                                        line.weight, {root->law, size_t(root->size)});
+                } else {
+                    for (int j = 0; j < root->size; ++j)
+                        receiver.add({{SetKind::PRODUCT, root->product[j]}, root->index[j]}, root->weight[j]);
+                    r.primary_used = true;
+                }
+            }
+            const Answer a = root && r.primary_used ? root->hit.answer()
+                             : reused               ? prefix->event.answer()
+                                                    : c.rays.answer(line, receiver);
+#else
             const Answer a = reused ? prefix->event.answer() : c.rays.answer(line, receiver);
+#endif
+            answer_cost.charge(read2::ANSWER);
+            if (read2::costs && unused)
+                ++read2::costs->unused;
             if (reused) {
                 // The answer the cell was not asked: its row is the arrival kept, and it is not a step.
                 lookup_row.projected = true;
@@ -1308,8 +1403,15 @@ namespace bolt {
                 // Sample only the wide row of this event, never its emission or discrete slots.
                 // A slot child inherits responsibility for reaching a further wide row.
                 if (!bare && p.observe_broad > 0 && r.receiver && !lookup_row.items.empty()) {
-                    const auto b = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, true);
-                    r.receiver->continuation = r.receiver->continuation + (p.share * p.observe_broad) * b.field;
+                    read2::Tick observe_cost;
+                    Colour value{};
+                    if (flight_products_.empty() || !box_value_.empty() || !aniso_box_.empty() ||
+                        !read2::observe(flight_products_[cell], lookup_row.items, value))
+                        value = read_row(lookup_row, cell, a, *in_.solution, &st, p.direction, true).field;
+                    observe_cost.charge(read2::OBSERVE);
+                    if (read2::costs)
+                        ++read2::costs->observed;
+                    r.receiver->continuation = r.receiver->continuation + (p.share * p.observe_broad) * value;
                     ++st.lookup_events;
                     st.row_entries += static_cast<long>(lookup_row.items.size());
                     bump(st.lookup_by_cell, cell, static_cast<std::size_t>(carrier_.count()));
@@ -1601,7 +1703,29 @@ namespace bolt {
                     if (reused && prefix->mapped) {
                         Dp = Dp + prefix->fixed;
                     } else {
+                        read2::Tick direct_cost;
+#ifdef BOLT_CUDA_READ
+                        if (r.area && primary && ready && !flight_no_turns_ && !r.probe && p.steps == 1 && Dp.x == 0 &&
+                            Dp.y == 0 && Dp.z == 0) {
+                            read2::capture = r.area;
+#ifdef BOLT_READ2_RESIDENT
+                            if (auto* event = r.area->event) {
+                                if (a.handle.lines >= 0 && a.handle.lines <= event->lines && !a.handle.collision &&
+                                    !a.handle.narrow && a.handle.carried == 1 && c.rays.trace_start &&
+                                    (event->piece = c.rays.trace_start(a.handle)) >= 0) {
+                                    event->lines = a.handle.lines;
+                                    std::copy_n(a.handle.word.data(), 4, event->word);
+                                } else
+                                    r.area->event = nullptr;
+                            }
+#endif
+                        }
+#endif
                         const Colour mapped = lights_.direct(cell, a, xw, Colour{1.0, 1.0, 1.0}, p.key, &st, certified);
+#ifdef BOLT_CUDA_READ
+                        read2::capture = nullptr;
+#endif
+                        direct_cost.charge(read2::DIRECT);
                         Dp = Dp + mapped;
                         if (prefix != nullptr && prefix->cell == cell && lights_.fixed_direct()) {
                             prefix->mapped = true;
@@ -1633,7 +1757,9 @@ namespace bolt {
                 const bool maps = pushing && options_.arrival == ArrivalMode::MAP && !lights_.mapped_cells().empty();
                 took_maps = maps;
                 if (maps) {
+                    read2::Tick direct_cost;
                     L = L + p.share * lights_.direct(cell, a, xw, p.weight, p.key, &st);
+                    direct_cost.charge(read2::DIRECT);
                 }
                 for (std::size_t k = 0; k < n_sources; ++k) {
                     const bool mapped = maps && lights_.mapped(connector_.sources()[k]);
@@ -1983,13 +2109,20 @@ namespace bolt {
             // A camera event: the lattice of g x g draws of the field-law line, shifted
             // by a keyed offset, each carried on as a line that may read.
             const int g = r.probe ? 1 : options_.g;
+#ifdef BOLT_CUDA_READ
+            const bool seeded = r.seed && p.steps == 1 && p.key == mix64(r.seed->key ^ KEY_STEP);
+            const Real ou = seeded ? r.seed->shift.x : uniform(p, PURPOSE_LATTICE);
+            const Real ov = seeded ? r.seed->shift.y : uniform(p, PURPOSE_LATTICE + 1);
+#else
             const Real ou = uniform(p, PURPOSE_LATTICE), ov = uniform(p, PURPOSE_LATTICE + 1);
+#endif
             const bool split = options_.gather == GatherMode::SPLIT;
             const bool rank =
                 (split || options_.gather == GatherMode::RANK || shared()) && pushing && !bare && !r.fragment;
             SplitDomain domain;
             bool projected = false, complete = false;
             std::vector<Packet> lines;
+            read2::Scratch line_storage(lines, read2::enabled() && split_flight());
             if (split && rank && in_.split && !a.lines && !a.value && !a.segment_row_items && connectable_ &&
                 c.rays.kernel && c.abilities.has(Ability::DIFFUSE_SURFACE_POINT) && c.abilities.diffuse_point) {
                 Colour complement{};
@@ -2068,7 +2201,17 @@ namespace bolt {
                         } else {
                             u = {shifted(aa, g, ou), shifted(b, g, ov)};
                         }
+#ifdef BOLT_READ2_RESIDENT
+                        read2::Tick draw_time;
+                        const int slot = aa + g * b;
+                        const bool precomputed = root && r.primary_used && root->draws && g == 2 && n == 0 &&
+                                                 root->u[slot].x == u.x && root->u[slot].y == u.y;
+                        const LineDraw d = precomputed ? root->child[slot] : c.rays.line(a.handle, n, u);
+                        r.primary_draws += precomputed;
+                        draw_time.charge(read2::DRAW);
+#else
                         const LineDraw d = c.rays.line(a.handle, n, u);
+#endif
                         Packet child = p;
                         child.at = Packet::At::LEAVE;
                         child.point = c.placement.to_world(d.origin);
@@ -2154,6 +2297,13 @@ namespace bolt {
             if (rank && carrier_.compact_view()) {
                 r.prepare_view(cell, lines);
             }
+#ifdef BOLT_CUDA_READ
+            // A suspended root already owns a complete contiguous child
+            // lattice. Hand it to the continuation wave without regrowing it.
+            const bool handoff = r.area && r.stack.empty();
+#else
+            constexpr bool handoff = false;
+#endif
             for (Packet& q : lines) {
                 // Reuse the carrier's existing line-only continuation: no field
                 // law or shell read. A straight emitter hit is already in Dp.
@@ -2164,8 +2314,11 @@ namespace bolt {
                 q.shell_pending =
                     !r.probe && split && rank && options_.shell > 1 && q.connected && !q.slots_only && !q.ray_only;
                 q.lref = lref;
-                r.stack.push_back(q);
+                if (!handoff)
+                    r.stack.push_back(q);
             }
+            if (handoff)
+                r.stack.swap(lines);
             return L;
         }
     }
@@ -3457,6 +3610,9 @@ namespace bolt {
                                  LookupTally* tally, SiteBatch* batch, SpatialSample* sample, std::uint64_t stream,
                                  FlightPrefix* prefix) const {
         Run r;
+        const bool pool = read2::enabled() && split_flight();
+        read2::Scratch stack_storage(r.stack, pool);
+        read2::Scratch direction_storage(r.directions, pool);
         // Only a repeated Flight read keeps a line's first event, and only where the line is read for a receiver.
         if (split_flight() && sample != nullptr && batch == nullptr) {
             r.prefix = prefix;

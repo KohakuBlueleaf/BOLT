@@ -1,3 +1,5 @@
+#include "bolt/core/gpu_fast.hpp"
+#include "read2/maps.hpp"
 #include "bolt/backend/lamp/lamp_side.hpp"
 
 #include <algorithm>
@@ -11,6 +13,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -20,6 +23,13 @@
 #include "bolt/core/squares.hpp"
 #include "bolt/backend/pencil/lookup.hpp"
 #include "follow.hpp"
+#include "read2/lamp_jobs.hpp"
+#include "read2/reuse_lamp.hpp"
+#if defined(BOLT_READ2_CUDA) && defined(BOLT_KEPT_RESIDENT)
+#include "read2/light_inputs.hpp"
+#include "cuda/preload.hpp"
+#define BOLT_LIGHT_WAVE
+#endif
 
 namespace bolt {
 
@@ -127,6 +137,24 @@ namespace bolt {
         }
         return out;
     }
+
+    // One scratch object per lamp rule. Pilot passes and the final pass
+    // share the same scene numbering and never use a piece grid concurrently.
+    struct LampTables {
+        bool pilot_raster = false;
+        bool pencil_only = false;
+        std::vector<lamp_detail::SourcePlan> pilot_plans;
+        LampSide* pilot = nullptr;
+#ifdef BOLT_LIGHT_WAVE
+        read2::LightTables light;
+#endif
+        std::future<read2::Raster> prepared;
+        std::vector<std::unique_ptr<EntryLocator>> locators;
+        std::vector<std::unique_ptr<SubCells>> sub;
+    };
+
+    static LampSide lamp_pass(const Carrier&, const AssembledScene&, const LampCounts&, const std::vector<LampPencil>&,
+                              const Channels*, const std::vector<Real>*, const std::vector<Real>*, LampTables*);
 
     namespace {
 
@@ -636,6 +664,9 @@ namespace bolt {
                 own_channels = std::make_unique<Channels>(carrier, scene);
                 channels = own_channels.get();
             }
+            LampTables tables;
+            tables.pilot_raster = counts.pencil_first == PencilFirst::RASTER;
+            auto* reuse = read2::enabled() ? &tables : nullptr;
             LampCounts c = counts;
             long n = static_cast<long>(counts.lines_a_entry) * counts.direction_side * counts.direction_side;
             LampLedger work;
@@ -647,7 +678,7 @@ namespace bolt {
                 // A pilot is few lines: its lattice's first meetings are made by lines (a
                 // triangle map is not made for a pilot: it costs the same whatever the lattice).
                 c.pencil_first = counts.pencil_first == PencilFirst::RASTER ? PencilFirst::LINES : counts.pencil_first;
-                LampSide side = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
+                LampSide side = lamp_pass(carrier, scene, c, pencils, channels, receiver, fine, reuse);
                 const RuleNumbers r = rule_numbers(side);
                 // A pilot's maps are by lines; the side returned has its maps by raster when the run
                 // asks for raster (nothing is traced twice that the raster gives).
@@ -657,7 +688,8 @@ namespace bolt {
                         work_maps.add(made.map_counts);
                         pilots += made.ledger.lines;
                         c.pencil_first = PencilFirst::RASTER;
-                        made = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
+                        tables.pilot = &made;
+                        made = lamp_pass(carrier, scene, c, pencils, channels, receiver, fine, reuse);
                     }
                 };
                 const auto finish = [&](LampSide& made, long asked) {
@@ -697,7 +729,8 @@ namespace bolt {
                         pilots += side.ledger.lines;
                         c.lines = static_cast<long>(std::ceil(want));
                         c.pencil_first = counts.pencil_first;
-                        LampSide made = lamp_side(carrier, scene, c, pencils, channels, receiver, fine);
+                        tables.pilot = &side;
+                        LampSide made = lamp_pass(carrier, scene, c, pencils, channels, receiver, fine, reuse);
                         finish(made, c.lines);
                         return made;
                     }
@@ -714,9 +747,44 @@ namespace bolt {
     LampSide lamp_side(const Carrier& carrier, const AssembledScene& scene, const LampCounts& counts,
                        const std::vector<LampPencil>& pencils, const Channels* given_channels,
                        const std::vector<Real>* receiver, const std::vector<Real>* fine) {
-        if (counts.lines == 0 && counts.lines_a_entry >= 1 && counts.direction_side >= 1) {
-            return lamp_side_by_rule(carrier, scene, counts, pencils, given_channels, receiver, fine);
+        auto run = [&]() {
+            if (counts.lines == 0 && counts.lines_a_entry >= 1 && counts.direction_side >= 1)
+                return lamp_side_by_rule(carrier, scene, counts, pencils, given_channels, receiver, fine);
+            LampTables tables;
+            return lamp_pass(carrier, scene, counts, pencils, given_channels, receiver, fine,
+                             read2::enabled() ? &tables : nullptr);
+        };
+        auto out = run();
+        if (read2::checking()) {
+            struct Reset {
+                ~Reset() { read2::reference = false; }
+            } reset;
+            read2::reference = true;
+            auto host = run();
+            for (auto field : {&LampSide::S, &LampSide::laid_in, &LampSide::crossings, &LampSide::incident,
+                               &LampSide::after_first, &LampSide::first_exit, &LampSide::first_boundary}) {
+                const auto& x = out.*field;
+                const auto& y = host.*field;
+                if (x.size() != y.size()) {
+                    ++read2::lamp_errors;
+                    continue;
+                }
+                for (size_t i = 0; i < x.size(); ++i)
+                    if (x[i].x != y[i].x || x[i].y != y[i].y || x[i].z != y[i].z)
+                        ++read2::lamp_errors;
+            }
+            if (out.carriers != host.carriers || out.ledger.lines != host.ledger.lines ||
+                out.ledger.pilot_lines != host.ledger.pilot_lines)
+                ++read2::lamp_errors;
         }
+        return out;
+    }
+
+    static LampSide lamp_pass(const Carrier& carrier, const AssembledScene& scene, const LampCounts& counts,
+                              const std::vector<LampPencil>& pencils, const Channels* given_channels,
+                              const std::vector<Real>* receiver, const std::vector<Real>* fine, LampTables* reuse) {
+        read2::Timer time;
+        double setup = 0, maps = 0, follow = 0, stages = 0;
         if (counts.lines < 1 || counts.direction_side < 1 || counts.max_events < 1 || counts.max_steps < 1 ||
             counts.sequence_length < 0) {
             throw std::invalid_argument("lamp side: lines, direction_side, max_events and max_steps are counts "
@@ -780,14 +848,26 @@ namespace bolt {
             own_channels = std::make_unique<Channels>(carrier, scene);
         }
         const Channels& channels = given_channels ? *given_channels : *own_channels;
-        std::vector<std::unique_ptr<EntryLocator>> locators(static_cast<std::size_t>(carrier.count()));
-        for (int c = 0; c < carrier.count(); ++c) {
-            const UnifiedCell& cell = carrier.cell(c);
-            if (cell.geometry.has_region()) {
-                locators[static_cast<std::size_t>(c)] =
-                    std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[static_cast<std::size_t>(c)]);
+        LampTables local;
+        auto& locators = (reuse ? *reuse : local).locators;
+        if (locators.empty()) {
+            locators.resize(carrier.count());
+#pragma omp parallel for schedule(dynamic, 1) if (reuse)
+            for (int c = 0; c < carrier.count(); ++c) {
+                const UnifiedCell& cell = carrier.cell(c);
+                if (cell.geometry.has_region())
+                    locators[c] = std::make_unique<EntryLocator>(cell.geometry, scene.cell_entries[c]);
             }
         }
+        auto get_sub = [&](auto& temporary, bool needed) -> const auto& {
+            if (!needed)
+                return temporary;
+            auto& result = reuse ? reuse->sub : temporary;
+            if (result.empty())
+                result = lamp_detail::make_sub_cells(carrier, scene);
+            return result;
+        };
+        time.lap(setup);
 
         // The pencils whose lattice replaces the lines of their cells, and their maps (one
         // made once, here: its own parallelism is the map's).
@@ -872,7 +952,13 @@ namespace bolt {
         };
         std::vector<Lattice> lattices;
         if (use_pencils) {
+            read2::Raster raster;
+            raster.lamp = true;
             const PencilMode mode = counts.pencil_first == PencilFirst::RASTER ? PencilMode::RASTER : PencilMode::LINES;
+            if (reuse && reuse->pilot_raster && mode == PencilMode::LINES && !reuse->prepared.valid())
+                reuse->prepared = read2::prepare_lamp(carrier);
+            if (reuse && mode == PencilMode::RASTER && reuse->prepared.valid())
+                raster = reuse->prepared.get();
             // What the maps make of the carrier alone is made once for all of them.
             PencilWork work;
             if (mode == PencilMode::RASTER) {
@@ -901,7 +987,10 @@ namespace bolt {
                 lp.pencil.shift_b = 2.0 * keyed_uniform(counts.stream, static_cast<std::uint64_t>(lp.cell),
                                                         static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_B) -
                                     1.0;
-                PencilMap map = make_map(carrier, make_pencil(lp.pencil), mode, &out.map_counts, true, nullptr, &work);
+                PencilMap map =
+                    read2::enabled() && mode == PencilMode::RASTER
+                        ? raster.build(carrier, make_pencil(lp.pencil), &out.map_counts)
+                        : make_map(carrier, make_pencil(lp.pencil), mode, &out.map_counts, true, nullptr, &work);
                 // THE LATTICE'S SIDE FOLLOWS WHAT THE PENCIL SEES: from the side the rule of 6.6
                 // gives (the lower bound) the side is doubled while the share of boundary cells
                 // among the lit cells is above `pencil_boundary_share`, up to
@@ -931,6 +1020,30 @@ namespace bolt {
             total += p.of;
         }
         const long ordinary = total;
+        const bool keep_pilot = reuse && reuse->pilot_raster && gpu_default_on("BOLT_READ2_PILOT");
+        if (reuse && (keep_pilot || read2::flag("BOLT_READ2_LIGHT")) && !comparison && !BOLT_RASTER_CONSTRUCTION &&
+            use_pencils && (!ordinary || keep_pilot) && unknowns <= INT_MAX / 4 && !QueryLedger::active) {
+            if (counts.pencil_first == PencilFirst::LINES) {
+                reuse->pencil_only = true;
+                if (keep_pilot)
+                    reuse->pilot_plans = plans;
+            } else if (reuse->pilot && reuse->pencil_only && images.maps.empty() && !images.pieces &&
+                       (!keep_pilot || read2::identical_plans(reuse->pilot_plans, plans))) {
+                read2::LampLog log;
+                lamp_detail::Follower probe(carrier, scene, locators, channels, counts, nullptr, true);
+                probe.record_flux(&log);
+                if (read2::same_lamp_walk(*reuse->pilot, out, probe, log)) {
+                    auto& saved = *reuse->pilot;
+                    saved.light_maps = std::move(out.light_maps);
+                    saved.map_counts = out.map_counts;
+                    read2::release_crossings(saved);
+                    std::printf("READ2_LIGHT reused_lines=%ld\n", saved.ledger.lines);
+                    return std::move(saved);
+                }
+            }
+        } else if (reuse) {
+            reuse->pencil_only = false;
+        }
         for (std::size_t q = 0; q < out.light_maps.size(); ++q) {
             Lattice l;
             l.cell = out.light_maps[q].cell;
@@ -960,6 +1073,7 @@ namespace bolt {
             total += l.points;
             lattices.push_back(std::move(l));
         }
+        time.lap(maps);
         const long blocks = (total + lamp_detail::BLOCK_LINES - 1) / lamp_detail::BLOCK_LINES;
 
         lamp_detail::SequenceMap sequence_map;
@@ -974,11 +1088,15 @@ namespace bolt {
         // `events` not null: the PILOT, which follows a regular sub-lattice of EVERY bundle's lines (a
         // pencil's lattice: every second point along both sides; a source's ordinary lines: every
         // fourth; a bundle of fewer than four lines whole), so that no bundle is unseen.
+#ifdef BOLT_LIGHT_WAVE
+        read2::LightInputs wave;
+#endif
         const auto follow_block = [&](lamp_detail::Follower& follower, long block,
-                                      std::vector<lamp_detail::EventRecord>* events) {
-            const long end = std::min(total, (block + 1) * lamp_detail::BLOCK_LINES);
+                                      std::vector<lamp_detail::EventRecord>* events,
+                                      long stride = lamp_detail::BLOCK_LINES) {
+            const long end = std::min(total, (block + 1) * stride);
             std::size_t s = 0, q = 0;
-            for (long g = block * lamp_detail::BLOCK_LINES; g < end; ++g) {
+            for (long g = block * stride; g < end; ++g) {
                 if (g >= ordinary) {
                     // A lattice point of a pencil: its first segment is the map's.
                     while (g >= lattices[q].first + lattices[q].points) {
@@ -1083,9 +1201,18 @@ namespace bolt {
                         entry.hint = hit.key;
                     }
                     const bool probe = numerics().quad_split_depth >= 0.0;
+                    bool terminal = false;
+#ifdef BOLT_LIGHT_WAVE
+                    if (wave.collecting) {
+                        wave.enter(g, carrier, hit_cell, origin, direction, power, line_key, entry);
+                        continue;
+                    }
+                    terminal = wave.terminal(g, follower, probe);
+#endif
                     const bool laid =
-                        probe && follower.lay_lattice_cell(l.cell, power, line_key, lattice_lines, cell_a0, cell_a1,
-                                                           cell_b0, cell_b1, hit_cell, origin, direction, entry);
+                        probe && !terminal &&
+                        follower.lay_lattice_cell(l.cell, power, line_key, lattice_lines, cell_a0, cell_a1, cell_b0,
+                                                  cell_b1, hit_cell, origin, direction, entry);
                     Real limit = entry.t;
                     if (!laid) {
                         if (probe && hit_cell >= 0 && !BOLT_RASTER_CONSTRUCTION) {
@@ -1097,6 +1224,7 @@ namespace bolt {
                         }
                         limit = follower.follow_hit(l.cell, power, origin, direction, hit_cell, line_key, entry,
                                                     &cell_beam);
+                        follower.prepared = nullptr;
                     }
                     if (limit >= 0.0 && view < l.map->crossing_first.size()) {
                         // The faces the line crossed before it met what it met.
@@ -1142,28 +1270,45 @@ namespace bolt {
         // is 1: one round), and the table is made from the last round's records, which hold every depth
         // below the round's number. `counts.event_share` >= 0 forces a constant (comparison only); with a
         // share setting other than NEEDED the table is 0 or 1.
+#ifdef BOLT_LIGHT_WAVE
+        if (reuse && read2::flag("BOLT_READ2_LIGHT") && !read2::flag("BOLT_READ2_HOST") && !answer_tap() &&
+            ordinary == 0 && total >= 32 && total <= 4096 && numerics().walk_cut_weight < 1) {
+            wave.collecting = true;
+            wave.input.resize(total);
+            lamp_detail::Follower collect(carrier, scene, locators, channels, counts, nullptr, true);
+            follow_block(collect, 0, nullptr, total);
+            wave.run(carrier, reuse->light);
+        }
+#endif
         lamp_detail::EventShares event_table;
         if (counts.event_share >= 0.0) {
             event_table.forced = counts.event_share;
         } else if (counts.share == ShareSetting::NEEDED) {
             std::vector<lamp_detail::EventRecord> pooled;
-            const std::vector<std::unique_ptr<SubCells>> event_sub = lamp_detail::make_sub_cells(carrier, scene);
+            std::vector<std::unique_ptr<SubCells>> temporary;
+            const auto& event_sub = get_sub(temporary, true);
             const int rounds = std::max(1, counts.event_depth);
             for (int round = 0; round < rounds; ++round) {
-                std::vector<std::vector<lamp_detail::EventRecord>> by_block(static_cast<std::size_t>(blocks));
+                // The thinning key uses the original lattice ordinal. Gathering
+                // chunks in order preserves the event table's input sequence.
+                const bool batched = reuse && total <= 4096 &&
+                                     (read2::flag("BOLT_READ2_LIGHT") || gpu_default_on("BOLT_READ2_FOOTPRINT"));
+                const long stride = batched ? read2::batch_lines : lamp_detail::BLOCK_LINES;
+                const long chunks = (total + stride - 1) / stride;
+                std::vector<std::vector<lamp_detail::EventRecord>> by_block(static_cast<std::size_t>(chunks));
                 std::string pilot_error;
                 const lamp_detail::EventShares* previous = round == 0 ? nullptr : &event_table;
                 long long dispatched = 0;
 #pragma omp parallel reduction(+ : dispatched)
                 {
-                    lamp_detail::Follower pilot(carrier, scene, locators, channels, counts);
+                    lamp_detail::Follower pilot(carrier, scene, locators, channels, counts, nullptr, reuse != nullptr);
                     if (previous != nullptr) {
                         pilot.set_event_shares(previous);
                     }
 #pragma omp for schedule(dynamic, 1)
-                    for (long block = 0; block < blocks; ++block) {
+                    for (long block = 0; block < chunks; ++block) {
                         try {
-                            follow_block(pilot, block, &by_block[static_cast<std::size_t>(block)]);
+                            follow_block(pilot, block, &by_block[static_cast<std::size_t>(block)], stride);
                         } catch (const std::exception& e) {
 #pragma omp critical(lamp_side_error)
                             if (pilot_error.empty()) {
@@ -1207,29 +1352,34 @@ namespace bolt {
             const std::vector<std::unique_ptr<SubCells>> none;
             event_table = lamp_detail::make_event_shares(carrier, scene, {}, counts.share, none, nullptr);
         }
+        if (reuse && gpu_default_on("BOLT_READ2_DEPOSIT") && total >= 32 && total <= 4096 && unknowns <= INT_MAX / 4) {
+            read2::lamp_jobs(total, carrier, scene, locators, channels, counts, event_table, follow_block, out,
+                             sequence_map, landed, records);
+        } else {
 #pragma omp parallel
-        {
-            lamp_detail::Follower follower(carrier, scene, locators, channels, counts);
-            follower.set_event_shares(&event_table);
-            std::vector<lamp_detail::ExitRecord> block_records;
-            follower.record_exits(&block_records);
+            {
+                lamp_detail::Follower follower(carrier, scene, locators, channels, counts, nullptr, reuse != nullptr);
+                follower.set_event_shares(&event_table);
+                std::vector<lamp_detail::ExitRecord> block_records;
+                follower.record_exits(&block_records);
 #pragma omp for ordered schedule(dynamic, 1)
-            for (long block = 0; block < blocks; ++block) {
-                try {
-                    follow_block(follower, block, nullptr);
-                } catch (const std::exception& e) {
+                for (long block = 0; block < blocks; ++block) {
+                    try {
+                        follow_block(follower, block, nullptr);
+                    } catch (const std::exception& e) {
 #pragma omp critical(lamp_side_error)
-                    if (error.empty()) {
-                        error = e.what();
+                        if (error.empty()) {
+                            error = e.what();
+                        }
                     }
-                }
 #pragma omp ordered
-                {
-                    follower.merge_into(&out, &sequence_map, &landed);
-                    for (lamp_detail::ExitRecord& r : block_records) {
-                        records.push_back(std::move(r));
+                    {
+                        follower.merge_into(&out, &sequence_map, &landed);
+                        for (lamp_detail::ExitRecord& r : block_records) {
+                            records.push_back(std::move(r));
+                        }
+                        block_records.clear();
                     }
-                    block_records.clear();
                 }
             }
         }
@@ -1239,9 +1389,8 @@ namespace bolt {
         // The stages (6.6): every stopped line is shared by ray_share, the beam one source's
         // lines of the stage in an out-entry: (1 - r) w is laid on the out-entry (S), r w goes
         // on as the line to its next exit after a field-law event, the next stage.
-        const std::vector<std::unique_ptr<SubCells>> sub = counts.share == ShareSetting::NEEDED
-                                                               ? lamp_detail::make_sub_cells(carrier, scene)
-                                                               : std::vector<std::unique_ptr<SubCells>>{};
+        time.lap(follow);
+        const auto& sub = get_sub(local.sub, counts.share == ShareSetting::NEEDED && (!reuse || !records.empty()));
         // The landing rule (5.2): where an exit line lands one step on, and the fine content there.
         std::unique_ptr<Lander> landing;
         if (counts.share == ShareSetting::NEEDED && fine) {
@@ -1294,7 +1443,7 @@ namespace bolt {
             const long record_blocks = (n + lamp_detail::BLOCK_LINES - 1) / lamp_detail::BLOCK_LINES;
 #pragma omp parallel
             {
-                lamp_detail::Follower follower(carrier, scene, locators, channels, counts);
+                lamp_detail::Follower follower(carrier, scene, locators, channels, counts, nullptr, reuse != nullptr);
                 follower.set_event_shares(&event_table);
                 std::vector<lamp_detail::ExitRecord> block_records;
                 follower.record_exits(&block_records);
@@ -1330,10 +1479,8 @@ namespace bolt {
         }
         // What the lamp end needed of a map and the read does not (the faces its lines crossed before
         // their first meeting) is released: a map keeps what the read looks up.
-        for (LampSide::LightMap& m : out.light_maps) {
-            std::vector<std::vector<int>>().swap(m.map.crossing_first);
-            std::vector<std::vector<PencilCrossing>>().swap(m.map.crossing_list);
-        }
+        if (!keep_pilot || counts.pencil_first != PencilFirst::LINES || !reuse->pencil_only)
+            read2::release_crossings(out);
         // The sequences: in the order of their cells, landings by sequence and
         // in-entry (the map's order).
         out.sequences.landed = landed;
@@ -1344,6 +1491,13 @@ namespace bolt {
                 out.sequences.landings.push_back({index, entry, power});
             }
         }
+        time.lap(stages);
+        if (reuse && read2::flag("BOLT_READ2_DETAIL"))
+            std::printf("READ2_LAMP_MS lines=%ld unknowns=%zu setup=%.3f maps=%.3f follow=%.3f stages=%.3f "
+                        "steps=%ld dispatched=%lld events=%ld points=%ld quads=%ld splits=%ld leaves=%ld\n",
+                        out.ledger.lines, unknowns, setup, maps, follow, stages, out.ledger.steps,
+                        out.ledger.dispatched, out.ledger.events, out.ledger.pencil_points, out.ledger.quads,
+                        out.ledger.quad_splits, out.ledger.quad_points);
         return out;
     }
 
@@ -1366,10 +1520,19 @@ namespace bolt {
     std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
                                                     const LampCounts& counts,
                                                     const std::vector<SourceCarrier>& carriers,
-                                                    std::vector<LampSide::LightMap> lamp_maps, PencilCounts* made) {
+                                                    std::vector<LampSide::LightMap> lamp_maps, PencilCounts* made,
+                                                    bool field_only, std::vector<LampSide::LightMap>* ready) {
+#ifdef BOLT_LIGHT_WAVE
+        // Short builders contend with the maps worker. Midpoint of the
+        // measured 692087 and 1915629 landed table directions.
+        const char* preload = gpu_setting("BOLT_KEPT_PRELOAD", scene.table.counts.directions >= 1303858 ? "1" : "0");
+        if (field_only && read2::enabled() && gpu_default_on("BOLT_GPU_KEPT3") && preload && !std::strcmp(preload, "1"))
+            resident::preload();
+#endif
         const PieceScale pieces = piece_scale(scene);
         const int cap = static_cast<int>(numerics().pencil_lattice_side_max);
         PencilWork work;
+        read2::Raster raster;
         // The lamp end's maps by (cell, place of the pencil in the cell's declared pencils): the lamp
         // end recorded which pencils it took (lamp_takes_pencil, its one test), and the read's maps
         // are made for the others, so the k-th map of a cell is the k-th of its pencils whatever the
@@ -1381,6 +1544,9 @@ namespace bolt {
                 by_source[{lamp_maps[i].cell, lamp_maps[i].source_pencil}] = i;
             }
         }
+        const auto early_candidate = [](const UnifiedCell& cell, const SourcePencil& sp) {
+            return sp.in_field || !cell.source.emitter_groups.empty();
+        };
         // The maps made for the read are said before they are made (the same line as the lamp end's).
         {
             std::vector<PencilDescription> descriptions;
@@ -1389,7 +1555,9 @@ namespace bolt {
                 const SourceCarrier k = carriers[static_cast<std::size_t>(c)];
                 for (std::size_t q = 0; q < cell.source.pencils.size(); ++q) {
                     const SourcePencil& sp = cell.source.pencils[q];
-                    if (by_source.count({c, q}) != 0 || k == SourceCarrier::NONE) {
+                    if (by_source.count({c, q}) != 0 || k == SourceCarrier::NONE ||
+                        (field_only && !early_candidate(cell, sp)) ||
+                        (ready && !ready->empty() && early_candidate(cell, sp))) {
                         continue;
                     }
                     descriptions.push_back(
@@ -1401,6 +1569,7 @@ namespace bolt {
             }
         }
         std::vector<LampSide::LightMap> out;
+        std::size_t next = 0;
         for (int c = 0; c < carrier.count(); ++c) {
             const UnifiedCell& cell = carrier.cell(c);
             const SourceCarrier k = carriers[static_cast<std::size_t>(c)];
@@ -1414,8 +1583,19 @@ namespace bolt {
                     out.push_back(std::move(m));
                     continue;
                 }
-                if (k == SourceCarrier::NONE) {
+                if (k == SourceCarrier::NONE || (field_only && !early_candidate(cell, sp))) {
                     continue;
+                }
+                // Early rasters retain cell and source order. The real lamp
+                // and carrier decisions above always take precedence.
+                if (ready && early_candidate(cell, sp)) {
+                    while (next < ready->size() &&
+                           std::tie((*ready)[next].cell, (*ready)[next].pencil) < std::tie(c, q))
+                        ++next;
+                    if (next < ready->size() && (*ready)[next].cell == c && (*ready)[next].pencil == q) {
+                        out.push_back(std::move((*ready)[next++]));
+                        continue;
+                    }
                 }
                 // A pencil of the field form (an area lamp's bin at the piece's centroid, a node of
                 // the sky): its map for the read, by raster, once, no crossings of faces (nothing is
@@ -1433,8 +1613,10 @@ namespace bolt {
                 d.shift_b = 2.0 * keyed_uniform(counts.stream ^ 0x7265616471ULL, static_cast<std::uint64_t>(c),
                                                 static_cast<std::uint64_t>(q), PURPOSE_PENCIL_SHIFT_B) -
                             1.0;
-                out.push_back(
-                    {c, q, make_map(carrier, make_pencil(d), PencilMode::RASTER, made, false, nullptr, &work)});
+                out.push_back({c, q,
+                               read2::enabled() ? raster.build(carrier, make_pencil(d), made)
+                                                : make_map(carrier, make_pencil(d), PencilMode::RASTER, made, false,
+                                                           nullptr, &work)});
             }
         }
         return out;

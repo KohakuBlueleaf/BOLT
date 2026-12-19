@@ -38,6 +38,8 @@
 // they meet (the classical rule), so the connection must not.
 #pragma once
 
+#include <span>
+
 #include <optional>
 
 #include "region_content.hpp"
@@ -135,9 +137,15 @@ namespace bolt {
         int piece_of(const Handle& handle);
         MetSurface met_surface(const Scene& scene, const RegionContent& content, const Handle& handle);
 
+        // Parent triangles, material inputs and texture bytes for the answer batch, if enabled.
+        void export_answer_surfaces(const Scene& scene, const RegionContent& content, AnswerTables* tables);
+
         // The i-th line of the event (i < n a ray line, i = n the field-law line).
         LineDraw surface_line(const MetSurface& surface, const Handle& handle, int i, Vec2 u,
                               const RoughPrepared* law = nullptr);
+        bool surface_lattice(const MetSurface& surface, const Handle& handle, int i, std::span<const Vec2> us,
+                             std::span<LineDraw> draws, Colour* budget, std::span<Colour> raw,
+                             const RoughPrepared* law);
         // The BUDGET of the event's line i (made once) and the law's weight of each draw of `us` before a draw the
         // shading normal drops is zeroed (frontend/common/lobe_budget.hpp): true for a density lobe, with the
         // law's own integral of that part of f cos as its flux (a Lambert surface, the metallic-roughness law's

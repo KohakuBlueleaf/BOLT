@@ -1,50 +1,165 @@
 #include "bolt/backend/solve/transport.hpp"
+#ifdef BOLT_CUDA_SOLVE
+#include "bolt/backend/solve/setup_gpu.hpp"
+#endif
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <omp.h>
+#include <type_traits>
 
 namespace bolt {
 
     namespace {
 
-        SparseRows csr(int rows, const std::vector<int>& r, const std::vector<int>& c, const std::vector<Real>& v) {
+        // Borrow the handover followed by the empty-space table without three
+        // temporary concatenations. The original row and column orders are unchanged.
+        template <class T> struct Joined {
+            const std::vector<T>& a;
+            const std::vector<T>& b;
+            std::size_t size() const { return a.size() + b.size(); }
+            T operator[](std::size_t k) const { return k < a.size() ? a[k] : b[k - a.size()]; }
+        };
+
+        template <class I, class V> SparseRows csr(int rows, const I& r, const I& c, const V& v) {
             SparseRows a;
             a.start.assign(static_cast<std::size_t>(rows) + 1, 0);
-            for (const int row : r) {
-                a.start[static_cast<std::size_t>(row) + 1] += 1;
+            constexpr bool borrowed = std::is_same_v<I, Joined<int>>;
+            const bool split = borrowed && r.size() > 1000000;
+            if (!split) {
+                a.cols.resize(r.size());
+                a.vals.resize(r.size());
             }
-            for (int i = 0; i < rows; ++i) {
-                a.start[static_cast<std::size_t>(i) + 1] += a.start[static_cast<std::size_t>(i)];
+            // The triplets in ranges, each range's triplets of a row after the earlier ranges' (a
+            // row's values in the triplets' order, as one pass in order would put them): in parallel
+            // where the triplets are many.
+            const std::size_t n = r.size();
+            const int ranges = split ? std::clamp(omp_get_max_threads() - 2, 2, 12) : (n > 1000000 ? 16 : 1);
+            std::vector<std::vector<int>> count(static_cast<std::size_t>(ranges));
+            const auto range = [&](int p) {
+                return n * static_cast<std::size_t>(p) / static_cast<std::size_t>(ranges);
+            };
+#pragma omp parallel for schedule(static, 1) if (ranges > 1)
+            for (int p = 0; p < ranges + (split ? 2 : 0); ++p) {
+                // Zero-fill the two output arrays alongside independent counts.
+                if (p == ranges) {
+                    a.cols.resize(n);
+                    continue;
+                }
+                if (p == ranges + 1) {
+                    a.vals.resize(n);
+                    continue;
+                }
+                std::vector<int>& k = count[static_cast<std::size_t>(p)];
+                k.assign(static_cast<std::size_t>(rows), 0);
+                for (std::size_t t = range(p); t < range(p + 1); ++t) {
+                    k[static_cast<std::size_t>(r[t])] += 1;
+                }
             }
-            a.cols.resize(r.size());
-            a.vals.resize(r.size());
-            std::vector<int> fill(a.start.begin(), a.start.end() - 1);
-            for (std::size_t k = 0; k < r.size(); ++k) {
-                const std::size_t at = static_cast<std::size_t>(fill[static_cast<std::size_t>(r[k])]++);
-                a.cols[at] = c[k];
-                a.vals[at] = v[k];
+            if (split) {
+                // Sum contiguous counter spans before the single row prefix.
+                // Each row owns its range cursors, preserving source order.
+#pragma omp parallel for schedule(static)
+                for (int first = 0; first < rows; first += 1024) {
+                    const int end = std::min(first + 1024, rows);
+                    for (const auto& k : count) {
+#pragma omp simd
+                        for (int i = first; i < end; ++i)
+                            a.start[i + 1] += k[i];
+                    }
+                }
+                for (int i = 0; i < rows; ++i)
+                    a.start[i + 1] += a.start[i];
+#pragma omp parallel for schedule(static)
+                for (int first = 0; first < rows; first += 1024) {
+                    int cursor[1024];
+                    const int length = std::min(1024, rows - first);
+                    std::copy_n(a.start.data() + first, length, cursor);
+                    for (auto& k : count) {
+#pragma omp simd
+                        for (int j = 0; j < length; ++j) {
+                            const int size = k[first + j];
+                            k[first + j] = cursor[j];
+                            cursor[j] += size;
+                        }
+                    }
+                }
+            } else
+                for (int i = 0; i < rows; ++i) {
+                    int at = a.start[static_cast<std::size_t>(i)];
+                    for (int p = 0; p < ranges; ++p) {
+                        int& k = count[static_cast<std::size_t>(p)][static_cast<std::size_t>(i)];
+                        const int here = k;
+                        k = at;  // now the range's cursor in the row
+                        at += here;
+                    }
+                    a.start[static_cast<std::size_t>(i) + 1] = at;
+                }
+#pragma omp parallel for schedule(static, 1) if (ranges > 1)
+            for (int p = 0; p < ranges; ++p) {
+                std::vector<int>& fill = count[static_cast<std::size_t>(p)];
+                for (std::size_t t = range(p); t < range(p + 1); ++t) {
+                    const std::size_t at = static_cast<std::size_t>(fill[static_cast<std::size_t>(r[t])]++);
+                    a.cols[at] = c[t];
+                    a.vals[at] = v[t];
+                }
             }
             return a;
         }
 
     }  // namespace
 
-    Transport make_transport(const AssembledScene& scene, const StorageMode& mode) {
+    Transport make_transport(const AssembledScene& scene, const StorageMode& mode, bool borrow) {
         const int n = scene.numbering.entry_count;
         const Triplets& h = scene.handover;
         const Triplets& g = scene.table.G;
-        std::vector<int> rows = h.rows, cols = h.cols;
-        std::vector<Real> vals = h.vals;
-        rows.insert(rows.end(), g.rows.begin(), g.rows.end());
-        cols.insert(cols.end(), g.cols.begin(), g.cols.end());
-        vals.insert(vals.end(), g.vals.begin(), g.vals.end());
+        std::vector<int> rows, cols;
+        std::vector<Real> vals;
         Transport t;
-        t.H = csr(n, rows, cols, vals);
         t.sink.assign(static_cast<std::size_t>(n), 0.0);
         t.lost.assign(static_cast<std::size_t>(n), 0.0);
         t.lines.assign(static_cast<std::size_t>(n), 0.0);
         std::vector<Real> column(static_cast<std::size_t>(n), 0.0);
-        for (std::size_t k = 0; k < vals.size(); ++k) {
-            column[static_cast<std::size_t>(cols[k])] += vals[k];
+        bool gpu_built = false;
+#ifdef BOLT_CUDA_SOLVE
+        if constexpr (std::is_same_v<Real, float>) {
+            const char* gs = std::getenv("BOLT_SOLVE_GPU_SETUP");
+            if (gs && std::strcmp(gs, "1") == 0 && mode.format == BlockFormat::SPARSE && n > 0) {
+                const std::size_t total = h.vals.size() + g.vals.size();
+                t.H.start.resize(static_cast<std::size_t>(n) + 1);
+                t.H.cols.resize(total);
+                t.H.vals.resize(total);
+                gpu_built = cuda::build_transport_csr_gpu(
+                    n, h.rows.data(), h.cols.data(), h.vals.data(), h.vals.size(), g.rows.data(), g.cols.data(),
+                    g.vals.data(), g.vals.size(), t.H.start.data(), t.H.cols.data(), t.H.vals.data(), column.data());
+            }
+        }
+#endif
+        borrow = borrow && mode.format == BlockFormat::SPARSE;
+        if (!gpu_built) {
+            if (borrow) {
+                t.H = csr(n, Joined<int>{h.rows, g.rows}, Joined<int>{h.cols, g.cols}, Joined<Real>{h.vals, g.vals});
+            } else {
+                rows = h.rows;
+                cols = h.cols;
+                vals = h.vals;
+                rows.insert(rows.end(), g.rows.begin(), g.rows.end());
+                cols.insert(cols.end(), g.cols.begin(), g.cols.end());
+                vals.insert(vals.end(), g.vals.begin(), g.vals.end());
+                t.H = csr(n, rows, cols, vals);
+            }
+            const auto accumulate = [&](const std::vector<int>& keys, const std::vector<Real>& weights) {
+                for (std::size_t k = 0; k < weights.size(); ++k) {
+                    column[static_cast<std::size_t>(keys[k])] += weights[k];
+                }
+            };
+            if (borrow) {
+                accumulate(h.cols, h.vals);
+                accumulate(g.cols, g.vals);
+            } else {
+                accumulate(cols, vals);
+            }
         }
         for (int e = 0; e < n; ++e) {
             if (scene.faces.entry_side(e) != SIDE_OUT) {

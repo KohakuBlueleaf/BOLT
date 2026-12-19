@@ -78,6 +78,7 @@ namespace bolt {
             Real energy_residual() const { return residual_; }
 
         private:
+            friend struct MomentBinding;
             struct Entry {
                 int row = 0, col = 0;
                 Moment m{};

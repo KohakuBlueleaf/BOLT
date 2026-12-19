@@ -1,3 +1,5 @@
+#include "deposit.hpp"
+#include "../stage_options.hpp"
 #include "bolt/backend/frame/correction.hpp"
 #include "solve_cost.hpp"
 
@@ -16,7 +18,12 @@ namespace bolt {
                                      const AssembledScene& scene, const std::vector<Colour>& S,
                                      const std::vector<Colour>& laid_in, const SolveOptions& options,
                                      const EntryRelation* relation, FieldSolution first, int order, StageCost* cost,
-                                     OutSlopes* accepted_slopes) {
+                                     OutSlopes* accepted_slopes, SolveStageTimes* times,
+                                     [[maybe_unused]] DepositPlan* plan, CorrectionProbe* probe) {
+        SolveStageTimes unused;
+        auto& timing = times ? *times : unused;
+        const bool check = stage_options::enabled("BOLT_STAGE_CHECK");
+        const bool fast = stage_options::fast();
         if (accepted_slopes)
             accepted_slopes->clear();
         const auto t0 = std::chrono::steady_clock::now();
@@ -39,6 +46,7 @@ namespace bolt {
         Real rejected_min = 0;
         CompensatedSum omitted_abs[3], first_signed[3], first_abs[3];
         for (int k = 0; k < order; ++k) {
+            auto mark = timing.now();
             std::vector<Colour> source = S;
             std::vector<Colour> laid = laid_in;
             const bool split_source = !solution.first_in.empty();
@@ -46,6 +54,9 @@ namespace bolt {
             BoundaryCorrection boundary;
             OutSlopes trial_slopes;
             Colour vacuum{};
+#ifdef BOLT_CUDA_DEPOSIT
+            bool device_trial = false;
+#endif
             values = 0;
             // The empty space's table at second order (section 4): from the solved out-flux the flux
             // its first moments move between the in-entries, laid on them as an extra source. The
@@ -53,19 +64,76 @@ namespace bolt {
             // vectors, so this is the table's (the assembled scene's), not a cell's product.
             if (!scene.table.M.empty() && solution.u.size() >= static_cast<std::size_t>(scene.faces.entry_count())) {
                 const std::size_t ne = static_cast<std::size_t>(scene.faces.entry_count());
-                std::vector<std::array<Real, 3>> flux(ne);
-                for (std::size_t e = 0; e < ne; ++e) {
+                static_assert(sizeof(Colour) == sizeof(EntryFlux::value_type));
+                EntryFlux flux(plan && !check ? 0 : ne);
+                for (std::size_t e = 0; e < flux.size(); ++e) {
                     flux[e] = {solution.u[e].x, solution.u[e].y, solution.u[e].z};
                 }
-                const std::vector<std::array<Real, 3>> c = second_order_correction(
-                    scene.faces, scene.table, flux, &dark, &boundary, accepted_slopes ? &trial_slopes : nullptr);
+                EntryFlux remaining;
                 if (split_source) {
+                    remaining.resize(ne);
                     for (size_t e = 0; e < ne; e++)
                         for (int ch = 0; ch < 3; ch++)
-                            flux[e][ch] -= solution.first_out[e][ch];
+                            remaining[e][ch] = solution.u[e][ch] - solution.first_out[e][ch];
+                }
+                SecondOrderBatch batch;
+                batch.parallel = fast;
+                if (fast && scene.correction_neighbours.size() == scene.faces.pieces.size())
+                    batch.neighbours = &scene.correction_neighbours;
+                if (split_source && fast)
+                    batch.residual = &remaining;
+                auto* profile = fast || timing.active ? &batch : nullptr;
+                // Sink and loss enter only the accepted ledger. Keep the exact donor
+                // slopes until validation instead of contracting rejected trials.
+                EntryFlux c;
+#ifdef BOLT_CUDA_DEPOSIT
+                if (plan) {
+                    device_trial = true;
+                    c.resize(ne);
+                    if (split_source)
+                        batch.deposited.resize(ne);
+                    deposit::apply(*plan, solution.u.data(), split_source ? remaining.data() : nullptr, dark.data(),
+                                   int(std::min(ne, dark.size())), c.data(), batch.deposited.data(), batch.slopes_ms,
+                                   batch.deposit_ms);
+                    if (check) {
+                        trial_slopes.resize(ne);
+                        deposit::download(*plan, trial_slopes.data());
+                    }
+                } else
+#endif
+                    c = second_order_correction(scene.faces, scene.table, flux, &dark, fast ? nullptr : &boundary,
+                                                accepted_slopes || fast ? &trial_slopes : nullptr, profile);
+                if (split_source && !fast) {
                     BoundaryCorrection discard;
-                    const auto residual =
-                        second_order_correction(scene.faces, scene.table, flux, &dark, &discard, nullptr);
+                    batch.deposited =
+                        second_order_correction(scene.faces, scene.table, remaining, &dark, &discard, nullptr, profile);
+                }
+                if (check) {
+                    timing.charge(timing.sources, mark);
+                    boundary = correction_boundary(scene.faces, scene.table, trial_slopes);
+                    BoundaryCorrection reference;
+                    OutSlopes slopes;
+                    const auto full =
+                        second_order_correction(scene.faces, scene.table, flux, &dark, &reference, &slopes);
+                    const auto equal = [](const auto& a, const auto& b) {
+                        return a.size() == b.size() &&
+                               (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0);
+                    };
+                    if (!equal(c, full) || !equal(slopes, trial_slopes) || !equal(boundary.sink, reference.sink) ||
+                        !equal(boundary.lost, reference.lost) ||
+                        (split_source &&
+                         !equal(batch.deposited, second_order_correction(scene.faces, scene.table, remaining, &dark))))
+                        throw std::runtime_error("STAGE_CHECK second-order correction mismatch");
+                    std::printf("STAGE_CHECK trial=%d entries=%zu split=%d same bits\n", k + 1, ne, int(split_source));
+                    timing.charge(timing.check, mark);
+                }
+                timing.geometry += batch.geometry_ms;
+                timing.slopes += batch.slopes_ms;
+                timing.boundary += batch.boundary_ms;
+                timing.deposit += batch.deposit_ms;
+                timing.sources -= batch.geometry_ms + batch.slopes_ms + batch.boundary_ms + batch.deposit_ms;
+                if (split_source) {
+                    const auto& residual = batch.deposited;
                     for (size_t e = 0; e < ne; e++)
                         d_in[e] = {c[e][0] - residual[e][0], c[e][1] - residual[e][1], c[e][2] - residual[e][2]};
                 }
@@ -76,6 +144,7 @@ namespace bolt {
                 }
                 values += static_cast<long>(scene.table.M.size());
             }
+            timing.charge(timing.sources, mark);
             for (std::size_t c = 0; c < cells.size() && c < solution.products.size(); ++c) {
                 const auto& products = solution.products[c];
                 const auto rays = products.find("omitted_first_rays");
@@ -113,6 +182,8 @@ namespace bolt {
                         throw std::invalid_argument("correction_out: inconsistent or missing exit components in cell " +
                                                     std::to_string(c));
                     }
+                    const bool flight = split_source && c < solution.flight_local.size() && solution.flight_local[c];
+                    const auto extra = flight ? products.find("flight_exit_delta") : products.end();
                     for (std::size_t o = 0; o < n; ++o) {
                         const std::size_t g = static_cast<std::size_t>(num.out_global[c][o]);
                         // G already replaced KEPT. H carries the complementary
@@ -133,16 +204,14 @@ namespace bolt {
                             }
                             delta = unaffected + retained * priv_exit;
                         }
-                        if (split_source && c < solution.flight_local.size() && solution.flight_local[c]) {
-                            const auto extra = products.find("flight_exit_delta");
-                            if (extra != products.end() && extra->second.size() == n)
-                                d_out[g] = relation->scale_of(int(g)) * extra->second[o];
-                        }
+                        if (extra != products.end() && extra->second.size() == n)
+                            d_out[g] = relation->scale_of(int(g)) * extra->second[o];
                         source[g] = source[g] + delta;
                     }
                     values += static_cast<long>(out->second.size());
                 }
             }
+            timing.charge(timing.products, mark);
             if (values == 0) {
                 break;  // no cell gives a correction: the field is what it was
             }
@@ -159,7 +228,7 @@ namespace bolt {
                 }
             }
             // The corrected solve starts from the solution it corrects.
-            const std::vector<Colour> start = solution.u;
+            const auto& start = solution.u;
             SolveOptions with_dark = options;
             with_dark.dark = &dark_k;
             with_dark.initial = &start;
@@ -182,7 +251,12 @@ namespace bolt {
             }
             with_dark.uncorrected_S = &S;
             with_dark.uncorrected_laid_in = &laid_in;
+            timing.charge(timing.ledger, mark);
             FieldSolution candidate = solve(cells, ops, scene, source, laid, with_dark, relation);
+            if (probe && k == 0)
+                *probe = {candidate.u, candidate.xu, candidate.in_field, source, laid};
+            timing.charge(timing.solve, mark);
+            ++timing.calls;
             // Charge the work before deciding whether to retain the result.
             append_solve_work(*cost, candidate, num.unknown_count);
             rounds += candidate.rounds;
@@ -190,19 +264,44 @@ namespace bolt {
             // fixed point may no longer have that flux. Refuse the whole step
             // (including its products and ledger), not individual coefficients.
             for (const auto* field : {&candidate.u, &candidate.xu, &candidate.in_field}) {
-                for (const auto& v : *field) {
-                    for (int ch = 0; ch < 3; ++ch) {
-                        if (!std::isfinite(v[ch])) {
-                            throw std::runtime_error("nonfinite corrected field");
+                int invalid = 0;
+                if (plan) {
+#pragma omp simd reduction(min : rejected_min) reduction(| : invalid)
+                    for (std::size_t i = 0; i < field->size(); ++i) {
+                        const auto& v = (*field)[i];
+                        for (int ch = 0; ch < 3; ++ch) {
+                            invalid |= !std::isfinite(v[ch]);
+                            if (v[ch] < rejected_min)
+                                rejected_min = v[ch];
                         }
-                        if (v[ch] < rejected_min) {
-                            rejected_min = v[ch];
+                    }
+                } else {
+#pragma omp parallel for if (fast) reduction(min : rejected_min) reduction(| : invalid) schedule(static)
+                    for (std::size_t i = 0; i < field->size(); ++i) {
+                        const auto& v = (*field)[i];
+                        for (int ch = 0; ch < 3; ++ch) {
+                            invalid |= !std::isfinite(v[ch]);
+                            if (v[ch] < 0 && v[ch] < rejected_min)
+                                rejected_min = v[ch];
                         }
                     }
                 }
+                if (invalid)
+                    throw std::runtime_error("nonfinite corrected field");
             }
+            timing.charge(timing.validate, mark);
             if (rejected_min < 0) {
                 break;
+            }
+#ifdef BOLT_CUDA_DEPOSIT
+            if (device_trial && !check) {
+                trial_slopes.resize(scene.faces.entry_count());
+                deposit::download(*plan, trial_slopes.data());
+            }
+#endif
+            if (fast && !check && !trial_slopes.empty()) {
+                boundary = correction_boundary(scene.faces, scene.table, trial_slopes);
+                timing.charge(timing.boundary, mark);
             }
             const auto rgb = [](const std::array<CompensatedSum, 3>& v) {
                 return Colour{v[0].value(), v[1].value(), v[2].value()};

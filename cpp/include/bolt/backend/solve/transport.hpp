@@ -46,7 +46,7 @@ namespace bolt {
     };
 
     // H as the table and, for DENSE and LOW_RANK, converted to the mode.
-    Transport make_transport(const AssembledScene& scene, const StorageMode& mode = StorageMode{});
+    Transport make_transport(const AssembledScene& scene, const StorageMode& mode = StorageMode{}, bool borrow = false);
 
     // y on the in-entries' places = H x_out (the out-entries' places of x), zero
     // elsewhere in y; y is resized to x's size. H in the transport's mode.

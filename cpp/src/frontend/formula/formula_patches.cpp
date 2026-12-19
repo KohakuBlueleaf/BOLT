@@ -1,12 +1,19 @@
+#include "bolt/unified/answer_export.hpp"
+#include "bolt/core/solve_fast.hpp"
 #include "formula_patches.hpp"
 
 #include "bolt/frontend/formula/formula_constants.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
+#include <exception>
 #include <cmath>
 #include <limits>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -499,39 +506,92 @@ namespace bolt {
             // THE OPEN SURFACE. A covered part of a face is a strip another cell's solid stands on (a wall's foot on a
             // floor): the fragments of the dark patches (see fix_support). Light on the face is discontinuous across
             // it, so a reconstruction joins two points only through OPEN surface (`CoveredPart`, by face).
+            struct FlatPolygon {
+                int drop = 0;
+                Real hand = 0;
+                std::vector<Vec2> vertices;
+                Vec2 flat(Vec3 v) const {
+                    return drop == 0 ? Vec2{v.y, v.z} : drop == 1 ? Vec2{v.x, v.z} : Vec2{v.x, v.y};
+                }
+            };
+
             struct CoveredPart {
                 Poly3 poly;
                 Vec3 lo{}, hi{};
                 Real tol = 0.0;
             };
-            using CoveredParts = std::vector<std::vector<CoveredPart>>;
+            // Index a permutation, leaving the vertex order of open_length untouched.
+            // A node's skip index is the first node beyond its subtree.
+            struct CoveredFace {
+                struct Node {
+                    Vec3 lo, hi;
+                    int begin, end, skip;
+                };
+                std::vector<CoveredPart> parts;
+                std::vector<FlatPolygon> flat;
+                std::vector<int> order;
+                std::vector<Node> nodes;
+
+                void build(int begin, int end) {
+                    const Real inf = std::numeric_limits<Real>::infinity();
+                    Vec3 lo{inf, inf, inf}, hi{-inf, -inf, -inf};
+                    for (int i = begin; i < end; ++i) {
+                        const auto& c = parts[order[i]];
+                        lo = {std::min(lo.x, c.lo.x - c.tol), std::min(lo.y, c.lo.y - c.tol),
+                              std::min(lo.z, c.lo.z - c.tol)};
+                        hi = {std::max(hi.x, c.hi.x + c.tol), std::max(hi.y, c.hi.y + c.tol),
+                              std::max(hi.z, c.hi.z + c.tol)};
+                    }
+                    const int id = static_cast<int>(nodes.size());
+                    const bool leaf = end - begin <= 6;
+                    nodes.push_back({lo, hi, begin, leaf ? end : begin, 0});
+                    if (!leaf) {
+                        const Vec3 extent = hi - lo;
+                        int axis = extent.y > extent.x ? 1 : 0;
+                        if (extent.z > extent[axis])
+                            axis = 2;
+                        const int mid = begin + (end - begin) / 2;
+                        std::nth_element(order.begin() + begin, order.begin() + mid, order.begin() + end,
+                                         [&](int a, int b) { return parts[a].lo[axis] < parts[b].lo[axis]; });
+                        build(begin, mid);
+                        build(mid, end);
+                    }
+                    nodes[id].skip = static_cast<int>(nodes.size());
+                }
+            };
+            using CoveredParts = std::vector<CoveredFace>;
 
             // The length of the straight segment from p to q (two points of one plane) that lies inside the convex
             // planar polygon: the segment is clipped to the polygon in the plane flattened along the largest component
             // of the polygon's normal (an affine map: it keeps inside and the ratios of lengths along a line).
-            Real length_inside(const Poly3& poly, Vec3 p, Vec3 q) {
+            FlatPolygon project_covered(const Poly3& poly) {
                 Vec3 n{};
                 for (std::size_t i = 0; i < poly.size(); ++i) {
                     n = n + cross(poly[i], poly[(i + 1) % poly.size()]);
                 }
                 const Real ax = std::abs(n.x), ay = std::abs(n.y), az = std::abs(n.z);
-                const int drop = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
-                const auto flat = [&](Vec3 v) {
-                    return drop == 0 ? Vec2{v.y, v.z} : drop == 1 ? Vec2{v.x, v.z} : Vec2{v.x, v.y};
-                };
-                const auto turn = [](Vec2 a, Vec2 b, Vec2 c) {
-                    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-                };
-                std::vector<Vec2> f;
+                FlatPolygon projected;
+                projected.drop = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+                auto& f = projected.vertices;
+                f.reserve(poly.size());
                 for (const Vec3& v : poly) {
-                    f.push_back(flat(v));
+                    f.push_back(projected.flat(v));
                 }
                 Real twice = 0.0;
                 for (std::size_t i = 0; i < f.size(); ++i) {
                     twice += f[i].x * f[(i + 1) % f.size()].y - f[(i + 1) % f.size()].x * f[i].y;
                 }
-                const Real hand = twice >= 0.0 ? 1.0 : -1.0;
-                const Vec2 fp = flat(p), fq = flat(q);
+                projected.hand = twice >= 0.0 ? 1.0 : -1.0;
+                return projected;
+            }
+
+            Real length_inside(const FlatPolygon& projected, Vec3 p, Vec3 q) {
+                const auto turn = [](Vec2 a, Vec2 b, Vec2 c) {
+                    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                };
+                const auto& f = projected.vertices;
+                const Real hand = projected.hand;
+                const Vec2 fp = projected.flat(p), fq = projected.flat(q);
                 Real t0 = 0.0, t1 = 1.0;
                 for (std::size_t i = 0; i < f.size(); ++i) {
                     const Vec2 a = f[i], b = f[(i + 1) % f.size()];
@@ -566,12 +626,33 @@ namespace bolt {
                 }
                 const Vec3 lo{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
                     hi{std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)};
-                for (const CoveredPart& c : (*covered)[static_cast<std::size_t>(face)]) {
+                const auto& f = (*covered)[static_cast<std::size_t>(face)];
+                if (!f.nodes.empty()) {
+                    for (int i = 0; i < static_cast<int>(f.nodes.size());) {
+                        const auto& node = f.nodes[i];
+                        if (hi.x < node.lo.x || lo.x > node.hi.x || hi.y < node.lo.y || lo.y > node.hi.y ||
+                            hi.z < node.lo.z || lo.z > node.hi.z) {
+                            i = node.skip;
+                            continue;
+                        }
+                        for (int j = node.begin; j < node.end; ++j) {
+                            const auto& c = f.parts[f.order[j]];
+                            if (hi.x < c.lo.x - c.tol || lo.x > c.hi.x + c.tol || hi.y < c.lo.y - c.tol ||
+                                lo.y > c.hi.y + c.tol || hi.z < c.lo.z - c.tol || lo.z > c.hi.z + c.tol)
+                                continue;
+                            if (length_inside(f.flat[f.order[j]], p, q) > c.tol)
+                                return true;
+                        }
+                        ++i;
+                    }
+                    return false;
+                }
+                for (const CoveredPart& c : f.parts) {
                     if (hi.x < c.lo.x - c.tol || lo.x > c.hi.x + c.tol || hi.y < c.lo.y - c.tol ||
                         lo.y > c.hi.y + c.tol || hi.z < c.lo.z - c.tol || lo.z > c.hi.z + c.tol) {
                         continue;
                     }
-                    if (length_inside(c.poly, p, q) > c.tol) {
+                    if (length_inside(project_covered(c.poly), p, q) > c.tol) {
                         return true;
                     }
                 }
@@ -591,7 +672,7 @@ namespace bolt {
                     return direct < limit ? direct : limit;
                 }
                 std::vector<Vec3> node = {a, b};
-                for (const CoveredPart& c : (*covered)[static_cast<std::size_t>(face)]) {
+                for (const CoveredPart& c : (*covered)[static_cast<std::size_t>(face)].parts) {
                     for (const Vec3& v : c.poly) {
                         if (norm(v - a) + norm(b - v) < limit) {
                             node.push_back(v);
@@ -641,54 +722,70 @@ namespace bolt {
             void build_support_of(std::vector<Patch>& patches, const std::vector<std::vector<int>>& adjacent,
                                   const std::vector<char>* dark, const CoveredParts* covered) {
                 const auto kind = [&](int q) { return dark != nullptr && (*dark)[static_cast<std::size_t>(q)] != 0; };
-                for (std::size_t q = 0; q < patches.size(); ++q) {
-                    Patch& p = patches[q];
-                    if (p.box) {
-                        continue;
-                    }
-                    p.neighbours.assign(1, static_cast<int>(q));
-                    const bool mine = kind(static_cast<int>(q));
-                    std::vector<int> reach;
-                    for (const int a : adjacent[q]) {
-                        if (kind(a) != mine) {
+                // Each patch's support is its own (it writes only its `neighbours` and reads no other's).
+                const long count = static_cast<long>(patches.size());
+                std::exception_ptr failure;
+#pragma omp parallel for schedule(dynamic, 16)
+                for (long qi = 0; qi < count; ++qi) {
+                    try {
+                        const std::size_t q = static_cast<std::size_t>(qi);
+                        Patch& p = patches[q];
+                        if (p.box) {
                             continue;
                         }
-                        reach.push_back(a);
-                        for (const int b : adjacent[static_cast<std::size_t>(a)]) {
-                            if (kind(b) == mine) {
-                                reach.push_back(b);
+                        p.neighbours.assign(1, static_cast<int>(q));
+                        const bool mine = kind(static_cast<int>(q));
+                        std::vector<int> reach;
+                        for (const int a : adjacent[q]) {
+                            if (kind(a) != mine) {
+                                continue;
+                            }
+                            reach.push_back(a);
+                            for (const int b : adjacent[static_cast<std::size_t>(a)]) {
+                                if (kind(b) == mine) {
+                                    reach.push_back(b);
+                                }
                             }
                         }
-                    }
-                    std::sort(reach.begin(), reach.end());
-                    reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
-                    for (const int r : reach) {
-                        const Patch& other = patches[static_cast<std::size_t>(r)];
-                        if (r == static_cast<int>(q)) {
-                            continue;
-                        }
-                        if (mine || p.face < 0 || p.face != other.face ||
-                            !through_covered(covered, p.face, p.centroid, other.centroid)) {
-                            if (supports_meet(other, p)) {
+                        std::sort(reach.begin(), reach.end());
+                        reach.erase(std::unique(reach.begin(), reach.end()), reach.end());
+                        for (const int r : reach) {
+                            const Patch& other = patches[static_cast<std::size_t>(r)];
+                            if (r == static_cast<int>(q)) {
+                                continue;
+                            }
+                            if (mine || p.face < 0 || p.face != other.face ||
+                                !through_covered(covered, p.face, p.centroid, other.centroid)) {
+                                if (supports_meet(other, p)) {
+                                    p.neighbours.push_back(r);
+                                }
+                                continue;
+                            }
+                            // The straight line between the centroids crosses a covered part: the supports meet over
+                            // the path around it when that path is shorter than the extents of the two supports along
+                            // the joining line (the same sum the straight test uses).
+                            const Vec3 d = other.centroid - p.centroid;
+                            const Real distance = length(d);
+                            if (!(distance > 0.0)) {
+                                continue;
+                            }
+                            const Vec3 u = (1.0 / distance) * d;
+                            const Real reach_sum = support_along(other, u) + support_along(p, u);
+                            const auto euclid = [](Vec3 v) { return length(v); };
+                            if (open_length(covered, p.face, p.centroid, other.centroid, euclid, reach_sum) <
+                                reach_sum) {
                                 p.neighbours.push_back(r);
                             }
-                            continue;
                         }
-                        // The straight line between the centroids crosses a covered part: the supports meet over the
-                        // path around it when that path is shorter than the extents of the two supports along the
-                        // joining line (the same sum the straight test uses).
-                        const Vec3 d = other.centroid - p.centroid;
-                        const Real distance = length(d);
-                        if (!(distance > 0.0)) {
-                            continue;
-                        }
-                        const Vec3 u = (1.0 / distance) * d;
-                        const Real reach_sum = support_along(other, u) + support_along(p, u);
-                        const auto euclid = [](Vec3 v) { return length(v); };
-                        if (open_length(covered, p.face, p.centroid, other.centroid, euclid, reach_sum) < reach_sum) {
-                            p.neighbours.push_back(r);
+                    } catch (...) {
+#pragma omp critical(bolt_support_failure)
+                        if (!failure) {
+                            failure = std::current_exception();
                         }
                     }
+                }
+                if (failure) {
+                    std::rethrow_exception(failure);
                 }
             }
 
@@ -1760,6 +1857,42 @@ namespace bolt {
             }
         }
 
+        // The cosine lattice on a flat surface often asks the same 16 questions at every hit.
+        // Cache offsets, since even adjacent patches with identical frames have different states.
+        void PatchSet::law_tent(int p, Vec3 away, bool leaving, int slot,
+                                std::vector<std::pair<int, Real>>* out) const {
+            const Patch& q = patch(p);
+            if (slot < 0 || slot >= 16 || q.uniform || q.box) {
+                return tent(p, away, leaving, out);
+            }
+            struct Cached {
+                int K = 0, count = 0;
+                Frame frame{};
+                Vec3 direction{};
+                std::array<std::pair<int, Real>, 4> offsets;
+            };
+            static thread_local std::array<Cached, 16> cache;
+            Cached& c = cache[static_cast<std::size_t>(slot)];
+            const int first = leaving ? leaving_first(p) : arriving_first(p);
+            if (c.K == K_ && std::memcmp(&c.frame, &q.frame, sizeof(Frame)) == 0 &&
+                std::memcmp(&c.direction, &away, sizeof(Vec3)) == 0) {
+                out->clear();
+                for (int i = 0; i < c.count; ++i) {
+                    const auto [offset, weight] = c.offsets[i];
+                    out->push_back({first + offset, weight});
+                }
+                return;
+            }
+            tent(p, away, leaving, out);
+            c.K = K_;
+            c.frame = q.frame;
+            c.direction = away;
+            c.count = 0;
+            for (const auto& [index, weight] : *out) {
+                c.offsets[c.count++] = {index - first, weight};
+            }
+        }
+
         namespace {
             int owner_of(const std::vector<int>& first, int index) {
                 return static_cast<int>(std::upper_bound(first.begin(), first.end(), index) - first.begin()) - 1;
@@ -1894,27 +2027,33 @@ namespace bolt {
                 (side < 0 ? h.x : h.y) = spacing;
             };
             const Real inv = 1.0 / static_cast<Real>(K_);
-            for (int p = 0; p < count(); ++p) {
+            // Each patch writes only its own leaving states' places: the patches in parallel.
+            const int patch_count = count();
+#pragma omp parallel for schedule(dynamic, 64)
+            for (int p = 0; p < patch_count; ++p) {
                 const Patch& P = patches_[static_cast<std::size_t>(p)];
                 // The spatial axes: a box's are the cell frame's, a patch's are its own tangents.
-                std::vector<Vec3> axis;
+                // Two or three axes only. Keep scratch storage local and allocation-free
+                // so a bad_alloc cannot escape this OpenMP iteration.
+                const std::size_t axes = P.box ? 3 : 2;
+                std::array<Vec3, 3> axis{};
                 if (P.box) {
-                    axis = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+                    axis = {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, Vec3{0.0, 0.0, 1.0}};
                 } else {
-                    axis = {P.frame.t1, P.frame.t2};
+                    axis = {P.frame.t1, P.frame.t2, Vec3{}};
                 }
                 // By axis and side: the nearest neighbour whose centroid lies on that side along
                 // the axis, the axis being the one its offset is largest along; its spacing.
-                std::vector<std::array<int, 2>> best(axis.size(), {-1, -1});
-                std::vector<std::array<Real, 2>> spacing(axis.size(), {0.0, 0.0});
-                std::vector<std::array<Real, 2>> nearest(axis.size(), {0.0, 0.0});
+                std::array<std::array<int, 2>, 3> best;
+                best.fill({-1, -1});
+                std::array<std::array<Real, 2>, 3> spacing{}, nearest{};
                 for (const int r : P.neighbours) {
                     if (r == p) {
                         continue;
                     }
                     const Vec3 d = patches_[static_cast<std::size_t>(r)].centroid - P.centroid;
                     std::size_t a = 0;
-                    for (std::size_t b = 1; b < axis.size(); ++b) {
+                    for (std::size_t b = 1; b < axes; ++b) {
                         if (std::abs(dot(d, axis[b])) > std::abs(dot(d, axis[a]))) {
                             a = b;
                         }
@@ -1935,7 +2074,7 @@ namespace bolt {
                 const int states = P.uniform ? 1 : (P.box ? 2 * K_ * K_ : K_ * K_);
                 for (int s = 0; s < states; ++s) {
                     const int l = leaving_first_[static_cast<std::size_t>(p)] + s;
-                    for (std::size_t a = 0; a < axis.size(); ++a) {
+                    for (std::size_t a = 0; a < axes; ++a) {
                         for (int side = 0; side < 2; ++side) {
                             const int r = best[a][static_cast<std::size_t>(side)];
                             if (r < 0) {
@@ -1998,10 +2137,43 @@ namespace bolt {
                         part.hi = {std::max(part.hi.x, v.x), std::max(part.hi.y, v.y), std::max(part.hi.z, v.z)};
                     }
                     part.tol = numerics().component_edge * poly_extent(part.poly);
-                    covered[static_cast<std::size_t>(patches_[q].face)].push_back(std::move(part));
+                    covered[static_cast<std::size_t>(patches_[q].face)].parts.push_back(std::move(part));
+                }
+            }
+            const auto enabled = [](const char* key) {
+                const char* value = std::getenv(key);
+                return value && std::strcmp(value, "1") == 0;
+            };
+            const bool indexed = solve_fast("BOLT_SOLVE_SUPPORT_INDEX");
+            if (indexed) {
+                for (auto& face : covered) {
+                    if (face.parts.size() < 12)
+                        continue;
+                    face.flat.reserve(face.parts.size());
+                    for (const auto& c : face.parts)
+                        face.flat.push_back(project_covered(c.poly));
+                    face.order.resize(face.parts.size());
+                    std::iota(face.order.begin(), face.order.end(), 0);
+                    face.build(0, static_cast<int>(face.order.size()));
                 }
             }
             build_support_of(patches_, shape_->adjacent, &dark, &covered);
+            if (indexed && (enabled("BOLT_GPU_SOLVE_CHECK") || enabled("BOLT_SOLVE_SUPPORT_CHECK"))) {
+                std::vector<std::vector<int>> actual;
+                for (const auto& p : patches_)
+                    actual.push_back(p.neighbours);
+                std::size_t nodes = 0;
+                for (auto& face : covered) {
+                    nodes += face.nodes.size();
+                    face.nodes.clear();
+                }
+                build_support_of(patches_, shape_->adjacent, &dark, &covered);
+                for (std::size_t i = 0; i < patches_.size(); ++i)
+                    if (actual[i] != patches_[i].neighbours)
+                        throw std::runtime_error("indexed support differs from linear search");
+                if (nodes)
+                    std::fprintf(stderr, "SUPPORT_INDEX nodes=%zu neighbours same bits\n", nodes);
+            }
             dark_ = std::move(dark);
         }
 
@@ -2299,6 +2471,137 @@ namespace bolt {
                 }
             }
             return S.fragments[static_cast<std::size_t>(fragment)].patch[side > 0 ? 0 : 1];
+        }
+
+        void PatchSet::export_find(AnswerTables* t) const {
+            const PatchShape& S = *shape_;
+            t->fragments.clear();
+            const bool direct = answer_detail::AnswerExport::current != nullptr;
+            if (direct) {
+                t->fragments.reserve(S.fragments.size());
+                t->planes.reserve(S.planes.size());
+                t->patches.reserve(patches_.size());
+                t->piece_fragments.reserve(S.fragments.size());
+                t->sign_entries.reserve(S.by_signs.size());
+                t->entry_lists.reserve(S.by_entry.size());
+                t->entry_fragments.reserve(S.fragments.size() - S.by_signs.size());
+                size_t vertices = t->vertices.size(), signs = 0;
+                for (const auto& f : S.fragments)
+                    vertices += f.st.size();
+                for (const auto& row : S.signs)
+                    signs += row.size();
+                t->vertices.reserve(vertices);
+                t->signs.reserve(signs);
+            }
+            for (std::size_t f = 0; f < S.fragments.size(); ++f) {
+                const Fragment& fr = S.fragments[f];
+                AnswerTables::Fragment g;
+                g.st_first = static_cast<int>(t->vertices.size());
+                g.st_count = static_cast<int>(fr.st.size());
+                t->vertices.insert(t->vertices.end(), fr.st.begin(), fr.st.end());
+                g.centroid = fr.centroid;
+                g.patch = fr.patch;
+                g.signs_first = static_cast<int>(t->signs.size());
+                for (const char c : S.signs[f]) {
+                    t->signs.push_back(static_cast<signed char>(c));
+                }
+                t->fragments.push_back(g);
+            }
+            t->planes.clear();
+            for (const Plane3& pl : S.planes) {
+                t->planes.push_back({pl.n, pl.d});
+            }
+            if (direct) {
+                // The clipping pass appends each face piece's polygons in entry order.
+                // Interior signs are already in the fragment array. Search in reverse
+                // insertion order to match the map's last assignment for equal keys.
+                for (size_t j = 0; j < t->pieces.size(); ++j) {
+                    auto& pc = t->pieces[j];
+                    const auto& ids = S.piece_fragments[j];
+                    pc.fragments_first = int(t->piece_fragments.size());
+                    pc.fragments_count = int(ids.size());
+                    t->piece_fragments.insert(t->piece_fragments.end(), ids.begin(), ids.end());
+                    pc.crossing_first = int(t->crossing.size());
+                    pc.crossing_count = j < S.crossing.size() ? int(S.crossing[j].size()) : 0;
+                    if (pc.crossing_count)
+                        t->crossing.insert(t->crossing.end(), S.crossing[j].begin(), S.crossing[j].end());
+                    pc.signs_first = int(t->sign_entries.size());
+                    pc.entries_first = int(t->entry_lists.size());
+                    if (pc.face < 0) {
+                        for (auto it = ids.rbegin(); it != ids.rend(); ++it) {
+                            const int f = *it;
+                            if (int(S.signs[f].size()) != pc.crossing_count)
+                                t->covered = false;
+                            t->sign_entries.push_back({t->fragments[f].signs_first, f});
+                        }
+                    } else {
+                        for (int f : ids) {
+                            const int entry = S.fragments[f].entry_piece;
+                            if (int(t->entry_lists.size()) == pc.entries_first ||
+                                t->entry_lists.back().entry != entry) {
+                                t->entry_lists.push_back({entry, int(t->entry_fragments.size()), 0});
+                            }
+                            ++t->entry_lists.back().count;
+                            t->entry_fragments.push_back(f);
+                        }
+                    }
+                    pc.signs_count = int(t->sign_entries.size()) - pc.signs_first;
+                    pc.entries_count = int(t->entry_lists.size()) - pc.entries_first;
+                }
+            } else {
+                // The two maps by piece: (signs -> fragment) and (entry piece -> fragments).
+                std::vector<std::vector<std::pair<std::vector<signed char>, int>>> by_signs(t->pieces.size());
+                for (const auto& [key, fragment] : S.by_signs) {
+                    int piece = 0;
+                    std::memcpy(&piece, key.data(), sizeof(int));
+                    by_signs.at(static_cast<std::size_t>(piece))
+                        .push_back({std::vector<signed char>(key.begin() + sizeof(int), key.end()), fragment});
+                }
+                std::vector<std::vector<std::pair<int, const std::vector<int>*>>> by_entry(t->pieces.size());
+                for (const auto& [key, list] : S.by_entry) {
+                    int piece = 0, entry = 0;
+                    std::memcpy(&piece, key.data(), sizeof(int));
+                    std::memcpy(&entry, key.data() + sizeof(int), sizeof(int));
+                    by_entry.at(static_cast<std::size_t>(piece)).push_back({entry, &list});
+                }
+                for (std::size_t j = 0; j < t->pieces.size(); ++j) {
+                    AnswerTables::Piece& pc = t->pieces[j];
+                    pc.fragments_first = static_cast<int>(t->piece_fragments.size());
+                    pc.fragments_count = static_cast<int>(S.piece_fragments[j].size());
+                    t->piece_fragments.insert(t->piece_fragments.end(), S.piece_fragments[j].begin(),
+                                              S.piece_fragments[j].end());
+                    pc.crossing_first = static_cast<int>(t->crossing.size());
+                    pc.crossing_count = j < S.crossing.size() ? static_cast<int>(S.crossing[j].size()) : 0;
+                    if (j < S.crossing.size()) {
+                        t->crossing.insert(t->crossing.end(), S.crossing[j].begin(), S.crossing[j].end());
+                    }
+                    std::sort(by_signs[j].begin(), by_signs[j].end());
+                    pc.signs_first = static_cast<int>(t->sign_entries.size());
+                    pc.signs_count = static_cast<int>(by_signs[j].size());
+                    for (const auto& [signs, fragment] : by_signs[j]) {
+                        if (static_cast<int>(signs.size()) != pc.crossing_count) {
+                            // A key of another length than the piece's planes: not the lookup the batch makes.
+                            t->covered = false;
+                        }
+                        t->sign_entries.push_back({static_cast<int>(t->signs.size()), fragment});
+                        t->signs.insert(t->signs.end(), signs.begin(), signs.end());
+                    }
+                    std::sort(by_entry[j].begin(), by_entry[j].end());
+                    pc.entries_first = static_cast<int>(t->entry_lists.size());
+                    pc.entries_count = static_cast<int>(by_entry[j].size());
+                    for (const auto& [entry, list] : by_entry[j]) {
+                        t->entry_lists.push_back(
+                            {entry, static_cast<int>(t->entry_fragments.size()), static_cast<int>(list->size())});
+                        t->entry_fragments.insert(t->entry_fragments.end(), list->begin(), list->end());
+                    }
+                }
+            }
+            t->patches.clear();
+            for (std::size_t p = 0; p < patches_.size(); ++p) {
+                const Patch& q = patches_[p];
+                t->patches.push_back({q.uniform, q.box, q.centroid, q.frame.t1, q.frame.t2, leaving_first_[p],
+                                      arriving_first_[p], q.frame.m, q.chart});
+            }
         }
 
     }  // namespace detail

@@ -47,6 +47,9 @@ namespace bolt {
         constexpr Real T2 = 0.15, H2 = 3.0;
         Builder b("workshop");
         Kit& k = b.k;
+        // Reserve space for the repeated high-resolution lathed shells.
+        if (load::enabled())
+            k.scene.triangles.reserve(270000);
         Materials m{k};
         const int concrete = m.plastic(0.8, noise_texture(k, 256, 12.0, {0.35, 0.35, 0.34}, {0.5, 0.5, 0.48}, 61));
         const int brick =

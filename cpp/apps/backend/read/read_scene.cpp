@@ -47,8 +47,11 @@
 #include "bolt/scene/scenes.hpp"
 
 #include "../../common/read_frame.hpp"
+#include "../../common/stage_replay.hpp"
 #include "../../common/arguments.hpp"
 #include "../../common/entry.hpp"
+#include "solve_repeat.hpp"
+#include "../../../src/backend/read/read2.hpp"
 
 using namespace bolt;
 using namespace bolt::setup;
@@ -111,13 +114,39 @@ static int program_main(int argc, char** argv) {
                              tag + (keys.count("batch") ? "_b" + std::to_string(batch) : "");
 
     // The frame (docs/implementation.md 7): built once from the keys, in place.
+    const auto kept_dump = replay::begin_dump(replay::StageId::KEPT, rk);
+    const auto read_dump = replay::begin_dump(replay::StageId::READ, rk);
     QueryLedger ledger(key("cost") != 0);
     report_read_selection(rk);
     say_begin("read_scene: the frame");
     ReadFrame rf;
-    build_read_frame(rf, name, width, height, rk);
+    const int repetitions = solve_repetitions();
+    if (repetitions > 1) {
+        FrameCounts counts;
+        std::printf("SOLVE_REPEAT sample=1 of=%d\n", repetitions);
+        build_read_frame(rf, name, width, height, rk, false, false, &counts);
+        if (rf.solved) {
+            repeat_solves(*rf.frame, counts, repetitions);
+        }
+    } else {
+        build_read_frame(rf, name, width, height, rk);
+    }
+    if (const char* path = std::getenv("BOLT_SOLVE_U_OUT"); path && *path && std::strcmp(path, "0")) {
+        if (!rf.solved)
+            throw std::runtime_error("field export requires a solved frame");
+        const auto& u = rf.frame->solution().u;
+        std::vector<Real> rgb;
+        rgb.reserve(3 * u.size());
+        for (const auto& value : u)
+            rgb.insert(rgb.end(), {value.x, value.y, value.z});
+        write_npy(path, rgb, {u.size(), 3});
+    }
+    if (!kept_dump.empty()) {
+        replay::capture(kept_dump, replay::StageId::KEPT, name, rk, rf);
+    }
     ledger.report(rf.solved ? "frame_end" : "assembly");
     say_begin("read_scene: the reader's inputs and options");
+    const auto inputs_start = Clock::now();
     const CarryCamera& camera = rf.camera;
     const bool solved = rf.solved;
     const std::unique_ptr<FrameResult>& frame = rf.frame;
@@ -200,6 +229,7 @@ static int program_main(int argc, char** argv) {
     ReadStats stats, repeat_work;
     long lines = 0, repeated = 0;
     say_begin("the read: the picture");
+    const auto picture_start = Clock::now();
     if (lookup) {
         LookupPicture pic = lookup_render(reader, carrier, camera, lat, reps,
                                           cammap == "lines" ? PencilMode::LINES : PencilMode::RASTER);
@@ -252,6 +282,58 @@ static int program_main(int argc, char** argv) {
     }
     const ObservationBuild observation = options.observation ? options.observation->build_cost() : ObservationBuild{};
     const Real read_seconds = seconds_since(t0) + Real(observation.seconds);
+    if (read2::enabled() || read2::flag("BOLT_READ2_PROFILE")) {
+        const auto end = Clock::now();
+        double lamp = 0, maps = 0;
+        if (frame)
+            for (const auto& cost : frame->costs) {
+                if (cost.name == "lamp end")
+                    lamp = double(cost.seconds) * 1000;
+                if (cost.name == "read maps")
+                    maps = double(cost.seconds) * 1000;
+            }
+        using Ms = std::chrono::duration<double, std::milli>;
+        std::printf(
+            "READ2_MS lamp=%.3f maps=%.3f inputs=%.3f gather=%.3f picture=%.3f total=%.3f "
+            "device_views=%ld host_views=%ld device_observations=%ld camera=%.3f sampling=%.3f correction=%.3f\n",
+            lamp, maps, Ms(t0 - inputs_start).count(), Ms(picture_start - t0).count(), Ms(end - picture_start).count(),
+            lamp + maps + Ms(end - inputs_start).count(), read2::device_views, read2::host_views,
+            read2::device_observations, read2::camera_ms, read2::sampling_ms, read2::correction_ms);
+    }
+    if (read2::checking()) {
+        read2::reference = true;
+        Reader host(carrier, inputs, options);
+        host.build_gather(camera);
+        const auto ref =
+            lookup_render(host, carrier, camera, lat, reps, cammap == "lines" ? PencilMode::LINES : PencilMode::RASTER);
+        read2::reference = false;
+        double worst = 0, diff = 0, mass = 0;
+        bool valid = lookup && ref.mean.size() == mean.size() && ref.path == path && ref.cell == first_cell;
+        if (valid)
+            for (std::size_t i = 0; i < mean.size(); ++i) {
+                const double error = std::abs(double(mean[i]) - double(ref.mean[i]));
+                valid = valid && std::isfinite(error);
+                worst = std::max(worst, error);
+                mass += std::abs(double(ref.mean[i]));
+                diff += error;
+            }
+        const double rel = valid && mass > 0 ? diff / mass : (valid && diff == 0 ? 0 : INFINITY);
+        const double limit = mean.empty() ? 0 : (mass / mean.size()) * 1e-4;
+        valid = valid && rel < 1e-6 && worst <= limit && !read2::map_errors && !read2::lamp_errors;
+        std::printf("READ2_CHECK %s worst_abs=%.12g relL1=%.12g limit=%.12g map_errors=%ld lamp_errors=%ld\n",
+                    valid ? "PASS" : "FAIL", worst, rel, limit, read2::map_errors, read2::lamp_errors);
+        if (!valid)
+            return 5;
+    }
+    if (const char* profile = std::getenv("BOLT_STAGE_TIMES"); profile && *profile == '1' && rf.frame) {
+        for (const auto& cost : rf.frame->costs) {
+            if (cost.name == "kept relation")
+                std::printf("STAGE_TIMES kept_s=%.6f read_s=%.6f\n", double(cost.seconds), double(read_seconds));
+        }
+    }
+    if (!read_dump.empty()) {
+        replay::capture(read_dump, replay::StageId::READ, name, rk, rf, mean);
+    }
     if (options.observation) {
         const auto used = stats.observation_used + repeat_work.observation_used;
         const auto fallback = stats.observation_fallback + repeat_work.observation_fallback;

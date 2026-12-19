@@ -348,10 +348,10 @@ namespace bolt {
     // The pencils the lamp end took (`lamp_maps`, its maps for its own lattices) are kept as made.
     // The result is in the order the read needs: by cell, and within a cell in the order of its
     // `source.pencils`, so that the k-th map of a cell is the k-th of its pencils.
-    std::vector<LampSide::LightMap> read_light_maps(const Carrier& carrier, const AssembledScene& scene,
-                                                    const LampCounts& counts,
-                                                    const std::vector<SourceCarrier>& carriers,
-                                                    std::vector<LampSide::LightMap> lamp_maps, PencilCounts* made);
+    std::vector<LampSide::LightMap>
+    read_light_maps(const Carrier& carrier, const AssembledScene& scene, const LampCounts& counts,
+                    const std::vector<SourceCarrier>& carriers, std::vector<LampSide::LightMap> lamp_maps,
+                    PencilCounts* made, bool field_only = false, std::vector<LampSide::LightMap>* ready = nullptr);
 
     // The lamp side of `scene` (assembled from the cells the carrier holds, in the same
     // order, and those cells bound to its entries by prepare_operators: the lamp side

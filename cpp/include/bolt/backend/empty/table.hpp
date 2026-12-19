@@ -180,6 +180,9 @@ namespace bolt {
         // A conservative projection of the padded box onto a tile of signed direction components.
         bool covers_tile(int r, Vec3 x, int tile) const;
 
+        Vec3 region_lo(int r) const { return lo_[r]; }
+        Vec3 region_hi(int r) const { return hi_[r]; }
+
         // A piece's bounding box in its face's (s, t).
         Vec2 piece_lo(int piece) const { return piece_lo_[piece]; }
         Vec2 piece_hi(int piece) const { return piece_hi_[piece]; }
@@ -203,6 +206,19 @@ namespace bolt {
     // Radiance derivatives by OUT entry, then channel, then position and direction.
     using OutSlopes = std::vector<std::array<std::array<Real, 4>, 3>>;
 
+    // The boundary ledger only needs to be formed for retained corrections.
+    BoundaryCorrection correction_boundary(const Interface& itf, const EmptyTable& table, const OutSlopes& slope);
+
+    // Optional second input for a shared pass over the same interface and moment table.
+    using EntryFlux = std::vector<std::array<Real, 3>>;
+    struct SecondOrderBatch {
+        const std::vector<std::vector<Neighbour>>* neighbours = nullptr;
+        const EntryFlux* residual = nullptr;
+        EntryFlux deposited;
+        bool parallel = false;
+        double geometry_ms = 0, slopes_ms = 0, boundary_ms = 0, deposit_ms = 0;
+    };
+
     // The correction of the second order (section 4): from the solved flux by out-entry
     // `out_flux` (one channel), the slope of the radiance u / nu of every out-entry (in position the
     // least-squares slope over the neighbouring pieces of the same part with the same square, one
@@ -219,6 +235,7 @@ namespace bolt {
                                                              const std::vector<std::array<Real, 3>>& out_flux,
                                                              const std::vector<char>* dark = nullptr,
                                                              BoundaryCorrection* boundary = nullptr,
-                                                             OutSlopes* slopes = nullptr);
+                                                             OutSlopes* slopes = nullptr,
+                                                             SecondOrderBatch* batch = nullptr);
 
 }  // namespace bolt

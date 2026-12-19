@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "../assembly_parallel.hpp"
 #include "build_stages.hpp"
 #include "plane_sets.hpp"
 #include "bolt/core/numerics.hpp"
@@ -349,10 +350,11 @@ namespace bolt::interface_build {
         for (int i = 0; i < static_cast<int>(itf.pieces.size()); ++i) {
             by_part[itf.pieces[i].part].push_back(i);
         }
-        for (std::size_t pid = 0; pid < itf.parts.size(); ++pid) {
+        // A piece and its twin both belong to this part, including the area write.
+        assembly_parallel::run(itf.parts.size(), [&](std::size_t pid) {
             const Part& p = itf.parts[pid];
             if (!p.shared) {
-                continue;
+                return;
             }
             const PlaneCoords pa = itf.plane(p.cell_a, p.face_a), pb = itf.plane(p.cell_b, p.face_b);
             std::vector<int> side_a, side_b;
@@ -399,7 +401,7 @@ namespace bolt::interface_build {
             for (const int i : side_a) {
                 itf.pieces[itf.twin[i]].area = itf.pieces[i].area;
             }
-        }
+        });
     }
 
 }  // namespace bolt::interface_build

@@ -156,6 +156,11 @@ namespace bolt {
     // The same values as the signatures with (m, side, wo, ...), from the prepared form of (m, side, wo).
     LawResponse rough_response(const RoughPrepared& p, const Frame& side, Vec3 wo, Vec3 wi);
     LawSample rough_sample(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u);
+    // Individual terms for the two lattices of a formula event. The reflected draw uses the
+    // same mixture density as rough_sample, with just the reflected part of its response.
+    LawSample rough_reflected_sample(const RoughPrepared& p, const Frame& side, Vec3 wo, Real u_lobe, Vec2 u);
+    Colour rough_diffuse(const RoughPrepared& p, LayerAlbedo incoming);
+    RoughBudgets rough_budgets(const RoughPrepared& p);
     Real rough_density_bound(const RoughPrepared& p);
 
     // The law's tables as the law reads them (13.1), for a realisation that holds its own copy: 48 x 48 values A1 and
@@ -166,5 +171,12 @@ namespace bolt {
         const Real *a1, *a5, *mean1, *mean5, *cumulative, *total;
     };
     RoughTableData rough_table_data();
+
+    // Same lifetime as rough_table_data. The four trilinear coat budgets are indexed by
+    // [coat roughness][base roughness][cosine]. Lambert uses [coat roughness][cosine].
+    struct CoatTableData {
+        const Real *m1, *m5, *scatter, *diffuse, *lambert;
+    };
+    CoatTableData coat_table_data();
 
 }  // namespace bolt

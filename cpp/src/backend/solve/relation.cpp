@@ -94,6 +94,8 @@ namespace bolt {
                                         "unknowns");
         }
         long values = 0;
+        // Each row's sum alone, in its own order: in parallel where the rows are many.
+#pragma omp parallel for schedule(dynamic, 256) reduction(+ : values) if (r.col_in.size() > 200000)
         for (int o = r.entries; o < r.unknowns; ++o) {
             Colour sum{};
             for (int k = r.col_start[static_cast<std::size_t>(o)]; k < r.col_start[static_cast<std::size_t>(o) + 1];
@@ -116,6 +118,8 @@ namespace bolt {
                                         "unknowns");
         }
         long values = 0;
+        // Each row's sum alone, in its own order: in parallel where the rows are many.
+#pragma omp parallel for schedule(dynamic, 256) reduction(+ : values) if (r.inc_in.size() > 200000)
         for (int o = r.entries; o < r.unknowns; ++o) {
             Colour sum{};
             for (int k = r.inc_start[static_cast<std::size_t>(o)]; k < r.inc_start[static_cast<std::size_t>(o) + 1];

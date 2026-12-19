@@ -51,6 +51,8 @@ namespace bolt {
             // of the plane with the sum of the piece and the cone is the hull of those points,
             // so every line meets it, and a face wholly behind its plane is never first).
             void square(int k, std::vector<FaceRef>* out) const;
+            // Read-only packed data for batched direction filtering.
+            const auto& candidates() const { return cands_; }
             // The same for one direction `d` of the world.
             void direction(Vec3 d, std::vector<FaceRef>* out) const;
             // The faces of `among` (a list this piece's `square` made, in increasing order of

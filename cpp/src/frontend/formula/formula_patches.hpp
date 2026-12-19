@@ -10,7 +10,10 @@
 // angle whose cap is one direction square (sin = 1 / K), are one patch.
 #pragma once
 
+#include "bolt/unified/answer_batch.hpp"
+
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -183,6 +186,7 @@ namespace bolt {
             // cell holds no sample of the regular sample, the box whose cell differs from it by the
             // fewest planes, the nearest by centroid among those); -1 only where there is no box.
             Real sigma() const { return sigma_; }
+            const auto& box_keys() const { return shape_->box_signs; }
             Colour medium_albedo() const { return medium_albedo_; }
             Real medium_g() const { return medium_g_; }
             int box_at(Vec3 point) const;
@@ -238,6 +242,7 @@ namespace bolt {
             // outside the patch's hemisphere. `leaving`: its leaving unknowns, else its arriving
             // states. A uniform side has its one state (weight 1).
             void tent(int p, Vec3 away, bool leaving, std::vector<std::pair<int, Real>>* out) const;
+            void law_tent(int p, Vec3 away, bool leaving, int slot, std::vector<std::pair<int, Real>>* out) const;
 
             // The patch of a leaving unknown and of an arriving state.
             int patch_of_leaving(int l) const;
@@ -252,6 +257,9 @@ namespace bolt {
             // fragment holds by its signs (a sliver of the piece was left to its neighbour) is held
             // by the nearest fragment of the piece.
             int find(int piece, int side, Vec3 point, int entry_piece) const;
+            // The tables `find` reads and the patches' own (uniform, box, centroid, frame, first states), into the
+            // cell's plain-data tables (answer_batch.hpp); the pieces must be there already.
+            void export_find(AnswerTables* t) const;
 
             // The patch of the front side of the surface lying in a face that holds the point
             // `st` of the entry piece `entry_piece`; -1 where the piece holds no surface there.
@@ -273,6 +281,30 @@ namespace bolt {
             // is out; the neighbour of a neighbour is tested the same way). Called once before the solve;
             // `neighbours` (the one list the slopes and the neighbour table read) follows it.
             void fix_support(const std::vector<char>& dark_leaving);
+            // For a measured repeat, exchange only the parts fix_support changes. The
+            // initial neighbour lists are the shape's, just as in the constructor.
+            struct Support {
+                std::vector<std::vector<int>> neighbours;
+                std::vector<char> dark;
+                std::vector<int> charts;
+            };
+            Support initial_support() const {
+                Support s;
+                s.charts.reserve(patches_.size());
+                s.neighbours.reserve(patches_.size());
+                for (const auto& p : shape_->patches) {
+                    s.charts.push_back(p.chart);
+                    s.neighbours.push_back(p.neighbours);
+                }
+                return s;
+            }
+            void swap_support(Support& s) noexcept {
+                for (std::size_t i = 0; i < patches_.size(); ++i) {
+                    std::swap(patches_[i].chart, s.charts[i]);
+                    patches_[i].neighbours.swap(s.neighbours[i]);
+                }
+                dark_.swap(s.dark);
+            }
             void form_charts();
             const std::vector<int>& edges(int i) const { return shape_->adjacent.at(i); }
 
@@ -346,6 +378,9 @@ namespace bolt {
             void neighbour_table(std::vector<Colour>* out) const;
 
         private:
+            // The snapshot store's access (formula_snapshot.cpp): every member below, the pointers rebound on load.
+            friend struct PatchSetSnapshot;
+            PatchSet() = default;
             int state_of(int p, Vec3 away, const std::vector<int>& first) const;
             int K_ = 1;
             Real sigma_ = 0.0, medium_g_ = 0.0;
@@ -361,6 +396,12 @@ namespace bolt {
             const std::vector<Piece>* pieces_ = nullptr;
             const CellGeometry* geometry_ = nullptr;
         };
+
+        // The cell's patches through the snapshot store (bolt/core/snapshot.hpp): `make()` itself, unless the test
+        // pipeline records or replays them; a replayed set stands on `pieces` and `geometry`.
+        std::shared_ptr<PatchSet> recall_patch_set(const std::string& name, const CellEntries& entries,
+                                                   const std::vector<Piece>& pieces, const CellGeometry& geometry,
+                                                   const std::function<std::shared_ptr<PatchSet>()>& make);
 
     }  // namespace detail
 

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <map>
 
+#include "../assembly_parallel.hpp"
 #include "bolt/backend/interface/interface.hpp"
 #include "bolt/core/numerics.hpp"
 #include "plane_sets.hpp"
@@ -57,7 +58,13 @@ namespace bolt {
                 const PositionPiece& q = itf.pieces[p];
                 groups[{q.cell, q.face, across ? 0 : q.part}].push_back(p);
             }
-            for (const auto& [key, members] : groups) {
+            // Each piece occurs in exactly one group. Within a group the
+            // original pair traversal and neighbour sort stay in order.
+            std::vector<const decltype(groups)::value_type*> jobs;
+            for (const auto& group : groups)
+                jobs.push_back(&group);
+            assembly_parallel::run(jobs.size(), [&](std::size_t i) {
+                const auto& [key, members] = *jobs[i];
                 const int fi = itf.face_index(key[0], key[1]);
                 const int nu = itf.face_nu[fi];
                 const PlaneCoords pc = itf.plane(key[0], key[1]);
@@ -102,7 +109,7 @@ namespace bolt {
                     std::sort(out[a].begin(), out[a].end(),
                               [](const Neighbour& x, const Neighbour& y) { return x.piece < y.piece; });
                 }
-            }
+            });
             return out;
         }
 

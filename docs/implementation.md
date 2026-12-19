@@ -2002,14 +2002,17 @@ and nothing of what a cell is made of.
   the APPLY blocks), for `R T d`. The correction is the same linear map as with rows, so a
   scene whose cells are all APPLY blocks gives the SPARSE form's solution and its rounds
   (checked). It costs `n_c` applications at set-up and one per correction.
-- **Callbacks.** BEFORE_SOLVE callbacks run once before the loop, given what exists then
-  (only the right-hand sides `b` of their private sets: a callback that takes another
-  vector before the solve is refused), AFTER_SOLVE once after it, given what they declared
+- **Callbacks.** BEFORE_SOLVE callbacks normally run once before the loop, given the right-hand sides
+  `b` of their private sets or the dark mask. When all BEFORE_SOLVE callbacks declare themselves
+  `independent`, the solve may run them in order on a worker during GPU solving. Their results and
+  any exception are collected before AFTER_SOLVE. AFTER_SOLVE runs once after the loop, given what the items declared
   (the cell's out-field `u`, in-field `in_field`, private solutions, right-hand sides, and the flux
   the relation landed on the private unknowns, `RELATION_LANDED`: G applied once after the loop to the
   solved `xu`, only the values of G on private unknowns, no pass of the loop; the landing of the laid-in
   light is already in the right-hand side; and `DARK`, before or after the solve: which of the cell's in-entries
-  and private unknowns are structurally dark, below). Serially, cells in order, items by name; each product the callback declared must be made
+  and private unknowns are structurally dark, below). By default the solve calls cells in order and items
+  by name. Only when every AFTER_SOLVE item declares itself `independent` can the solve call different
+  cells in parallel. Items of one cell still run in order. Each declared product must be made
   (else the solve throws) and is stored by cell and name.
 - **The structurally dark unknowns** (`backend/solve/dark.hpp`, made once between the build and the loop, by the solve; the frame
   counts it as its own line of the loop's matrices: the non-zeros read). An unknown is LIT when the right-hand side holds light on it
@@ -2073,7 +2076,7 @@ and nothing of what a cell is made of.
   of measure is in `Lbar_i` and in no light (counted). The shares `phi` are those of a convex combination (where they sum above 1 they are
   divided by their sum), and an entry of no measure holds no light: its differences are 0 and nothing
   divides by it.
-- **Where the specification was silent.** Callbacks are serial; `in_field` includes
+- **Where the specification was silent.** Callbacks are serial by default. `in_field` includes
   `laid_in` and `xu` does not; a cell with a
   region and neither `express` nor a ray part is refused (a cell with no operator is a
   block-less `express`).

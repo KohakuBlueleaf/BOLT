@@ -18,6 +18,8 @@
 // are chosen are a vector by cell: the empty space never (its passage stays its table).
 #pragma once
 
+#include "bolt/backend/solve/device_relation.hpp"
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -56,7 +58,30 @@ namespace bolt {
     };
     using RelationPaths = std::vector<RelationPath>;
 
+    // Registration follows moved vector allocations. A deep copy owns fresh, pageable storage.
+    struct RelationRegistration {
+        std::shared_ptr<void> owner;
+        RelationRegistration() = default;
+        RelationRegistration(RelationRegistration&&) = default;
+        RelationRegistration& operator=(RelationRegistration&&) = default;
+        RelationRegistration(const RelationRegistration&) {}
+        RelationRegistration& operator=(const RelationRegistration& other) {
+            if (this != &other)
+                owner.reset();
+            return *this;
+        }
+    };
+
     struct EntryRelation {
+        // Release before vector assignment and before member destruction.
+        RelationRegistration registration;
+        EntryRelation() = default;
+        EntryRelation(const EntryRelation&) = default;
+        EntryRelation(EntryRelation&&) = default;
+        EntryRelation& operator=(const EntryRelation&) = default;
+        EntryRelation& operator=(EntryRelation&&) = default;
+        ~EntryRelation() { registration.owner.reset(); }
+
         bool tagged = false;
         std::vector<RelationValue> straight_inc, straight_out;
         std::shared_ptr<const RelationPaths> paths;
@@ -113,6 +138,12 @@ namespace bolt {
                                      inc_in.size());
         }
         long multiply_adds() const { return static_cast<long>(row_out.size()); }
+        std::shared_ptr<const DeviceRelation> device_g;
+        // Auxiliary views share the relation lifetime. Crossings use the
+        // by-source orientation and private incidents the by-target one.
+        std::shared_ptr<const DeviceRelation> device_crossings, device_incidents;
+        // Publishes the device crossings and incidents when the picture first needs them.
+        std::function<void(EntryRelation&)> publish_auxiliary;
         bool chosen(std::size_t cell) const { return cell < by_lines.size() && by_lines[cell] != 0; }
     };
 

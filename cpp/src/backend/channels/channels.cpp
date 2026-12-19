@@ -1,6 +1,11 @@
 #include "bolt/backend/channels/channels.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <stdexcept>
+#include "../assembly/settings.hpp"
 #include <limits>
 #include <map>
 
@@ -97,6 +102,8 @@ namespace bolt {
 
     Channels::Channels(const Carrier& carrier, const AssembledScene& scene)
         : carrier_(&carrier), scene_(&scene), entries_data_(scene.cell_entries.data()) {
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
         const std::size_t cells = static_cast<std::size_t>(carrier.count());
         locators_.resize(cells);
         plane_first_.assign(cells + 1, 0);
@@ -134,10 +141,39 @@ namespace bolt {
             kind_[g] = Kind::SHARED;
             twin_[g] = {scene.cell_of_face_cell[static_cast<std::size_t>(other)], on_a ? part.face_b : part.face_a};
         }
-        reach_of_exposed_bundles();
+        const auto reach = Clock::now();
+        const bool fast = assembly2::enabled();
+        reach_of_exposed_bundles(fast);
+        if (!fast)
+            return;
+        const auto end = Clock::now();
+        long mismatch = 0;
+        if (assembly2::check()) {
+            auto first = std::move(first_);
+            auto faces = std::move(faces_);
+            auto kind = kind_;
+            const auto built = built_;
+            first_.clear();
+            faces_.clear();
+            built_ = {};
+            std::replace(kind_.begin(), kind_.end(), Kind::PRUNED, Kind::EXPOSED);
+            reach_of_exposed_bundles(false);
+            mismatch = (first != first_) + (faces != faces_) + (kind != kind_) + (built.listed != built_.listed) +
+                       (built.blocker_tests != built_.blocker_tests);
+            first_ = std::move(first);
+            faces_ = std::move(faces);
+            kind_ = std::move(kind);
+            built_ = built;
+        }
+        using Ms = std::chrono::duration<double, std::milli>;
+        std::fprintf(stderr, "CHANNELS2_TIMES total_ms=%.3f setup_ms=%.3f reach_ms=%.3f checked=%d mismatches=%ld\n",
+                     Ms(end - start).count(), Ms(reach - start).count(), Ms(end - reach).count(),
+                     int(assembly2::check()), mismatch);
+        if (mismatch)
+            throw std::runtime_error("Channels2 failed host comparison");
     }
 
-    void Channels::reach_of_exposed_bundles() {
+    void Channels::reach_of_exposed_bundles(bool fast) {
         // THE REACH of a bundle (an out position piece P of a face, a direction square D),
         // a superset of the faces some line of the bundle meets FIRST, so that a line that
         // meets a listed face first finds it and the nearest listed face it meets is the
@@ -154,6 +190,10 @@ namespace bolt {
         //      vertices of P cut G's plane lie inside G's polygon (the cut of a plane with
         //      the sum of P and the cone is the hull of those points); a face F that lies
         //      wholly behind that plane is then never first and is dropped.
+        using Timer = std::chrono::steady_clock;
+        const bool profile = std::getenv("BOLT_CHANNELS_PROFILE") != nullptr;
+        auto mark = [&] { return profile ? Timer::now() : Timer::time_point{}; };
+        const auto start = mark();
         // Every test errs on the side of keeping a face (numerics().channel_pad).
         const Real pad = numerics().channel_pad;
         const Interface& faces = scene_->faces;
@@ -191,6 +231,26 @@ namespace bolt {
                 all.push_back(std::move(info));
             }
         }
+        // Enclose exactly the padded child boxes. A miss of this larger
+        // cone excludes all children. A hit still takes the original tests.
+        std::map<int, std::vector<Box>> hulls;
+        if (fast) {
+            for (const auto& [K, coarse] : boxes) {
+                if (!boxes.count(SUB * K))
+                    continue;
+                const auto& fine = boxes.at(SUB * K);
+                auto& hull = hulls[K];
+                hull.resize(coarse.size());
+                for (int j = 0; j < SUB * K; ++j)
+                    for (int i = 0; i < SUB * K; ++i) {
+                        auto& parent = hull[i / SUB + K * (j / SUB)];
+                        const auto& child = fine[i + SUB * K * j];
+                        parent.add(child.lo);
+                        parent.add(child.hi);
+                    }
+            }
+        }
+        const auto boxes_done = mark();
         std::vector<std::vector<std::pair<int, int>>> lists(kind_.size());
         const long pieces = static_cast<long>(faces.pieces.size());
         long n_pieces = 0, n_pairs = 0, n_candidates = 0, n_cone = 0, n_blocker = 0;
@@ -253,9 +313,14 @@ namespace bolt {
             }
             n_candidates += static_cast<long>(cands.size());
             const int K = cell.geometry.K;
+            std::vector<std::size_t> reusable;
+            std::vector<char> marks;
+            const Box* hull = fast ? hulls.at(K).data() : nullptr;
             for (int k = 0; k < K * K; ++k) {
                 const Box& B = boxes.at(K)[static_cast<std::size_t>(k)];
-                std::vector<std::size_t> C;
+                std::vector<std::size_t> local_indices;
+                auto& C = fast ? reusable : local_indices;
+                C.clear();
                 // The square is taken as its SUB x SUB parts (a tighter cone each): a face is a
                 // candidate if one of them can meet it.
                 const std::vector<Box>& finer = boxes.at(SUB * K);
@@ -263,6 +328,8 @@ namespace bolt {
                 for (std::size_t i = 0; i < cands.size(); ++i) {
                     const Vec3& n = cands[i].n;
                     n_cone += 1;
+                    if (hull && !cone_meets_box(hull[k], cands[i].H))
+                        continue;
                     for (int h = 0; h < SUB * SUB; ++h) {
                         const Box& S =
                             finer[static_cast<std::size_t>((SUB * iu + h % SUB) + SUB * K * (SUB * iv + h / SUB))];
@@ -280,7 +347,9 @@ namespace bolt {
                     const Vec3 b{(c8 & 1) ? B.hi.x : B.lo.x, (c8 & 2) ? B.hi.y : B.lo.y, (c8 & 4) ? B.hi.z : B.lo.z};
                     gens[c8] = b.x * T[0] + b.y * T[1] + b.z * T[2];
                 }
-                std::vector<char> hidden(C.size(), 0);
+                std::vector<char> local_hidden;
+                auto& hidden = fast ? marks : local_hidden;
+                hidden.assign(C.size(), 0);
                 for (std::size_t a = 0; a < C.size(); ++a) {
                     n_blocker += 1;
                     const FaceInfo& G = all[cands[C[a]].index];
@@ -337,19 +406,36 @@ namespace bolt {
                 if (list.size() != C.size()) {
                     kind_[entry] = Kind::PRUNED;
                 }
-                std::sort(list.begin(), list.end());
+                // Candidates and their surviving subsequence follow (cell, face).
+                if (!fast)
+                    std::sort(list.begin(), list.end());
             }
         }
+        const auto tested = mark();
         built_.pieces = n_pieces;
         built_.pairs = n_pairs;
         built_.candidates = n_candidates;
         built_.cone_tests = n_cone;
         built_.blocker_tests = n_blocker;
+        if (fast) {
+            std::size_t count = 0;
+            for (const auto& list : lists)
+                count += list.size();
+            faces_.reserve(count);
+        }
         first_.assign(kind_.size() + 1, 0);
         for (std::size_t g = 0; g < kind_.size(); ++g) {
             first_[g + 1] = first_[g] + lists[g].size();
             faces_.insert(faces_.end(), lists[g].begin(), lists[g].end());
             built_.listed += lists[g].empty() ? 0 : 1;
+        }
+        if (profile) {
+            using Ms = std::chrono::duration<double, std::milli>;
+            std::fprintf(stderr,
+                         "CHANNELS_HOST boxes_ms=%.3f test_ms=%.3f pack_ms=%.3f pieces=%ld faces=%zu "
+                         "entries=%zu refs=%zu pairs=%ld candidates=%ld cone=%ld blocker=%ld\n",
+                         Ms(boxes_done - start).count(), Ms(tested - boxes_done).count(), Ms(mark() - tested).count(),
+                         n_pieces, all.size(), kind_.size(), faces_.size(), n_pairs, n_candidates, n_cone, n_blocker);
         }
     }
 
@@ -557,3 +643,157 @@ namespace bolt {
     }
 
 }  // namespace bolt
+
+#ifdef BOLT_CUDA_KEPT
+#include "device.hpp"
+#include "bolt/unified/kept_arena.hpp"
+#include <cstring>
+namespace bolt {
+    void Channels::prepare_device(SceneImage* image) {
+        input_ = std::make_shared<channel_gpu::Input>();
+        auto& input = *input_;
+        if (const auto* option = std::getenv("BOLT_CHANNELS_PLAN")) {
+            input.plan = std::atoi(option);
+            if (input.plan < 0 || input.plan > 3)
+                throw std::invalid_argument("channel plan must be 0, 1, 2 or 3");
+        }
+        auto& s = input.geometry;
+        s.channel_pad = numerics().channel_pad;
+        input.entries = int(kind_.size());
+        std::map<int, int> cones;
+        // Reuse the host's exact trigonometric table for the small set of
+        // direction resolutions. Group all pieces of a cell consecutively.
+        for (int i = 0; i < carrier_->count(); ++i) {
+            const auto& cell = carrier_->cell(i);
+            const auto& p = cell.placement;
+            const auto& faces = cell.geometry.faces;
+            s.cells.push_back(
+                {p.origin, p.axis[0], p.axis[1], p.axis[2], int(s.faces.size()), 0, 0, 0, 0, false, false});
+            for (int j = 0; j < int(faces.size()); ++j) {
+                const auto& f = faces[j];
+                int first = int(s.polygons.size());
+                for (auto v : f.polygon) {
+                    input.vertices.push_back(p.to_world(f.point(v)));
+                    s.polygons.push_back(v);
+                }
+                s.faces.push_back({p.to_world(f.origin), p.to_world_direction(f.normal()), f.origin, f.normal(), f.eu,
+                                   f.ev, i, j, first, int(s.polygons.size()), 0, 0});
+            }
+            s.cells.back().end = int(s.faces.size());
+            if (!cell.geometry.has_region())
+                continue;
+            int K = cell.geometry.K;
+            if (!cones.emplace(K, int(input.cones.size())).second)
+                continue;
+            for (int k = 0; k < K * K; ++k) {
+                auto& cone = input.cones.emplace_back();
+                Box coarse = square_box(K, k), hull;
+                cone.coarse = {coarse.lo, coarse.hi};
+                for (int h = 0; h < SUB * SUB; ++h) {
+                    Box b = square_box(SUB * K, SUB * (k % K) + h % SUB + SUB * K * (SUB * (k / K) + h / SUB));
+                    cone.fine[h] = {b.lo, b.hi};
+                    hull.add(b.lo);
+                    hull.add(b.hi);
+                }
+                cone.hull = {hull.lo, hull.hi};
+            }
+        }
+        const auto& faces = scene_->faces;
+        std::vector<std::vector<int>> by_cell(carrier_->count());
+        for (int i = 0; i < int(faces.pieces.size()); ++i) {
+            const auto& piece = faces.pieces[i];
+            by_cell[scene_->cell_of_face_cell[piece.cell]].push_back(i);
+        }
+        for (int c = 0; c < carrier_->count(); ++c) {
+            const auto& cell = carrier_->cell(c);
+            const auto& p = cell.placement;
+            const int K = cell.geometry.K;
+            for (int i : by_cell[c]) {
+                const auto& piece = faces.pieces[i];
+                const auto& part = faces.parts[piece.part];
+                const int entry = faces.entry(i, SIDE_OUT, 0);
+                if (part.shared) {
+                    const auto [other, face] = twin_.at(entry);
+                    input.twins.push_back({entry, K * K, s.cells.at(other).face + face});
+                    continue;
+                }
+                const auto& f = cell.geometry.faces[piece.face];
+                const auto frame = f.frame();
+                int first = int(input.points.size());
+                Real extent = 0;
+                for (const auto& poly : piece.polygons)
+                    for (auto v : poly) {
+                        input.points.push_back(p.to_world(f.point(v)));
+                        extent = std::max(extent, length(input.points.back() - input.points[first]));
+                    }
+                const int index = int(input.pieces.size());
+                input.pieces.push_back({p.to_world(f.origin), p.to_world_direction(frame.t1),
+                                        p.to_world_direction(frame.t2), p.to_world_direction(frame.m), c, first,
+                                        int(input.points.size()), extent});
+                const int start = cones.at(K);
+                if (input.plan) {
+                    input.ranges.push_back({input.count, K * K, start, entry});
+                    input.count += K * K;
+                } else {
+                    for (int k = 0; k < K * K; ++k)
+                        input.tasks.push_back({index, start + k, entry + k});
+                }
+            }
+        }
+        if (image) {
+            size_t total = 0;
+            auto pin = [&](const auto& v) {
+                if (v.empty())
+                    return;
+                const auto bytes = v.size() * sizeof(v[0]);
+                total += bytes;
+                image->reserve_host(bytes, [owner = input_, src = v.data(), bytes](char* dst) {
+                    std::memcpy(dst, src, bytes);
+                    owner->pinned[src] = dst;
+                });
+            };
+            pin(s.cells);
+            pin(s.faces);
+            pin(s.polygons);
+            pin(input.tasks);
+            pin(input.ranges);
+            pin(input.pieces);
+            pin(input.cones);
+            pin(input.vertices);
+            pin(input.points);
+            pin(input.twins);
+            std::printf("CHANNEL_WIRE bytes=%zu\n", total);
+        }
+    }
+    void Channels::build_device(bool custom_scan, const std::function<void()>& submitted) {
+        if (!input_)
+            prepare_device(nullptr);
+        auto input = std::move(input_);
+        device_ = channel_gpu::build(*input, custom_scan, submitted);
+    }
+
+    void Channels::verify_device() const {
+        if (!device_)
+            throw std::logic_error("missing channel device state");
+        kept_gpu::Storage s;
+        std::vector<int> base;
+        int faces = 0;
+        for (int i = 0; i < carrier_->count(); ++i) {
+            base.push_back(faces);
+            faces += int(carrier_->cell(i).geometry.faces.size());
+        }
+        auto flat = [&](auto pair) { return base.at(pair.first) + pair.second; };
+        s.bundles.resize(kind_.size());
+        for (int g = 0; g < int(kind_.size()); ++g) {
+            auto& b = s.bundles[g];
+            if (kind_[g] == Kind::SHARED)
+                b.twin = flat(twin_[g]);
+            b.first = int(s.listed.size());
+            for (auto j = first_[g]; j < first_[g + 1]; ++j)
+                s.listed.push_back(flat(faces_[j]));
+            b.end = int(s.listed.size());
+        }
+        channel_gpu::verify(*device_, s.bundles, s.listed);
+    }
+}  // namespace bolt
+#endif

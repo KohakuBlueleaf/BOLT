@@ -14,6 +14,12 @@
 #include "bolt/geometry/polygon.hpp"
 #include "bolt/geometry/region.hpp"
 
+#include "../../geometry/load_options.hpp"
+#include "../../geometry/load_boxes.hpp"
+#include "../../geometry/load_check.hpp"
+#include "../../geometry/load_overlap.hpp"
+#include "../../geometry/load_groups.hpp"
+
 namespace bolt {
 
     namespace {
@@ -293,7 +299,7 @@ namespace bolt {
         return group;
     }
 
-    void refuse_invalid(const Scene& s) {
+    static void validate(const Scene& s, const std::vector<int>* groups) {
         guard::CellScope scope;
         for (std::size_t m = 0; m < s.materials.size(); ++m) {
             const Colour r = s.materials[m].rho;
@@ -304,6 +310,8 @@ namespace bolt {
                 }
             }
         }
+        if (groups)
+            return load::validate_planes(s, *groups);
         const std::vector<int> plane = plane_groups(s);
         std::map<int, std::vector<int>> by_plane;
         for (std::size_t i = 0; i < s.triangles.size(); ++i) {
@@ -337,6 +345,10 @@ namespace bolt {
                 }
             }
         }
+    }
+
+    void refuse_invalid(const Scene& s) {
+        validate(s, nullptr);
     }
 
     void refuse_overlapping_regions(const Scene& s) {
@@ -445,11 +457,18 @@ namespace bolt {
         }
     }
 
-    Ownership own_scene(const Scene& s) {
+    static Ownership cut_scene(const Scene& s, bool fast) {
         refuse_overlapping_regions(s);
-        refuse_invalid(s);
+        if (!fast)
+            refuse_invalid(s);
         guard::CellScope scope;
-        const std::vector<int> plane = plane_groups(s);
+        const std::vector<int> plane = fast ? load::groups(s) : plane_groups(s);
+        if (fast && load::session)
+            load::session->groups = load::session->lap();
+        if (fast)
+            validate(s, &plane);
+        if (fast && load::session)
+            load::session->overlap = load::session->lap();
         const std::vector<RegionPlanes> planes = canonical_planes(s);
         Ownership own;
         own.cells.resize(s.regions.size());
@@ -464,12 +483,21 @@ namespace bolt {
         const std::size_t n = s.triangles.size();
         own.owned_area.assign(n, 0.0);
         own.area.assign(n, 0.0);
+        const auto interior = fast ? load::interiors(s, planes) : std::vector<load::Interior>{};
         own.dropped_area.assign(n, 0.0);
         for (std::size_t i = 0; i < n; ++i) {
             const Triangle& tri = s.triangles[i];
             const Frame front = triangle_frame(tri.p);
             own.area[i] = triangle_area(tri.p);
+            if (!interior.empty() && interior[i].owner >= 0 && own.area[i] > numerics().owned_sliver * own.area[i]) {
+                Piece pc{static_cast<int>(i), tri.p, front, tri.material, tri.two_sided, tri.mesh, plane[i]};
+                pc.area = own.owned_area[i] = own.area[i];
+                own.cells[interior[i].owner].push_back(pc);
+                continue;
+            }
             for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
+                if (!interior.empty() && !(interior[i].possible & (std::uint64_t(1) << ri)))
+                    continue;
                 const Region& r = s.regions[ri];
                 Real tol = 0.0;
                 const int face = face_holding(planes[ri], tri.p, &tol);
@@ -613,6 +641,19 @@ namespace bolt {
                 (where.empty() ? std::string("none") : where) +
                 ". The regions must enclose the surface (a region's face may lie in a surface "
                 "only where the surface looks out of the region, or a region lies across)");
+        }
+        return own;
+    }
+
+    Ownership own_scene(const Scene& s) {
+        auto own = cut_scene(s, load::enabled());
+        if (load::checking()) {
+            load::Difference diff;
+            diff.compare(own, cut_scene(s, false));
+            if (load::session)
+                load::session->merge(diff);
+            else
+                diff.report();
         }
         return own;
     }

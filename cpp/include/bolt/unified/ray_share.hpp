@@ -229,6 +229,8 @@ namespace bolt {
         int of(bool out, int entry, Vec2 st, Vec3 w) const;
         // The quarter (du + 2 dv) of the entry's direction square that holds the direction w.
         int direction_quarter(bool out, int entry, Vec3 w) const;
+        Vec2 median(int piece) const { return median_[piece]; }
+        const std::array<Real, 4>& quarters(int piece) const { return quarter_[piece]; }
         // The shares of the entry's measure its sub-cells hold.
         SubShares measure(bool out, int entry) const;
         // The entry's piece (its number in the cell's own order).

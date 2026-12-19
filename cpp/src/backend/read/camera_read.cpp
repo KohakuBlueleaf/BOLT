@@ -1,3 +1,10 @@
+#ifdef BOLT_CUDA_READ
+#include "wave.hpp"
+#include "bolt/backend/pencil/lookup.hpp"
+#endif
+#include "sample_cost.hpp"
+#include "flight_samples.hpp"
+#include "../lamp/read2/maps.hpp"
 #include "bolt/backend/read/camera_read.hpp"
 #include "site_batch.hpp"
 #include "spatial/transport.hpp"
@@ -132,42 +139,81 @@ namespace bolt {
             const auto index = [&](int p, int u, int v) {
                 return ((p / out.width) * lat + v) * fine.width + (p % out.width) * lat + u;
             };
+            read2::CameraBatch batch;
+            const bool grouped = read2::enabled() && reader.split_flight() && lat == 1;
             for (int rep = 0; rep < out.reps; ++rep) {
+                read2::Timer sample_clock;
+                bool project = false;
+#ifdef BOLT_CUDA_READ
+                project = grouped && out.reps == 1 && read2::flag("BOLT_READ2_WAVE") &&
+                          !read2::flag("BOLT_READ2_HOST") && n > 0 && n <= 524288 && read2::flag("BOLT_READ2_ROOTS") &&
+                          !read2::flag("BOLT_READ2_PRIMARY") && out.map.mode == PencilMode::RASTER &&
+                          !out.map.crossing_first.empty() && out.map.crossing_first[0].size() == size_t(n + 1) &&
+                          !out.map.crossing_list.empty();
+#endif
+                if (grouped && rep == 0 && !project) {
+                    batch.prepare(n, carrier.count(), [&](int q) {
+                        return meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position,
+                                          fine.direction(q % fine.width, q / fine.width));
+                    });
+                }
                 ReadStats& stats = rep == 0 ? out.stats : out.repeated_stats;
-#pragma omp parallel
+#ifdef BOLT_CUDA_READ
+                if (grouped && out.reps == 1 && gpu_default_on("BOLT_READ2_WAVE") && !read2::flag("BOLT_READ2_HOST") &&
+                    n <= 524288) {
+                    read2::Wave::sample(reader, batch, project ? &entries : nullptr, fine, sky, samples, out);
+                } else
+#endif
                 {
-                    ReadStats local;
-#pragma omp for schedule(dynamic, 8)
-                    for (int p = 0; p < n; ++p) {
-                        const long lookups = local.lookup_events, fallbacks = local.fallback_events,
-                                   faces = local.table_reads, walked = local.walked_from_camera;
-                        auto& bits = out.path[p];
-                        for (int v = 0; v < lat; ++v) {
-                            for (int u = 0; u < lat; ++u) {
-                                const int q = index(p, u, v);
-                                auto& sample = samples[q];
-                                FirstMeeting m =
-                                    meeting_of(reader, carrier, out.map, field_only, entries, q, fine.position,
-                                               fine.direction(q % fine.width, q / fine.width));
-                                m.sky = sky.event(q);
-                                if (u == 0 && v == 0) {
-                                    out.cell[p] = m.cell;
-                                }
-                                sample.result = reader.sample_meeting(m, q, rep, &local, &sample.tally, nullptr,
-                                                                      &sample, kept.empty() ? nullptr : &kept[q]);
-                            }
-                        }
-                        bits |= local.lookup_events > lookups ? LookupPicture::LOOKUP : 0;
-                        bits |= local.fallback_events > fallbacks ? LookupPicture::LINES : 0;
-                        bits |= local.table_reads > faces ? LookupPicture::FACES : 0;
-                        bits |= local.walked_from_camera > walked ? LookupPicture::WALKED : 0;
-                    }
-#pragma omp critical
+                    const bool profile = read2::enabled() && read2::flag("BOLT_READ2_DETAIL");
+                    read2::Costs total;
+#pragma omp parallel
                     {
-                        stats.add(local);
+                        ReadStats local;
+                        read2::Costs costs;
+                        if (profile)
+                            read2::costs = &costs;
+                        read2::Tick elapsed;
+#pragma omp for schedule(dynamic, 8)
+                        for (int lane = 0; lane < n; ++lane) {
+                            const int p = grouped ? batch.cell_order[lane] : lane;
+                            const long lookups = local.lookup_events, fallbacks = local.fallback_events,
+                                       faces = local.table_reads, walked = local.walked_from_camera;
+                            auto& bits = out.path[p];
+                            for (int v = 0; v < lat; ++v) {
+                                for (int u = 0; u < lat; ++u) {
+                                    const int q = index(p, u, v);
+                                    auto& sample = samples[q];
+                                    FirstMeeting m =
+                                        grouped
+                                            ? batch.get(q, fine.position, out.map.origin_cell[0])
+                                            : meeting_of(reader, carrier, out.map, field_only, entries, q,
+                                                         fine.position, fine.direction(q % fine.width, q / fine.width));
+                                    m.sky = sky.event(q);
+                                    if (u == 0 && v == 0) {
+                                        out.cell[p] = m.cell;
+                                    }
+                                    sample.result = reader.sample_meeting(m, q, rep, &local, &sample.tally, nullptr,
+                                                                          &sample, kept.empty() ? nullptr : &kept[q]);
+                                }
+                            }
+                            bits |= local.lookup_events > lookups ? LookupPicture::LOOKUP : 0;
+                            bits |= local.fallback_events > fallbacks ? LookupPicture::LINES : 0;
+                            bits |= local.table_reads > faces ? LookupPicture::FACES : 0;
+                            bits |= local.walked_from_camera > walked ? LookupPicture::WALKED : 0;
+                        }
+                        elapsed.charge(read2::OTHER);
+                        read2::costs = nullptr;
+#pragma omp critical
+                        {
+                            stats.add(local);
+                            total.add(costs);
+                        }
                     }
+                    total.report();
                 }
                 (rep == 0 ? out.lines : out.repeated_lines) += static_cast<long>(samples.size());
+                sample_clock.lap(read2::sampling_ms);
                 const auto rejected = stats.spatial_rejected;
                 if (reader.split_flight())
                     compose_broad(*layout, fine, samples, stats);
@@ -175,6 +221,7 @@ namespace bolt {
                     compose_mixed(reader, carrier, fine, samples, stats);
                 else
                     compose_spatial(carrier, fine, reader.hybrid(), samples, stats);
+                sample_clock.lap(read2::correction_ms);
                 // A failed group cannot publish the reduced one-direction probe. Reuse the
                 // primary map and key, not the probe's tally. Charge both walks.
                 if (reader.hybrid() && stats.spatial_rejected > rejected) {
@@ -382,8 +429,14 @@ namespace bolt {
         fine.height = camera.height * lattice;
         std::vector<RegionEntry> entries;
         std::vector<int> field_only;
+        read2::Timer camera_clock;
         if (mode == PencilMode::RASTER) {
-            out.map = raster_camera(carrier, fine, &out.map_counts, &entries);
+            if (read2::enabled() && reader.split_flight()) {
+                CameraRegions regions{fine, entries};
+                out.map = read2::Raster{}.build(carrier, camera_pencil(fine), &out.map_counts, &regions);
+            } else {
+                out.map = raster_camera(carrier, fine, &out.map_counts, &entries);
+            }
         } else {
             out.map = make_map(carrier, camera_pencil(fine), mode, &out.map_counts, true);
             for (int c = 0; c < carrier.count(); ++c) {
@@ -392,6 +445,7 @@ namespace bolt {
                 }
             }
         }
+        camera_clock.lap(read2::camera_ms);
         report_queries("camera");
         out.stats.primary_walks += out.map_counts.traced_points + out.map_counts.merged_lines;
         const int n = camera.width * camera.height;

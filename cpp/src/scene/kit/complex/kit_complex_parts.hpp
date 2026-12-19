@@ -3,6 +3,7 @@
 #pragma once
 
 #include "kit_complex.hpp"
+#include "load_normals.hpp"
 #include <cmath>
 #include "bolt/scene/vertex_normals.hpp"
 #include "kit.hpp"
@@ -94,6 +95,10 @@ namespace bolt {
             }
 
             Scene done() {
+                if (load::enabled()) {
+                    load::shade(k.scene, curved);
+                    return std::move(k.scene);
+                }
                 for (const int m : curved) {
                     smooth_shade(k.scene, m, 45.0);
                 }
@@ -143,10 +148,30 @@ namespace bolt {
         template <class F> Tex make_texture(Kit& k, int size, F colour) {
             std::vector<Rgb> c;
             Rgb top{0.0, 0.0, 0.0};
-            for (int y = 0; y < size; ++y) {
-                for (int x = 0; x < size; ++x) {
-                    c.push_back(colour((x + 0.5) / size, (y + 0.5) / size));
-                    top = {std::max(top.r, c.back().r), std::max(top.g, c.back().g), std::max(top.b, c.back().b)};
+            if (load::enabled()) {
+                c.resize(size * size);
+#pragma omp parallel for schedule(static)
+                for (int y = 0; y < size; ++y) {
+                    for (int x = 0; x < size; ++x) {
+                        c[y * size + x] = colour((x + 0.5) / size, (y + 0.5) / size);
+                    }
+                }
+                for (const Rgb v : c)
+                    top = {std::max(top.r, v.r), std::max(top.g, v.g), std::max(top.b, v.b)};
+                if (load::checking()) {
+                    for (int y = 0; y < size; ++y)
+                        for (int x = 0; x < size; ++x) {
+                            const Rgb v = colour((x + 0.5) / size, (y + 0.5) / size);
+                            if (std::memcmp(&v, &c[y * size + x], sizeof v))
+                                throw std::runtime_error("texture mismatch");
+                        }
+                }
+            } else {
+                for (int y = 0; y < size; ++y) {
+                    for (int x = 0; x < size; ++x) {
+                        c.push_back(colour((x + 0.5) / size, (y + 0.5) / size));
+                        top = {std::max(top.r, c.back().r), std::max(top.g, c.back().g), std::max(top.b, c.back().b)};
+                    }
                 }
             }
             auto cap = [](Real v) { return v < 0.99 ? v : Real(0.99); };

@@ -1,3 +1,10 @@
+#include "area_sample.hpp"
+#ifdef BOLT_CUDA_READ
+#include "wave.hpp"
+#include "bolt/backend/pencil/lookup.hpp"
+#endif
+#include "read2.hpp"
+#include <exception>
 #include "bolt/backend/read/lights.hpp"
 
 #include "bolt/core/numerics.hpp"
@@ -198,12 +205,12 @@ namespace bolt {
                 // meeting (the change of lit and shadow for a receiver in it), by two passes of the
                 // 8-point sequential distance transform, made once a map.
                 edges_[i].resize(maps_[i].size());
-                for (std::size_t k = 0; (edge || patch_split_ > 0 || probes) && k < maps_[i].size(); ++k) {
+                const auto build_edges = [&](std::size_t k) {
                     const PencilMap& map = *maps_[i][k];
                     const SourcePencil& sp = cell.source.pencils[k];
                     const bool parallel = sp.shape == SourcePencil::Shape::PARALLEL;
                     if (!(parallel ? sp.width > 0.0 : sp.spacing > 0.0)) {
-                        continue;
+                        return;
                     }
                     edges_[i][k].resize(map.pencil.views.size());
                     for (std::size_t vw = 0; vw < map.pencil.views.size(); ++vw) {
@@ -284,6 +291,26 @@ namespace bolt {
                             }
                         }
                     }
+                };
+                if (edge || patch_split_ > 0 || probes) {
+                    const std::size_t n = maps_[i].size();
+                    if (read2::enabled() && n > 1) {
+                        std::vector<std::exception_ptr> errors(n);
+#pragma omp parallel for schedule(dynamic, 1)
+                        for (std::size_t k = 0; k < n; ++k) {
+                            try {
+                                build_edges(k);
+                            } catch (...) {
+                                errors[k] = std::current_exception();
+                            }
+                        }
+                        for (const auto& error : errors)
+                            if (error)
+                                std::rethrow_exception(error);
+                    } else {
+                        for (std::size_t k = 0; k < n; ++k)
+                            build_edges(k);
+                    }
                 }
                 make_bins(cell, bins_[i]);
             }
@@ -347,6 +374,8 @@ namespace bolt {
                     continue;
                 }
                 const auto& triangles = carrier.cell(c).abilities.triangles;
+                if (read2::enabled())
+                    triangle_of_[c].reserve(triangles.size());
                 for (std::size_t q = 0; q < triangles.size(); ++q) {
                     triangle_of_[static_cast<std::size_t>(c)][triangles[q].key] = static_cast<int>(q);
                 }
@@ -2238,103 +2267,9 @@ namespace bolt {
             });
         }
 
-        struct AreaPoint {
-            Vec3 delta;
-            Real relative_pdf;  // area density times triangle area
-        };
-
-        // A full-support base for the two integrand candidates. In reciprocal-distance
-        // barycentrics the solid angle Jacobian is proportional to 1/|sum u_i t_i|^3,
-        // t_i the unit vertex directions. Split across the most opposed pair when
-        // its dot product is negative to avoid cancellation along that edge.
-        struct AreaBase {
-            struct Piece {
-                Triangle3 direction;
-                Vec3 inverse;
-                Real mass;
-            };
-            Piece pieces[3];
-            int count = 0;
-            Real total = 0;
-        };
-
-        AreaBase area_base(const Triangle3& v) {
-            AreaBase base{};
-            Real low = 0;
-            int a = 0, b = 1;
-            for (int i = 0; i < 3; ++i) {
-                const int j = (i + 1) % 3;
-                const Real product = length(v[i]) * length(v[j]);
-                if (!(product > 0)) {
-                    return {};
-                }
-                const Real cosine = dot(v[i], v[j]) / product;
-                if (cosine < low) {
-                    low = cosine;
-                    a = i;
-                    b = j;
-                }
-            }
-            const int c = 3 - a - b;
-            const auto add = [&](Vec3 p, Vec3 q, Vec3 r, Real fraction) {
-                const Vec3 distances{length(p), length(q), length(r)};
-                if (!(distances.x > 0 && distances.y > 0 && distances.z > 0)) {
-                    return false;
-                }
-                const Vec3 inv{1 / distances.x, 1 / distances.y, 1 / distances.z};
-                const Real lo = std::min({inv.x, inv.y, inv.z}), hi = std::max({inv.x, inv.y, inv.z});
-                if (!(std::isnormal(lo * lo * lo) && std::isnormal(hi * hi * hi))) {
-                    return false;
-                }
-                const Real mass = fraction * inv.x * inv.y * inv.z;
-                base.total += mass;
-                base.pieces[base.count++] = {{inv.x * p, inv.y * q, inv.z * r}, inv, mass};
-                return std::isnormal(mass) && std::isfinite(base.total);
-            };
-            if (low < 0) {
-                const Vec3 axis = v[b] - v[a];
-                if (dot(axis, v[c]) < 0) {
-                    std::swap(a, b);
-                }
-                const Real x = dot(axis, v[a]), y = dot(axis, v[b]), z = dot(axis, v[c]);
-                const Real u = x / (x - y), w = x / (x - z);
-                if (!(u > 0 && u < 1 && w > 0 && (w < 1 || z == 0))) {
-                    return {};
-                }
-                const Vec3 p = (1 - u) * v[a] + u * v[b], q = (1 - w) * v[a] + w * v[c];
-                if (!add(v[a], p, q, u * w) || !add(p, v[b], v[c], 1 - u) || (w < 1 && !add(p, v[c], q, u * (1 - w)))) {
-                    return {};
-                }
-            } else if (!add(v[a], v[b], v[c], 1)) {
-                return {};
-            }
-            // Fall back before drawing if a piece takes less than one ulp at unit mass.
-            for (int j = 0; j < base.count; ++j) {
-                if (base.pieces[j].mass / base.total < std::numeric_limits<Real>::epsilon()) {
-                    return {};
-                }
-            }
-            return base;
-        }
-
-        AreaPoint area_point(const Triangle3& v, const AreaBase& base, Real pick, Real u, Real t) {
-            const Real r = std::sqrt(u);
-            const Vec3 b{1 - r, r * (1 - t), r * t};
-            if (!base.count) {
-                return {b.x * v[0] + b.y * v[1] + b.z * v[2], 1};
-            }
-            pick *= base.total;
-            int j = 0;
-            while (j + 1 < base.count && pick >= base.pieces[j].mass) {
-                pick -= base.pieces[j++].mass;
-            }
-            const auto& p = base.pieces[j];
-            const Vec3 z = b.x * p.direction[0] + b.y * p.direction[1] + b.z * p.direction[2];
-            const Real d = dot(b, p.inverse);
-            // Relative area Jacobian on the piece: prod(inv_i)/d^3. Its mass
-            // includes both prod(inv_i) and the fraction of the triangle.
-            return {(1 / d) * z, d * d * d / base.total};
-        }
+        using read2::area_base;
+        using read2::area_point;
+        using read2::AreaBase;
     }  // namespace
 
     // Every shadow segment is inside conv(x, bin). Reject an enclosing ball only on a
@@ -2544,6 +2479,35 @@ namespace bolt {
                 };
                 const auto sample = [&](const Triangle3& triangle, Vec3 origin, Real share, std::uint64_t seed,
                                         bool query) -> Colour {
+#ifdef BOLT_READ2_RESIDENT
+                    // Only the full, unresolved bin has one keyed cosine draw
+                    // with unit share and no analytic complement to mix in.
+                    if (read2::capture && read2::capture->event && query && direct_.queries == 1 && recover &&
+                        !clipped && !resolved && !sp.law && share == 1) {
+                        auto& lane = *read2::capture;
+                        const auto& map = *maps_[s][k];
+                        const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
+                        lane.pairs.push_back({xw,
+                                              {triangle[0], triangle[1]},
+                                              total,
+                                              {triangle[2], sp.strength},
+                                              seed,
+                                              e,
+                                              target_cell,
+                                              s,
+                                              int(k),
+                                              -1 - lane.pixel,
+                                              0,
+                                              S.placement.to_world_direction(sp.axis)});
+                        if (stats) {
+                            stats->area_proposals += 2;
+                            ++stats->area_accepted;
+                        }
+                        ++tally.lines;
+                        total = {};
+                        return {};
+                    }
+#endif
                     const Triangle3 v{triangle[0] - origin, triangle[1] - origin, triangle[2] - origin};
                     const AreaBase base = area_base(v);
                     const Vec3 axis = S.placement.to_world_direction(sp.axis);
@@ -2605,6 +2569,23 @@ namespace bolt {
                     const auto& map = *maps_[static_cast<std::size_t>(s)][k];
                     const int target_cell = map.origin_cell.empty() ? -1 : map.origin_cell.front();
                     ++tally.lines;
+#ifdef BOLT_CUDA_READ
+                    if (read2::capture && direct_.queries == 1 && recover && !clipped && !resolved) {
+                        read2::capture->pairs.push_back({xw,
+                                                         {points[0], points[1]},
+                                                         total,
+                                                         {values[0], values[1]},
+                                                         seed,
+                                                         e,
+                                                         target_cell,
+                                                         s,
+                                                         int(k),
+                                                         small,
+                                                         p});
+                        total = {};
+                        return {};
+                    }
+#endif
                     const Colour trans = general_transmittance(carrier_, e, xw, points[chosen], target_cell, seed);
                     return (Real(0.5) / probability) * values[chosen] * trans;
                 };
@@ -2670,7 +2651,8 @@ namespace bolt {
                         }
                         return sample(bin.vertex, xw, 1, key, true);
                     };
-                    total = total + weight * averaged(clipped_draw);
+                    const auto contribution = averaged(clipped_draw);
+                    total = total + weight * contribution;
                     continue;
                 }
                 // Dark before the material (7.3): a sky beam is not a finite light and has no draw to make, so
@@ -2797,6 +2779,12 @@ namespace bolt {
             tally_undecided_ += tally.undecided;
             tally_lines_ += tally.lines;
         }
+#ifdef BOLT_CUDA_READ
+        if (read2::capture && !read2::capture->pairs.empty()) {
+            read2::capture->after = total;
+            return {};
+        }
+#endif
         return total;
     }
 

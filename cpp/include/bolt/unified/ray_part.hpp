@@ -8,13 +8,19 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
+#include <type_traits>
+#include <utility>
 #include <span>
 #include <vector>
 
 #include "bolt/unified/field_part.hpp"
+#include "bolt/unified/line_meeting.hpp"
 
 namespace bolt {
+
+    struct AnswerTables;
 
     // The cell's own record of an event: opaque to the back end, which copies it and
     // gives it back to the same cell.
@@ -94,6 +100,10 @@ namespace bolt {
         // over the area its beam covers (the formula kind's deposit).
         Vec3 beam_u{}, beam_v{};
         Vec3 beam_growth_u{}, beam_growth_v{};
+#if defined(BOLT_CUDA_KEPT) || defined(BOLT_READ_GEOMETRY)
+        // Valid only for this exact answer call on a cell exporting trace_geometry.
+        const LineMeeting* meeting = nullptr;
+#endif
         // Optional visibility key proposed for this entry only. Never proof of a first hit.
         std::optional<std::uint64_t> visibility_hint = std::nullopt;
     };
@@ -111,6 +121,7 @@ namespace bolt {
     struct WideTerm {
         Vec3 direction{};
         Colour weight{};
+        int cosine_slot = -1;  // Optional formula tent cache index.
     };
     struct ProjectedRead {
         Colour arriving{}, leaving{};
@@ -126,6 +137,13 @@ namespace bolt {
     public:
         virtual ~Receiver() = default;
         virtual void add(const Unknown& unknown, Colour weight) = 0;
+        // A sequence of add calls in one set, in exactly this order. A receiver can process
+        // a whole interpolation stencil with one virtual call, keeping each item separate.
+        virtual void add_scaled(SetId set, const std::vector<std::pair<int, Real>>& states, Colour weight) {
+            for (const auto& [index, scale] : states) {
+                add({set, index}, scale * weight);
+            }
+        }
         // For a line carrying LIGHT, beside a row's weight (which is AFTER the response): the light
         // that ARRIVES at the unknown the row is written on, BEFORE the response (the row's weight
         // without the albedo or the kernel's reflectance), on the same unknown with the same share of
@@ -360,6 +378,35 @@ namespace bolt {
         int slots = 0;
     };
 
+    // A non-owning call into the immutable RayPart of a bound scene. Resolve the
+    // concrete closure once per pass, after all copies and callback overrides.
+    // An unregistered or replaced callback keeps the ordinary std::function path.
+    enum class RayUse { GENERAL, KEPT };
+    template <class Signature> struct RayCall;
+    template <class R, class... Args> struct RayCall<R(Args...)> {
+        const void* object = nullptr;
+        R (*invoke)(const void*, Args...) = nullptr;
+
+        explicit operator bool() const { return object != nullptr; }
+        R operator()(Args... args) const { return invoke(object, args...); }
+
+        template <class F> static RayCall bind(const std::function<R(Args...)>& fn) {
+            return {fn.template target<F>(), [](const void* target, Args... args) {
+                        const auto& f = *static_cast<const F*>(target);
+                        if constexpr (std::is_invocable_v<const F&, Args..., RayUse>) {
+                            return f(args..., RayUse::KEPT);
+                        }
+                        return f(args...);
+                    }};
+        }
+    };
+
+    struct RayWalk {
+        RayCall<Answer(const Line&, Receiver&)> answer;
+        RayCall<LineDraw(const Handle&, int, Vec2)> line;
+        RayCall<LeavingDraw(const Unknown&, int, int, Vec2)> leaving;
+    };
+
     struct RayPart {
         // The line's first event (or its leaving the cell, or its end), the row of an
         // event written to the receiver.
@@ -413,7 +460,33 @@ namespace bolt {
         // either real type.
         std::function<std::optional<LineDensityBound>(const Handle&, int i)> line_density_bound;
 
+        // Only a binder is copied with a cell. The returned views are valid for
+        // the lifetime of its unchanged callbacks.
+        RayWalk (*walk_calls)(const RayPart&) = nullptr;
+        template <class A, class L, class D = std::nullptr_t> void set_walk(A a, L l, D d = nullptr) {
+            answer = std::move(a);
+            line = std::move(l);
+            leaving = std::move(d);
+            walk_calls = [](const RayPart& rays) {
+                RayWalk walk;
+                walk.answer = decltype(walk.answer)::template bind<A>(rays.answer);
+                walk.line = decltype(walk.line)::template bind<L>(rays.line);
+                if constexpr (!std::is_same_v<D, std::nullptr_t>) {
+                    walk.leaving = decltype(walk.leaving)::template bind<D>(rays.leaving);
+                }
+                return walk;
+            };
+        }
+        // Optional: the tables of `answer` in plain data, for a batch of answers on the host or a device
+        // (answer_batch.hpp), made when called (after the cell's field form is expressed). Empty or null: none.
+        std::function<std::shared_ptr<const AnswerTables>()> tables;
+
         // A cell with no ray part is legal (it has no edges): `answer` is empty then.
+#if defined(BOLT_CUDA_KEPT) || defined(BOLT_READ_GEOMETRY)
+        std::function<void(TraceReceiver&)> trace_geometry;
+        // Decoded only by the cell. A negative value starts inside (no skipped plane).
+        int (*trace_start)(const Handle&) = nullptr;
+#endif
         bool present() const { return static_cast<bool>(answer); }
     };
 

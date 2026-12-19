@@ -1,5 +1,7 @@
 // One surface projection per reader, independent of the camera lattice.
 #include "transport.hpp"
+#include "../read2.hpp"
+#include <exception>
 #include "bolt/backend/solve/relation.hpp"
 #include <map>
 namespace bolt {
@@ -54,6 +56,9 @@ namespace bolt {
         };
         std::map<std::pair<int, int>, Fit> charts;
         std::map<std::pair<int, int>, const Fit*> terms;
+        // Flight arrivals normally index the dense scattered field. Keep
+        // exceptional indices in terms, including any negative exit keys.
+        std::vector<std::vector<const Fit*>> by_arrival;
     };
     void Reader::prepare_surface() {
         auto table = std::make_shared<SurfaceTable>();
@@ -96,6 +101,9 @@ namespace bolt {
                 std::vector<unsigned char> touched(n);
                 for (size_t j = 0; j < n; ++j)
                     touched[j] = incident[j].x != 0 || incident[j].y != 0 || incident[j].z != 0;
+                // Each output has its own ordered sum. Only the integer
+                // count of active terms is reduced across the host team.
+#pragma omp parallel for schedule(dynamic, 256) reduction(+ : landing_mac) if(read2::enabled() && gpu_default_on("BOLT_READ2_PREP"))
                 for (int o = rel.entries; o < rel.unknowns; ++o) {
                     const int start = rel.col_start[o], end = rel.col_start[o + 1];
                     if (reusable && std::none_of(rel.col_in.begin() + start, rel.col_in.begin() + end,
@@ -127,22 +135,25 @@ namespace bolt {
                 }
             }
         }
-        for (int c = 0; c < carrier_.count(); ++c) {
+        const bool concurrent = read2::enabled() && split_flight();
+        if (concurrent)
+            table->by_arrival.resize(carrier_.count());
+        const auto prepare = [&](int c, SurfaceTable& dest, FitWork& local, long long& products) {
             const auto& ab = carrier_.cell(c).abilities;
             if (!ab.has(Ability::SURFACE_CUBATURE) || !ab.surface_cubature)
-                continue;
+                return;
             if (!in_.solution || size_t(c) >= in_.solution->products.size())
-                continue;
+                return;
             const auto& p = in_.solution->products.at(c);
             const bool complement = flight();
             if (complement && (!ab.has(Ability::FLIGHT_PARTITION) || size_t(c) >= in_.solution->flight_local.size() ||
                                !in_.solution->flight_local[c]))
-                continue;
+                return;
             const auto field = p.find(complement ? "scattered_arrival" : ARRIVAL_FIELD);
             const auto slopes = p.find(complement ? "scattered_slopes" : "slopes");
             if (field == p.end() || slopes == p.end() || field->second.empty() ||
                 slopes->second.size() != 2 * field->second.size())
-                continue;
+                return;
             const std::vector<Colour> empty;
             const auto& mean = !complement && p.count("diffuse_exit_mean") ? p.at("diffuse_exit_mean") : empty;
             std::vector<Colour> base, grad;
@@ -150,7 +161,7 @@ namespace bolt {
                 const auto& priv = in_.scene->numbering.private_first.at(c);
                 if (!ab.separate_tail || priv.size() != 1 || tail.empty() || size_t(priv.front()) > tail.size() ||
                     field->second.size() > tail.size() - size_t(priv.front()))
-                    continue;
+                    return;
                 base = field->second;
                 ab.separate_tail(std::span<const Colour>(tail).subspan(priv.front(), base.size()), base, grad);
                 if (ab.directional_landed) {
@@ -161,21 +172,63 @@ namespace bolt {
                         d.arriving = base;
                         if (ab.project_directions) {
                             d.projection = ab.project_directions(base, d.leaving);
-                            projection_mac += d.projection.products;
+                            products += d.projection.products;
                         }
                     }
                 }
             }
+            if (concurrent)
+                table->by_arrival[c].resize(field->second.size());
             for (const auto& chart : ab.surface_cubature(split_flight() ? base : field->second,
                                                          split_flight() ? grad : slopes->second, mean)) {
                 SurfaceTable::Fit fit;
-                if (!fit.build(chart, work)) {
+                if (!fit.build(chart, local)) {
                     continue;
                 }
-                const auto& stored = table->charts.emplace(std::make_pair(c, chart.id), std::move(fit)).first->second;
-                for (auto j : chart.arrivals)
-                    table->terms.emplace(std::make_pair(c, j), &stored);
+                const auto& stored = dest.charts.emplace(std::make_pair(c, chart.id), std::move(fit)).first->second;
+                for (auto j : chart.arrivals) {
+                    if (concurrent && size_t(j) < table->by_arrival[c].size()) {
+                        auto& slot = table->by_arrival[c][j];
+                        if (!slot)
+                            slot = &stored;
+                    } else {
+                        dest.terms.emplace(std::make_pair(c, j), &stored);
+                    }
+                }
             }
+        };
+        if (concurrent) {
+            // A cell writes its own directional slot. Publish chart nodes in cell order.
+            // map::merge keeps the addresses stored in terms stable.
+            struct Cell {
+                SurfaceTable data;
+                FitWork cost;
+                long long products = 0;
+                std::exception_ptr error;
+            };
+            std::vector<Cell> cells(carrier_.count());
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int c = 0; c < carrier_.count(); ++c) {
+                auto& x = cells[c];
+                try {
+                    prepare(c, x.data, x.cost, x.products);
+                } catch (...) {
+                    x.error = std::current_exception();
+                }
+            }
+            for (auto& x : cells) {
+                if (x.error) std::rethrow_exception(x.error);
+                table->charts.merge(x.data.charts);
+                table->terms.merge(x.data.terms);
+                projection_mac += x.products;
+                work.nodes += x.cost.nodes;
+                work.links += x.cost.links;
+                work.rotations += x.cost.rotations;
+                work.operations += x.cost.operations;
+            }
+        } else {
+            for (int c = 0; c < carrier_.count(); ++c)
+                prepare(c, *table, work, projection_mac);
         }
         if (split_flight()) {
             build_stats_.row_entries += projection_mac;
@@ -195,11 +248,18 @@ namespace bolt {
     bool Reader::surface_value(int cell, int j, Vec3 x, Colour& e, ReadStats& stats) const {
         if (!surfaces_)
             return false;
-        auto it = surfaces_->terms.find({cell, j});
-        if (it == surfaces_->terms.end())
+        const SurfaceTable::Fit* fit = nullptr;
+        if (size_t(cell) < surfaces_->by_arrival.size() && size_t(j) < surfaces_->by_arrival[cell].size()) {
+            fit = surfaces_->by_arrival[cell][j];
+        } else {
+            auto it = surfaces_->terms.find({cell, j});
+            if (it != surfaces_->terms.end())
+                fit = it->second;
+        }
+        if (!fit)
             return false;
         FitWork work;
-        bool ok = it->second->value(x, e, work);
+        bool ok = fit->value(x, e, work);
         stats.spatial_operations += work.operations;
         if (!hybrid()) {
             ++stats.spatial_queries;

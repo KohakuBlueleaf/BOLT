@@ -23,25 +23,7 @@ namespace bolt {
 
     namespace detail {
 
-        // What a line met first inside the region.
-        struct Meeting {
-            // SURFACE: an owned surface (piece, the side met, the point); EXIT: it
-            // leaves by a face (face, its coordinates, the point); ABSORBED: it met a
-            // one-sided surface from behind or no face to leave by.
-            enum class Kind { SURFACE, EXIT, ABSORBED };
-            Kind kind = Kind::ABSORBED;
-            // From the line's start.
-            Real distance = 0.0;
-            int piece = -1;
-            bool back = false;
-            int face = -1;
-            Vec2 st;
-            Vec3 point{};
-            // Fine content (ray_part.hpp, Answer::Fine): the alpha-tested (MASK) surfaces the
-            // line looked past at a point of coverage 0, and whether the surface met is one.
-            int holes = 0;
-            bool board = false;
-        };
+        using Meeting = LineMeeting;
 
         class RegionContent {
         public:
@@ -62,6 +44,31 @@ namespace bolt {
             // The pieces in the cell's frame, in the ownership's order.
             const std::vector<Piece>& pieces() const { return pieces_; }
             Vec3 origin() const { return origin_; }
+#if defined(BOLT_CUDA_KEPT) || defined(BOLT_READ_GEOMETRY)
+            void export_geometry(TraceReceiver& out) const {
+                for (std::size_t i = 0; i < pieces_.size(); ++i) {
+                    const auto& p = pieces_[i];
+                    out.piece({{{p.p[0], p.p[1], p.p[2]},
+                                {p.st[0], p.st[1], p.st[2]},
+                                p.face,
+                                p.plane,
+                                p.two_sided,
+                                p.back_across},
+                               p.frame.m,
+                               !partial_.empty() && partial_[i] != 0,
+                               p.frame.t1,
+                               p.frame.t2,
+                               -1,
+                               tolerance_});
+                }
+                TriangleExport tree;
+                tree_.export_to(&tree);
+                for (const auto& node : tree.nodes)
+                    out.node(node);
+                for (int member : tree.members)
+                    out.member(member);
+            }
+#endif
             // The coverage of a piece at a point of the cell's frame (1 for an opaque one).
             Real cover(int piece, Vec3 point) const {
                 return partial_.empty() || !partial_[static_cast<std::size_t>(piece)]
@@ -93,6 +100,10 @@ namespace bolt {
             // The length of the segment inside the region (what a medium of the region
             // attenuates).
             Real length_inside(const LineSegment& segment) const;
+
+            // The meeting's tables in plain data (answer_batch.hpp): the faces, the pieces (a partly covered one marked
+            // HOST_MEETING), the tree and the pieces lying in each face.
+            void export_meeting(AnswerTables* t) const;
 
         private:
             Meeting march(Vec3 o, Vec3 d, int skip_plane, int candidate = -1) const;

@@ -1,4 +1,9 @@
+#include "bolt/unified/answer_export.hpp"
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include "region_content.hpp"
+#include "bolt/unified/answer_batch.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +103,13 @@ namespace bolt {
             // At the exit, a surface lying in that face is met from behind.
             for (const int i : in_face_[static_cast<std::size_t>(ex.face)]) {
                 const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+                {
+                    static std::atomic<int> dbg{0};
+                    if (std::getenv("DBGM") && ex.distance <= 0.0 && dbg++ < 6)
+                        std::fprintf(stderr, "DBGM face %d piece %d back_across %d pit %d st %.9g %.9g\n", ex.face, i,
+                                     int(pc.back_across), int(point_in_triangle_2d(ex.st, pc.st)), double(ex.st.x),
+                                     double(ex.st.y));
+                }
                 if (pc.back_across) {
                     // The side that faces this cell here is the neighbour's: the line leaves and meets it there.
                     continue;
@@ -319,6 +331,48 @@ namespace bolt {
                 }
                 past = t;
             }
+        }
+
+        void RegionContent::export_meeting(AnswerTables* t) const {
+            t->faces.clear();
+            for (const FaceGeometry& f : geometry_.faces) {
+                AnswerTables::Face out;
+                out.origin = f.origin;
+                out.eu = f.eu;
+                out.ev = f.ev;
+                out.normal = f.normal();
+                t->faces.push_back(out);
+            }
+            t->K = geometry_.K;
+            t->pieces.clear();
+            if (answer_detail::AnswerExport::current) {
+                t->pieces.reserve(pieces_.size());
+                t->in_face_first.reserve(in_face_.size() + 1);
+            }
+            for (std::size_t i = 0; i < pieces_.size(); ++i) {
+                const Piece& pc = pieces_[i];
+                AnswerTables::Piece out;
+                out.p = pc.p;
+                out.frame = pc.frame;
+                out.st = pc.st;
+                out.plane = pc.plane;
+                out.face = pc.face;
+                out.flags = (pc.two_sided ? AnswerTables::TWO_SIDED : 0u) |
+                            (pc.back_across ? AnswerTables::BACK_ACROSS : 0u) |
+                            (!partial_.empty() && partial_[i] != 0 ? AnswerTables::HOST_MEETING : 0u);
+                t->pieces.push_back(out);
+            }
+            TriangleExport tree;
+            tree_.export_to(&tree);
+            t->nodes.swap(tree.nodes);
+            t->members.swap(tree.members);
+            t->in_face_first.clear();
+            t->in_face.clear();
+            for (const std::vector<int>& list : in_face_) {
+                t->in_face_first.push_back(static_cast<int>(t->in_face.size()));
+                t->in_face.insert(t->in_face.end(), list.begin(), list.end());
+            }
+            t->in_face_first.push_back(static_cast<int>(t->in_face.size()));
         }
 
     }  // namespace detail

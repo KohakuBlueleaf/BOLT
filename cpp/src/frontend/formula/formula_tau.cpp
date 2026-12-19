@@ -14,6 +14,7 @@
 #include "bolt/frontend/formula/formula_constants.hpp"
 #include "formula_geometry.hpp"
 #include "formula_law.hpp"
+#include "formula_law_batch.hpp"
 #include "formula_phase.hpp"
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/query_counts.hpp"
@@ -359,13 +360,14 @@ namespace bolt {
 
         Tau compute_tau(const UnifiedCell& lines, const Scene& scene, Vec3 world_origin, const PatchSet& patches,
                         const std::vector<Piece>& pieces, const CellEntries& entries, const FormulaCounts& counts,
-                        const LobeBudgetFn* lobe, const EventStartFn* start) {
+                        const LobeBudgetFn* lobe, const EventStartFn* start, const LobeLatticeFn* joint) {
             const CellGeometry& geometry = lines.geometry;
             const int K = geometry.K, l_p = counts.l_p, l_d = counts.l_d;
             const Real pi_over = PI / static_cast<Real>(K * K);
             const int nin = entries.in_count(), nA = patches.arriving_count(), nL = patches.leaving_count();
             Tau tau;
             const EntryLocator locator(geometry, entries);
+            const TauLaw tau_law(lines.rays, scene, pieces, world_origin, counts, lobe);
 
             // The tree over the content that lies in no face; which meshes are opaque matter
             // (no light inside) and which pieces are partly covered (a hole there is no crossing).
@@ -773,8 +775,8 @@ namespace bolt {
                 // not read: formula_law.cpp writes it through the pointer whatever it is)
                 std::uint32_t narrow_bits = 0;
                 set_fine_reference(counts.report ? counts.fine_reference : 0);
-                const Response r = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K, P.frame.m,
-                                                    &c.law_draws, &narrow_bits, nullptr, lobe);
+                const Response r = tau_law.response(lines.rays, ans, counts.l_u, K, P.frame.m, &c.law_draws,
+                                                    &narrow_bits, lobe, nullptr, joint);
                 set_fine_reference(0);
                 const Piece& pc = pieces[static_cast<std::size_t>(piece)];
                 // The response's accounts at this arrival: what was represented on a state, what no
@@ -852,8 +854,8 @@ namespace bolt {
                     if (whole && (c.arrivals % MATERIAL_SHIFT_TEST_EVERY) == 0 && c.response_fault.empty()) {
                         const Vec2 other{Real(1.0) - NUMBER_SHIFT.x, Real(1.0) - NUMBER_SHIFT.y};
                         std::uint32_t bits = 0;
-                        const Response second = respond_by_scale(lines.rays, ans.handle, ans.lines, counts.l_u, K,
-                                                                 P.frame.m, nullptr, &bits, nullptr, lobe, &other);
+                        const Response second = tau_law.response(lines.rays, ans, counts.l_u, K, P.frame.m, nullptr,
+                                                                 &bits, lobe, &other, joint);
                         const Colour total_second = stored_total(second);
                         const Colour expected_whole = r.branch_sum + r.budget;
                         // (the stored totals add up the weights of ALL the lines of the response: the branches, the
@@ -2396,6 +2398,7 @@ namespace bolt {
                     tau.table_fault = fault;
                 }
             }
+            tau_law.verify();
             return tau;
         }
 

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "bolt/frontend/triangles/ownership.hpp"
+#include "bolt/unified/triangle_export.hpp"
 
 namespace bolt {
 
@@ -23,6 +24,8 @@ namespace bolt {
         // search past a surface that a line goes through).
         int nearest(const std::vector<Piece>& pieces, Vec3 o, Vec3 d, int skip_a, int skip_b, Real* t, Real t_lo = 0.0,
                     int candidate = -1) const;
+
+        void export_to(TriangleExport* out) const;
 
     private:
         struct Node {

@@ -10,6 +10,7 @@
 // the flux the lamp side laid on the in-entries of cells with no ray part.
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "bolt/backend/solve/coarse.hpp"
@@ -22,6 +23,18 @@ namespace bolt {
     // iteration: the reference), one unknown a face part, or the block size b (a power
     // of two, b x b grid cells of a face part an unknown).
     constexpr int COARSE_BY_COUNTS = -1, COARSE_NONE = -2;
+
+    // What solve() makes from the operators' structure alone (the transport, the coarse level's rows,
+    // the compressed basis) and from a dark set (the coarse level's factors), and the first solve's
+    // right-hand side, kept between the solves of one frame (opaque: solve.cpp). A solve given a
+    // cache of other operators, scene or relation makes it again; the results are the same bit for
+    // bit with a cache and without one.
+    struct SolveCache;
+    std::shared_ptr<SolveCache> make_solve_cache();
+
+    // Check the retained solution of a measured repeat against sample one, before
+    // the reader's differences (d_pos, d_dir). Reports mismatches and throws.
+    void check_repeated_solution(const FieldSolution& first, const FieldSolution& repeated);
 
     struct SolveOptions {
         // The most plain rounds: reaching it unconverged throws std::runtime_error. A
@@ -58,6 +71,11 @@ namespace bolt {
         // Iterate on equivalent response classes (sparse transport only).
         // The full residual replaces the coarse correction as the acceptance test.
         bool compressed = false;
+        // The cache of the frame's solves (null: none, each solve makes what it needs); copies of
+        // the options share it.
+        std::shared_ptr<SolveCache> cache;
+        // Host consumer of an already solved raw iterate, including IN entries.
+        const std::vector<Colour>* supplied_field = nullptr;
     };
 
     // The plain round is u' = T u + b; the stop reads its own change in the sum of |u'|
@@ -66,8 +84,11 @@ namespace bolt {
     // level. BEFORE_SOLVE callbacks of the cells run once before the loop (given their
     // right-hand sides), AFTER_SOLVE once after it (given what they declared); their
     // products are stored by cell and name, and a product a callback declared and did
-    // not make throws std::runtime_error. Callbacks run serially, cells in order, items
-    // by name. `S` and `laid_in` are by unknown (`laid_in` may be empty: none): S is
+    // not make throws std::runtime_error. Callbacks run serially in cell and name order
+    // by default. If every BEFORE_SOLVE item is independent, this phase may overlap
+    // the GPU loop and is joined before AFTER_SOLVE, including for product checks.
+    // If every AFTER_SOLVE item is independent, cells may run in parallel
+    // with items still in name order. `S` and `laid_in` are by unknown (`laid_in` may be empty: none): S is
     // zero on the in-entries and laid_in on the out-entries and private unknowns (else
     // std::invalid_argument). Returns u, xu = H u, in_field = xu + laid_in + relation IN
     // deposits, the ledger, the counts; d_pos and d_dir are left empty.
@@ -85,5 +106,10 @@ namespace bolt {
     FieldSolution solve(const std::vector<UnifiedCell>& cells, const Operators& ops, const AssembledScene& scene,
                         const std::vector<Colour>& S, const std::vector<Colour>& laid_in, const SolveOptions& options,
                         const EntryRelation* relation = nullptr);
+
+    // Restore the formula cells' support on freshly bound cells, using the dark
+    // mask of a recorded solution. Only callbacks taking DARK alone are replayable.
+    void restore_read_support(const std::vector<UnifiedCell>& cells, const Operators& ops, const EntryNumbering& num,
+                              FieldSolution& solution);
 
 }  // namespace bolt

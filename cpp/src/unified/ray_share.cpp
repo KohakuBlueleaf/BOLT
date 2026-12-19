@@ -270,7 +270,12 @@ namespace bolt {
             slot = std::make_unique<PieceGrid>();
             PieceGrid& g = *slot;
             g.side = side;
-            for (int i = 1; i < side; ++i) {
+            // Two cells a side cut at the piece's medians, already found.
+            if (side == 2) {
+                g.s_cut.push_back(median_[static_cast<std::size_t>(piece)].x);
+                g.t_cut.push_back(median_[static_cast<std::size_t>(piece)].y);
+            }
+            for (int i = 1; i < side && side != 2; ++i) {
                 g.s_cut.push_back(quantile(polygons, 0, static_cast<Real>(i) / static_cast<Real>(side)));
                 g.t_cut.push_back(quantile(polygons, 1, static_cast<Real>(i) / static_cast<Real>(side)));
             }
