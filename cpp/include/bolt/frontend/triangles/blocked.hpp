@@ -39,17 +39,17 @@ namespace bolt {
         Vec3 lo, hi;
     };
     // The meshes' sections made elsewhere: by mesh its box and the material that gives a glass body its volume (-1:
-    // none); by face the meshes that may cut it (jobs[first[f] .. first[f + 1]), in the meshes' order) with their
-    // segments at +0 and -0 of the plane.
+    // none); by face the meshes that may cut it (jobs[first[f] .. first[f + 1]), in the meshes' order); the segments
+    // of job j at +0 of its plane (up[up_first[j] .. up_first[j + 1])) and at -0 (down); the largest |coordinate| of
+    // the scene's triangles.
     struct MadeSections {
-        struct Job {
-            int mesh;
-            std::vector<Segment> up, down;
-        };
         std::vector<Vec3> lo, hi;
         std::vector<int> glass;
         std::vector<int> first;
-        std::vector<Job> jobs;
+        std::vector<int> jobs;  // by job its mesh
+        std::vector<int> up_first, down_first;
+        std::vector<Segment> up, down;
+        Real size = 0.0;
     };
     // Makes the sections of the faces given; false: the threads here do.
     using SectionMaker = std::function<bool(const Scene&, const std::vector<SectionFace>&, MadeSections&)>;

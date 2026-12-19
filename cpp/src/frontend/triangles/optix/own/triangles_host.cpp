@@ -3,6 +3,7 @@
 #include <cmath>
 #include <mutex>
 #include <stdexcept>
+#include <utility>
 
 #include "../device_memory.hpp"
 #include "../empty/table_arrays.hpp"
@@ -15,6 +16,7 @@ namespace bolt {
         const Scene* scene = nullptr;
         device_walk::DeviceBlock corners, two_sided, planes;
         int plane_count = -1;
+        std::shared_ptr<const device_own::SceneMarks> marks;
         View view{};
     };
 
@@ -79,6 +81,12 @@ namespace bolt {
     }
     int DeviceTriangles::plane_count() const {
         return held_->plane_count;
+    }
+    void DeviceTriangles::hold_marks(std::shared_ptr<const device_own::SceneMarks> marks) {
+        held_->marks = std::move(marks);
+    }
+    std::shared_ptr<const device_own::SceneMarks> DeviceTriangles::take_marks() {
+        return std::exchange(held_->marks, nullptr);
     }
 
 }  // namespace bolt

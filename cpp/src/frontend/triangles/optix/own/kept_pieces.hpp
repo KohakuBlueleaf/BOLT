@@ -30,6 +30,8 @@ namespace bolt::device_own {
         const MaterialMarks* materials() const { return reinterpret_cast<const MaterialMarks*>(material_.data); }
         // As DeviceKept::parents.
         std::vector<int> parents;
+        // One more than the largest mesh's number.
+        int meshes = 0;
 
     private:
         CutHeld held_;

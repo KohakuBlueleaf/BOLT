@@ -2,6 +2,7 @@
 // host side (section_host.cpp) and the kernels (section_kernel.cu).
 #pragma once
 #include "../empty/table_arrays.hpp"
+#include "kept_arrays.hpp"
 
 namespace bolt::device_section {
 
@@ -23,7 +24,7 @@ namespace bolt::device_section {
 
     // The triangles in the order of their mesh (those of none first), mesh m from start[m + 1] to start[m + 2];
     // each mesh's box (three ordered numbers a corner) and first transmitting triangle.
-    void mesh_facts(int n, int meshes, const int* mesh, const int* material, const int* transmits, const V3* corners,
+    void mesh_facts(int n, int meshes, const device_own::TriangleMarks* marks, const int* transmits, const V3* corners,
                     unsigned* keys, unsigned* sorted_keys, int* ids, int* order, int* start, unsigned* lo, unsigned* hi,
                     int* glass, cudaStream_t s);
     // Pair t is a triangle of the job j with ends[j - 1] <= t < ends[j]. `up` and `down`: 1 where it crosses the

@@ -8,6 +8,10 @@
 
 namespace bolt {
 
+    namespace device_own {
+        class SceneMarks;
+    }
+
     class DeviceTriangles {
     public:
         // In the device's memory: each triangle's three corners (3 Real each), and 1 where it is two-sided (an int a
@@ -30,6 +34,11 @@ namespace bolt {
         void planes_made(int planes);
         const void* planes() const;
         int plane_count() const;
+
+        // The triangles' marks (optix/own/kept_pieces.hpp) that the cut made, held for the sections, which take them;
+        // null where none are held.
+        void hold_marks(std::shared_ptr<const device_own::SceneMarks> marks);
+        std::shared_ptr<const device_own::SceneMarks> take_marks();
 
     private:
         struct Held;

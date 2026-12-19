@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/geometry/region.hpp"
@@ -101,12 +102,16 @@ namespace bolt {
 
     namespace {
 
-        // blocked_set of one mesh from its segments, appended to `out`.
-        void append_section(const MadeSections::Job& job, ConvexSet& out) {
-            if (job.up.empty() || job.down.empty()) {
+        // blocked_set of one job's mesh from its segments, appended to `out`.
+        void append_section(const MadeSections& made, int job, ConvexSet& out) {
+            const std::size_t j = static_cast<std::size_t>(job);
+            if (made.up_first.empty() || made.up_first[j] == made.up_first[j + 1] ||
+                made.down_first[j] == made.down_first[j + 1]) {
                 return;
             }
-            ConvexSet both = intersect(trapezoids(job.up), trapezoids(job.down));
+            const Segment *up = made.up.data(), *down = made.down.data();
+            ConvexSet both = intersect(trapezoids(up + made.up_first[j], up + made.up_first[j + 1]),
+                                       trapezoids(down + made.down_first[j], down + made.down_first[j + 1]));
             for (Polygon& p : both) {
                 out.push_back(std::move(p));
             }
@@ -120,7 +125,7 @@ namespace bolt {
             const std::size_t at = static_cast<std::size_t>(first + f);
             ConvexSet all;
             for (int j = made.first[at]; j < made.first[at + 1]; ++j) {
-                append_section(made.jobs[static_cast<std::size_t>(j)], all);
+                append_section(made, j, all);
             }
             out.push_back(intersect(all, ConvexSet{face_polygon_st(region, f)}));
         }
@@ -133,8 +138,7 @@ namespace bolt {
             const std::size_t at = static_cast<std::size_t>(first + f);
             const RegionFace rf = region.face(f);
             for (int j = made.first[at]; j < made.first[at + 1]; ++j) {
-                const MadeSections::Job& job = made.jobs[static_cast<std::size_t>(j)];
-                const std::size_t k = static_cast<std::size_t>(job.mesh);
+                const std::size_t k = static_cast<std::size_t>(made.jobs[static_cast<std::size_t>(j)]);
                 if (made.glass[k] < 0) {
                     continue;
                 }
@@ -151,7 +155,7 @@ namespace bolt {
                     continue;
                 }
                 ConvexSet one;
-                append_section(job, one);
+                append_section(made, j, one);
                 ConvexSet section = intersect(one, ConvexSet{face_polygon_st(region, f)});
                 if (!section.empty()) {
                     out[static_cast<std::size_t>(f)].push_back({std::move(section), made.glass[k]});

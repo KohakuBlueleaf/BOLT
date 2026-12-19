@@ -58,9 +58,9 @@ namespace bolt {
         }
         auto t0 = Clock::now();
         const DeviceTriangles::View up = shared.of(scene.scene);
-        std::future<std::unique_ptr<SceneMarks>> marking;
+        std::future<std::shared_ptr<SceneMarks>> marking;
         if (keep) {
-            marking = std::async(std::launch::async, [&]() { return std::make_unique<SceneMarks>(scene.scene); });
+            marking = std::async(std::launch::async, [&]() { return std::make_shared<SceneMarks>(scene.scene); });
         }
         std::vector<FlatFace> faces;
         for (const CutFace& f : scene.faces) {
@@ -143,7 +143,9 @@ namespace bolt {
             tm.device_bytes += static_cast<long long>(b->size);
         }
         if (keep) {
-            cut.keep = keep_cells(scene.scene, held, total, shared, *marking.get());
+            const std::shared_ptr<SceneMarks> marks = marking.get();
+            cut.keep = keep_cells(scene.scene, held, total, shared, *marks);
+            shared.hold_marks(marks);
         }
         if (times) {
             *times = tm;
