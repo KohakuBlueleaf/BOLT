@@ -46,7 +46,7 @@ namespace bolt {
                                      std::function<Real(const Piece&, Vec3)> cover)
             : pieces_(localised(world_pieces, origin)), origin_(origin), geometry_(std::move(geometry)),
               tolerance_(plane_tolerance), in_face_(geometry_.faces.size()), partial_(std::move(partial)),
-              cover_(std::move(cover)), tree_(pieces_, inner_pieces(pieces_)) {
+              cover_(std::move(cover)) {
             for (std::size_t i = 0; i < pieces_.size(); ++i) {
                 if (pieces_[i].face >= 0) {
                     in_face_[static_cast<std::size_t>(pieces_[i].face)].push_back(static_cast<int>(i));
@@ -54,9 +54,27 @@ namespace bolt {
             }
         }
 
+        RegionContent::RegionContent(KeptPieces::Some read, int count, Load load, Vec3 origin, CellGeometry geometry,
+                                     Real plane_tolerance, std::function<Real(const Piece&, Vec3)> cover)
+            : load_(std::move(load)), read_(std::move(read)), count_(count), origin_(origin),
+              geometry_(std::move(geometry)), tolerance_(plane_tolerance), in_face_(geometry_.faces.size()),
+              cover_(std::move(cover)) {
+            for (std::size_t k = 0; k < read_.pieces.size(); ++k) {
+                if (read_.pieces[k].face >= 0) {
+                    in_face_[static_cast<std::size_t>(read_.pieces[k].face)].push_back(read_.place[k]);
+                }
+            }
+        }
+
+        const PieceTree& RegionContent::tree() const {
+            std::call_once(tree_made_,
+                           [this] { tree_ = std::make_unique<const PieceTree>(pieces(), inner_pieces(pieces())); });
+            return *tree_;
+        }
+
         bool RegionContent::there(int piece, Vec3 point) const {
-            return partial_.empty() || !partial_[static_cast<std::size_t>(piece)] ||
-                   cover_(pieces_[static_cast<std::size_t>(piece)], point) > 0.0;
+            return partial().empty() || !partial()[static_cast<std::size_t>(piece)] ||
+                   cover_(pieces()[static_cast<std::size_t>(piece)], point) > 0.0;
         }
 
         bool RegionContent::on_plane(const Piece& pc, Vec3 x) const {
@@ -70,17 +88,17 @@ namespace bolt {
             }
             const Real to_exit = std::max<Real>(0.0, ex.distance);
             Real best = to_exit, past = 0.0;
-            int hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past, candidate);
+            int hit = tree().nearest(pieces(), o, d, skip_plane, -1, &best, past, candidate);
             // A partly covered surface of coverage 0 at the point is not there: look past it.
             int holes = 0;
             while (hit >= 0 && !there(hit, o + best * d)) {
                 holes += fine(hit) ? 1 : 0;
                 past = best;
                 best = to_exit;
-                hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past);
+                hit = tree().nearest(pieces(), o, d, skip_plane, -1, &best, past);
             }
             if (hit >= 0) {
-                const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
+                const Piece& pc = pieces()[static_cast<std::size_t>(hit)];
                 const bool back = dot(d, pc.frame.m) > 0.0;
                 if (back && !pc.two_sided) {
                     return absorbed(best);
@@ -97,7 +115,7 @@ namespace bolt {
             }
             // At the exit, a surface lying in that face is met from behind.
             for (const int i : in_face_[static_cast<std::size_t>(ex.face)]) {
-                const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+                const Piece& pc = pieces()[static_cast<std::size_t>(i)];
                 if (pc.back_across) {
                     // The side that faces this cell here is the neighbour's: the line leaves and meets it there.
                     continue;
@@ -138,7 +156,7 @@ namespace bolt {
             const Vec3 q = fg.point(st);
             int holes = 0;
             for (const int i : in_face_[static_cast<std::size_t>(face)]) {
-                if (point_in_triangle_2d(st, pieces_[static_cast<std::size_t>(i)].st)) {
+                if (point_in_triangle_2d(st, pieces()[static_cast<std::size_t>(i)].st)) {
                     if (!there(i, q)) {
                         holes += fine(i) ? 1 : 0;
                         continue;
@@ -158,7 +176,7 @@ namespace bolt {
             }
             // Only this cell interprets the key it lent. Face pieces were already considered above.
             int candidate = -1;
-            if (hint && *hint < pieces_.size() && pieces_[*hint].face < 0) {
+            if (hint && *hint < pieces().size() && pieces()[*hint].face < 0) {
                 candidate = static_cast<int>(*hint);
             }
             Meeting m = march(q, d, -1, candidate);
@@ -167,7 +185,7 @@ namespace bolt {
         }
 
         Meeting RegionContent::leave(int piece, Vec3 from, Vec3 d) const {
-            const Piece& pc = pieces_[static_cast<std::size_t>(piece)];
+            const Piece& pc = pieces()[static_cast<std::size_t>(piece)];
             if (pc.face >= 0) {
                 // A surface in a face looks out of the region: a line leaving it along d
                 // above the surface leaves by that face at once; below it, it is into
@@ -269,13 +287,13 @@ namespace bolt {
                 const Vec3 point = o + t * d;
                 const Vec2 st = geometry_.faces[static_cast<std::size_t>(face)].coords(point);
                 for (const int i : in_face_[static_cast<std::size_t>(face)]) {
-                    const Piece& pc = pieces_[static_cast<std::size_t>(i)];
+                    const Piece& pc = pieces()[static_cast<std::size_t>(i)];
                     if (leaving && pc.back_across) {
                         continue;  // the side it leaves by is the neighbour's: the neighbour's entry counts it
                     }
                     if (point_in_triangle_2d(st, pc.st) && !on_plane(pc, o) && !(finite && on_plane(pc, end))) {
-                        const bool partial = !partial_.empty() && partial_[static_cast<std::size_t>(i)];
-                        return partial ? Real(1.0 - cover_(pc, point)) : Real(0.0);
+                        const bool partly = !partial().empty() && partial()[static_cast<std::size_t>(i)];
+                        return partly ? Real(1.0 - cover_(pc, point)) : Real(0.0);
                     }
                 }
                 return Real(1.0);
@@ -297,11 +315,11 @@ namespace bolt {
             Real past = 0.0;
             for (;;) {
                 Real t = limit;
-                const int hit = tree_.nearest(pieces_, o, d, skip_a, skip_b, &t, past);
+                const int hit = tree().nearest(pieces(), o, d, skip_a, skip_b, &t, past);
                 if (hit < 0) {
                     return share;
                 }
-                const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
+                const Piece& pc = pieces()[static_cast<std::size_t>(hit)];
                 if (on_plane(pc, o) || (finite && on_plane(pc, end))) {
                     if (skipped == 2) {
                         return 0.0;
@@ -310,7 +328,7 @@ namespace bolt {
                     ++skipped;
                     continue;
                 }
-                if (partial_.empty() || !partial_[static_cast<std::size_t>(hit)]) {
+                if (partial().empty() || !partial()[static_cast<std::size_t>(hit)]) {
                     return 0.0;
                 }
                 share *= 1.0 - cover_(pc, o + t * d);

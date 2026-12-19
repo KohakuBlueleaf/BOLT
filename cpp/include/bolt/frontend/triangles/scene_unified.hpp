@@ -10,7 +10,9 @@
 
 #include "bolt/backend/carry/camera.hpp"
 #include "bolt/frontend/formula/formula_cell.hpp"
+#include "bolt/frontend/triangles/blocked.hpp"
 #include "bolt/frontend/triangles/scene_cells.hpp"
+#include "bolt/frontend/triangles/triangle_region.hpp"
 #include "bolt/scene/types.hpp"
 #include "bolt/unified/unified_cell.hpp"
 
@@ -42,6 +44,8 @@ namespace bolt {
         // kind did not take it).
         std::vector<std::string> kinds;
         CarryCamera camera;
+        // By region: the triangle region its cell is made from (the formula kind's cell too wraps one).
+        std::vector<TriangleRegion> regions;
         // By region: the pieces its cell owns and its emitters.
         std::vector<int> pieces, emitters;
         // The pieces dropped as slivers by the clipping (the area, in the scene's units).
@@ -54,8 +58,13 @@ namespace bolt {
     // std::invalid_argument for a medium outside its range and what the ownership refuses (a
     // channel of an albedo outside [0, 1), one surface given twice) and std::runtime_error
     // for a two-sided surface lying in a face's plane.
+    // Where `cut` keeps the pieces (TriangleCut::keep) the cells lend no triangles and no mirrors: cells to build field
+    // parts of, not to draw.
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K,
-                               const std::vector<CellCounts>& counts = {}, const KindChoice& kind = {});
+                               const std::vector<CellCounts>& counts = {}, const KindChoice& kind = {},
+                               const PlaneGrouper& grouper = {}, const CutMaker& cut = {},
+                               const TwiceCheck& none_twice = {}, const SectionMaker& sections = {},
+                               const TrianglesSize& size_of = {});
 
     // The scene's pinhole as the back end's camera.
     CarryCamera carry_camera(const Camera& camera);

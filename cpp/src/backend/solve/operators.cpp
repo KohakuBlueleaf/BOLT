@@ -3,7 +3,9 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/channels/landing.hpp"
+#include "bolt/backend/solve/operator_maker.hpp"
 #include "bolt/backend/solve/relation.hpp"
+#include "bolt/unified/locate.hpp"
 
 #include <algorithm>
 #include <array>
@@ -224,10 +226,76 @@ namespace bolt {
             merge(sum.stored, one.stored);
         }
 
+        // The landing rule's lines with the maker tracing those that leave through an exposed part; a line through a
+        // shared part meets the twin there. Returns the lines asked.
+        long land_by_maker(const std::vector<UnifiedCell>& cells, const AssembledScene& scene, const Operators& ops,
+                           const std::vector<Real>& reach, OperatorMaker& maker, std::vector<std::vector<Real>>& fine,
+                           std::vector<char>& some) {
+            const EntryNumbering& num = scene.numbering;
+            const Interface& faces = scene.faces;
+            struct Line {
+                std::size_t cell, exit;
+            };
+            std::vector<Line> lines;
+            std::vector<LandingRay> rays;
+            std::vector<std::unique_ptr<EntryLocator>> locators(cells.size());
+            long probes = 0;
+            const auto landed = [&](const Line& l, int land) {
+                if (land >= 0 && ops.fine[static_cast<std::size_t>(land)] > 0.0) {
+                    fine[l.cell][l.exit] = ops.fine[static_cast<std::size_t>(land)];
+                    some[l.cell] = 1;
+                }
+            };
+            for (std::size_t u = 0; u < cells.size(); ++u) {
+                if (!ops.built[u]) {
+                    continue;
+                }
+                const UnifiedCell& cell = cells[u];
+                for (std::size_t k = 0; k < ops.built[u]->exits.size(); ++k) {
+                    const BuiltExit& x = ops.built[u]->exits[k];
+                    if (!x.field_law) {
+                        continue;
+                    }
+                    const int g = num.out_global[u][static_cast<std::size_t>(x.out)];
+                    if (!(reach[static_cast<std::size_t>(g)] > 0.0)) {
+                        continue;
+                    }
+                    ++probes;
+                    const Vec3 point =
+                        cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st));
+                    const Vec3 direction = cell.placement.to_world_direction(x.direction);
+                    const PositionPiece& piece = faces.pieces[static_cast<std::size_t>(faces.entry_piece(g))];
+                    const Part& part = faces.parts[static_cast<std::size_t>(piece.part)];
+                    if (!part.shared) {
+                        lines.push_back({u, k});
+                        rays.push_back({point, direction});
+                        continue;
+                    }
+                    const bool on_a = piece.cell == part.cell_a && piece.face == part.face_a;
+                    const auto c = static_cast<std::size_t>(
+                        scene.cell_of_face_cell[static_cast<std::size_t>(on_a ? part.cell_b : part.cell_a)]);
+                    const int f = on_a ? part.face_b : part.face_a;
+                    const UnifiedCell& next = cells[c];
+                    if (!locators[c]) {
+                        locators[c] = std::make_unique<EntryLocator>(next.geometry, scene.cell_entries[c]);
+                    }
+                    const int in = locators[c]->find(
+                        f, next.geometry.faces[static_cast<std::size_t>(f)].coords(next.placement.to_local(point)),
+                        next.placement.to_local_direction(direction));
+                    landed({u, k}, in < 0 ? -1 : num.in_global[c][static_cast<std::size_t>(in)]);
+                }
+            }
+            const std::vector<int> lands = maker.land_rays(rays);
+            for (std::size_t r = 0; r < lines.size(); ++r) {
+                landed(lines[r], lands[r]);
+            }
+            return probes;
+        }
+
         // The landing rule's exits and columns (see prepare_operators).
         // The carrier and the channels are the frame's (made once, before this); absent, made here.
         void landing_rule(std::vector<UnifiedCell>& cells, AssembledScene& scene, Operators& ops,
-                          const Carrier* given_carrier, const Channels* given_channels) {
+                          const Carrier* given_carrier, const Channels* given_channels, OperatorMaker* maker) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             bool any = false;
@@ -239,14 +307,27 @@ namespace bolt {
             }
             // reach(E) = sum over the in-entries E's light lands on of T f: the share of the column
             // that lands on fine content.
-            std::vector<Real> reach(n, 0.0);
+            // Beside it, for the columns below: the column's sum and the part of it not on fine content.
+            std::vector<Real> reach(n, 0.0), column(n, 0.0), kept(n, 0.0);
             for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
                 reach[static_cast<std::size_t>(scene.handover.cols[k])] +=
                     scene.handover.vals[k] * ops.fine[static_cast<std::size_t>(scene.handover.rows[k])];
             }
-            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
-                reach[static_cast<std::size_t>(scene.table.G.cols[k])] +=
-                    scene.table.G.vals[k] * ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
+            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
+                column[static_cast<std::size_t>(scene.handover.cols[k])] += scene.handover.vals[k];
+                kept[static_cast<std::size_t>(scene.handover.cols[k])] +=
+                    scene.handover.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.handover.rows[k])]);
+            }
+            // The table's part: the maker's where it holds the table, else the host's.
+            const bool summed = maker && maker->column_sums(scene.table.G.vals.size(), ops.fine, reach, column, kept);
+            if (!summed) {
+                for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
+                    const std::size_t col = static_cast<std::size_t>(scene.table.G.cols[k]);
+                    const Real f = ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])];
+                    reach[col] += scene.table.G.vals[k] * f;
+                    column[col] += scene.table.G.vals[k];
+                    kept[col] += scene.table.G.vals[k] * (1.0 - f);
+                }
             }
             // Only condition outlets whose writers all perform the matching split.
             scene.table.geometric_sink = scene.table.sink;
@@ -266,52 +347,76 @@ namespace bolt {
             // The exits: where each line of a column that can reach fine content lands.
             // Made here only when none was given; then kept in the operators (ops.carrier,
             // ops.channels) for a frame that binds these cells itself.
-            const Carrier* carrier = given_carrier;
-            if (!carrier) {
-                std::vector<const UnifiedCell*> pointers;
-                for (const UnifiedCell& c : cells) {
-                    pointers.push_back(&c);
-                }
-                ops.carrier = std::make_shared<Carrier>(pointers);
-                carrier = ops.carrier.get();
-            }
-            const Channels* channels = given_channels;
-            if (!channels) {
-                ops.channels = std::make_shared<Channels>(*carrier, scene);
-                channels = ops.channels.get();
-            }
-            const Lander landing(*carrier, scene, *channels);
             ops.exit_fine.assign(cells.size(), {});
+            // Every cell's exits in one loop (a loop a cell would have the threads wait on one another).
+            std::vector<std::vector<Real>> fine(cells.size());
+            std::vector<std::size_t> first(cells.size() + 1, 0);
             for (std::size_t u = 0; u < cells.size(); ++u) {
                 const BuiltFieldPart* built = ops.built[u].get();
-                if (!built) {
-                    continue;
+                if (built) {
+                    fine[u].assign(built->exits.size(), 0.0);
                 }
-                const UnifiedCell& cell = cells[u];
-                std::vector<Real> fine(built->exits.size(), 0.0);
-                bool some = false;
-                const long exits = static_cast<long>(built->exits.size());
-                long probes = 0;
-#pragma omp parallel for schedule(static) reduction(|| : some) reduction(+ : probes)
-                for (long k = 0; k < exits; ++k) {
-                    const BuiltExit& x = built->exits[static_cast<std::size_t>(k)];
-                    if (!x.field_law ||
-                        !(reach[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(x.out)])] > 0.0)) {
-                        continue;
+                first[u + 1] = first[u] + fine[u].size();
+            }
+            std::vector<char> some(cells.size(), 0);
+            long probes = 0;
+            // A maker that traces finds the landings by itself: no carrier, no channels.
+            if (maker && !given_channels && maker->traces()) {
+                probes = land_by_maker(cells, scene, ops, reach, *maker, fine, some);
+            } else {
+                const Carrier* carrier = given_carrier;
+                if (!carrier) {
+                    std::vector<const UnifiedCell*> pointers;
+                    for (const UnifiedCell& c : cells) {
+                        pointers.push_back(&c);
                     }
-                    ++probes;
-                    const int land = landing.in_entry(
-                        static_cast<int>(u), x.face, x.st,
-                        cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st)),
-                        cell.placement.to_world_direction(x.direction), x.key);
-                    if (land >= 0) {
-                        fine[static_cast<std::size_t>(k)] = ops.fine[static_cast<std::size_t>(land)];
-                        some = some || fine[static_cast<std::size_t>(k)] > 0.0;
+                    ops.carrier = std::make_shared<Carrier>(pointers);
+                    carrier = ops.carrier.get();
+                }
+                const Channels* channels = given_channels;
+                if (!channels) {
+                    ops.channels =
+                        std::make_shared<Channels>(*carrier, scene, maker ? maker->bundle_reach() : BundleLister{});
+                    channels = ops.channels.get();
+                }
+                const Lander landing(*carrier, scene, *channels);
+                const long all_exits = static_cast<long>(first.back());
+#pragma omp parallel reduction(+ : probes)
+                {
+                    std::size_t u = 0;
+#pragma omp for schedule(dynamic, 256)
+                    for (long i = 0; i < all_exits; ++i) {
+                        const std::size_t at = static_cast<std::size_t>(i);
+                        if (at < first[u] || at >= first[u + 1]) {
+                            u = static_cast<std::size_t>(std::upper_bound(first.begin(), first.end(), at) -
+                                                         first.begin()) -
+                                1;
+                        }
+                        const std::size_t k = at - first[u];
+                        const BuiltExit& x = ops.built[u]->exits[k];
+                        if (!x.field_law ||
+                            !(reach[static_cast<std::size_t>(num.out_global[u][static_cast<std::size_t>(x.out)])] >
+                              0.0)) {
+                            continue;
+                        }
+                        ++probes;
+                        const UnifiedCell& cell = cells[u];
+                        const int land = landing.in_entry(
+                            static_cast<int>(u), x.face, x.st,
+                            cell.placement.to_world(cell.geometry.faces[static_cast<std::size_t>(x.face)].point(x.st)),
+                            cell.placement.to_world_direction(x.direction), x.key);
+                        if (land >= 0 && ops.fine[static_cast<std::size_t>(land)] > 0.0) {
+                            fine[u][k] = ops.fine[static_cast<std::size_t>(land)];
+#pragma omp atomic write
+                            some[u] = 1;
+                        }
                     }
                 }
-                ops.landing_probes += probes;
-                if (some) {
-                    ops.exit_fine[u] = std::move(fine);
+            }
+            ops.landing_probes += probes;
+            for (std::size_t u = 0; u < cells.size(); ++u) {
+                if (some[u]) {
+                    ops.exit_fine[u] = std::move(fine[u]);
                 }
             }
             // The columns. The share of an out-entry's column that stays field is the denominator
@@ -323,23 +428,7 @@ namespace bolt {
             // d <= epsilon has no field part to rescale: all its light lands on fine content and
             // goes on as lines. It carries no field and no sink; it is booked as `lines` (table.lines).
             const Real epsilon = std::numeric_limits<Real>::epsilon();
-            std::vector<Real> column(n, 0.0), rest(n, 0.0), denominator(n, 1.0);
-            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
-                const std::size_t col = static_cast<std::size_t>(scene.handover.cols[k]);
-                column[col] += scene.handover.vals[k];
-            }
-            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
-                column[static_cast<std::size_t>(scene.table.G.cols[k])] += scene.table.G.vals[k];
-            }
-            std::vector<Real> kept(n, 0.0);
-            for (std::size_t k = 0; k < scene.handover.vals.size(); ++k) {
-                kept[static_cast<std::size_t>(scene.handover.cols[k])] +=
-                    scene.handover.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.handover.rows[k])]);
-            }
-            for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
-                kept[static_cast<std::size_t>(scene.table.G.cols[k])] +=
-                    scene.table.G.vals[k] * (1.0 - ops.fine[static_cast<std::size_t>(scene.table.G.rows[k])]);
-            }
+            std::vector<Real> rest(n, 0.0), denominator(n, 1.0);
             std::vector<char> all_lines(n, 0);
             for (std::size_t g = 0; g < n; ++g) {
                 rest[g] = std::max(0.0, 1.0 - column[g]);
@@ -373,7 +462,9 @@ namespace bolt {
             // rescaled: sum M f / d per column, so that the column's moments still add to zero.
             scene.table.lines_moment.assign(scene.table.M.size() == scene.table.G.vals.size() ? n : 0,
                                             std::array<Real, 4>{});
-            if (!scene.table.lines_moment.empty()) {
+            if (summed && !scene.table.lines_moment.empty()) {
+                maker->line_moments(ops.fine, reach, all_lines, denominator, scene.table.lines_moment);
+            } else if (!scene.table.lines_moment.empty()) {
                 for (std::size_t k = 0; k < scene.table.G.vals.size(); ++k) {
                     const std::size_t col = static_cast<std::size_t>(scene.table.G.cols[k]);
                     if (!(reach[col] > 0.0) || all_lines[col]) {
@@ -465,7 +556,8 @@ namespace bolt {
         // landing rule has rescaled the hand-over's and the table's columns (the receivers of an
         // out-entry are averaged with the weights of the rescaled columns, and a column the landing
         // rule leaves with no field has no receivers).
-        void shares_and_spreads(Operators& ops, const AssembledScene& scene, ShareSetting setting, HandOn hand_on) {
+        void shares_and_spreads(Operators& ops, const AssembledScene& scene, ShareSetting setting, HandOn hand_on,
+                                OperatorMaker* maker) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             ops.spread.assign(n, 0.0);
@@ -482,6 +574,13 @@ namespace bolt {
                         tolerance = noise;
                     }
                 }
+            }
+            // With nothing handed on the fixed point is the direct spreads (one sweep), and the table is not read.
+            if (maker) {
+                ops.spread_sweeps = 1;
+                ops.spread = ops.spread_direct;
+                maker->shares(ops, scene, setting);
+                return;
             }
             // What the empty space's table hands on of the pattern: for an exposed out-entry E its
             // landing on in-entry e, G[e <- E] x hand_on_factor(t^2), t the column's mean landing
@@ -601,8 +700,9 @@ namespace bolt {
     }  // namespace
 
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene, const FieldBuildCounts& counts,
-                                const StorageMode& mode, const Carrier* carrier, const Channels* channels) {
-        if (cells.size() != scene.cell_entries.size()) {
+                                const StorageMode& mode, const Carrier* carrier, const Channels* channels,
+                                const std::vector<std::shared_ptr<const BuiltFieldPart>>* made, OperatorMaker* maker) {
+        if (cells.size() != scene.cell_entries.size() || (made && made->size() != cells.size())) {
             throw std::invalid_argument("prepare_operators: the cells of the assembly");
         }
         Operators ops;
@@ -627,7 +727,7 @@ namespace bolt {
                 expressing.push_back(u);
             } else if (cell.rays.present()) {
                 const long misses = cache.misses;
-                ops.built[u] = cache.get(cell, entries, counts);
+                ops.built[u] = made && (*made)[u] ? (*made)[u] : cache.get(cell, entries, counts);
                 const BuiltFieldPart& built = *ops.built[u];
                 ops.losses[u] = std::shared_ptr<const FieldLosses>(ops.built[u], &built.losses);
                 if (cache.misses > misses) {
@@ -693,6 +793,11 @@ namespace bolt {
         // The landing rule comes BEFORE the spreads and the shares: they are made from the transport
         // as the rule leaves it, the one the solve applies.
         fine_content(ops, scene);
+        // A maker makes the whole chain or none of it (its blocks read its shares).
+        if (maker && (counts.hand_on != HandOn::NONE || !maker->holds(ops.built))) {
+            maker->built_complete();
+            maker = nullptr;
+        }
         // THE LANDING RULE (5.2). Light that will meet content finer than the entries must arrive as
         // a line: an exit line is continued one cell-to-cell step, and the in-entry it lands on says
         // (in_fine) how much of it goes on whole as a ray (r_line = f + (1 - f) r); and the field of
@@ -702,29 +807,87 @@ namespace bolt {
         // their values); an in-entry with in_fine 1 receives no field; a column with d at rounding
         // has all its light on lines and is booked as `lines`, not as sink.
         if (counts.share == ShareSetting::NEEDED) {
-            landing_rule(cells, scene, ops, carrier, channels);
+            if (maker && std::any_of(ops.fine.begin(), ops.fine.end(), [](Real f) { return f > 0.0; })) {
+                maker->built_complete();
+            }
+            landing_rule(cells, scene, ops, carrier, channels, maker);
         }
-        shares_and_spreads(ops, scene, counts.share, counts.hand_on);
-        // The second pass: the builder's cells, with the ray shares of their out-entries.
+        shares_and_spreads(ops, scene, counts.share, counts.hand_on, maker);
+        // The second pass: the builder's cells, with the ray shares of their out-entries. Each different part is made
+        // once: those of the most exits one after another (what is parallel inside has the threads), the others in
+        // parallel; then the cells are finished in their order.
         std::map<std::tuple<const BuiltFieldPart*, std::vector<Real>, std::vector<Real>>,
                  std::shared_ptr<const FieldPart>>
             shared_parts;
+        struct Making {
+            std::size_t cell;
+            std::shared_ptr<const FieldPart>* part;
+        };
+        const std::vector<Real> no_fine;
+        const auto exit_fine_of = [&](std::size_t u) -> const std::vector<Real>& {
+            return ops.exit_fine.size() > u ? ops.exit_fine[u] : no_fine;
+        };
+        std::vector<std::shared_ptr<const FieldPart>*> part_of(cells.size(), nullptr);
+        std::vector<Making> makings;
+        std::size_t exits = 0;
         for (std::size_t u = 0; u < cells.size(); ++u) {
             if (!ops.built[u]) {
                 continue;
             }
-            UnifiedCell& cell = cells[u];
-            const CellEntries& entries = scene.cell_entries[u];
-            const std::shared_ptr<const BuiltFieldPart>& built = ops.built[u];
-            const std::vector<Real>& share = ops.shares.r[u];
-            const std::vector<Real> no_fine;
-            const std::vector<Real>& exit_fine = ops.exit_fine.size() > u ? ops.exit_fine[u] : no_fine;
-            auto& made = shared_parts[std::make_tuple(built.get(), share, exit_fine)];
-            if (!made) {
-                made = std::make_shared<const FieldPart>(make_field_part(*built, entries, share, exit_fine));
+            const auto [at, first] =
+                shared_parts.try_emplace(std::make_tuple(ops.built[u].get(), ops.shares.r[u], exit_fine_of(u)));
+            part_of[u] = &at->second;
+            if (first) {
+                makings.push_back({u, &at->second});
+                // (A maker's builds may still be receiving their exits.)
+                exits += maker ? 0 : ops.built[u]->exits.size();
             }
-            ops.parts[u] = made;
-            finish_cell(cell, u, entries, ops, converted, mode);
+        }
+        const auto make_part = [&](const Making& m) {
+            const std::size_t u = m.cell;
+            *m.part = std::make_shared<const FieldPart>(
+                make_field_part(*ops.built[u], scene.cell_entries[u], ops.shares.r[u], exit_fine_of(u)));
+        };
+        if (maker) {
+            std::vector<std::size_t> of_cells;
+            for (const Making& m : makings) {
+                of_cells.push_back(m.cell);
+            }
+            std::vector<std::shared_ptr<const FieldPart>> parts = maker->parts(ops, scene, of_cells);
+            for (std::size_t i = 0; i < makings.size(); ++i) {
+                *makings[i].part = std::move(parts[i]);
+            }
+        } else {
+            const std::size_t all_threads = static_cast<std::size_t>(std::max(1, omp_get_max_threads()));
+            const auto small = std::partition(makings.begin(), makings.end(), [&](const Making& m) {
+                return ops.built[m.cell]->exits.size() * all_threads > exits;
+            });
+            std::for_each(makings.begin(), small, make_part);
+            const long first_small = small - makings.begin(), making_count = static_cast<long>(makings.size());
+            std::exception_ptr making_failure;
+#pragma omp parallel for schedule(dynamic, 1) if (making_count - first_small > 1)
+            for (long i = first_small; i < making_count; ++i) {
+                try {
+                    make_part(makings[static_cast<std::size_t>(i)]);
+                } catch (...) {
+#pragma omp critical(bolt_prepare_failure)
+                    if (!making_failure) {
+                        making_failure = std::current_exception();
+                    }
+                }
+            }
+            if (making_failure) {
+                std::rethrow_exception(making_failure);
+            }
+        }
+        for (std::size_t u = 0; u < cells.size(); ++u) {
+            if (part_of[u]) {
+                ops.parts[u] = *part_of[u];
+                finish_cell(cells[u], u, scene.cell_entries[u], ops, converted, mode);
+            }
+        }
+        if (maker) {
+            maker->built_complete();
         }
         ops.builds = cache.misses;
         ops.cache_hits = cache.hits;

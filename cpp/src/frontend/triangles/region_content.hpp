@@ -12,6 +12,8 @@
 #pragma once
 
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 #include "bolt/frontend/triangles/ownership.hpp"
@@ -58,15 +60,34 @@ namespace bolt {
                           Real plane_tolerance, std::vector<char> partial = {},
                           std::function<Real(const Piece&, Vec3)> cover = {});
 
+            // The same for a region whose pieces are kept elsewhere: `read` are the pieces the host reads (in the
+            // cell's frame, with their places), `count` all of them; `load` gives every piece and by piece whether it
+            // is partly covered, asked at the first reading of either.
+            using Load = std::function<void(std::vector<Piece>*, std::vector<char>*)>;
+            RegionContent(KeptPieces::Some read, int count, Load load, Vec3 origin, CellGeometry geometry,
+                          Real plane_tolerance, std::function<Real(const Piece&, Vec3)> cover);
+
             const CellGeometry& geometry() const { return geometry_; }
             // The pieces in the cell's frame, in the ownership's order.
-            const std::vector<Piece>& pieces() const { return pieces_; }
+            const std::vector<Piece>& pieces() const {
+                loaded();
+                return pieces_;
+            }
+            int piece_count() const { return load_ ? count_ : static_cast<int>(pieces_.size()); }
+            // f(place, piece) for the pieces lying in a face or of a material that emits, in order, and for no reason
+            // to load the others (where nothing is kept elsewhere: for every piece).
+            template <class F> void each_read(const F& f) const {
+                const std::size_t n = load_ ? read_.pieces.size() : pieces_.size();
+                for (std::size_t k = 0; k < n; ++k) {
+                    load_ ? f(read_.place[k], read_.pieces[k]) : f(static_cast<int>(k), pieces_[k]);
+                }
+            }
             Vec3 origin() const { return origin_; }
             // The coverage of a piece at a point of the cell's frame (1 for an opaque one).
             Real cover(int piece, Vec3 point) const {
-                return partial_.empty() || !partial_[static_cast<std::size_t>(piece)]
+                return partial().empty() || !partial()[static_cast<std::size_t>(piece)]
                            ? Real(1.0)
-                           : cover_(pieces_[static_cast<std::size_t>(piece)], point);
+                           : cover_(pieces()[static_cast<std::size_t>(piece)], point);
             }
             // The look-up itself (a piece in the cell's frame and a point of it).
             const std::function<Real(const Piece&, Vec3)>& cover_function() const { return cover_; }
@@ -93,26 +114,46 @@ namespace bolt {
             // The length of the segment inside the region (what a medium of the region
             // attenuates).
             Real length_inside(const LineSegment& segment) const;
+            // The tree over the pieces not in a face, made at its first reading (a device's walks read none),
+            // and by face the pieces lying in each (what march reads).
+            const PieceTree& tree() const;
+            const std::vector<std::vector<int>>& in_face() const { return in_face_; }
+            // By piece: 0 opaque, 1 partly covered, 2 alpha-tested (empty: none partly covered).
+            const std::vector<char>& partial() const {
+                loaded();
+                return partial_;
+            }
 
         private:
             Meeting march(Vec3 o, Vec3 d, int skip_plane, int candidate = -1) const;
             // The point x lies on the plane of the piece (within the tolerance).
             bool on_plane(const Piece& pc, Vec3 x) const;
 
-            std::vector<Piece> pieces_;
+            void loaded() const {
+                if (load_) {
+                    std::call_once(load_made_, [this] { load_(&pieces_, &partial_); });
+                }
+            }
+
+            Load load_;
+            KeptPieces::Some read_;
+            int count_ = 0;
+            mutable std::once_flag load_made_;
+            mutable std::vector<Piece> pieces_;
             Vec3 origin_;
             CellGeometry geometry_;
             Real tolerance_;
             // The pieces lying in each face.
             std::vector<std::vector<int>> in_face_;
-            std::vector<char> partial_;
+            mutable std::vector<char> partial_;
             std::function<Real(const Piece&, Vec3)> cover_;
             // The piece is there at the point (not a partly covered one of coverage 0).
             bool there(int piece, Vec3 point) const;
             // The piece's surface is alpha-tested (MASK): content finer than any entry.
-            bool fine(int piece) const { return !partial_.empty() && partial_[static_cast<std::size_t>(piece)] == 2; }
-            // The pieces not in a face.
-            PieceTree tree_;
+            bool fine(int piece) const { return !partial().empty() && partial()[static_cast<std::size_t>(piece)] == 2; }
+            // Over the pieces not in a face; made by tree().
+            mutable std::once_flag tree_made_;
+            mutable std::unique_ptr<const PieceTree> tree_;
         };
 
     }  // namespace detail

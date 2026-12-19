@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "bolt/core/numerics.hpp"
 #include "bolt/core/squares.hpp"
@@ -22,8 +26,10 @@ namespace bolt {
         // plane" is taken against (as the ownership's plane groups take it).
         Real scene_size(const Scene& scene) {
             Real size = 0.0;
-            for (const Triangle& t : scene.triangles) {
-                for (const Vec3& p : t.p) {
+            const std::size_t n = scene.triangles.size();
+#pragma omp parallel for schedule(static) reduction(max : size) if (n > 1024)
+            for (std::size_t i = 0; i < n; ++i) {
+                for (const Vec3& p : scene.triangles[i].p) {
                     size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
                 }
             }
@@ -53,43 +59,78 @@ namespace bolt {
     }  // namespace
 
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K, const std::vector<CellCounts>& counts,
-                               const KindChoice& kind) {
+                               const KindChoice& kind, const PlaneGrouper& grouper, const CutMaker& cut,
+                               const TwiceCheck& none_twice, const SectionMaker& sections,
+                               const TrianglesSize& size_of) {
         // A medium fills the region it names (validate_media refuses one outside its range).
         validate_media(*scene);
         std::vector<const Medium*> medium_of(scene->regions.size(), nullptr);
         for (const Medium& m : scene->media) {
             medium_of[static_cast<std::size_t>(m.region)] = &m;
         }
-        const Ownership own = own_scene(*scene);
-        const MeshIndex meshes = mesh_index(scene->triangles);
-        const Real tolerance = numerics().plane_group_distance * scene_size(*scene);
+        const Ownership own = own_scene(*scene, grouper, cut, none_twice, size_of);
+        if (own.kept && kind.formula) {
+            throw std::invalid_argument(
+                "unified_scene: the formula kind reads every piece; the cut's maker keeps them");
+        }
+        // The meshes' sections made outside, or the meshes indexed for the threads here.
+        MadeSections made;
+        std::vector<int> face_first{0};
+        for (const Region& r : scene->regions) {
+            face_first.push_back(face_first.back() + r.face_count());
+        }
+        const bool sliced = sections && sections(*scene, section_faces(*scene), made);
+        const MeshIndex meshes = sliced ? MeshIndex{} : mesh_index(scene->triangles);
+        const Real tolerance = numerics().plane_group_distance * (sliced ? made.size : scene_size(*scene));
+        // The cells' surfaces: a thread a cell, for none needs another's; of those that refuse, the first is told.
+        const int cell_count = static_cast<int>(scene->regions.size());
+        std::vector<std::optional<TriangleRegion>> regions(scene->regions.size());
+        std::vector<std::string> refusals(scene->regions.size());
+        std::vector<std::optional<UnifiedCell>> surfaces(scene->regions.size());
+        std::vector<std::exception_ptr> failures(scene->regions.size());
+#pragma omp parallel for schedule(dynamic, 1) if (cell_count > 1)
+        for (int i = 0; i < cell_count; ++i) {
+            const std::size_t c = static_cast<std::size_t>(i);
+            try {
+                const Region& r = scene->regions[c];
+                const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
+                const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
+                const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
+                refusals[c] = kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
+                                           : "the line-built kind was asked for";
+                // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
+                regions[c].emplace(scene, i, own.cells[c], cell_n, cell_K,
+                                   sliced ? blocked_sets(made, r, face_first[c]) : blocked_sets(meshes, r), tolerance,
+                                   refusals[c].empty() ? nullptr : medium_of[c],
+                                   sliced ? body_sections(made, r, face_first[c]) : body_sections(*scene, meshes, r),
+                                   own.kept);
+                surfaces[c] = regions[c]->unified_cell();
+            } catch (...) {
+                failures[c] = std::current_exception();
+            }
+        }
         UnifiedScene out;
         for (std::size_t c = 0; c < scene->regions.size(); ++c) {
+            if (failures[c]) {
+                std::rethrow_exception(failures[c]);
+            }
             const Region& r = scene->regions[c];
-            const CellCounts given = c < counts.size() ? counts[c] : CellCounts{};
-            const int cell_n = given.n > 0 ? given.n : r.n > 0 ? r.n : n;
-            const int cell_K = given.K > 0 ? given.K : r.K > 0 ? r.K : K;
-            const std::string refusal = kind.formula ? formula_refusal(*scene, own.cells[c], medium_of[c])
-                                                     : "the line-built kind was asked for";
-            // The formula kind adds the medium itself (9.5): its triangle cell is the surfaces only.
-            const TriangleRegion region(scene, static_cast<int>(c), own.cells[c], cell_n, cell_K,
-                                        blocked_sets(meshes, r), tolerance, refusal.empty() ? nullptr : medium_of[c],
-                                        body_sections(*scene, meshes, r));
+            const std::string& refusal = refusals[c];
+            const TriangleRegion& region = *regions[c];
             if (refusal.empty()) {
-                out.cells.push_back(formula_cell(region.unified_cell(), scene, own.cells[c], kind.lattice, medium_of[c],
-                                                 r.name, region.lobe_of(), region.event_place(), region.event_start(),
-                                                 region.lobe_kernel_of()));
+                out.cells.push_back(formula_cell(std::move(*surfaces[c]), scene, own.cells[c], kind.lattice,
+                                                 medium_of[c], r.name, region.lobe_of(), region.event_place(),
+                                                 region.event_start(), region.lobe_kernel_of()));
                 out.kinds.push_back(medium_of[c] ? "formula (with its medium)" : "formula");
             } else {
-                out.cells.push_back(region.unified_cell());
+                out.cells.push_back(std::move(*surfaces[c]));
                 out.kinds.push_back("lines (" + refusal + ")");
             }
+            out.regions.push_back(region);
             out.pieces.push_back(region.piece_count());
             out.emitters.push_back(region.emitter_count());
         }
-        for (const Real a : own.dropped_area) {
-            out.dropped_area += a;
-        }
+        out.dropped_area = own.dropped_sum;
         Vec3 centre{};
         Real radius = 0.0;
         bounding_sphere(*scene, &centre, &radius);

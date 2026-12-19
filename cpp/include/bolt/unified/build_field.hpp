@@ -161,6 +161,36 @@ namespace bolt {
     BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts,
                                     bool with_part = true);
 
+    // The starting lines of every in-entry of the cell, by in-entry, in the order build_field_part walks them
+    // (the same lines, keys and weights).
+    std::vector<std::vector<Line>> field_start_lines(const UnifiedCell& cell, const CellEntries& entries,
+                                                     const FieldBuildCounts& counts);
+
+    // The strata of each entry piece's starting positions (l_d^2 lines each, of every in-entry of the piece), for a
+    // realisation that draws the lines elsewhere.
+    std::vector<int> field_strata(const CellGeometry& geometry, const CellEntries& entries, int l_p);
+
+    // The walks of a cell's starting lines (field_start_lines'), made by another realisation of build_field_part's
+    // walk (the same rule, the same keyed numbers), as flat arrays: in-entry e's lines are [line_start[e],
+    // line_start[e + 1]) and its exits [exit_start[e], exit_start[e + 1]), in the order made, each with its distance
+    // from its line's start (reach); after each line, the entry's running count of exits, landed weight and fine
+    // content met; by in-entry, its ledgers.
+    struct FieldWalks {
+        std::vector<int> line_start, exit_start;
+        std::vector<BuiltExit> exits;
+        std::vector<Real> reach;
+        std::vector<int> exits_after;
+        std::vector<Colour> landed_after;
+        std::vector<long> passes_after, blocks_after;
+        std::vector<Colour> absorbed, cut, lost, unresolved;
+        std::vector<long> answers, events, draws;
+    };
+
+    // build_field_part with the walks given (field_start_lines' lines, walked elsewhere) instead of
+    // walked here; the same product.
+    BuiltFieldPart build_field_part(const UnifiedCell& cell, const CellEntries& entries, const FieldBuildCounts& counts,
+                                    bool with_part, const FieldWalks& walks);
+
     // What decides that two cells have the same field part: the words of their content
     // id (Declaration::content; a cell with content 0 is its own, by its address), the
     // counts, the cell's K, every face's hand, grid and leaves, and every piece's face,

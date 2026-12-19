@@ -34,5 +34,9 @@ namespace bolt {
     // blocked_set from the index: the same answer, a mesh whose box lies wholly on one side
     // of the plane (beyond its tolerance) not sliced.
     ConvexSet blocked_set(const MeshIndex& index, const PlaneCoords& plane);
+    // The same of the meshes alone whose box meets the box [lo, hi]: all that a part of the plane within it can meet.
+    ConvexSet blocked_set(const MeshIndex& index, const PlaneCoords& plane, Vec3 lo, Vec3 hi);
+    // Whether the box of the index's mesh k meets the box [lo, hi].
+    bool box_meets(const MeshIndex& index, std::size_t k, Vec3 lo, Vec3 hi);
 
 }  // namespace bolt

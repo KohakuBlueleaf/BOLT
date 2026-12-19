@@ -4,6 +4,10 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <utility>
 #include <vector>
 
 #include "bolt/core/frame.hpp"
@@ -38,16 +42,83 @@ namespace bolt {
         Real area = 0.0;
     };
 
+    // The cells' pieces where their maker keeps them (a device): the host holds of each cell the pieces it reads
+    // itself, those lying in a face or of a material that emits, as Ownership::cells would hold them, and the numbers
+    // below.
+    class KeptPieces {
+    public:
+        struct Some {
+            // Each piece's place in its cell, ascending, and the piece.
+            std::vector<int> place;
+            std::vector<Piece> pieces;
+        };
+        virtual ~KeptPieces() = default;
+        // Cell c's pieces are first[c] .. first[c + 1] of all.
+        std::vector<int> first;
+        std::vector<Some> some;
+        // By cell: the sum of the placed content hashes of its pieces not in `some` (triangle_region.hpp), and the
+        // materials of all its pieces, ascending.
+        std::vector<std::uint64_t> hash;
+        std::vector<std::vector<int>> materials;
+        // Every piece of a cell, in the cell's frame and two-sided as the cell meets it (met_from_both_sides).
+        virtual std::vector<Piece> all(int cell) const = 0;
+        // Sets Piece::back_across of the pieces (cell, place).
+        virtual void mark_back_across(const std::vector<std::pair<int, int>>& cell_and_place) = 0;
+    };
+
     struct Ownership {
         // The pieces of each region's cell, in the order of the scene's regions.
         std::vector<std::vector<Piece>> cells;
+        // Set where the cut's maker keeps the pieces: the cells above are then empty.
+        std::shared_ptr<KeptPieces> kept;
         // Per triangle: the area its pieces own, its own area, the area of slivers
-        // dropped.
+        // dropped. Empty where the cut's maker took the account (TriangleCut::accounted).
         std::vector<Real> owned_area, area, dropped_area;
+        // The sum of dropped_area.
+        Real dropped_sum = 0.0;
         // The area of surface that no cell owns (strips of a triangle outside every
         // region, below UNOWNED_SHARE of it: more is refused by own_scene).
         Real unowned_area = 0.0;
     };
+
+    // The question of the triangles' cut as flat arrays, for a maker of it outside own_scene. A face: the plane its two
+    // cells share with the sign that turns its normal outward (a point's distance is sign x normal . (p - point)); the
+    // region's own plane (turn x along . (p - base) - half); its outward normal. A region: its faces, and whether it is
+    // too thin for the tolerance (a triangle in a plane of its faces is then refused).
+    struct CutFace {
+        Vec3 normal, point, base, along, outward;
+        Real sign = 1.0, turn = 1.0, half = 0.0;
+    };
+    struct CutRegion {
+        int face = 0, faces = 0;
+        bool thin = false;
+    };
+    struct CutScene {
+        const Scene& scene;
+        std::vector<CutRegion> regions;
+        std::vector<CutFace> faces;
+        // The tolerance of "in a face's plane", the share of a triangle below which a piece is dropped, and the share
+        // of one that no cell may own.
+        Real tolerance = 0.0, sliver = 0.0, unowned = 0.0;
+    };
+    // The answer: the pieces by triangle, region and place in the fan, and by triangle the area kept and dropped.
+    struct CutPiece {
+        std::array<Vec3, 3> p;
+        Real area = 0.0;
+        int triangle = -1, region = -1, face = -1, flipped = 0;
+    };
+    struct TriangleCut {
+        std::vector<CutPiece> pieces;
+        std::vector<Real> owned_area, dropped_area;
+        // Set where the maker has held the areas to the triangles' own itself, none being refused: the two lists above
+        // are then empty, and these the sums own_scene takes of them.
+        bool accounted = false;
+        Real unowned_sum = 0.0, dropped_sum = 0.0;
+        // Set where the maker keeps the pieces itself (`pieces` is then empty): gives them, once, from the triangles'
+        // plane numbers.
+        std::function<std::shared_ptr<KeptPieces>(const std::vector<int>&)> keep;
+    };
+    using CutMaker = std::function<bool(const CutScene&, TriangleCut&)>;
 
     // Refuses a scene the specification does not admit (std::invalid_argument, saying
     // why): an albedo outside [0, 1) in a channel (docs/implementation.md 1), or two
@@ -69,7 +140,19 @@ namespace bolt {
     // A two-sided surface lying in a face's plane is two one-sided surfaces: the
     // cell each side looks out of owns that side (a piece whose corners are turned over
     // where it is the back), after the clipping to the region.
-    Ownership own_scene(const Scene& scene);
+    // `grouper`, when given, makes the plane numbers (plane_groups') elsewhere; where it returns false, the threads
+    // here do. Where it leaves the list empty it keeps them for `cut` and `none_twice`, which are given the empty list:
+    // the threads here make them if one of those declines. `cut`, when given, is asked for the triangles' cut beside
+    // the grouping; where it gives none the threads here make it.
+    using PlaneGrouper = std::function<bool(const Scene&, std::vector<int>&)>;
+    // `none_twice`, when given, is asked for refuse_invalid's search; true: no surface is given twice; false: the
+    // threads here search.
+    using TwiceCheck = std::function<bool(const Scene&, const std::vector<int>&)>;
+    // `size_of`, when given, tells the largest |coordinate| of the triangles' corners, which the threads here look for
+    // else.
+    using TrianglesSize = std::function<Real(const Scene&)>;
+    Ownership own_scene(const Scene& scene, const PlaneGrouper& grouper = {}, const CutMaker& cut = {},
+                        const TwiceCheck& none_twice = {}, const TrianglesSize& size_of = {});
 
     // The plane number of every triangle: triangles whose corners lie in one plane (to
     // plane_group_distance of the scene's extent) share it.

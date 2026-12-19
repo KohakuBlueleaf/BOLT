@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "bolt/backend/assembly/assembled.hpp"
+#include "bolt/backend/channels/bundle_reach.hpp"
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/unified/locate.hpp"
 
@@ -86,8 +87,9 @@ namespace bolt {
     class Channels {
     public:
         // The channels of `scene`, assembled from the cells `carrier` holds, in the same
-        // order. Both must outlive the channels.
-        Channels(const Carrier& carrier, const AssembledScene& scene);
+        // order. Both must outlive the channels. `reach`, when given, finds the exposed bundles' lists
+        // (bundle_reach.hpp) in place of the host.
+        Channels(const Carrier& carrier, const AssembledScene& scene, const BundleLister& reach = {});
 
         // The next cell of the line. `counts` (if given) is added to.
         NextCell next(const Leaving& line, ChannelCounts* counts = nullptr) const;
@@ -149,7 +151,7 @@ namespace bolt {
 
         // The listed faces of every exposed bundle: the faces its lines can reach first, by
         // geometry alone (see the file's header).
-        void reach_of_exposed_bundles();
+        void reach_of_exposed_bundles(const BundleLister& reach);
 
         // The old search, as it was: across a shared part, else the first region. Only
         // `next` (for the lines described above) and the experiment call it.

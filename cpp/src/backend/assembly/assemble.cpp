@@ -2,77 +2,99 @@
 
 #include <algorithm>
 #include <array>
+#include <future>
 #include <stdexcept>
 
 namespace bolt {
 
     namespace {
 
-        // The cell's entries (CellEntries) from the interface's pieces of interface cell
-        // `c`: its pieces by face, then grid cell (iu + n_u iv), then (the order of
-        // the grid cell's leaves), then the interface's order (the piece's rank); in- and
-        // out-entries numbered apart from 0 in the order of the groups. `ids` is filled
-        // with the interface's piece of each of the cell's pieces; `local_of_piece` (by
-        // interface piece) with the piece's number in its cell.
-        CellEntries entries_of(const Interface& itf, int c, const std::vector<std::vector<Neighbour>>& neighbours,
-                               const std::vector<std::vector<Neighbour>>& across, std::vector<int>& local_of_piece,
-                               std::vector<int>& ids) {
-            ids.clear();
+        // The pieces of one list as its cell numbers them, in its order.
+        std::vector<EntryNeighbour> in_cell(const std::vector<Neighbour>& list,
+                                            const std::vector<int>& local_of_piece) {
+            std::vector<EntryNeighbour> out;
+            out.reserve(list.size());
+            for (const Neighbour& n : list) {
+                out.push_back({local_of_piece[n.piece], n.length});
+            }
+            std::sort(out.begin(), out.end(),
+                      [](const EntryNeighbour& x, const EntryNeighbour& y) { return x.piece < y.piece; });
+            return out;
+        }
+
+        // Each interface cell's pieces by face, then grid cell (iu + n_u iv), then the interface's order (the piece's
+        // rank); `local_of_piece` (by interface piece) is filled with the piece's number in its cell.
+        std::vector<std::vector<int>> pieces_by_cell(const Interface& itf, std::vector<int>& local_of_piece) {
+            std::vector<std::vector<int>> of(itf.regions.size());
             for (int p = 0; p < static_cast<int>(itf.pieces.size()); ++p) {
-                if (itf.pieces[p].cell == c) {
-                    ids.push_back(p);
+                of[itf.pieces[p].cell].push_back(p);
+            }
+#pragma omp parallel for schedule(dynamic, 16)
+            for (std::size_t c = 0; c < of.size(); ++c) {
+                const auto key = [&](int p) {
+                    const PositionPiece& q = itf.pieces[p];
+                    const int fi = itf.face_index(static_cast<int>(c), q.face);
+                    return std::array<int, 3>{q.face, q.iu + itf.face_nu[fi] * q.iv, p};
+                };
+                std::sort(of[c].begin(), of[c].end(), [&](int a, int b) { return key(a) < key(b); });
+                for (std::size_t i = 0; i < of[c].size(); ++i) {
+                    local_of_piece[of[c][i]] = static_cast<int>(i);
                 }
             }
-            auto key = [&](int p) {
-                const PositionPiece& q = itf.pieces[p];
-                const int fi = itf.face_index(c, q.face);
-                return std::array<int, 4>{q.face, q.iu + itf.face_nu[fi] * q.iv, p, 0};
-            };
-            std::sort(ids.begin(), ids.end(), [&](int a, int b) { return key(a) < key(b); });
+            return of;
+        }
+
+        // Room for the entries of a cell of `pieces` pieces of KK squares each.
+        CellEntries room_for(std::size_t pieces, int KK) {
             CellEntries e;
-            const int KK = itf.squares_of(c);
-            for (std::size_t i = 0; i < ids.size(); ++i) {
-                local_of_piece[ids[i]] = static_cast<int>(i);
+            const std::size_t entries = pieces * static_cast<std::size_t>(KK);
+            e.pieces.resize(pieces);
+            e.neighbours.resize(pieces);
+            e.across.resize(pieces);
+            for (std::vector<EntryGroup>* g : {&e.in_group, &e.out_group}) {
+                g->resize(pieces);
             }
-            for (std::size_t i = 0; i < ids.size(); ++i) {
-                const PositionPiece& q = itf.pieces[ids[i]];
-                EntryPiece p;
-                p.face = q.face;
-                p.iu = q.iu;
-                p.iv = q.iv;
-                p.polygons = q.polygons;
-                p.area = q.area;
-                e.pieces.push_back(std::move(p));
-                e.in_group.push_back({e.in_count(), KK});
-                e.out_group.push_back({e.out_count(), KK});
-                for (int k = 0; k < KK; ++k) {
-                    e.in_ref.push_back({static_cast<int>(i), k});
-                    e.out_ref.push_back({static_cast<int>(i), k});
-                    e.in_measure.push_back(itf.measure(itf.entry(ids[i], SIDE_IN, k)));
-                    e.out_measure.push_back(itf.measure(itf.entry(ids[i], SIDE_OUT, k)));
-                }
-                std::vector<EntryNeighbour> nb;
-                for (const Neighbour& n : neighbours[ids[i]]) {
-                    nb.push_back({local_of_piece[n.piece], n.length});
-                }
-                std::sort(nb.begin(), nb.end(),
-                          [](const EntryNeighbour& x, const EntryNeighbour& y) { return x.piece < y.piece; });
-                e.neighbours.push_back(std::move(nb));
-                std::vector<EntryNeighbour> ac;
-                for (const Neighbour& n : across[ids[i]]) {
-                    ac.push_back({local_of_piece[n.piece], n.length});
-                }
-                std::sort(ac.begin(), ac.end(),
-                          [](const EntryNeighbour& x, const EntryNeighbour& y) { return x.piece < y.piece; });
-                e.across.push_back(std::move(ac));
+            for (std::vector<EntryRef>* r : {&e.in_ref, &e.out_ref}) {
+                r->resize(entries);
+            }
+            for (std::vector<Real>* m : {&e.in_measure, &e.out_measure}) {
+                m->resize(entries);
             }
             return e;
+        }
+
+        // Interface piece p as piece i of cell u: its entries in `e` (in- and out-entries numbered apart from 0 in the
+        // order of the groups) and their numbers.
+        void number_piece(const Interface& itf, int p, int i, int u, const PieceNeighbours& near,
+                          const std::vector<int>& local_of_piece, CellEntries& e, EntryNumbering& num) {
+            const PositionPiece& q = itf.pieces[p];
+            const int KK = itf.squares_of(q.cell), first = i * KK;
+            e.pieces[i] = {q.face, q.iu, q.iv, q.polygons, q.area};
+            e.neighbours[i] = in_cell(near.same[p], local_of_piece);
+            e.across[i] = in_cell(near.across[p], local_of_piece);
+            e.in_group[i] = e.out_group[i] = {first, KK};
+            const Real measure = itf.measure(itf.entry(p, SIDE_IN, 0));
+            for (int k = 0; k < KK; ++k) {
+                e.in_ref[first + k] = e.out_ref[first + k] = {i, k};
+                e.in_measure[first + k] = e.out_measure[first + k] = measure;
+            }
+            for (const int side : {SIDE_IN, SIDE_OUT}) {
+                std::vector<int>& global = (side == SIDE_IN ? num.in_global : num.out_global)[u];
+                for (int k = 0; k < KK; ++k) {
+                    const int g = itf.entry(p, side, k);
+                    global[first + k] = g;
+                    num.cell_of[g] = u;
+                    num.local_of[g] = first + k;
+                    num.side_of[g] = static_cast<char>(side);
+                }
+            }
         }
 
         // The scene from the interface of its cells with a region; `face_cell_of` is by
         // cell given (-1: no region).
         AssembledScene assembled(Interface itf, const std::vector<int>& face_cell_of, int handover_m, int table_s,
-                                 Real table_c, bool retain_cover = false) {
+                                 Real table_c, bool retain_cover = false, const EmptyTableMaker& table = {},
+                                 const NeighbourMaker& near = {}, const HandOverMaker& hand = {}) {
             AssembledScene out;
             out.faces = std::move(itf);
             const Interface& f = out.faces;
@@ -83,9 +105,15 @@ namespace bolt {
                     out.cell_of_face_cell[face_cell_of[u]] = static_cast<int>(u);
                 }
             }
-            out.handover = hand_over(f, handover_m);
+            std::future<Triplets> handed;
+            if (hand) {
+                handed = std::async(std::launch::async, [&] { return hand(f, handover_m); });
+            } else {
+                out.handover = hand_over(f, handover_m);
+            }
             out.handover_m = handover_m;
-            out.table = empty_table(f, table_s, table_c, retain_cover);
+            out.table =
+                table && !retain_cover ? table(f, table_s, table_c) : empty_table(f, table_s, table_c, retain_cover);
             // The cells' entries and the numbering.
             EntryNumbering& num = out.numbering;
             num.entry_count = f.entry_count();
@@ -96,30 +124,27 @@ namespace bolt {
             num.side_of.assign(num.entry_count, 0);
             num.unknown_count = num.entry_count;
             out.cell_entries.assign(face_cell_of.size(), {});
-            const std::vector<std::vector<Neighbour>> neighbours = piece_neighbours(f);
-            const std::vector<std::vector<Neighbour>> across = piece_neighbours_across(f);
+            const PieceNeighbours found =
+                near ? near(f) : PieceNeighbours{piece_neighbours(f), piece_neighbours_across(f)};
             std::vector<int> local_of_piece(f.pieces.size(), -1);
+            const std::vector<std::vector<int>> cell_pieces = pieces_by_cell(f, local_of_piece);
             for (std::size_t u = 0; u < face_cell_of.size(); ++u) {
                 const int c = face_cell_of[u];
                 if (c < 0) {
                     continue;
                 }
-                std::vector<int> ids;
-                const CellEntries& e = out.cell_entries[u] = entries_of(f, c, neighbours, across, local_of_piece, ids);
-                for (int i = 0; i < e.in_count(); ++i) {
-                    const int g = f.entry(ids[e.in_ref[i].piece], SIDE_IN, e.in_ref[i].square);
-                    num.in_global[u].push_back(g);
-                    num.cell_of[g] = static_cast<int>(u);
-                    num.local_of[g] = i;
-                    num.side_of[g] = SIDE_IN;
-                }
-                for (int i = 0; i < e.out_count(); ++i) {
-                    const int g = f.entry(ids[e.out_ref[i].piece], SIDE_OUT, e.out_ref[i].square);
-                    num.out_global[u].push_back(g);
-                    num.cell_of[g] = static_cast<int>(u);
-                    num.local_of[g] = i;
-                    num.side_of[g] = SIDE_OUT;
-                }
+                out.cell_entries[u] = room_for(cell_pieces[c].size(), f.squares_of(c));
+                num.in_global[u].resize(out.cell_entries[u].in_ref.size());
+                num.out_global[u].resize(out.cell_entries[u].out_ref.size());
+            }
+            // The pieces of all cells in one loop: there may be many cells of few pieces.
+#pragma omp parallel for schedule(static, 64)
+            for (int p = 0; p < static_cast<int>(f.pieces.size()); ++p) {
+                const int u = out.cell_of_face_cell[f.pieces[p].cell];
+                number_piece(f, p, local_of_piece[p], u, found, local_of_piece, out.cell_entries[u], num);
+            }
+            if (handed.valid()) {
+                out.handover = handed.get();
             }
             return out;
         }
@@ -151,7 +176,8 @@ namespace bolt {
     }
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s, Real table_c,
-                            bool retain_cover) {
+                            bool retain_cover, const EmptyTableMaker& table, const NeighbourMaker& near,
+                            const ClassMerger& merger, const PieceMaker& pieces, const HandOverMaker& hand) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {
@@ -160,7 +186,8 @@ namespace bolt {
                 in.push_back(assembly_cell(cells[u]));
             }
         }
-        return assembled(build_interface(in), face_cell_of, handover_m, table_s, table_c, retain_cover);
+        return assembled(build_interface(in, merger, pieces), face_cell_of, handover_m, table_s, table_c, retain_cover,
+                         table, near, hand);
     }
 
     AssembledScene assemble(const std::vector<AssemblyCell>& cells, int handover_m, int table_s, Real table_c) {
