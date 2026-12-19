@@ -1,7 +1,6 @@
 // The host's side of the triangles' cut on the device (device_cut.hpp): the scene as flat arrays, the pieces counted,
 // placed by the counts' running sums, written and brought down.
 #include <cstring>
-#include <future>
 #include <memory>
 #include <vector>
 
@@ -58,10 +57,6 @@ namespace bolt {
         }
         auto t0 = Clock::now();
         const DeviceTriangles::View up = shared.of(scene.scene);
-        std::future<std::shared_ptr<SceneMarks>> marking;
-        if (keep) {
-            marking = std::async(std::launch::async, [&]() { return std::make_shared<SceneMarks>(scene.scene); });
-        }
         std::vector<FlatFace> faces;
         for (const CutFace& f : scene.faces) {
             faces.push_back(
@@ -143,9 +138,7 @@ namespace bolt {
             tm.device_bytes += static_cast<long long>(b->size);
         }
         if (keep) {
-            const std::shared_ptr<SceneMarks> marks = marking.get();
-            cut.keep = keep_cells(scene.scene, held, total, shared, *marks);
-            shared.hold_marks(marks);
+            cut.keep = keep_cells(scene.scene, held, total, shared, *shared.marks());
         }
         if (times) {
             *times = tm;

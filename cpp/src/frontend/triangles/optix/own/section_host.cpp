@@ -58,14 +58,14 @@ namespace bolt {
         made = {};
         made.first.assign(faces.size() + 1, 0);
         const int n = static_cast<int>(scene.triangles.size());
-        std::shared_ptr<const device_own::SceneMarks> marks = triangles.take_marks();
         if (n == 0) {
             return true;
         }
         const DeviceTriangles::View shared = triangles.of(scene);
         made.size = shared.size;
+        const std::shared_ptr<const device_own::SceneMarks> marks = triangles.take_marks();
         if (!marks) {
-            marks = std::make_shared<const device_own::SceneMarks>(scene);
+            throw std::logic_error("device_sections: the triangles' marks are taken already");
         }
         const int meshes = marks->meshes;
         if (meshes == 0) {

@@ -625,7 +625,13 @@ namespace {
                 return done;
             };
         }
-        UnifiedScene unified = unified_scene(scene, n, K, {}, kind, grouper, cutter, none_twice, section_maker);
+        // Found while the triangles are packed for the device.
+        TrianglesSize size_of;
+        if (cutter) {
+            size_of = [&](const Scene& sc) { return triangles.of(sc).size; };
+        }
+        UnifiedScene unified =
+            unified_scene(scene, n, K, {}, kind, grouper, cutter, none_twice, section_maker, size_of);
         const Real cells_ms = milliseconds_since(t0);
         {
             std::uint64_t all = 0;
