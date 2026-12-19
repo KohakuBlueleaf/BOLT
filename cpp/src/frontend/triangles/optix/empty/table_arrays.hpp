@@ -17,8 +17,6 @@ namespace bolt::device_table {
     constexpr int FACE_ROOM = 8;
     // The rays of a node, a power of two (the sequence they follow is stratified at those).
     constexpr int NODE_RAYS = 16;
-    // The faces a column can meet are marked in a warp's threads, MEET_WORDS words each.
-    constexpr int MEET_WORDS = 8, MEET_ROOM = MEET_WORDS * 32 * 32;
     // The most parts a node's size may stand for along a coordinate (table.cpp's NODE_CAP).
     constexpr int NODE_CAP = 16;
     // A direction square is tested as PARTS x PARTS parts (reach.cpp's).
@@ -27,11 +25,17 @@ namespace bolt::device_table {
     struct Box3 {
         V3 lo, hi;
     };
+    // A box of directions, with one over its corners' coordinates.
+    struct DirectionBox {
+        V3 lo, hi, over_lo, over_hi;
+    };
     // A face of a region: its rectangle, its frame, the counts of its grid of pieces and its polygon's vertices.
     struct Face {
         V3 origin, eu, ev, normal;
         V3 t1, t2, m;
         V3 vertex[FACE_ROOM];
+        // The side its vertices turn to about its normal (1, -1; 0 when it has no area), and its extent from the first.
+        Real turn, extent;
         int vertices, region, nu, nv;
     };
     struct Cell {
@@ -49,11 +53,12 @@ namespace bolt::device_table {
         Real area;
         int vertex, vertices;
     };
-    // A piece that sends into the empty space: its box of vertices in its face's frame and its extent.
+    // A piece that sends into the empty space: its box of vertices in its face's frame, its extent and the
+    // first of its columns (those of its squares, one after another).
     struct Sender {
         Box3 box;
         Real extent;
-        int piece;
+        int piece, column;
     };
     // An out-entry: the sender and the square.
     struct Column {
@@ -69,7 +74,7 @@ namespace bolt::device_table {
         const Sender* senders;
         const Column* columns;
         // By K: the box of directions of each square (coarse) and of each of its parts (fine), from box_first[K].
-        const Box3* boxes;
+        const DirectionBox* boxes;
         const int *coarse_first, *fine_first;
         int face_count, piece_count, polygon_count, vertex_count, column_count, words;
         // By column, from table_reach.cu: the faces it can meet, ascending.
@@ -133,8 +138,10 @@ namespace bolt::device_table {
     };
 
     // The columns' faces: meet_first holds the counts' running sums (columns + 1), the list is made once it has room.
-    // `masks`: 2 words arrays of column_count x words.
-    void mark_faces(const TableScene& scene, unsigned int* masks, int* face_counts, cudaStream_t s);
+    // `masks`: 2 words arrays of column_count x words; `behind`: face_count x words, by face those behind its plane;
+    // face_counts: 0s.
+    void mark_faces(const TableScene& scene, int senders, unsigned int* behind, unsigned int* masks, int* face_counts,
+                    cudaStream_t s);
     void list_faces(const TableScene& scene, const unsigned int* masks, cudaStream_t s);
     void running_sums(int* counts, int* first, int n, cudaStream_t s);
     // The first nodes of the batch's columns, into batch.next.

@@ -59,7 +59,7 @@ namespace bolt {
             std::vector<Sender> senders;
             std::vector<Column> columns;
             std::vector<int> column_entry;
-            std::vector<Box3> boxes;
+            std::vector<DirectionBox> boxes;
             std::vector<int> coarse_first, fine_first;
         };
 
@@ -96,6 +96,12 @@ namespace bolt {
                     g.vertices = static_cast<int>(corners.size());
                     for (std::size_t k = 0; k < corners.size(); ++k) {
                         g.vertex[k] = flat(corners[k]);
+                        g.extent = std::max(g.extent, length(corners[k] - corners[0]));
+                    }
+                    for (std::size_t k = 0; k + 2 < corners.size() && g.turn == 0; ++k) {
+                        const Real w =
+                            dot(cross(corners[k + 1] - corners[k], corners[k + 2] - corners[k + 1]), rf.normal);
+                        g.turn = w > 0 ? Real(1) : w < 0 ? Real(-1) : Real(0);
                     }
                     for (const Vec3 p : r.polygon(f)) {
                         lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
@@ -121,7 +127,8 @@ namespace bolt {
                     *first = static_cast<int>(out.boxes.size());
                     for (int q = 0; q < count * count; ++q) {
                         const VectorBox b = square_directions_box(count, q);
-                        out.boxes.push_back({flat(b.lo), flat(b.hi)});
+                        const auto over = [](Vec3 v) { return V3{1 / v.x, 1 / v.y, 1 / v.z}; };
+                        out.boxes.push_back({flat(b.lo), flat(b.hi), over(b.lo), over(b.hi)});
                     }
                 }
             }
@@ -154,6 +161,7 @@ namespace bolt {
                     }
                     out.senders.push_back({});
                     out.senders.back().piece = p;
+                    out.senders.back().column = static_cast<int>(out.columns.size()) - K * K;
                 }
             }
 #pragma omp parallel for schedule(static)
@@ -372,7 +380,7 @@ namespace bolt {
         Array<Sender> senders(dev);
         Array<Column> column_list(dev);
         Array<int> column_entry(dev);
-        Array<Box3> boxes(dev);
+        Array<DirectionBox> boxes(dev);
         TableScene sc{};
         sc.faces = faces.upload(flat_itf.faces);
         sc.regions = regions.upload(flat_itf.regions);
@@ -390,9 +398,6 @@ namespace bolt {
         sc.polygon_count = static_cast<int>(flat_itf.polygons.size());
         sc.vertex_count = static_cast<int>(flat_itf.vertices.size());
         sc.column_count = columns;
-        if (sc.face_count > MEET_ROOM) {
-            refuse("more faces than the kernels hold");
-        }
         sc.words = (sc.face_count + 31) / 32;
         sc.c = c;
         const Numerics& num = numerics();
@@ -406,13 +411,15 @@ namespace bolt {
         Array<int> meet_first(dev), meet_face(dev);
         std::vector<int> meets(static_cast<std::size_t>(columns) + 1);
         {
-            Array<unsigned int> masks(dev);
+            Array<unsigned int> behind(dev), masks(dev);
+            behind.make(static_cast<std::size_t>(sc.face_count) * static_cast<std::size_t>(sc.words));
             Array<int> face_counts(dev);
             const std::size_t n = static_cast<std::size_t>(columns) + 1;
             masks.make(static_cast<std::size_t>(columns) * 2 * static_cast<std::size_t>(sc.words));
             face_counts.make(n);
             check(cudaMemsetAsync(face_counts.get(), 0, n * sizeof(int), dev.stream), "the counts emptied");
-            mark_faces(sc, masks.get(), face_counts.get(), dev.stream);
+            mark_faces(sc, static_cast<int>(flat_itf.senders.size()), behind.get(), masks.get(), face_counts.get(),
+                       dev.stream);
             sc.meet_first = meet_first.make(n);
             running_sums(face_counts.get(), sc.meet_first, columns + 1, dev.stream);
             download(dev, meets.data(), sc.meet_first, n);
