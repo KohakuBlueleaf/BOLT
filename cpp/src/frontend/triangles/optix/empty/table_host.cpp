@@ -338,6 +338,9 @@ namespace bolt {
         sc.fine_first = fine_first.upload(flat_itf.fine_first);
         sc.face_count = static_cast<int>(flat_itf.faces.size());
         sc.column_count = columns;
+        if (sc.face_count > MEET_ROOM) {
+            refuse("more faces than the kernels hold");
+        }
         sc.words = (sc.face_count + 31) / 32;
         sc.s = s;
         sc.c = c;
@@ -385,7 +388,7 @@ namespace bolt {
         // The batches' buffers.
         Array<Node> nodes(dev), next(dev);
         Array<Leaf> leaves(dev);
-        Array<int> at(dev), at_alt(dev), receiver_counts(dev), receiver_first(dev), weighed(dev);
+        Array<int> at(dev), at_alt(dev), weighed(dev);
         Array<Handed> handed(dev), handed_next(dev);
         Array<Slot> slots(dev);
         Array<ColumnSums> sums(dev);
@@ -415,8 +418,6 @@ namespace bolt {
         b.leaf_room = LEAF_ROOM;
         b.handed_room = HANDED_ROOM;
         b.slot_mask = SLOT_ROOM - 1;
-        b.receiver_counts = receiver_counts.make(CHUNK_ROOM + 1);
-        b.receiver_first = receiver_first.make(CHUNK_ROOM + 1);
         b.info = info.make(CHUNK_ROOM);
         b.receivers = receivers.make(RECEIVER_ROOM);
         b.boxes = receiver_boxes.make(RECEIVER_ROOM);
@@ -434,6 +435,7 @@ namespace bolt {
         b.weights =
             weights.make(static_cast<std::size_t>(b.weight_room) * 3 * static_cast<std::size_t>(b.square_count));
         b.hits = hits.make(static_cast<std::size_t>(b.weight_room));
+        b.receiver_room = RECEIVER_ROOM;
         b.done_room = DONE_ROOM;
         b.vertex_room = VERTEX_ROOM;
         b.pair_room = PAIR_ROOM;
@@ -461,19 +463,12 @@ namespace bolt {
         // The landings of the nodes [b.first, b.first + b.chunk); false when the chunk outgrew a list, with nothing of
         // it added to the sums.
         const auto land_chunk = [&]() {
-            check(cudaMemsetAsync(&b.count->handed, 0, sizeof(Counters) - offsetof(Counters, handed), dev.stream),
+            check(cudaMemsetAsync(&b.count->receivers, 0, sizeof(Counters) - offsetof(Counters, receivers), dev.stream),
                   "a chunk's counts emptied");
-            int receiver_total = 0;
-            count_receivers(sc, b, dev.stream);
-            download(dev, &receiver_total, b.receiver_first + b.chunk, 1);
-            dev.wait();
-            if (receiver_total > RECEIVER_ROOM) {
-                return false;
-            }
             list_receivers(sc, b, dev.stream);
             split_fragments(sc, b, b.chunk, false, dev.stream);
             read();
-            tm.launches += 3;
+            tm.launches += 2;
             // The fragments from both ends of their list must not have met.
             while (seen.full == 0 && seen.handed + seen.broad > 0 && seen.handed <= HANDED_ROOM - seen.broad) {
                 const int n = seen.handed, broad = seen.broad;

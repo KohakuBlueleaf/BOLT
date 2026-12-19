@@ -18,6 +18,8 @@ namespace bolt::device_table {
     // taken, before it hands what it still holds on; the most warps that split.
     constexpr int FACE_ROOM = 8, FRAGMENT_ROOM = 24, CLIP_ROOM = 40, SQUARE_ROOM = 64;
     constexpr int PENDING_ROOM = 12, LATE_SPLITS = 32, SPLIT_WARPS = 24 * 48;
+    // The faces a column can meet are marked in a warp's threads, MEET_WORDS words each.
+    constexpr int MEET_WORDS = 8, MEET_ROOM = MEET_WORDS * 32 * 32;
     // The most parts a node's size may stand for along a coordinate (table.cpp's NODE_CAP).
     constexpr int NODE_CAP = 16;
     // A direction square is tested as PARTS x PARTS parts (reach.cpp's).
@@ -153,7 +155,7 @@ namespace bolt::device_table {
     // Those after `refused` are a chunk's.
     struct Counters {
         int nodes, leaves, used, full, refused;
-        int handed, taken, done, vertices, weights, pairs, wide, broad, broad_taken;
+        int receivers, handed, taken, done, vertices, weights, pairs, wide, broad, broad_taken;
     };
     constexpr int FULL_NODES = 1, FULL_LEAVES = 2, FULL_SLOTS = 4, FULL_CHUNK = 8;
     constexpr int REFUSED_VERTICES = 1;
@@ -172,7 +174,6 @@ namespace bolt::device_table {
         int column, columns, class_count;
         // The chunk of leaves being landed, and the lists from stage to stage.
         int first, chunk;
-        int *receiver_counts, *receiver_first;
         NodeInfo* info;
         Receiver* receivers;
         ReceiverBox* boxes;
@@ -184,7 +185,7 @@ namespace bolt::device_table {
         Real* weights;
         unsigned long long* hits;
         Pair* pairs;
-        int done_room, vertex_room, weight_room, pair_room, square_count;
+        int receiver_room, done_room, vertex_room, weight_room, pair_room, square_count;
     };
 
     // The columns' faces and regions: meet_first and region_first hold the counts' running sums (columns + 1 each), the
@@ -197,11 +198,10 @@ namespace bolt::device_table {
     void first_nodes(const TableScene& scene, const Batch& batch, cudaStream_t s);
     void divide_nodes(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     // The landings of a chunk of leaves, a stage after the other; until add_landings nothing is added to the sums, so a
-    // chunk whose lists outgrow their room is made again smaller. The number of receivers of each node, and the
-    // receivers (table_receive.cu); the pieces cut by them to fragments, from the nodes or the handed on fragments
+    // chunk whose lists outgrow their room is made again smaller. The receivers of each node
+    // (table_receive.cu); the pieces cut by them to fragments, from the nodes or the handed on fragments
     // (table_split.cu); the fragments carried to the faces they land on with the pieces they may meet, the weights of
     // the squares there, the overlaps added by entry, and the rest added by column (table_land.cu).
-    void count_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s);
     void list_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s);
     void split_fragments(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s);
     void split_broad(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);

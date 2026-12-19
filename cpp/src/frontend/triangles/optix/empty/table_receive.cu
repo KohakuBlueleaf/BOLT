@@ -1,5 +1,6 @@
 // The receivers of the nodes (backend/empty/table.cpp, land's first part) on the device: a warp a node, whose threads
-// test the faces the node's column can meet side by side and keep those met in the faces' order.
+// test the faces the node's column can meet side by side, take room for those met, and write them in the faces' order,
+// a thread one after the other.
 #include "table_geometry.cuh"
 
 namespace bolt::device_table {
@@ -34,7 +35,8 @@ namespace bolt::device_table {
             return positive(plane.depth, plane.grad, at, &h) >= 0;
         }
 
-        __global__ void receive_kernel(TableScene sc, Batch b, int fill) {
+        __global__ void receive_kernel(TableScene sc, Batch b) {
+            constexpr unsigned int ALL = 0xffffffffU;
             const int i = (blockIdx.x * THREADS + threadIdx.x) / 32, lane = threadIdx.x % 32;
             if (i >= b.chunk) {
                 return;
@@ -47,17 +49,46 @@ namespace bolt::device_table {
             const V2 at = sc.vertices[sc.polygons[piece.polygon].vertex];
             const V3 at3 = point(own, at);
             const Real dne = dot(d, own.normal);
-            const int end = sc.meet_first[col + 1];
-            int found = fill ? b.receiver_first[i] : 0;
-            for (int at_meet = sc.meet_first[col]; at_meet < end; at_meet += 32) {
-                const int k = at_meet + lane;
-                Receiver r;
-                ReceiverBox box;
-                ReceiverPlane plane;
-                const bool held =
-                    k < end && receives(sc.faces[sc.meet_face[k]], own, piece, d, at, at3, dne, r, box, plane);
-                const unsigned int mask = __ballot_sync(0xffffffffU, held);
-                if (fill && held) {
+            const int first = sc.meet_first[col], meets = sc.meet_first[col + 1] - first, rounds = (meets + 31) / 32;
+            Receiver r;
+            ReceiverBox box;
+            ReceiverPlane plane;
+            // The faces met, 32 a round: word j is thread j % 32's.
+            unsigned int words[MEET_WORDS];
+            int found = 0;
+            for (int j = 0; j < rounds; ++j) {
+                const int k = 32 * j + lane;
+                const bool held = k < meets && receives(sc.faces[sc.meet_face[first + k]], own, piece, d, at, at3, dne,
+                                                        r, box, plane);
+                const unsigned int mask = __ballot_sync(ALL, held);
+                if (j % 32 == lane) {
+                    words[j / 32] = mask;
+                }
+                found += __popc(mask);
+            }
+            int to = 0;
+            if (lane == 0 && found > 0) {
+                to = take(&b.count->receivers, found, b.receiver_room, b.count, FULL_CHUNK);
+            }
+            to = __shfl_sync(ALL, to, 0);
+            if (to < 0) {
+                // The chunk is made again: its nodes meet nothing meanwhile.
+                to = found = 0;
+            }
+            for (int batch = 0; batch < found; batch += 32) {
+                const int mine = batch + lane;
+                int k = -1;
+                for (int j = 0, before = 0; j < rounds; ++j) {
+                    const unsigned int mask = __shfl_sync(ALL, j % 32 == lane ? words[j / 32] : 0U, j % 32);
+                    const int more = __popc(mask);
+                    if (mine >= before && mine < before + more) {
+                        k = 32 * j + static_cast<int>(__fns(mask, 0, mine - before + 1));
+                    }
+                    before += more;
+                }
+                if (k >= 0) {
+                    const int face = sc.meet_face[first + k];
+                    receives(sc.faces[face], own, piece, d, at, at3, dne, r, box, plane);
                     if (signed_area(r.shadow, plane.n) < 0) {
                         for (int j = 0; j < plane.n / 2; ++j) {
                             const V2 t = r.shadow[j];
@@ -65,21 +96,15 @@ namespace bolt::device_table {
                             r.shadow[plane.n - 1 - j] = t;
                         }
                     }
-                    r.face = sc.meet_face[k];
-                    r.meet = k - sc.meet_first[col];
+                    r.face = face;
+                    r.meet = k;
                     r.weights = -1;
-                    const int to = found + __popc(mask & ((1U << lane) - 1U));
-                    b.receivers[to] = r;
-                    b.boxes[to] = box;
-                    b.planes[to] = plane;
+                    b.receivers[to + mine] = r;
+                    b.boxes[to + mine] = box;
+                    b.planes[to + mine] = plane;
                 }
-                found += __popc(mask);
             }
             if (lane != 0) {
-                return;
-            }
-            if (!fill) {
-                b.receiver_counts[i] = found;
                 return;
             }
             // The sub-directions' mean offset from the square's centre: that of the rectangles they stand in.
@@ -93,17 +118,13 @@ namespace bolt::device_table {
                 const Rect& rc = rects[k];
                 mean = mean + rc.share * (V2{Real(0.5) * (rc.x0 + rc.x1), Real(0.5) * (rc.y0 + rc.y1)} - centre);
             }
-            b.info[i] = {d, mean, at, pid, found - b.receiver_first[i], b.receiver_first[i]};
+            b.info[i] = {d, mean, at, pid, found, to};
         }
 
     }  // namespace
 
-    void count_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s) {
-        receive_kernel<<<(batch.chunk * 32 + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, 0);
-        running_sums(batch.receiver_counts, batch.receiver_first, batch.chunk + 1, s);
-    }
     void list_receivers(const TableScene& scene, const Batch& batch, cudaStream_t s) {
-        receive_kernel<<<(batch.chunk * 32 + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, 1);
+        receive_kernel<<<(batch.chunk * 32 + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch);
     }
 
 }  // namespace bolt::device_table
