@@ -148,13 +148,15 @@ namespace bolt::device_table {
             return f.n;
         }
 
-        // A fragment on the face it lands on, the map back, and the pieces there whose box it meets.
-        __global__ void carry_kernel(TableScene sc, Batch b, int count) {
-            const int at = blockIdx.x * THREADS + threadIdx.x;
-            if (at >= count) {
-                return;
-            }
-            Done& f = b.done[at];
+        // A landed fragment's box and the cells of the grid there that it lies over: `columns` of them in each of
+        // `rows`.
+        struct Over {
+            V2 lo, hi;
+            int cell, columns, rows, row_step;
+        };
+        // A fragment on the face it lands on and the map back; no rows when it lands on none.
+        __device__ Over carry(const TableScene& sc, const Batch& b, Done& f) {
+            Over over{};
             const NodeInfo& node = b.info[f.node];
             const Piece& piece = sc.pieces[node.piece];
             V2 v[FRAGMENT_ROOM], c;
@@ -168,7 +170,7 @@ namespace bolt::device_table {
             f.landed_moment = {0, 0};
             f.state = f.owner < 0 ? ALL_SUNK : f.share < sc.sliver ? ALL_LOST : LANDS;
             if (f.state != LANDS) {
-                return;
+                return over;
             }
             const Face& own = sc.faces[piece.face];
             Receiver& rv = b.receivers[f.owner];
@@ -206,7 +208,7 @@ namespace bolt::device_table {
             f.there_area = magnitude(signed_there);
             if (!(f.there_area > 0) || !(best > 0) || f.det == 0) {
                 f.state = ALL_LOST;
-                return;
+                return over;
             }
             for (int i = 0; i < n; ++i) {
                 b.there[f.vertex + i] = there[signed_there < 0 ? n - 1 - i : i];
@@ -219,43 +221,75 @@ namespace bolt::device_table {
                     rv.weights = w;
                 }
             }
-            V2 lo, hi;
-            bounds(there, n, lo, hi);
-            const int u0 = interval_of(lo.x, to.nu), u1 = interval_of(hi.x, to.nu);
-            const int v0 = interval_of(lo.y, to.nv), v1 = interval_of(hi.y, to.nv);
-            // The cells of a row follow one another in the lists; a piece a step.
-            const auto each_met = [&](const auto& visit) {
-                for (int iv = v0, i = 0, end = 0;;) {
-                    if (i < end) {
-                        const GridPiece rp = sc.grid_pieces[i++];
-                        if (!(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.edges == 0)) {
-                            visit(rp.piece, rp.edges > FEW_EDGES ? 1 : 0);
-                        }
-                    } else if (iv <= v1) {
-                        const int row = to.grid + to.nu * iv++;
-                        i = sc.grid_first[row + u0];
-                        end = sc.grid_first[row + u1 + 1];
-                    } else {
-                        return;
-                    }
+            bounds(there, n, over.lo, over.hi);
+            const int u0 = interval_of(over.lo.x, to.nu), v0 = interval_of(over.lo.y, to.nv);
+            over.cell = to.grid + to.nu * v0 + u0;
+            over.columns = interval_of(over.hi.x, to.nu) - u0 + 1;
+            over.rows = interval_of(over.hi.y, to.nv) - v0 + 1;
+            over.row_step = to.nu;
+            return over;
+        }
+
+        // The fragments carried, a thread a fragment, and the pieces there whose boxes they meet. A row of a grid's
+        // cells is one stretch of the lists: those of a warp's fragments follow one another, and each step of the warp
+        // looks at the next 32 pieces of them, whosever they are.
+        __global__ void carry_kernel(TableScene sc, Batch b, int count) {
+            constexpr unsigned int ALL = 0xffffffffU;
+            constexpr int LANES = 32;
+            const int at = blockIdx.x * THREADS + threadIdx.x, lane = threadIdx.x % LANES, base = at - lane;
+            const Over over = at < count ? carry(sc, b, b.done[at]) : Over{};
+            for (int row = 0; __any_sync(ALL, row < over.rows); ++row) {
+                int start = 0, length = 0;
+                if (row < over.rows) {
+                    const int cell = over.cell + row * over.row_step;
+                    start = sc.grid_first[cell];
+                    length = sc.grid_first[cell + over.columns] - start;
                 }
-            };
-            // Counted, then written into places taken at once.
-            int met[2] = {0, 0}, place[2] = {0, 0};
-            each_met([&](int, int many) { ++met[many]; });
-            for (int many = 0; many < 2; ++many) {
-                if (met[many] > 0) {
-                    place[many] = take(many != 0 ? &b.count->long_pairs : &b.count->pairs, met[many], b.pair_room,
-                                       b.count, FULL_CHUNK);
-                    if (place[many] < 0) {
-                        return;
+                int end = length;
+                for (int k = 1; k < LANES; k *= 2) {
+                    const int other = __shfl_up_sync(ALL, end, k);
+                    end += lane >= k ? other : 0;
+                }
+                const int total = __shfl_sync(ALL, end, LANES - 1), from = start - (end - length);
+                for (int item = lane; item - lane < total; item += LANES) {
+                    // The fragment whose stretch holds the item: the first to end behind it.
+                    int of = 0;
+                    for (int k = LANES / 2; k > 0; k /= 2) {
+                        of += __shfl_sync(ALL, end, of + k - 1) <= item ? k : 0;
+                    }
+                    const int place = __shfl_sync(ALL, from, of) + item;
+                    const V2 lo{__shfl_sync(ALL, over.lo.x, of), __shfl_sync(ALL, over.lo.y, of)},
+                        hi{__shfl_sync(ALL, over.hi.x, of), __shfl_sync(ALL, over.hi.y, of)};
+                    int piece = 0;
+                    bool few = false, many = false;
+                    if (item < total) {
+                        const GridPiece rp = sc.grid_pieces[place];
+                        const bool met =
+                            !(rp.lo.x > hi.x || lo.x > rp.hi.x || rp.lo.y > hi.y || lo.y > rp.hi.y || rp.edges == 0);
+                        piece = rp.piece;
+                        few = met && rp.edges <= FEW_EDGES;
+                        many = met && !few;
+                    }
+                    const unsigned int fews = __ballot_sync(ALL, few), manys = __ballot_sync(ALL, many);
+                    if ((fews | manys) == 0) {
+                        continue;
+                    }
+                    int place_few = 0, place_many = 0;
+                    if (lane == 0) {
+                        place_few = fews != 0 ? atomicAdd(&b.count->pairs, __popc(fews)) : 0;
+                        place_many = manys != 0 ? atomicAdd(&b.count->long_pairs, __popc(manys)) : 0;
+                    }
+                    place_few = __shfl_sync(ALL, place_few, 0);
+                    place_many = __shfl_sync(ALL, place_many, 0);
+                    if (few || many) {
+                        const int k = few ? place_few + __popc(fews & ((1U << lane) - 1))
+                                          : place_many + __popc(manys & ((1U << lane) - 1));
+                        if (k < b.pair_room) {
+                            b.pairs[few ? k : b.pair_room - 1 - k] = {base + of, piece};
+                        }
                     }
                 }
             }
-            each_met([&](int piece, int many) {
-                const int k = place[many]++;
-                b.pairs[many != 0 ? b.pair_room - 1 - k : k] = {at, piece};
-            });
         }
 
         // The weights of the squares of a receiver's face over the node's sub-directions, each with its moment.
