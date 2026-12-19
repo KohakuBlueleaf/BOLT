@@ -36,9 +36,10 @@ namespace bolt {
         std::shared_ptr<OptixDeviceContext_t> held;
         OptixDeviceContext context = nullptr;
         OptixModule module = nullptr;
-        OptixProgramGroup groups[3] = {nullptr, nullptr, nullptr};
+        OptixProgramGroup groups[4] = {nullptr, nullptr, nullptr, nullptr};
         OptixPipeline pipeline = nullptr;
-        OptixShaderBindingTable sbt{};
+        // By raygen program.
+        OptixShaderBindingTable divide{}, land{};
         DeviceBlock records;
         Real ms = 0;
         ~Impl() {
@@ -81,14 +82,16 @@ namespace bolt {
             throw std::runtime_error(std::string("table_rays: optixModuleCreate: ") + log);
         }
         OptixProgramGroupOptions group_options{};
-        OptixProgramGroupDesc desc[3] = {};
-        desc[0].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
-        desc[0].raygen.module = im.module;
-        desc[0].raygen.entryFunctionName = "__raygen__land";
-        desc[1].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;
-        desc[2].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
-        Record record[3];
-        for (int k = 0; k < 3; ++k) {
+        OptixProgramGroupDesc desc[4] = {};
+        for (int k = 0; k < 2; ++k) {
+            desc[k].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
+            desc[k].raygen.module = im.module;
+            desc[k].raygen.entryFunctionName = k == 0 ? "__raygen__divide" : "__raygen__land";
+        }
+        desc[2].kind = OPTIX_PROGRAM_GROUP_KIND_MISS;
+        desc[3].kind = OPTIX_PROGRAM_GROUP_KIND_HITGROUP;
+        Record record[4];
+        for (int k = 0; k < 4; ++k) {
             check_optix(
                 optixProgramGroupCreate(im.context, &desc[k], 1, &group_options, nullptr, nullptr, &im.groups[k]),
                 "optixProgramGroupCreate");
@@ -97,18 +100,20 @@ namespace bolt {
         OptixPipelineLinkOptions link{};
         link.maxTraceDepth = 1;
         check_optix(
-            optixPipelineCreate(im.context, &pipeline_options, &link, im.groups, 3, nullptr, nullptr, &im.pipeline),
+            optixPipelineCreate(im.context, &pipeline_options, &link, im.groups, 4, nullptr, nullptr, &im.pipeline),
             "optixPipelineCreate");
         im.records.allocate(sizeof record);
         check(cudaMemcpy(im.records.data, record, sizeof record, cudaMemcpyHostToDevice), "the records up");
         const CUdeviceptr at = reinterpret_cast<CUdeviceptr>(im.records.data);
-        im.sbt.raygenRecord = at;
-        im.sbt.missRecordBase = at + sizeof(Record);
-        im.sbt.missRecordStrideInBytes = sizeof(Record);
-        im.sbt.missRecordCount = 1;
-        im.sbt.hitgroupRecordBase = at + 2 * sizeof(Record);
-        im.sbt.hitgroupRecordStrideInBytes = sizeof(Record);
-        im.sbt.hitgroupRecordCount = 1;
+        im.divide.missRecordBase = at + 2 * sizeof(Record);
+        im.divide.missRecordStrideInBytes = sizeof(Record);
+        im.divide.missRecordCount = 1;
+        im.divide.hitgroupRecordBase = at + 3 * sizeof(Record);
+        im.divide.hitgroupRecordStrideInBytes = sizeof(Record);
+        im.divide.hitgroupRecordCount = 1;
+        im.land = im.divide;
+        im.divide.raygenRecord = at;
+        im.land.raygenRecord = at + sizeof(Record);
         im.ms = device_walk::ms_since(t0);
     }
     TablePipeline::~TablePipeline() = default;
@@ -124,6 +129,9 @@ namespace bolt::device_table {
         const TablePipeline::Impl* pipeline = nullptr;
         DeviceBlock params, gas, surface;
         OptixTraversableHandle handle = 0;
+        // `n` threads of the raygen program of `programs`.
+        void launch(const OptixShaderBindingTable& programs, const TableScene& scene, const Batch& batch, int n,
+                    cudaStream_t s) const;
     };
 
     SurfaceStructure::SurfaceStructure(const TablePipeline& pipeline, const TableScene& scene, cudaStream_t s)
@@ -173,13 +181,19 @@ namespace bolt::device_table {
 
     SurfaceStructure::~SurfaceStructure() = default;
 
-    void SurfaceStructure::land(const TableScene& scene, const Batch& batch, int nodes, cudaStream_t s) const {
-        const Impl& im = *impl_;
-        const RayParams p{scene, batch, im.handle, reinterpret_cast<const int*>(im.surface.data)};
-        check(cudaMemcpyAsync(im.params.data, &p, sizeof p, cudaMemcpyHostToDevice, s), "a launch's parameters up");
-        check_optix(optixLaunch(im.pipeline->pipeline, s, reinterpret_cast<CUdeviceptr>(im.params.data), sizeof p,
-                                &im.pipeline->sbt, static_cast<unsigned>(nodes), 1, 1),
+    void SurfaceStructure::Impl::launch(const OptixShaderBindingTable& programs, const TableScene& scene,
+                                        const Batch& batch, int n, cudaStream_t s) const {
+        const RayParams p{scene, batch, handle, reinterpret_cast<const int*>(surface.data)};
+        check(cudaMemcpyAsync(params.data, &p, sizeof p, cudaMemcpyHostToDevice, s), "a launch's parameters up");
+        check_optix(optixLaunch(pipeline->pipeline, s, reinterpret_cast<CUdeviceptr>(params.data), sizeof p, &programs,
+                                static_cast<unsigned>(n), 1, 1),
                     "optixLaunch");
+    }
+    void SurfaceStructure::divide(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) const {
+        impl_->launch(impl_->pipeline->divide, scene, batch, n, s);
+    }
+    void SurfaceStructure::land(const TableScene& scene, const Batch& batch, int nodes, cudaStream_t s) const {
+        impl_->launch(impl_->pipeline->land, scene, batch, nodes, s);
     }
 
 }  // namespace bolt::device_table

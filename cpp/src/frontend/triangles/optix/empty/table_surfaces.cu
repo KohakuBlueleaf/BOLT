@@ -45,8 +45,7 @@ namespace bolt::device_table {
                 return;
             }
             const Face& f = sc.faces[i];
-            const V3 size = sc.regions[f.region].hi - sc.regions[f.region].lo;
-            const V3 back = (sc.entry_settle * most(size.x, most(size.y, size.z))) * f.normal;
+            const V3 back = (sc.entry_settle * sc.regions[f.region].size) * f.normal;
             const int corner = sc.vertex_count + i * FACE_ROOM;
             const int first = sc.vertex_count - 2 * sc.polygon_count + i * (FACE_ROOM - 2);
             for (int k = 0; k < FACE_ROOM; ++k) {

@@ -1,6 +1,6 @@
 // The flat arrays of the empty space's table on the device (private to frontend/triangles/optix): plain structures read
 // by the host side (table_host.cpp, table_rays.cpp) and the kernels (table_reach.cu, table_nodes.cu, table_surfaces.cu,
-// table_rays.cu, table_sums.cu).
+// table_rays.cu, table_divide.cuh, table_sums.cu).
 #pragma once
 #include <cuda_runtime.h>
 
@@ -27,28 +27,23 @@ namespace bolt::device_table {
     struct Box3 {
         V3 lo, hi;
     };
-    // A face of a region: its rectangle, its frame, its plane, its grid of pieces and its polygon's vertices.
+    // A face of a region: its rectangle, its frame, the counts of its grid of pieces and its polygon's vertices.
     struct Face {
         V3 origin, eu, ev, normal;
         V3 t1, t2, m;
-        V3 plane_normal, plane_point;
         V3 vertex[FACE_ROOM];
-        int vertices, region, nu, nv, grid;
+        int vertices, region, nu, nv;
     };
     struct Cell {
-        V3 lo, hi;
-        int face, faces, K;
+        // The longest side of its box.
+        Real size;
+        int K;
     };
     struct Piece {
-        V2 lo, hi, centroid, median;
+        V2 centroid, median;
         Real area, polygon_area;
         // Its polygons; its first entry; whether its part is shared (no light of the empty space).
         int polygon, polygons, entry, face, shared;
-    };
-    // A piece in a grid cell's list, with its box.
-    struct alignas(8) GridPiece {
-        V2 lo, hi;
-        int piece;
     };
     struct Loop {
         Real area;
@@ -71,19 +66,15 @@ namespace bolt::device_table {
         const Piece* pieces;
         const Loop* polygons;
         const V2* vertices;
-        // By cell of the faces' grids: the pieces there.
-        const int* grid_first;
-        const GridPiece* grid_pieces;
         const Sender* senders;
         const Column* columns;
         // By K: the box of directions of each square (coarse) and of each of its parts (fine), from box_first[K].
         const Box3* boxes;
         const int *coarse_first, *fine_first;
         int face_count, piece_count, polygon_count, vertex_count, column_count, words;
-        // By column, from table_reach.cu: the faces it can meet and their regions, ascending, and the place in
-        // meet_face of each region's first.
-        int *meet_first, *meet_face, *region_first, *region_of, *region_meet;
-        Real c, channel_pad, plane_reach, count_tie, entry_settle;
+        // By column, from table_reach.cu: the faces it can meet, ascending.
+        int *meet_first, *meet_face;
+        Real c, channel_pad, count_tie, entry_settle;
     };
 
     // A node (table.cpp's Node) of a column.
@@ -141,15 +132,13 @@ namespace bolt::device_table {
         int column, columns, class_count;
     };
 
-    // The columns' faces and regions: meet_first and region_first hold the counts' running sums (columns + 1 each), the
-    // lists are made once they have room. `masks`: 2 words arrays of column_count x words.
-    void mark_faces(const TableScene& scene, unsigned int* masks, int* face_counts, int* region_counts, cudaStream_t s);
+    // The columns' faces: meet_first holds the counts' running sums (columns + 1), the list is made once it has room.
+    // `masks`: 2 words arrays of column_count x words.
+    void mark_faces(const TableScene& scene, unsigned int* masks, int* face_counts, cudaStream_t s);
     void list_faces(const TableScene& scene, const unsigned int* masks, cudaStream_t s);
     void running_sums(int* counts, int* first, int n, cudaStream_t s);
-    // The first nodes of the batch's columns; a level of nodes (`n` of batch.nodes) divided into batch.next or landed
-    // in batch.leaves.
+    // The first nodes of the batch's columns, into batch.next.
     void first_nodes(const TableScene& scene, const Batch& batch, cudaStream_t s);
-    void divide_nodes(const TableScene& scene, const Batch& batch, int n, cudaStream_t s);
     // The table emptied, and its entries in the order (column, entry): the out-entry of each by `column_entry`.
     void clear_sums(const Batch& batch, cudaStream_t s);
     std::size_t sort_bytes(int room);

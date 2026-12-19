@@ -56,7 +56,6 @@ namespace bolt {
             std::vector<Piece> pieces;
             std::vector<Loop> polygons;
             std::vector<V2> vertices;
-            std::vector<int> grid_first, grid_piece;
             std::vector<Sender> senders;
             std::vector<Column> columns;
             std::vector<int> column_entry;
@@ -71,11 +70,9 @@ namespace bolt {
                 const int K = itf.K_of(c);
                 most_K = std::max(most_K, K);
                 Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
-                const int first = static_cast<int>(out.faces.size());
                 for (int f = 0; f < r.face_count(); ++f) {
                     const RegionFace rf = r.face(f);
                     const Frame frame = r.frame(f);
-                    const bolt::Region::Plane plane = r.plane(f);
                     const int fi = itf.face_index(c, f);
                     Face g{};
                     g.origin = flat(rf.origin);
@@ -85,8 +82,6 @@ namespace bolt {
                     g.t1 = flat(frame.t1);
                     g.t2 = flat(frame.t2);
                     g.m = flat(frame.m);
-                    g.plane_normal = flat(plane.normal);
-                    g.plane_point = flat(plane.point);
                     std::vector<Vec3> corners;
                     if (r.is_box()) {
                         for (const Vec2 st : {Vec2{0, 0}, Vec2{1, 0}, Vec2{1, 1}, Vec2{0, 1}}) {
@@ -109,17 +104,10 @@ namespace bolt {
                     g.region = c;
                     g.nu = itf.face_nu[static_cast<std::size_t>(fi)];
                     g.nv = itf.face_nv[static_cast<std::size_t>(fi)];
-                    g.grid = static_cast<int>(out.grid_first.size());
-                    for (const std::vector<int>& cell : itf.grid[static_cast<std::size_t>(fi)]) {
-                        out.grid_first.push_back(static_cast<int>(out.grid_piece.size()));
-                        out.grid_piece.insert(out.grid_piece.end(), cell.begin(), cell.end());
-                    }
                     out.faces.push_back(g);
                 }
-                const Real w = numerics().receiver_tree_pad * std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
-                out.regions.push_back({flat(lo - Vec3{w, w, w}), flat(hi + Vec3{w, w, w}), first, r.face_count(), K});
+                out.regions.push_back({std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z}), K});
             }
-            out.grid_first.push_back(static_cast<int>(out.grid_piece.size()));
             // The squares' boxes of directions, by the counts that occur.
             out.coarse_first.assign(static_cast<std::size_t>(most_K) + 1, -1);
             out.fine_first = out.coarse_first;
@@ -172,7 +160,6 @@ namespace bolt {
             for (int p = 0; p < count; ++p) {
                 const PositionPiece& q = itf.pieces[static_cast<std::size_t>(p)];
                 Piece& g = out.pieces[static_cast<std::size_t>(p)];
-                Vec2 lo{INFINITY, INFINITY}, hi{-INFINITY, -INFINITY};
                 // The area centroid, the origin of the moments (table.cpp's polygon_area_centroid).
                 Vec2 at{0.0, 0.0};
                 Real weight = 0.0;
@@ -184,8 +171,6 @@ namespace bolt {
                         const Real cr = cross(u, v);
                         twice += cr;
                         m = m + cr * (u + v);
-                        lo = {std::min(lo.x, u.x), std::min(lo.y, u.y)};
-                        hi = {std::max(hi.x, u.x), std::max(hi.y, u.y)};
                     }
                     if (twice != 0.0) {
                         const Real a = std::abs(0.5 * twice);
@@ -194,8 +179,6 @@ namespace bolt {
                     }
                 }
                 at = weight > 0.0 ? (1.0 / weight) * at : q.polygons[0][0];
-                g.lo = flat(lo);
-                g.hi = flat(hi);
                 g.centroid = flat(at);
                 g.median = g.shared ? V2{0.0, 0.0} : flat(piece_medians(q.polygons));
                 g.area = q.area;
@@ -381,8 +364,7 @@ namespace bolt {
         Array<Piece> pieces(dev);
         Array<Loop> polygons(dev);
         Array<V2> vertices(dev);
-        Array<int> grid_first(dev), coarse_first(dev), fine_first(dev);
-        Array<GridPiece> grid_pieces(dev);
+        Array<int> coarse_first(dev), fine_first(dev);
         Array<Sender> senders(dev);
         Array<Column> column_list(dev);
         Array<int> column_entry(dev);
@@ -393,14 +375,6 @@ namespace bolt {
         sc.pieces = pieces.upload(flat_itf.pieces);
         sc.polygons = polygons.upload(flat_itf.polygons);
         sc.vertices = vertices.upload(flat_itf.vertices);
-        sc.grid_first = grid_first.upload(flat_itf.grid_first);
-        std::vector<GridPiece> in_grid(flat_itf.grid_piece.size());
-        for (std::size_t i = 0; i < in_grid.size(); ++i) {
-            const int p = flat_itf.grid_piece[i];
-            const Piece& piece = flat_itf.pieces[static_cast<std::size_t>(p)];
-            in_grid[i] = {piece.lo, piece.hi, p};
-        }
-        sc.grid_pieces = grid_pieces.upload(in_grid);
         sc.senders = senders.upload(flat_itf.senders);
         sc.columns = column_list.upload(flat_itf.columns);
         column_entry.upload(flat_itf.column_entry);
@@ -419,37 +393,27 @@ namespace bolt {
         sc.c = c;
         const Numerics& num = numerics();
         sc.channel_pad = num.channel_pad;
-        sc.plane_reach = num.strata_plane_reach;
         sc.count_tie = num.strata_count_tie;
         sc.entry_settle = num.entry_settle;
         dev.wait();
         tm.upload = ms_since(t0);
 
         t0 = Clock::now();
-        Array<int> meet_first(dev), region_first(dev), meet_face(dev), region_of(dev), region_meet(dev);
+        Array<int> meet_first(dev), meet_face(dev);
         std::vector<int> meets(static_cast<std::size_t>(columns) + 1);
         {
             Array<unsigned int> masks(dev);
-            Array<int> face_counts(dev), region_counts(dev);
+            Array<int> face_counts(dev);
             const std::size_t n = static_cast<std::size_t>(columns) + 1;
             masks.make(static_cast<std::size_t>(columns) * 2 * static_cast<std::size_t>(sc.words));
             face_counts.make(n);
-            region_counts.make(n);
-            for (int* counts : {face_counts.get(), region_counts.get()}) {
-                check(cudaMemsetAsync(counts, 0, n * sizeof(int), dev.stream), "the counts emptied");
-            }
-            mark_faces(sc, masks.get(), face_counts.get(), region_counts.get(), dev.stream);
+            check(cudaMemsetAsync(face_counts.get(), 0, n * sizeof(int), dev.stream), "the counts emptied");
+            mark_faces(sc, masks.get(), face_counts.get(), dev.stream);
             sc.meet_first = meet_first.make(n);
-            sc.region_first = region_first.make(n);
             running_sums(face_counts.get(), sc.meet_first, columns + 1, dev.stream);
-            running_sums(region_counts.get(), sc.region_first, columns + 1, dev.stream);
-            int region_total = 0;
             download(dev, meets.data(), sc.meet_first, n);
-            download(dev, &region_total, sc.region_first + columns, 1);
             dev.wait();
             sc.meet_face = meet_face.make(static_cast<std::size_t>(meets.back()));
-            sc.region_of = region_of.make(static_cast<std::size_t>(region_total));
-            sc.region_meet = region_meet.make(static_cast<std::size_t>(region_total));
             list_faces(sc, masks.get(), dev.stream);
             dev.wait();
         }
@@ -522,7 +486,7 @@ namespace bolt {
                 std::swap(b.nodes, b.next);
                 const int n = seen.nodes;
                 check(cudaMemsetAsync(&b.count->nodes, 0, sizeof(int), dev.stream), "a count emptied");
-                divide_nodes(sc, b, n, dev.stream);
+                structure.divide(sc, b, n, dev.stream);
                 read();
                 most_nodes = std::max(most_nodes, seen.nodes);
             }

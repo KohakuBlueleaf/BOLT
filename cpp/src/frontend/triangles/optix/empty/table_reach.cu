@@ -88,7 +88,7 @@ namespace bolt::device_table {
             return true;
         }
 
-        __global__ void mark_kernel(TableScene sc, unsigned int* masks, int* face_counts, int* region_counts) {
+        __global__ void mark_kernel(TableScene sc, unsigned int* masks, int* face_counts) {
             const int col = blockIdx.x * THREADS + threadIdx.x;
             if (col >= sc.column_count) {
                 return;
@@ -182,18 +182,12 @@ namespace bolt::device_table {
                     }
                 }
             }
-            int faces = 0, regions = 0, before = -1;
+            int faces = 0;
             for (int w = 0; w < sc.words; ++w) {
                 keep[w] &= ~hidden[w];
                 faces += __popc(keep[w]);
-                for (unsigned int bits = keep[w]; bits != 0; bits &= bits - 1) {
-                    const int r = sc.faces[w * 32 + __ffs(static_cast<int>(bits)) - 1].region;
-                    regions += r != before ? 1 : 0;
-                    before = r;
-                }
             }
             face_counts[col] = faces;
-            region_counts[col] = regions;
         }
 
         __global__ void list_kernel(TableScene sc, const unsigned int* masks) {
@@ -202,26 +196,18 @@ namespace bolt::device_table {
                 return;
             }
             const unsigned int* keep = masks + static_cast<std::size_t>(col) * 2 * sc.words;
-            int f = sc.meet_first[col], r = sc.region_first[col], before = -1;
+            int f = sc.meet_first[col];
             for (int w = 0; w < sc.words; ++w) {
                 for (unsigned int bits = keep[w]; bits != 0; bits &= bits - 1) {
-                    const int face = w * 32 + __ffs(static_cast<int>(bits)) - 1;
-                    sc.meet_face[f++] = face;
-                    if (sc.faces[face].region != before) {
-                        before = sc.faces[face].region;
-                        sc.region_meet[r] = f - 1;
-                        sc.region_of[r++] = before;
-                    }
+                    sc.meet_face[f++] = w * 32 + __ffs(static_cast<int>(bits)) - 1;
                 }
             }
         }
 
     }  // namespace
 
-    void mark_faces(const TableScene& scene, unsigned int* masks, int* face_counts, int* region_counts,
-                    cudaStream_t s) {
-        mark_kernel<<<(scene.column_count + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, masks, face_counts,
-                                                                                     region_counts);
+    void mark_faces(const TableScene& scene, unsigned int* masks, int* face_counts, cudaStream_t s) {
+        mark_kernel<<<(scene.column_count + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, masks, face_counts);
     }
     void list_faces(const TableScene& scene, const unsigned int* masks, cudaStream_t s) {
         list_kernel<<<(scene.column_count + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, masks);

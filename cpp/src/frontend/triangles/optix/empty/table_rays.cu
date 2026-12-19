@@ -1,8 +1,9 @@
-// The device program of table_rays.hpp: a thread a node, its rays one after another, each from a point of the piece
-// along a direction of the node; what it lands on is added to the batch's sums.
+// The device programs of table_rays.hpp. Divide: a thread a node of a level (table_divide.cuh). Land: a thread a node,
+// its rays one after another, each from a point of the piece along a direction of the node; what it lands on is added
+// to the batch's sums.
 #include <optix.h>
 
-#include "table_geometry.cuh"
+#include "table_divide.cuh"
 #include "table_rays.hpp"
 
 using bolt::Real;
@@ -120,7 +121,19 @@ namespace {
         return a + s * (b - a) + (s * v) * (c - b);
     }
 
+    // What the line from o along d meets first: a piece, ~ a face or NOTHING; how far, the hit object says.
+    __device__ __forceinline__ int traced(V3 o, V3 d) {
+        optixTraverse(params.surfaces, make_float3(o.x, o.y, o.z), make_float3(d.x, d.y, d.z), Real(0), INFINITY,
+                      Real(0), OptixVisibilityMask(255),
+                      OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0, 1, 0);
+        return optixHitObjectIsHit() ? params.surface[optixHitObjectGetPrimitiveIndex()] : NOTHING;
+    }
+
 }  // namespace
+
+extern "C" __global__ void __raygen__divide() {
+    divide(params.scene, params.batch, params.batch.nodes[optixGetLaunchIndex().x], traced);
+}
 
 extern "C" __global__ void __raygen__land() {
     const TableScene& sc = params.scene;
@@ -163,10 +176,8 @@ extern "C" __global__ void __raygen__land() {
         const V2 offset = from - piece.centroid, turn = square - centre;
         const V2 side = from - piece.median;
         const int quarter = (side.x > 0 ? 1 : 0) + (side.y > 0 ? 2 : 0);
-        optixTraverse(params.surfaces, make_float3(o.x, o.y, o.z), make_float3(d.x, d.y, d.z), Real(0), INFINITY,
-                      Real(0), OptixVisibilityMask(255),
-                      OPTIX_RAY_FLAG_DISABLE_ANYHIT | OPTIX_RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0, 1, 0);
-        if (!optixHitObjectIsHit()) {
+        const int in = traced(o, d);
+        if (in == NOTHING) {
             atomicAdd(classes + 4 * count + quarter, w);
             sums[0][0] += w;
             sums[0][1] += w * offset.x;
@@ -175,7 +186,7 @@ extern "C" __global__ void __raygen__land() {
             sums[0][4] += w * turn.y;
             continue;
         }
-        const int in = params.surface[optixHitObjectGetPrimitiveIndex()], fi = in < 0 ? ~in : sc.pieces[in].face;
+        const int fi = face_of(sc, in);
         const Face& f = sc.faces[fi];
         landed += w;
         depth += w * optixHitObjectGetRayTmax();
