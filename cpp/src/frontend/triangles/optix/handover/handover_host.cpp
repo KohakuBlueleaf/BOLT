@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "../pieces/held_pieces.hpp"
+#include "held_handover.hpp"
 #include "bolt/core/numerics.hpp"
 #include "handover_arrays.hpp"
 
@@ -75,15 +76,20 @@ namespace bolt {
 
     }  // namespace
 
-    Triplets device_hand_over(const Interface& itf, const HeldPieces& held, int m) {
+    Triplets device_hand_over(const Interface& itf, const HeldPieces& held, int m,
+                              std::shared_ptr<HeldHandOver>* kept) {
         Triplets out;
+        if (kept) {
+            kept->reset();
+        }
         const Ways w = ways_of(itf, m);
         if (w.patterns.empty() || held.count == 0) {
             return out;
         }
-        device_walk::Stream own;
-        const cudaStream_t s = own.stream;
-        PoolBlock given(s), work(s), value_block(s);
+        const auto made = std::make_shared<HeldHandOver>();
+        const cudaStream_t s = made->own.stream;
+        PoolBlock given(s), work(s);
+        PoolBlock& value_block = made->block;
         Upload up;
         const std::size_t at_parts = up.place(w.parts), at_patterns = up.place(w.patterns),
                           at_points = up.place(w.point_first), at_squares = up.place(w.face_squares);
@@ -150,6 +156,13 @@ namespace bolt {
         bring(out.cols, at_col);
         bring(out.vals, at_val);
         check(cudaStreamSynchronize(s), "the hand-over down");
+        if (kept) {
+            made->count = count;
+            made->rows = reinterpret_cast<const int*>(value_block.data + at_row);
+            made->cols = reinterpret_cast<const int*>(value_block.data + at_col);
+            made->vals = reinterpret_cast<const Real*>(value_block.data + at_val);
+            *kept = made;
+        }
         return out;
     }
 
