@@ -34,11 +34,15 @@ namespace bolt::device_own {
         const FlatRegion* regions;
         const FlatFace* faces;
         int triangle_count, region_count;
-        Real tolerance, sliver;
+        Real tolerance, sliver, unowned;
     };
 
-    // The pieces of each triangle counted, the areas it keeps and drops; `refused` set where the host must say why.
-    void count_pieces(const CutArrays& cut, int* counts, Real* owned, Real* dropped, int* refused, cudaStream_t s);
+    // The pieces of each triangle counted, the areas it keeps, drops and leaves to no cell; bit 1 of `refused` set
+    // where the host must say why, bit 2 where no cell owns more of a triangle than the share `unowned`.
+    void count_pieces(const CutArrays& cut, int* counts, Real* owned, Real* dropped, Real* gaps, int* refused,
+                      cudaStream_t s);
+    // *sum: the sum of n areas.
+    void sum_areas(const Real* areas, int n, Real* sum, cudaStream_t s);
     // The pieces, those of triangle i from first[i].
     void write_pieces(const CutArrays& cut, const int* first, FlatPiece* pieces, cudaStream_t s);
 

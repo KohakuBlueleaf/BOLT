@@ -1,7 +1,9 @@
 // The triangles cut by the regions (ownership.cpp, cut_triangle) on the device: one thread a triangle, through the
 // regions in their order, once to count its pieces and once to write them.
+#include "../device_memory.hpp"
 #include "../empty/table_geometry.cuh"
 #include "cut_arrays.hpp"
+#include <cub/device/device_reduce.cuh>
 
 namespace bolt::device_own {
 
@@ -119,7 +121,7 @@ namespace bolt::device_own {
             return true;
         }
 
-        __global__ void count_kernel(CutArrays c, int* counts, Real* owned, Real* dropped, int* refused) {
+        __global__ void count_kernel(CutArrays c, int* counts, Real* owned, Real* dropped, Real* gaps, int* refused) {
             const int i = blockIdx.x * THREADS + threadIdx.x;
             if (i >= c.triangle_count) {
                 return;
@@ -127,12 +129,15 @@ namespace bolt::device_own {
             const FlatTriangle t = triangle(c, i);
             int count = 0;
             Real kept = 0, lost = 0;
-            const bool told = cut_triangle(c, i, triangle_area(t.p[0], t.p[1], t.p[2]), &lost, [&](const FlatPiece& p) {
+            const Real area = triangle_area(t.p[0], t.p[1], t.p[2]);
+            const bool told = cut_triangle(c, i, area, &lost, [&](const FlatPiece& p) {
                 ++count;
                 kept += p.area;
             });
-            if (!told) {
-                atomicOr(refused, 1);
+            const Real gap = area - kept - lost;
+            gaps[i] = gap > 0 ? gap : Real(0);
+            if (!told || gap > c.unowned * area) {
+                atomicOr(refused, told ? 2 : 1);
             }
             counts[i] = count;
             owned[i] = kept;
@@ -153,9 +158,17 @@ namespace bolt::device_own {
 
     }  // namespace
 
-    void count_pieces(const CutArrays& cut, int* counts, Real* owned, Real* dropped, int* refused, cudaStream_t s) {
-        count_kernel<<<(cut.triangle_count + THREADS - 1) / THREADS, THREADS, 0, s>>>(cut, counts, owned, dropped,
+    void count_pieces(const CutArrays& cut, int* counts, Real* owned, Real* dropped, Real* gaps, int* refused,
+                      cudaStream_t s) {
+        count_kernel<<<(cut.triangle_count + THREADS - 1) / THREADS, THREADS, 0, s>>>(cut, counts, owned, dropped, gaps,
                                                                                       refused);
+    }
+    void sum_areas(const Real* areas, int n, Real* sum, cudaStream_t s) {
+        std::size_t bytes = 0;
+        device_walk::check(cub::DeviceReduce::Sum(nullptr, bytes, areas, sum, n, s), "the areas' room");
+        device_walk::PoolBlock scratch(s);
+        scratch.allocate(bytes);
+        device_walk::check(cub::DeviceReduce::Sum(scratch.data, bytes, areas, sum, n, s), "the areas");
     }
     void write_pieces(const CutArrays& cut, const int* first, FlatPiece* pieces, cudaStream_t s) {
         write_kernel<<<(cut.triangle_count + THREADS - 1) / THREADS, THREADS, 0, s>>>(cut, first, pieces);

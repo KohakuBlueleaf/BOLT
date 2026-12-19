@@ -14,20 +14,18 @@ namespace bolt {
 
     namespace {
 
-        // The rounds after which the host groups instead (the longest chain of triangles that each wait for one before
-        // it; a plane's triangles are decided in two).
-        constexpr int ROUNDS = 2000;
+        // The launches after which the host groups instead: more than one only where a warp's room for lists is short.
+        constexpr int LAUNCHES = 2000;
 
     }  // namespace
 
-    bool device_plane_groups(const Scene& s, std::vector<int>& group, DeviceTriangles& triangles) {
+    bool device_plane_groups(const Scene& s, DeviceTriangles& triangles, std::vector<int>* group) {
         using namespace device_group;
         using device_walk::check;
-        using device_walk::DeviceBlock;
         using device_walk::Layout;
+        using device_walk::PoolBlock;
         const int n = static_cast<int>(s.triangles.size());
         if (n == 0) {
-            group.clear();
             return true;
         }
         const DeviceTriangles::View shared = triangles.of(s);
@@ -42,10 +40,13 @@ namespace bolt {
                           at_spread = layout.place<Real>(count), at_run_key = layout.place<std::uint64_t>(count),
                           at_run_start = layout.place<int>(count + 1), at_state = layout.place<int>(count),
                           at_open = layout.place<int>(count), at_next = layout.place<int>(count),
-                          at_scratch = layout.place<int>(count), at_group = layout.place<int>(count),
+                          at_scratch = layout.place<int>(count), at_cell_run = layout.place<int>(count + 1),
                           at_counter = layout.place<int>(1), at_near_count = layout.place<int>(count),
-                          at_from = layout.place<int>(count);
-        DeviceBlock block, temporary, near;
+                          at_from = layout.place<int>(count), at_waiting = layout.place<int>(count),
+                          at_link = layout.place<int>(count), at_open_list = layout.place<int>(count),
+                          at_next_list = layout.place<int>(count);
+        device_walk::kept_pool();
+        PoolBlock block(nullptr), temporary(nullptr), near(nullptr);
         block.allocate(layout.size);
         const std::size_t sort_room = sort_bytes(n), scan_room = scan_bytes(n);
         temporary.allocate(std::max(sort_room, scan_room));
@@ -68,11 +69,14 @@ namespace bolt {
                   reals(at_spread),
                   words(at_run_key),
                   ints(at_run_start),
+                  ints(at_cell_run),
                   ints(at_entries),
                   ints(at_from),
                   nullptr,
                   ints(at_near_count),
                   ints(at_state),
+                  ints(at_waiting),
+                  ints(at_link),
                   num.plane_group_grid,
                   num.plane_group_distance * size,
                   least_dot,
@@ -92,27 +96,27 @@ namespace bolt {
         in.near = reinterpret_cast<int*>(near.data);
         neighbours(in);
 
-        std::vector<int> undecided(count, UNDECIDED);
-        check(cudaMemcpy(in.state, undecided.data(), count * sizeof(int), cudaMemcpyHostToDevice), "states");
-        check(cudaMemset(in.from, 0xFF, count * sizeof(int)), "no triangle looked for yet");
-        int* open = ints(at_open);
-        int* next = ints(at_next);
-        open_all(open, n);
-        int left = n, rounds = 0;
-        while (left > 0) {
-            if (++rounds > ROUNDS) {
+        first_look(in);
+        Told given{ints(at_open), ints(at_open_list), ints(at_counter)},
+            next{ints(at_next), ints(at_next_list), ints(at_counter)};
+        int launches = 0;
+        for (int lists = take(in, given); lists > 0; std::swap(given, next)) {
+            if (++launches > LAUNCHES) {
                 return false;
             }
-            left = round(in, open, left, next, ints(at_counter));
-            std::swap(open, next);
+            lists = settle(in, given, lists, next);
         }
-        number_groups(in, ints(at_scratch), ints(at_group));
+        int* numbers = static_cast<int*>(triangles.plane_room());
+        triangles.planes_made(number_groups(in, ints(at_scratch), numbers));
         check(cudaGetLastError(), "plane grouping's kernels");
-        std::vector<int> made(count);
-        check(cudaMemcpy(made.data(), block.data + at_group, count * sizeof(int), cudaMemcpyDeviceToHost),
-              "plane numbers");
-        group.swap(made);
-        std::fprintf(stderr, "plane groups on the device: %d cells, %d runs, %d rounds\n", in.cells, in.runs, rounds);
+        // The steps that read the numbers do so on streams of their own.
+        check(cudaStreamSynchronize(nullptr), "cudaStreamSynchronize");
+        if (group) {
+            group->resize(count);
+            check(cudaMemcpy(group->data(), numbers, count * sizeof(int), cudaMemcpyDeviceToHost), "plane numbers");
+        }
+        std::fprintf(stderr, "plane groups on the device: %d cells, %d runs, %d launches\n", in.cells, in.runs,
+                     launches);
         return true;
     }
 

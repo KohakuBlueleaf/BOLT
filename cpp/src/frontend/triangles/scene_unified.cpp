@@ -127,9 +127,7 @@ namespace bolt {
             out.pieces.push_back(region.piece_count());
             out.emitters.push_back(region.emitter_count());
         }
-        for (const Real a : own.dropped_area) {
-            out.dropped_area += a;
-        }
+        out.dropped_area = own.dropped_sum;
         Vec3 centre{};
         Real radius = 0.0;
         bounding_sphere(*scene, &centre, &radius);

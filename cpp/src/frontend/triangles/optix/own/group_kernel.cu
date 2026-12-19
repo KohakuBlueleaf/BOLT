@@ -1,6 +1,8 @@
 // The plane grouping's kernels. The test of two triangles is the host's (ownership.cpp, plane_groups), in its order.
 #include <cuda_runtime.h>
 
+#include <algorithm>
+
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_scan.cuh>
 
@@ -125,12 +127,17 @@ namespace bolt::device_group {
             if (k >= in.triangles) {
                 return;
             }
+            const int cell = static_cast<int>(sorted_keys[k] >> 32);
             if (k == 0 || sorted_keys[k] != sorted_keys[k - 1]) {
                 in.run_key[number[k] - 1] = sorted_keys[k];
                 in.run_start[number[k] - 1] = k;
+                if (k == 0 || static_cast<int>(sorted_keys[k - 1] >> 32) != cell) {
+                    in.cell_run[cell] = number[k] - 1;
+                }
             }
             if (k == in.triangles - 1) {
                 in.run_start[number[k]] = in.triangles;
+                in.cell_run[cell + 1] = number[k];
             }
         }
 
@@ -178,79 +185,263 @@ namespace bolt::device_group {
             in.near_count[c] = n;
         }
 
-        __global__ void round_kernel(Arrays in, const int* open, int count, int* next, int* counter) {
-            const int at = blockIdx.x * blockDim.x + threadIdx.x;
-            if (at >= count) {
-                return;
+        // The lanes of a warp that must want a longer step for it to be made, while the others have work without it.
+        constexpr int TOGETHER = 16;
+
+        // What a warp looks for together: for each of its lanes' triangles the smallest one that could take it.
+        struct Looks {
+            int triangle[32], seen[32], first[32], best[32];
+        };
+
+        // best[lane]: the smallest i > seen that could take the lane's triangle j and is not itself taken, j if there
+        // is none. The warp's 32 lanes share out the cells to look in, of whichever triangle they are: a lane that has
+        // ended a cell takes the next one. Every lane calls it, `asks` or not.
+        __device__ void look(const Arrays& in, Looks& w, bool asks, int j, int seen) {
+            const int lane = threadIdx.x & 31;
+            const int mine = asks ? in.near_count[in.cell_of[j]] : 0;
+            int upto = mine;
+            for (int d = 1; d < 32; d *= 2) {
+                const int before = __shfl_up_sync(~0U, upto, d);
+                upto += lane >= d ? before : 0;
             }
-            const int j = open[at], home = in.cell_of[j];
-            const V3 mj = at3(in.normals, j), q0 = corner(in, j, 0), q1 = corner(in, j, 1), q2 = corner(in, j, 2);
-            int best = j;  // the smallest i < j that takes j and is not taken
-            int best_state = 0;
-            const int seen = in.from[j];
-            const bool known = seen >= 0 && in.state[seen] < 0;
-            if (known) {
-                best = seen;
-                best_state = in.state[seen];
-            }
-            for (int n = 0; !known && n < in.near_count[home]; ++n) {
-                const int c = in.near[static_cast<std::size_t>(home) * NEIGHBOURS + n];
-                if (in.cell_first[c] >= best) {
-                    continue;
+            const int total = __shfl_sync(~0U, upto, 31);
+            w.triangle[lane] = j;
+            w.seen[lane] = seen;
+            w.first[lane] = upto - mine;
+            w.best[lane] = j;
+            __syncwarp();
+            int given = 0;
+            // The lane's cell: whose it is, the runs left in it and the entries left in the run.
+            int whose = 0, run = 0, runs_end = 0, entry = 0, entries_end = 0;
+            std::uint64_t until = 0;
+            V3 m, q0, q1, q2;
+            for (;;) {
+                const unsigned idle = __ballot_sync(~0U, entry >= entries_end && run >= runs_end);
+                if (idle == ~0U && given >= total) {
+                    return;
                 }
-                const V3 mc = at3(in.normals, in.cell_first[c]);
-                const Real width = window(in, c), offset = dot(q0, mc);
-                const std::int64_t last = bin_of(offset + width, width);
-                const std::uint64_t until = run_of(c, last);
-                for (int r = lower(in.run_key, in.runs, run_of(c, bin_of(offset - width, width)));
-                     r < in.runs && in.run_key[r] <= until; ++r) {
-                    // The run's triangles in their order: from the first after the one seen.
-                    int k = in.run_start[r], past = in.run_start[r + 1];
-                    while (k < past) {
-                        const int mid = (k + past) / 2;
-                        if (in.entries[mid] <= seen) {
-                            k = mid + 1;
+                if (__popc(idle) >= TOGETHER && given < total) {
+                    const int item = given + __popc(idle & ((1U << lane) - 1));
+                    if ((idle >> lane & 1) != 0 && item < total) {
+                        // The last lane whose cells start at or before the item has it: one without cells starts
+                        // where the next does.
+                        int lo = 0, hi = 32;
+                        while (hi - lo > 1) {
+                            const int mid = (lo + hi) / 2;
+                            (w.first[mid] <= item ? lo : hi) = mid;
+                        }
+                        whose = lo;
+                        const int t = w.triangle[whose];
+                        const int c =
+                            in.near[static_cast<std::size_t>(in.cell_of[t]) * NEIGHBOURS + item - w.first[whose]];
+                        if (in.cell_first[c] < w.best[whose]) {
+                            m = at3(in.normals, t);
+                            q0 = corner(in, t, 0);
+                            q1 = corner(in, t, 1);
+                            q2 = corner(in, t, 2);
+                            const Real width = window(in, c), offset = dot(q0, at3(in.normals, in.cell_first[c]));
+                            until = run_of(c, bin_of(offset + width, width));
+                            runs_end = in.cell_run[c + 1];
+                            run = in.cell_run[c] + lower(in.run_key + in.cell_run[c], runs_end - in.cell_run[c],
+                                                         run_of(c, bin_of(offset - width, width)));
+                        }
+                    }
+                    given += __popc(idle);
+                }
+                for (int step = 0; step < 4; ++step) {
+                    if (entry < entries_end) {
+                        const int i = in.entries[entry++];
+                        if (i >= w.best[whose]) {
+                            entry = entries_end;  // the run's entries ascend
+                        } else if (i > w.seen[whose] && in.state[i] < 0) {
+                            const V3 mi = at3(in.normals, i), o = corner(in, i, 0);
+                            if (magnitude(dot(m, mi)) >= in.least_dot &&
+                                magnitude(dot(sub(q0, o), mi)) <= in.tolerance &&
+                                magnitude(dot(sub(q1, o), mi)) <= in.tolerance &&
+                                magnitude(dot(sub(q2, o), mi)) <= in.tolerance) {
+                                atomicMin(&w.best[whose], i);
+                                entry = entries_end;
+                            }
+                        }
+                    } else if (run < runs_end) {
+                        if (in.run_key[run] > until) {
+                            run = runs_end;
                         } else {
-                            past = mid;
+                            entry = in.run_start[run];
+                            entries_end = in.run_start[++run];
+                            // Of a run looked through before, from the first after the one seen.
+                            for (int past = entries_end; w.seen[whose] >= 0 && entry < past;) {
+                                const int mid = (entry + past) / 2;
+                                if (in.entries[mid] <= w.seen[whose]) {
+                                    entry = mid + 1;
+                                } else {
+                                    past = mid;
+                                }
+                            }
                         }
-                    }
-                    for (; k < in.run_start[r + 1]; ++k) {
-                        const int i = in.entries[k];
-                        if (i >= best) {
-                            break;
-                        }
-                        const int state = in.state[i];
-                        if (state >= 0) {
-                            continue;  // taken: it leads nothing
-                        }
-                        const V3 m = at3(in.normals, i), o = corner(in, i, 0);
-                        if (magnitude(dot(mj, m)) < in.least_dot || !(magnitude(dot(sub(q0, o), m)) <= in.tolerance) ||
-                            !(magnitude(dot(sub(q1, o), m)) <= in.tolerance) ||
-                            !(magnitude(dot(sub(q2, o), m)) <= in.tolerance)) {
-                            continue;
-                        }
-                        best = i;
-                        best_state = state;
-                        break;
                     }
                 }
-            }
-            in.from[j] = best < j ? best : -1;
-            if (best == j) {
-                in.state[j] = LEADS;
-            } else if (best_state == LEADS) {
-                in.state[j] = best;
-            } else {
-                next[atomicAdd(counter, 1)] = j;
             }
         }
 
-        __global__ void open_kernel(int* open, int count) {
-            const int i = blockIdx.x * blockDim.x + threadIdx.x;
-            if (i < count) {
-                open[i] = i;
+        // Each triangle's first look: none is taken yet, so one with no candidate leads.
+        __global__ void look_kernel(Arrays in) {
+            __shared__ Looks warps[WIDTH / 32];
+            Looks& w = warps[threadIdx.x / 32];
+            const int j = blockIdx.x * blockDim.x + threadIdx.x;
+            const bool asks = j < in.triangles;
+            look(in, w, asks, j, -1);
+            __syncwarp();
+            if (asks) {
+                const int best = w.best[threadIdx.x & 31];
+                in.from[j] = best;
+                in.state[j] = best == j ? LEADS : UNDECIDED;
+                in.waiting[j] = NOBODY;
             }
         }
+
+        // A triangle whose candidate leads is taken by it; another waits in its candidate's list.
+        __global__ void take_kernel(Arrays in) {
+            const int j = blockIdx.x * blockDim.x + threadIdx.x;
+            if (j >= in.triangles || in.from[j] == j) {
+                return;
+            }
+            const int i = in.from[j];
+            // i is its own candidate where it leads: `from` is not written here, the states are.
+            if (in.from[i] == i) {
+                in.state[j] = i;
+            } else {
+                in.link[j] = atomicExch(&in.waiting[i], j);
+            }
+        }
+
+        // The lists of the triangles decided so far, closed and written out: a warp takes its places together.
+        __global__ void list_kernel(Arrays in, Told out) {
+            const int j = blockIdx.x * blockDim.x + threadIdx.x;
+            const bool has = j < in.triangles && in.state[j] >= 0 && in.waiting[j] != NOBODY;
+            const unsigned mask = __ballot_sync(~0U, has);
+            const int lane = threadIdx.x & 31;
+            int place = lane == 0 && mask != 0 ? atomicAdd(out.count, __popc(mask)) : 0;
+            place = __shfl_sync(~0U, place, 0) + __popc(mask & ((1U << lane) - 1));
+            if (has) {
+                out.decided[place] = j;
+                out.list[place] = in.waiting[j];
+                in.waiting[j] = CLOSED;
+            }
+        }
+
+        // The decided triangles' lists a warp has still to go through.
+        constexpr int ROOM = 256;
+        struct Stack {
+            int decided[ROOM], list[ROOM];
+        };
+
+        // The lists of given[0 .. count) gone through, each triangle in them decided or put in the list of the next one
+        // it waits for; the list of one decided is gone through in its turn by the same warp. No thread waits for
+        // another: a triangle is in the hands of one lane or in one list. What a warp's stack has no room for is
+        // written to `out`.
+        __global__ void settle_kernel(Arrays in, Told given, int count, int lanes, Told out) {
+            __shared__ Looks warps[WIDTH / 32];
+            __shared__ Stack stacks[WIDTH / 32];
+            Looks& w = warps[threadIdx.x / 32];
+            Stack& stack = stacks[threadIdx.x / 32];
+            // Each warp starts with `lanes` lists, so that they are spread over the warps the device holds.
+            const int lane = threadIdx.x & 31;
+            const int at = (blockIdx.x * (WIDTH / 32) + threadIdx.x / 32) * lanes + lane;
+            const unsigned below = (1U << lane) - 1;
+            // The lane's decided triangle and what is left of its list; the triangle in hand and the last one it was
+            // seen to wait for.
+            int decided = 0, rest = NOBODY, j = NOBODY, seen = 0, height = 0;
+            if (lane < lanes && at < count) {
+                decided = given.decided[at];
+                rest = given.list[at];
+            }
+            for (;;) {
+                // A lane with neither takes a list of the stack.
+                const bool idle = j == NOBODY && rest == NOBODY;
+                const unsigned free = __ballot_sync(~0U, idle);
+                if (free == ~0U && height == 0) {
+                    return;
+                }
+                const int take = height - 1 - __popc(free & below);
+                if (idle && take >= 0) {
+                    decided = stack.decided[take];
+                    rest = stack.list[take];
+                }
+                height = height > __popc(free) ? height - __popc(free) : 0;
+                __syncwarp();
+
+                bool done = false;
+                if (j == NOBODY && rest != NOBODY) {
+                    j = rest;
+                    rest = in.link[j];
+                    seen = decided;
+                }
+                // What it waits for, as it is now.
+                bool looks = false;
+                if (j != NOBODY) {
+                    const int its = static_cast<volatile int*>(in.state)[seen];
+                    if (its == LEADS) {
+                        in.state[j] = seen;
+                        done = true;
+                    } else {
+                        looks = its != UNDECIDED;
+                    }
+                }
+                // A look waits until half the lanes want one or nothing else is left to do; its triangle stays in hand.
+                const unsigned wanted = __ballot_sync(~0U, looks),
+                               others = __ballot_sync(~0U, !looks && (j != NOBODY || height > 0));
+                if (__popc(wanted) >= TOGETHER || (wanted != 0 && others == 0)) {
+                    look(in, w, looks, j, seen);
+                    __syncwarp();
+                    if (looks) {
+                        seen = w.best[lane];
+                        if (seen == j) {
+                            in.state[j] = LEADS;
+                            done = true;
+                        }
+                    }
+                }
+                if (j != NOBODY && !done && static_cast<volatile int*>(in.state)[seen] == UNDECIDED) {
+                    // Into its list, unless that one is decided meanwhile: then it is asked again.
+                    int head = static_cast<volatile int*>(in.waiting)[seen];
+                    while (head != CLOSED) {
+                        in.link[j] = head;
+                        __threadfence();
+                        const int was = atomicCAS(&in.waiting[seen], head, j);
+                        if (was == head) {
+                            j = NOBODY;
+                            break;
+                        }
+                        head = was;
+                    }
+                }
+                // One decided: its state first, then its list closed.
+                int list = NOBODY;
+                if (done) {
+                    __threadfence();
+                    list = atomicExch(&in.waiting[j], CLOSED);
+                }
+                const unsigned more = __ballot_sync(~0U, list != NOBODY);
+                if (more != 0) {
+                    const int to = height + __popc(more & below), kept = ROOM - height;
+                    if (list != NOBODY && to < ROOM) {
+                        stack.decided[to] = j;
+                        stack.list[to] = list;
+                    } else if (list != NOBODY) {
+                        const int place = atomicAdd(out.count, 1);
+                        out.decided[place] = j;
+                        out.list[place] = list;
+                    }
+                    height += __popc(more) < kept ? __popc(more) : kept;
+                    __syncwarp();
+                }
+                if (done) {
+                    j = NOBODY;
+                }
+            }
+        }
+
         __global__ void leader_kernel(Arrays in, int* flag) {
             const int i = blockIdx.x * blockDim.x + threadIdx.x;
             if (i < in.triangles) {
@@ -327,20 +518,35 @@ namespace bolt::device_group {
     void neighbours(const Arrays& in) {
         near_kernel<<<blocks(in.cells), WIDTH>>>(in);
     }
-    void open_all(int* open, int count) {
-        open_kernel<<<blocks(count), WIDTH>>>(open, count);
+    void first_look(const Arrays& in) {
+        cudaMemset(in.state, 0xFF, static_cast<std::size_t>(in.triangles) * sizeof(int));  // none taken
+        look_kernel<<<blocks(in.triangles), WIDTH>>>(in);
     }
-    int round(const Arrays& in, const int* open, int count, int* next, int* counter) {
-        cudaMemset(counter, 0, sizeof(int));
-        round_kernel<<<blocks(count), WIDTH>>>(in, open, count, next, counter);
-        int left = 0;
-        cudaMemcpy(&left, counter, sizeof(int), cudaMemcpyDeviceToHost);
-        return left;
+    int take(const Arrays& in, const Told& out) {
+        cudaMemset(out.count, 0, sizeof(int));
+        take_kernel<<<blocks(in.triangles), WIDTH>>>(in);
+        list_kernel<<<blocks(in.triangles), WIDTH>>>(in, out);
+        int lists = 0;
+        cudaMemcpy(&lists, out.count, sizeof(int), cudaMemcpyDeviceToHost);
+        return lists;
     }
-    void number_groups(const Arrays& in, int* scratch, int* group) {
+    int settle(const Arrays& in, const Told& given, int count, const Told& out) {
+        cudaMemset(out.count, 0, sizeof(int));
+        int device = 0, sms = 0;
+        cudaGetDevice(&device);
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device);
+        constexpr int WARPS = 32;  // an SM's
+        const int lanes = std::min(32, 1 + (count - 1) / (sms * WARPS));
+        settle_kernel<<<blocks((count + lanes - 1) / lanes * 32), WIDTH>>>(in, given, count, lanes, out);
+        int lists = 0;
+        cudaMemcpy(&lists, out.count, sizeof(int), cudaMemcpyDeviceToHost);
+        return lists;
+    }
+    int number_groups(const Arrays& in, int* scratch, int* group) {
         leader_kernel<<<blocks(in.triangles), WIDTH>>>(in, scratch);
-        scanned(scratch, in.triangles);
+        const int groups = scanned(scratch, in.triangles);
         group_kernel<<<blocks(in.triangles), WIDTH>>>(in, scratch, group);
+        return groups;
     }
 
 }  // namespace bolt::device_group

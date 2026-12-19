@@ -1,6 +1,8 @@
 // The host's side of the triangles' cut on the device (device_cut.hpp): the scene as flat arrays, the pieces counted,
 // placed by the counts' running sums, written and brought down.
 #include <cstring>
+#include <future>
+#include <memory>
 #include <vector>
 
 #include "../device_memory.hpp"
@@ -56,6 +58,10 @@ namespace bolt {
         }
         auto t0 = Clock::now();
         const DeviceTriangles::View up = shared.of(scene.scene);
+        std::future<std::unique_ptr<SceneMarks>> marking;
+        if (keep) {
+            marking = std::async(std::launch::async, [&]() { return std::make_unique<SceneMarks>(scene.scene); });
+        }
         std::vector<FlatFace> faces;
         for (const CutFace& f : scene.faces) {
             faces.push_back(
@@ -73,7 +79,7 @@ namespace bolt {
         const auto held = std::make_shared<CutHeld>();
         const cudaStream_t s = held->stream;
         PoolBlock face_block(s), region_block(s), count_block(s), first_block(s), owned_block(s), dropped_block(s),
-            refused_block(s);
+            refused_block(s), gap_block(s), sum_block(s);
         PoolBlock& piece_block = *held->pieces;
         const CutArrays arrays{static_cast<const V3*>(up.corners),
                                static_cast<const int*>(up.two_sided),
@@ -82,7 +88,8 @@ namespace bolt {
                                static_cast<int>(n),
                                static_cast<int>(regions.size()),
                                scene.tolerance,
-                               scene.sliver};
+                               scene.sliver,
+                               scene.unowned};
         held->wait();
         tm.upload = ms_since(t0);
 
@@ -92,15 +99,19 @@ namespace bolt {
         Real* owned = room<Real>(owned_block, n);
         Real* dropped = room<Real>(dropped_block, n);
         int* refused = room<int>(refused_block, 1);
+        Real* gaps = room<Real>(gap_block, n);
+        Real* sums = room<Real>(sum_block, 2);
         check(cudaMemsetAsync(counts + n, 0, sizeof(int), s), "the last count emptied");
         check(cudaMemsetAsync(refused, 0, sizeof(int), s), "the refusal emptied");
-        count_pieces(arrays, counts, owned, dropped, refused, s);
+        count_pieces(arrays, counts, owned, dropped, gaps, refused, s);
+        sum_areas(gaps, static_cast<int>(n), sums, s);
+        sum_areas(dropped, static_cast<int>(n), sums + 1, s);
         device_table::running_sums(counts, first, static_cast<int>(n) + 1, s);
         int told = 0, total = 0;
         download(&told, refused, sizeof told, s);
         download(&total, first + n, sizeof total, s);
         held->wait();
-        if (told != 0) {
+        if ((told & 1) != 0) {
             return false;
         }
         FlatPiece* pieces = room<FlatPiece>(piece_block, static_cast<std::size_t>(total));
@@ -111,13 +122,20 @@ namespace bolt {
         t0 = Clock::now();
         keep = keep && total > 0;
         cut.pieces.resize(keep ? 0 : static_cast<std::size_t>(total));
-        cut.owned_area.resize(n);
-        cut.dropped_area.resize(n);
         if (!cut.pieces.empty()) {
             download(cut.pieces.data(), pieces, cut.pieces.size() * sizeof(CutPiece), s);
         }
-        download(cut.owned_area.data(), owned, n * sizeof(Real), s);
-        download(cut.dropped_area.data(), dropped, n * sizeof(Real), s);
+        // The areas of each triangle only where the host must name one.
+        cut.accounted = told == 0;
+        if (cut.accounted) {
+            download(&cut.unowned_sum, sums, sizeof(Real), s);
+            download(&cut.dropped_sum, sums + 1, sizeof(Real), s);
+        } else {
+            cut.owned_area.resize(n);
+            cut.dropped_area.resize(n);
+            download(cut.owned_area.data(), owned, n * sizeof(Real), s);
+            download(cut.dropped_area.data(), dropped, n * sizeof(Real), s);
+        }
         held->wait();
         tm.download = ms_since(t0);
         for (const PoolBlock* b : {&face_block, &region_block, &count_block, &first_block, &owned_block, &dropped_block,
@@ -125,8 +143,7 @@ namespace bolt {
             tm.device_bytes += static_cast<long long>(b->size);
         }
         if (keep) {
-            cut.keep = keep_cells(scene.scene, held, total, static_cast<const V3*>(up.corners),
-                                  static_cast<const int*>(up.two_sided));
+            cut.keep = keep_cells(scene.scene, held, total, shared, *marking.get());
         }
         if (times) {
             *times = tm;

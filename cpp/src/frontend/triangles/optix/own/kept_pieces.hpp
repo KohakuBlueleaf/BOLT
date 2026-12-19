@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "../device_memory.hpp"
+#include "bolt/frontend/triangles/optix/own/device_triangles.hpp"
 #include "bolt/frontend/triangles/ownership.hpp"
 #include "kept_arrays.hpp"
 
@@ -18,6 +19,21 @@ namespace bolt::device_own {
         CutHeld& operator=(const CutHeld&) = delete;
         ~CutHeld();
         void wait() const;
+    };
+
+    // What the pieces take of their triangles and materials, on the device; it needs nothing of the cut, so it is made
+    // beside it.
+    class SceneMarks {
+    public:
+        explicit SceneMarks(const Scene& scene);
+        const TriangleMarks* triangles() const { return reinterpret_cast<const TriangleMarks*>(triangle_.data); }
+        const MaterialMarks* materials() const { return reinterpret_cast<const MaterialMarks*>(material_.data); }
+        // As DeviceKept::parents.
+        std::vector<int> parents;
+
+    private:
+        CutHeld held_;
+        device_walk::PoolBlock triangle_, material_;
     };
 
     class DeviceKept : public KeptPieces {
@@ -35,17 +51,17 @@ namespace bolt::device_own {
 
     private:
         friend std::function<std::shared_ptr<KeptPieces>(const std::vector<int>&)>
-        keep_cells(const Scene&, const std::shared_ptr<CutHeld>&, int, const V3*, const int*);
+        keep_cells(const Scene&, const std::shared_ptr<CutHeld>&, int, DeviceTriangles&, SceneMarks&);
         const Scene& scene_;
         std::shared_ptr<CutHeld> held_;
         device_walk::PoolBlock piece_, vertex_, triangle_, area_;
     };
 
     // Makes the cells' pieces of the cut's `total` pieces (held->pieces), all but their plane numbers, and gives what
-    // own_scene calls with these (TriangleCut::keep). `scene` and the triangles' arrays outlive the call it gives.
-    std::function<std::shared_ptr<KeptPieces>(const std::vector<int>&)> keep_cells(const Scene& scene,
-                                                                                   const std::shared_ptr<CutHeld>& held,
-                                                                                   int total, const V3* corners,
-                                                                                   const int* two_sided);
+    // own_scene calls with these (TriangleCut::keep; none: those `triangles` keeps). `scene` and `triangles` outlive
+    // the call it gives.
+    std::function<std::shared_ptr<KeptPieces>(const std::vector<int>&)>
+    keep_cells(const Scene& scene, const std::shared_ptr<CutHeld>& held, int total, DeviceTriangles& triangles,
+               SceneMarks& marks);
 
 }  // namespace bolt::device_own

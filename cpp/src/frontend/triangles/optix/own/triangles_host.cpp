@@ -13,7 +13,8 @@ namespace bolt {
     struct DeviceTriangles::Held {
         std::mutex guard;
         const Scene* scene = nullptr;
-        device_walk::DeviceBlock corners, two_sided;
+        device_walk::DeviceBlock corners, two_sided, planes;
+        int plane_count = -1;
         View view{};
     };
 
@@ -64,6 +65,20 @@ namespace bolt {
         held_->view = {held_->corners.data, held_->two_sided.data, n, size};
         held_->scene = &scene;
         return held_->view;
+    }
+
+    void* DeviceTriangles::plane_room() {
+        held_->planes.allocate(static_cast<std::size_t>(held_->view.count) * sizeof(int));
+        return held_->planes.data;
+    }
+    void DeviceTriangles::planes_made(int planes) {
+        held_->plane_count = planes;
+    }
+    const void* DeviceTriangles::planes() const {
+        return held_->plane_count < 0 ? nullptr : held_->planes.data;
+    }
+    int DeviceTriangles::plane_count() const {
+        return held_->plane_count;
     }
 
 }  // namespace bolt

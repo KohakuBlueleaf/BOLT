@@ -24,6 +24,13 @@ namespace bolt {
         // them). One object holds one scene.
         View of(const Scene& scene);
 
+        // The triangles' plane numbers (plane_groups), an int a triangle in the device's memory: the grouping
+        // takes their room, fills it and says how many planes there are; null before that.
+        void* plane_room();
+        void planes_made(int planes);
+        const void* planes() const;
+        int plane_count() const;
+
     private:
         struct Held;
         std::unique_ptr<Held> held_;

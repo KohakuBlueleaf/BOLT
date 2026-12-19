@@ -2,6 +2,7 @@
 // arrays, the kernels one after another, the one answer brought back.
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include "../device_memory.hpp"
 #include "bolt/core/numerics.hpp"
@@ -50,10 +51,10 @@ namespace bolt {
         }
         const DeviceTriangles::View shared = triangles.of(scene);
         const Real size = shared.size;
-        int planes = 0;
-        for (const int g : plane) {
-            planes = std::max(planes, g + 1);
+        if (plane.empty() && !triangles.planes()) {
+            throw std::logic_error("device_none_twice: the triangles' planes are given or on the device");
         }
+        const int planes = plane.empty() ? triangles.plane_count() : 1 + *std::max_element(plane.begin(), plane.end());
         const Numerics& num = numerics();
         device_walk::kept_pool();
         const Stream stream;
@@ -62,7 +63,8 @@ namespace bolt {
         PoolBlock plane_block(s), lo_block(s), hi_block(s), plane_lo_block(s), plane_hi_block(s), key_block(s),
             sorted_key_block(s), id_block(s), sorted_id_block(s), count_block(s), first_block(s), found_block(s);
         const TwiceArrays a{static_cast<const Triangle3*>(shared.corners),
-                            upload(plane_block, plane.data(), count),
+                            plane.empty() ? static_cast<const int*>(triangles.planes())
+                                          : upload(plane_block, plane.data(), count),
                             n,
                             planes,
                             2 * num.plane_group_distance * size,

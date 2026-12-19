@@ -66,6 +66,8 @@ namespace bolt::device_own {
     void keep_some(const KeptArrays& a, const int* list, int count, FlatSome* some, cudaStream_t s);
     // The pieces' plane numbers from their triangles'.
     void write_planes(const int* plane, const int* triangles, int total, device_walk::Piece* pieces, cudaStream_t s);
+    // number[k]: the plane number of triangle of[k].
+    void take_planes(const int* plane, const int* of, int count, int* number, cudaStream_t s);
     // The flag BACK_ACROSS set on the pieces listed.
     void mark_across(const int* list, int count, device_walk::Piece* pieces, cudaStream_t s);
 

@@ -159,6 +159,13 @@ namespace bolt::device_own {
             }
         }
 
+        __global__ void take_planes_kernel(const int* plane, const int* of, int count, int* number) {
+            const int k = blockIdx.x * THREADS + threadIdx.x;
+            if (k < count) {
+                number[k] = plane[of[k]];
+            }
+        }
+
         __global__ void mark_across_kernel(const int* list, int count, device_walk::Piece* pieces) {
             const int k = blockIdx.x * THREADS + threadIdx.x;
             if (k < count) {
@@ -211,6 +218,10 @@ namespace bolt::device_own {
 
     void write_planes(const int* plane, const int* triangles, int total, device_walk::Piece* pieces, cudaStream_t s) {
         write_planes_kernel<<<blocks(total), THREADS, 0, s>>>(plane, triangles, total, pieces);
+    }
+
+    void take_planes(const int* plane, const int* of, int count, int* number, cudaStream_t s) {
+        take_planes_kernel<<<blocks(count), THREADS, 0, s>>>(plane, of, count, number);
     }
 
     void mark_across(const int* list, int count, device_walk::Piece* pieces, cudaStream_t s) {

@@ -457,8 +457,11 @@ namespace {
         if (device && group_place != "host") {
             grouper = [&](const Scene& sc, std::vector<int>& group) {
                 const auto t1 = Clock::now();
-                if (!device_plane_groups(sc, group, triangles)) {
-                    std::printf("plane groups: the rounds did not end, the host groups\n");
+                // Kept on the device where the steps that read them run there.
+                const bool down =
+                    group_place == "check" || cut_place == "host" || keep_place == "host" || twice_place == "host";
+                if (!device_plane_groups(sc, triangles, down ? &group : nullptr)) {
+                    std::printf("plane groups: the launches did not end, the host groups\n");
                     return false;
                 }
                 std::printf("plane groups on the device: %.1f ms\n", milliseconds_since(t1));

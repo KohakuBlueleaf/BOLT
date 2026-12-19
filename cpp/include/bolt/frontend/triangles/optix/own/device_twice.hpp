@@ -9,7 +9,8 @@
 
 namespace bolt {
 
-    // True where no two triangles of `scene` are one surface given twice (`plane`: plane_groups'); false where two
+    // True where no two triangles of `scene` are one surface given twice (`plane`: plane_groups', empty: those
+    // kept in `triangles`); false where two
     // are (the host then names them). `pairs`, when given: the pairs looked at.
     bool device_none_twice(const Scene& scene, const std::vector<int>& plane, DeviceTriangles& triangles,
                            long long* pairs = nullptr);

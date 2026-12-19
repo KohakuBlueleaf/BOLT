@@ -62,8 +62,10 @@ namespace bolt {
         // regions' planes' points.
         Real scene_size(const Scene& s) {
             Real size = 0.0;
-            for (const Triangle& t : s.triangles) {
-                for (const Vec3& p : t.p) {
+            const std::size_t n = s.triangles.size();
+#pragma omp parallel for schedule(static) reduction(max : size) if (n > 1024)
+            for (std::size_t i = 0; i < n; ++i) {
+                for (const Vec3& p : s.triangles[i].p) {
                     size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
                 }
             }
@@ -377,6 +379,10 @@ namespace bolt {
             if (none_twice && none_twice(s, plane)) {
                 return;
             }
+            if (plane.empty() && !s.triangles.empty()) {
+                refuse_invalid(s, plane_groups(s));
+                return;
+            }
             // The triangles plane after plane, each plane's in their order: those of plane g from first_of[g].
             const int planes = plane.empty() ? 0 : *std::max_element(plane.begin(), plane.end()) + 1;
             std::vector<std::size_t> first_of(static_cast<std::size_t>(planes) + 1, 0);
@@ -626,7 +632,7 @@ namespace bolt {
         // The question of the cut (CutScene) from the regions' canonical planes.
         CutScene cut_scene(const Scene& s, const std::vector<RegionPlanes>& planes,
                            const std::vector<Real>& thickness) {
-            CutScene out{s, {}, {}, 0.0, numerics().owned_sliver};
+            CutScene out{s, {}, {}, 0.0, numerics().owned_sliver, UNOWNED_SHARE};
             for (std::size_t ri = 0; ri < s.regions.size(); ++ri) {
                 const Region& r = s.regions[ri];
                 out.tolerance = numerics().owner_face_plane * planes[ri].front().size;
@@ -657,14 +663,19 @@ namespace bolt {
         guard::CellScope scope;
         // The cut asked for outside, beside the grouping.
         TriangleCut given;
+        std::vector<RegionPlanes> planes;
+        std::vector<Real> thickness;
+        const auto measure = [&]() {
+            planes = canonical_planes(s);
+            for (const Region& r : s.regions) {
+                thickness.push_back(half_thickness(r));
+            }
+        };
         std::future<bool> giving;
         if (cut_maker && !s.regions.empty()) {
-            giving = std::async(std::launch::async, [&s, &given, &cut_maker]() {
-                std::vector<Real> half;
-                for (const Region& r : s.regions) {
-                    half.push_back(half_thickness(r));
-                }
-                return cut_maker(cut_scene(s, canonical_planes(s), half), given);
+            giving = std::async(std::launch::async, [&]() {
+                measure();
+                return cut_maker(cut_scene(s, planes, thickness), given);
             });
         }
         std::vector<int> plane;
@@ -672,10 +683,12 @@ namespace bolt {
             plane = plane_groups(s);
         }
         refuse_invalid(s, plane, none_twice);
-        const std::vector<RegionPlanes> planes = canonical_planes(s);
-        std::vector<Real> thickness;
-        for (const Region& r : s.regions) {
-            thickness.push_back(half_thickness(r));
+        const bool asked = giving.valid(), made = asked && giving.get();
+        if (!asked) {
+            measure();
+        }
+        if (plane.empty() && !(made && given.keep)) {
+            plane = plane_groups(s);
         }
         Ownership own;
         own.cells.resize(s.regions.size());
@@ -688,9 +701,11 @@ namespace bolt {
         };
         std::vector<Side> sides;
         const std::size_t n = s.triangles.size();
-        own.owned_area.assign(n, 0.0);
-        own.area.assign(n, 0.0);
-        own.dropped_area.assign(n, 0.0);
+        if (!given.accounted) {
+            own.owned_area.assign(n, 0.0);
+            own.area.assign(n, 0.0);
+            own.dropped_area.assign(n, 0.0);
+        }
         // Runs of triangles, each cut by one thread; the runs are put together in the triangles' order.
         struct Cut {
             std::vector<std::pair<std::size_t, Piece>> pieces;  // the region and the piece
@@ -804,7 +819,6 @@ namespace bolt {
                 }
             }
         };
-        const bool made = giving.valid() && giving.get();
         if (made) {
             own.owned_area = std::move(given.owned_area);
             own.dropped_area = std::move(given.dropped_area);
@@ -820,7 +834,7 @@ namespace bolt {
                 }
             }
 #pragma omp parallel for if (n > 1024)
-            for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t i = 0; i < own.area.size(); ++i) {
                 own.area[i] = triangle_area(s.triangles[i].p);
             }
             if (given.keep) {
@@ -938,7 +952,10 @@ namespace bolt {
         // Every surface point has an owner (A3): a triangle of which a share above
         // UNOWNED_SHARE is owned by no cell is refused, saying where it lies.
         const std::size_t count_regions = s.regions.size();
-        for (std::size_t i = 0; i < n; ++i) {
+        own.unowned_area = given.unowned_sum;
+        own.dropped_sum = given.dropped_sum;
+        for (std::size_t i = 0; i < own.area.size(); ++i) {
+            own.dropped_sum += own.dropped_area[i];
             const Real gap = own.area[i] - own.owned_area[i] - own.dropped_area[i];
             if (!(gap > 0.0)) {
                 continue;

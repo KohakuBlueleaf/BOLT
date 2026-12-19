@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <stdexcept>
 
 #include "../walk/resident_inputs.hpp"
 #include "bolt/frontend/triangles/triangle_region.hpp"
@@ -111,16 +112,16 @@ namespace bolt::device_own {
         held_->wait();
     }
 
-    std::function<std::shared_ptr<KeptPieces>(const std::vector<int>&)> keep_cells(const Scene& scene,
-                                                                                   const std::shared_ptr<CutHeld>& held,
-                                                                                   int total, const V3* corners,
-                                                                                   const int* two_sided) {
+    std::function<std::shared_ptr<KeptPieces>(const std::vector<int>&)>
+    keep_cells(const Scene& scene, const std::shared_ptr<CutHeld>& held, int total, DeviceTriangles& triangles,
+               SceneMarks& marks) {
         const auto t0 = Clock::now();
+        const DeviceTriangles::View up = triangles.of(scene);
         const cudaStream_t s = held->stream;
         const std::size_t count = static_cast<std::size_t>(total), region_count = scene.regions.size(),
-                          material_count = scene.materials.size(), n = scene.triangles.size();
+                          material_count = scene.materials.size();
         const auto kept = std::make_shared<DeviceKept>(scene, held);
-        // The cells' order first: the device sorts while the host makes the marks.
+        kept->parents = std::move(marks.parents);
         PoolBlock key_block(s), sorted_block(s), id_block(s), order_block(s), start_block(s);
         int* order = room<int>(order_block, count);
         int* start = room<int>(start_block, region_count + 1);
@@ -128,30 +129,6 @@ namespace bolt::device_own {
         order_by_region(cut, total, static_cast<int>(region_count), room<unsigned>(key_block, count),
                         room<unsigned>(sorted_block, count), room<int>(id_block, count), order, start, s);
 
-        std::vector<MaterialMarks> materials;
-        std::vector<char> reads;
-        for (std::size_t i = 0; i < material_count; ++i) {
-            const Material& m = scene.materials[i];
-            const int partial = partly_covered(m);
-            materials.push_back({(met_from_both_sides(m) ? device_walk::TWO_SIDED : 0) |
-                                     (partial != 0 ? device_walk::PARTIAL : 0) | (partial == 2 ? device_walk::FINE : 0),
-                                 m.emitted.x != 0.0 || m.emitted.y != 0.0 || m.emitted.z != 0.0 ? 1 : 0,
-                                 material_content_hash(m, static_cast<int>(i))});
-            reads.push_back(device_walk::reads_parent(m) ? 1 : 0);
-        }
-        std::vector<TriangleMarks> marks(n);
-#pragma omp parallel for if (n > 1024)
-        for (std::size_t i = 0; i < n; ++i) {
-            const Triangle& t = scene.triangles[i];
-            const bool parent = reads[static_cast<std::size_t>(t.material)] != 0 || t.smooth();
-            marks[i] = {t.material, t.mesh, parent ? 0 : -1, triangle_content_hash(t)};
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            if (marks[i].parent == 0) {
-                marks[i].parent = static_cast<int>(kept->parents.size());
-                kept->parents.push_back(static_cast<int>(i));
-            }
-        }
         std::vector<FlatRegion> regions;
         std::vector<FaceAxes> faces;
         std::vector<V3> origins;
@@ -168,17 +145,16 @@ namespace bolt::device_own {
                 }
             }
         }
-        const double marked = ms_since(t0);
-        PoolBlock mark_block(s), material_block(s), origin_block(s), region_block(s), face_block(s), read_block(s),
-            sum_block(s), used_block(s), list_block(s), count_block(s), some_block(s);
+        PoolBlock origin_block(s), region_block(s), face_block(s), read_block(s), sum_block(s), used_block(s),
+            list_block(s), count_block(s), some_block(s);
         const std::size_t uses = region_count * material_count;
         KeptArrays a{cut,
                      order,
                      start,
-                     corners,
-                     two_sided,
-                     upload(mark_block, marks),
-                     upload(material_block, materials),
+                     static_cast<const V3*>(up.corners),
+                     static_cast<const int*>(up.two_sided),
+                     marks.triangles(),
+                     marks.materials(),
                      upload(origin_block, origins),
                      upload(region_block, regions),
                      upload(face_block, faces),
@@ -240,18 +216,38 @@ namespace bolt::device_own {
             cell.pieces.push_back(pc);
         }
         held->pieces->release();
-        std::printf("pieces kept on the device: %d, %zu of them read by the host, marks %.1f, all %.1f ms\n", total,
-                    some.size(), marked, ms_since(t0));
-        return [kept, held, total](const std::vector<int>& plane) -> std::shared_ptr<KeptPieces> {
-            PoolBlock plane_block(held->stream);
-            write_planes(upload(plane_block, plane), reinterpret_cast<const int*>(kept->triangle_.data), total,
-                         reinterpret_cast<device_walk::Piece*>(kept->piece_.data), held->stream);
-            for (KeptPieces::Some& cell : kept->some) {
-                for (Piece& pc : cell.pieces) {
-                    pc.plane = plane[static_cast<std::size_t>(pc.triangle)];
+        std::printf("pieces kept on the device: %d, %zu of them read by the host, %.1f ms\n", total, some.size(),
+                    ms_since(t0));
+        return [kept, held, total, &triangles](const std::vector<int>& plane) -> std::shared_ptr<KeptPieces> {
+            const cudaStream_t s = held->stream;
+            if (plane.empty() && !triangles.planes()) {
+                throw std::logic_error("the kept pieces: the triangles' planes are given or on the device");
+            }
+            PoolBlock plane_block(s), of_block(s), number_block(s);
+            const int* planes =
+                plane.empty() ? static_cast<const int*>(triangles.planes()) : upload(plane_block, plane);
+            write_planes(planes, reinterpret_cast<const int*>(kept->triangle_.data), total,
+                         reinterpret_cast<device_walk::Piece*>(kept->piece_.data), s);
+            // The host's pieces take theirs by their triangles.
+            std::vector<int> of;
+            for (const KeptPieces::Some& cell : kept->some) {
+                for (const Piece& pc : cell.pieces) {
+                    of.push_back(pc.triangle);
                 }
             }
+            std::vector<int> number(of.size());
+            if (!of.empty()) {
+                int* numbers = room<int>(number_block, of.size());
+                take_planes(planes, upload(of_block, of), static_cast<int>(of.size()), numbers, s);
+                download(number, numbers, s);
+            }
             held->wait();
+            std::size_t k = 0;
+            for (KeptPieces::Some& cell : kept->some) {
+                for (Piece& pc : cell.pieces) {
+                    pc.plane = number[k++];
+                }
+            }
             return kept;
         };
     }
