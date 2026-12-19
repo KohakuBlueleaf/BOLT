@@ -457,13 +457,14 @@ namespace {
                 };
                 compare(want.same, made.same);
                 compare(want.across, made.across);
-                std::printf("neighbours check: %lld neighbours, %lld lists differ in members, lengths by %.2e at most\n",
-                            values, differ, largest);
+                std::printf(
+                    "neighbours check: %lld neighbours, %lld lists differ in members, lengths by %.2e at most\n",
+                    values, differ, largest);
             }
             return made;
         };
-        AssembledScene assembled = assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false,
-                                            make_table, make_near);
+        AssembledScene assembled =
+            assemble(unified.cells, HANDOVER_M, TABLE_S, EMPTY_TABLE_C_DEFAULT, false, make_table, make_near);
         const Real setup_ms = milliseconds_since(t0);
         nvtxRangePop();
         // The setup's line (with the walks' structures, once made: printed before the timed runs).

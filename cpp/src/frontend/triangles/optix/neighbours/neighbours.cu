@@ -7,15 +7,23 @@ namespace bolt::device_near {
 
     namespace {
 
-        __device__ __forceinline__ Real least(Real a, Real b) { return b < a ? b : a; }
-        __device__ __forceinline__ Real most(Real a, Real b) { return a < b ? b : a; }
-        __device__ __forceinline__ Real magnitude(Real a) { return a < 0 ? -a : a; }
+        __device__ __forceinline__ Real least(Real a, Real b) {
+            return b < a ? b : a;
+        }
+        __device__ __forceinline__ Real most(Real a, Real b) {
+            return a < b ? b : a;
+        }
+        __device__ __forceinline__ Real magnitude(Real a) {
+            return a < 0 ? -a : a;
+        }
 
         struct V2 {
             Real x, y;
         };
 
-        __device__ V2 vertex(const Arrays& in, int k) { return {in.vertices[2 * k], in.vertices[2 * k + 1]}; }
+        __device__ V2 vertex(const Arrays& in, int k) {
+            return {in.vertices[2 * k], in.vertices[2 * k + 1]};
+        }
 
         __device__ void point(const Face& f, V2 st, Real* out) {
             for (int c = 0; c < 3; ++c) {
@@ -30,8 +38,9 @@ namespace bolt::device_near {
             const V2 e = {p2.x - p1.x, p2.y - p1.y};
             const Real len = sqrt(e.x * e.x + e.y * e.y);
             // An edge farther than 2 tol from b's box shares nothing with any edge of b.
-            if (len <= tol || least(p1.x, p2.x) > b.hi[0] + Real(2) * tol || most(p1.x, p2.x) < b.lo[0] - Real(2) * tol ||
-                least(p1.y, p2.y) > b.hi[1] + Real(2) * tol || most(p1.y, p2.y) < b.lo[1] - Real(2) * tol) {
+            if (len <= tol || least(p1.x, p2.x) > b.hi[0] + Real(2) * tol ||
+                most(p1.x, p2.x) < b.lo[0] - Real(2) * tol || least(p1.y, p2.y) > b.hi[1] + Real(2) * tol ||
+                most(p1.y, p2.y) < b.lo[1] - Real(2) * tol) {
                 return Real(0);
             }
             const Real inv = Real(1) / len;
@@ -61,8 +70,8 @@ namespace bolt::device_near {
         }
 
         __device__ Real tolerance(const Arrays& in, const Piece& a, const Piece& b) {
-            return in.edge * most(most(a.hi[0] - a.lo[0], a.hi[1] - a.lo[1]),
-                                   most(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1]));
+            return in.edge *
+                   most(most(a.hi[0] - a.lo[0], a.hi[1] - a.lo[1]), most(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1]));
         }
 
         // Calls f(b, tol) for every piece b of the nine bins around piece a whose box meets a's.

@@ -24,7 +24,7 @@ namespace bolt::device_near {
         const Piece* pieces;
         const Face* faces;
         const int* polygon_start;  // by polygon, its first vertex; one more at the end
-        const Real* vertices;     // (s, t) a vertex
+        const Real* vertices;      // (s, t) a vertex
         const int* vertex_polygon;
         const int* bin_start;
         const int* order;

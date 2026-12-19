@@ -155,8 +155,7 @@ namespace bolt {
     }
 
     AssembledScene assemble(const std::vector<UnifiedCell>& cells, int handover_m, int table_s, Real table_c,
-                            bool retain_cover, const EmptyTableMaker& table,
-                            const NeighbourMaker& near) {
+                            bool retain_cover, const EmptyTableMaker& table, const NeighbourMaker& near) {
         std::vector<AssemblyCell> in;
         std::vector<int> face_cell_of(cells.size(), -1);
         for (std::size_t u = 0; u < cells.size(); ++u) {

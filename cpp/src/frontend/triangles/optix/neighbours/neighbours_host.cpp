@@ -40,11 +40,20 @@ namespace bolt {
             const PositionPiece& q = itf.pieces[p];
             const int f = itf.face_index(q.cell, q.face);
             const PlaneCoords pc = itf.plane(q.cell, q.face);
-            faces[f] = {{pc.origin.x, pc.origin.y, pc.origin.z}, {pc.eu.x, pc.eu.y, pc.eu.z},
-                        {pc.ev.x, pc.ev.y, pc.ev.z}};
+            faces[f] = {
+                {pc.origin.x, pc.origin.y, pc.origin.z}, {pc.eu.x, pc.eu.y, pc.eu.z}, {pc.ev.x, pc.ev.y, pc.ev.z}};
             Piece& d = pieces[p];
-            d = {{INFINITY, INFINITY}, {-INFINITY, -INFINITY}, f, face_bins[f], itf.face_nu[f], itf.face_nv[f],
-                 q.iu, q.iv, q.part, static_cast<int>(polygon_start.size()) - 1, static_cast<int>(q.polygons.size())};
+            d = {{INFINITY, INFINITY},
+                 {-INFINITY, -INFINITY},
+                 f,
+                 face_bins[f],
+                 itf.face_nu[f],
+                 itf.face_nv[f],
+                 q.iu,
+                 q.iv,
+                 q.part,
+                 static_cast<int>(polygon_start.size()) - 1,
+                 static_cast<int>(q.polygons.size())};
             for (const Polygon& polygon : q.polygons) {
                 for (const Vec2& v : polygon) {
                     vertices.push_back(v.x);
@@ -141,8 +150,7 @@ namespace bolt {
             sum_edges(in, device_start, device_items, device_partial, device_found);
         }
         check(cudaGetLastError(), "neighbours' kernels");
-        check(cudaMemcpy(found.data(), room.data, found.size() * sizeof(Found), cudaMemcpyDeviceToHost),
-              "neighbours");
+        check(cudaMemcpy(found.data(), room.data, found.size() * sizeof(Found), cudaMemcpyDeviceToHost), "neighbours");
 
 #pragma omp parallel for schedule(dynamic, 256)
         for (int p = 0; p < count; ++p) {
