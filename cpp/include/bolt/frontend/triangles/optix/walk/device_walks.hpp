@@ -37,8 +37,8 @@ namespace bolt {
         long long device_bytes = 0;
     };
 
-    // Makes the device ready (its context: the cost of the first call) and gives the time taken, in milliseconds of
-    // the host's clock.
+    // Makes the device ready (its context, the cost of the first call, and the first memory of the pool its steps
+    // share) and gives the time taken, in milliseconds of the host's clock.
     Real device_start();
 
     // The device (for the record of a run): its SMs, an SM's limits of threads and registers, the warp.
