@@ -20,6 +20,12 @@ namespace bolt::device_merge {
         const int* size;
         const int* end;
         int polygon_count;
+        // Each polygon's set, and how far apart along the sort's direction two edges it shares may lie.
+        const int* set;
+        const Real* window;
+        // Each corner's polygon, and the corners of this round (sort_edges).
+        int* owner;
+        int corner_count;
         // The polygons that had an edge to join in the last round (all, before the first): only a pair with one of
         // them is looked at, for two polygons that could not be joined and have not changed cannot be now.
         int* active;
@@ -27,9 +33,16 @@ namespace bolt::device_merge {
         Real vertex_merge, collinear, sliver;
     };
 
-    // The shared edges each polygon has with the later ones of its set, counted and then written from at[p].
-    void count_edges(const MergeArrays& m, int* counts, cudaStream_t s);
-    void write_edges(const MergeArrays& m, const int* at, SharedEdge* edges, cudaStream_t s);
+    // Every polygon's edges (an edge by its first corner) in the order of their set and, within it, of their
+    // middle's place along one direction: two edges that are one lie within the window of each other there.
+    void sort_edges(const MergeArrays& m, unsigned long long* keys, unsigned long long* sorted_keys, int* corners,
+                    int* sorted_corners, cudaStream_t s);
+    // The shared edges each sorted edge has with those of later polygons of its set, counted and then written
+    // from at[k].
+    void count_edges(const MergeArrays& m, const unsigned long long* keys, const int* corners, int* counts,
+                     cudaStream_t s);
+    void write_edges(const MergeArrays& m, const unsigned long long* keys, const int* corners, const int* at,
+                     SharedEdge* edges, cudaStream_t s);
     // The corners each shared edge's joined polygon needs room for.
     void join_rooms(const MergeArrays& m, const SharedEdge* edges, int count, int* rooms, cudaStream_t s);
     // The joined polygon of each shared edge from scratch[at[e]]; size 0 where the two may not be joined.

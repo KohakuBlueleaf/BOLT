@@ -1,5 +1,7 @@
 // The host's side of the joining of the contact classes' polygons on the device (device_merge.hpp): the sets as
 // flat arrays, the rounds until no pair is joined, the polygons brought back.
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "../device_memory.hpp"
@@ -52,13 +54,32 @@ namespace bolt {
     bool device_merge_classes(const std::vector<ConvexSet*>& sets) {
         static_assert(sizeof(Real) == sizeof(0.0F), "the device's joining is made in single precision");
         std::vector<V2> corners;
-        std::vector<int> first, size, end;
-        for (const ConvexSet* set : sets) {
+        std::vector<int> first, size, end, of_set;
+        std::vector<Real> window;
+        for (std::size_t which = 0; which < sets.size(); ++which) {
+            const ConvexSet* set = sets[which];
+            // The window of the edges' search: several merge distances of the set's size (or of its coordinates,
+            // where they are larger and their rounding with them); the exact test follows.
+            Real lo_x = 0.0, hi_x = 0.0, lo_y = 0.0, hi_y = 0.0, far = 0.0;
+            bool any = false;
+            for (const Polygon& p : *set) {
+                for (const Vec2 v : p) {
+                    lo_x = any ? std::min(lo_x, v.x) : v.x;
+                    hi_x = any ? std::max(hi_x, v.x) : v.x;
+                    lo_y = any ? std::min(lo_y, v.y) : v.y;
+                    hi_y = any ? std::max(hi_y, v.y) : v.y;
+                    far = std::max({far, std::abs(v.x), std::abs(v.y)});
+                    any = true;
+                }
+            }
+            const Real reach = 4 * numerics().canonical_vertex_merge * std::max({hi_x - lo_x, hi_y - lo_y, far});
             const int stop = static_cast<int>(first.size() + set->size());
             for (const Polygon& p : *set) {
                 first.push_back(static_cast<int>(corners.size()));
                 size.push_back(static_cast<int>(p.size()));
                 end.push_back(stop);
+                of_set.push_back(static_cast<int>(which));
+                window.push_back(reach);
                 for (const Vec2 v : p) {
                     corners.push_back({v.x, v.y});
                 }
@@ -73,7 +94,17 @@ namespace bolt {
         const cudaStream_t s = stream.stream;
         PoolBlock v_a(s), v_b(s), first_a(s), first_b(s), size_a(s), size_b(s), end_block(s), count_block(s),
             at_block(s), edge_block(s), rooms_block(s), place_block(s), scratch_block(s), joined_block(s),
-            best_block(s), take_block(s), taken_block(s), active_block(s);
+            best_block(s), take_block(s), taken_block(s), active_block(s), set_block(s), window_block(s),
+            owner_block(s), key_block(s), sorted_block(s), corner_block(s), sorted_corner_block(s);
+        const int* set_of = upload(set_block, of_set);
+        const Real* windows = upload(window_block, window);
+        // The corners only get fewer.
+        const std::size_t most_corners = corners.size();
+        int* owner = room<int>(owner_block, most_corners);
+        unsigned long long* keys = room<unsigned long long>(key_block, most_corners);
+        unsigned long long* sorted_keys = room<unsigned long long>(sorted_block, most_corners);
+        int* corner_ids = room<int>(corner_block, most_corners);
+        int* sorted_corners = room<int>(sorted_corner_block, most_corners);
         // One place more: the two rounds' arrays change places, and the sums need n + 1.
         first.push_back(0);
         size.push_back(0);
@@ -83,8 +114,8 @@ namespace bolt {
         const int* ends = upload(end_block, end);
         int* next_from = room<int>(first_b, static_cast<std::size_t>(n) + 1);
         int* next_sizes = room<int>(size_b, static_cast<std::size_t>(n) + 1);
-        int* counts = room<int>(count_block, static_cast<std::size_t>(n) + 1);
-        int* at = room<int>(at_block, static_cast<std::size_t>(n) + 1);
+        int* counts = room<int>(count_block, most_corners + 1);
+        int* at = room<int>(at_block, most_corners + 1);
         unsigned long long* best = room<unsigned long long>(best_block, static_cast<std::size_t>(n));
         int* take = room<int>(take_block, static_cast<std::size_t>(n));
         int* taken = room<int>(taken_block, 1);
@@ -93,15 +124,27 @@ namespace bolt {
         const Numerics& num = numerics();
         int corner_count = static_cast<int>(corners.size());
         for (;;) {
-            const MergeArrays m{
-                v, from, sizes, ends, n, active, num.canonical_vertex_merge, num.canonical_collinear, num.piece_sliver};
-            count_edges(m, counts, s);
-            const int edge_count = summed(counts, at, n, stream);
+            const MergeArrays m{v,
+                                from,
+                                sizes,
+                                ends,
+                                n,
+                                set_of,
+                                windows,
+                                owner,
+                                corner_count,
+                                active,
+                                num.canonical_vertex_merge,
+                                num.canonical_collinear,
+                                num.piece_sliver};
+            sort_edges(m, keys, sorted_keys, corner_ids, sorted_corners, s);
+            count_edges(m, sorted_keys, sorted_corners, counts, s);
+            const int edge_count = summed(counts, at, corner_count, stream);
             if (edge_count == 0) {
                 break;
             }
             SharedEdge* edges = room<SharedEdge>(edge_block, static_cast<std::size_t>(edge_count));
-            write_edges(m, at, edges, s);
+            write_edges(m, sorted_keys, sorted_corners, at, edges, s);
             int* rooms = room<int>(rooms_block, static_cast<std::size_t>(edge_count) + 1);
             int* place = room<int>(place_block, static_cast<std::size_t>(edge_count) + 1);
             join_rooms(m, edges, edge_count, rooms, s);
