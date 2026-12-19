@@ -48,6 +48,15 @@ namespace bolt {
     Real device_start() {
         const auto t0 = std::chrono::steady_clock::now();
         check(cudaFree(nullptr), "the device's context");
+        // The first memory of the kept pool, which its users then find there: the driver takes milliseconds to give it.
+        // A device without so much gives it to them piece by piece.
+        constexpr std::size_t FIRST_ROOM = std::size_t{512} << 20;
+        dw::kept_pool();
+        void* first = nullptr;
+        if (cudaMallocAsync(&first, FIRST_ROOM, nullptr) == cudaSuccess) {
+            check(cudaFreeAsync(first, nullptr), "cudaFreeAsync");
+        }
+        check(cudaStreamSynchronize(nullptr), "the device's first room");
         return std::chrono::duration<Real, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
 

@@ -8,6 +8,10 @@
 
 namespace bolt {
 
+    namespace device_own {
+        class SceneMarks;
+    }
+
     class DeviceTriangles {
     public:
         // In the device's memory: each triangle's three corners (3 Real each), and 1 where it is two-sided (an int a
@@ -21,7 +25,7 @@ namespace bolt {
         DeviceTriangles();
         ~DeviceTriangles();
         // The triangles of `scene`, packed and sent up by the first call (any thread; the later ones wait and share
-        // them). One object holds one scene.
+        // them), which leaves a thread making their marks. One object holds one scene.
         View of(const Scene& scene);
 
         // The triangles' plane numbers (plane_groups), an int a triangle in the device's memory: the grouping
@@ -30,6 +34,11 @@ namespace bolt {
         void planes_made(int planes);
         const void* planes() const;
         int plane_count() const;
+
+        // The triangles' marks (optix/own/kept_pieces.hpp), after `of`, waited for: for the cut; then for the
+        // sections, the last to read them, which take them: null after that.
+        std::shared_ptr<device_own::SceneMarks> marks() const;
+        std::shared_ptr<const device_own::SceneMarks> take_marks();
 
     private:
         struct Held;

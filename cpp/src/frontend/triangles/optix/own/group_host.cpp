@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <future>
 #include <vector>
 
 #include "../device_memory.hpp"
@@ -28,8 +29,6 @@ namespace bolt {
         if (n == 0) {
             return true;
         }
-        const DeviceTriangles::View shared = triangles.of(s);
-        const Real size = shared.size;
         const std::size_t count = static_cast<std::size_t>(n);
 
         Layout layout;
@@ -45,11 +44,17 @@ namespace bolt {
                           at_from = layout.place<int>(count), at_waiting = layout.place<int>(count),
                           at_link = layout.place<int>(count), at_open_list = layout.place<int>(count),
                           at_next_list = layout.place<int>(count);
-        device_walk::kept_pool();
         PoolBlock block(nullptr), temporary(nullptr), near(nullptr);
-        block.allocate(layout.size);
         const std::size_t sort_room = sort_bytes(n), scan_room = scan_bytes(n);
-        temporary.allocate(std::max(sort_room, scan_room));
+        // The room needs the triangles' number only: taken while the threads here pack and send them.
+        std::future<void> taking = std::async(std::launch::async, [&]() {
+            device_walk::kept_pool();
+            block.allocate(layout.size);
+            temporary.allocate(std::max(sort_room, scan_room));
+        });
+        const DeviceTriangles::View shared = triangles.of(s);
+        taking.get();
+        const Real size = shared.size;
         set_scan_space(temporary.data, scan_room);
         const auto ints = [&](std::size_t at) { return reinterpret_cast<int*>(block.data + at); };
         const auto reals = [&](std::size_t at) { return reinterpret_cast<Real*>(block.data + at); };

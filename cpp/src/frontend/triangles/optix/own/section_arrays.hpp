@@ -2,6 +2,7 @@
 // host side (section_host.cpp) and the kernels (section_kernel.cu).
 #pragma once
 #include "../empty/table_arrays.hpp"
+#include "kept_arrays.hpp"
 
 namespace bolt::device_section {
 
@@ -23,17 +24,16 @@ namespace bolt::device_section {
 
     // The triangles in the order of their mesh (those of none first), mesh m from start[m + 1] to start[m + 2];
     // each mesh's box (three ordered numbers a corner) and first transmitting triangle.
-    void mesh_facts(int n, int meshes, const int* mesh, const int* material, const int* transmits, const V3* corners,
+    void mesh_facts(int n, int meshes, const device_own::TriangleMarks* marks, const int* transmits, const V3* corners,
                     unsigned* keys, unsigned* sorted_keys, int* ids, int* order, int* start, unsigned* lo, unsigned* hi,
                     int* glass, cudaStream_t s);
     // Pair t is a triangle of the job j with ends[j - 1] <= t < ends[j]. `up` and `down`: 1 where it crosses the
     // plane at +0, at -0.
     void count_segments(const PlaneFlat* planes, const JobFlat* jobs, int job_count, const long long* ends,
                         const V3* corners, const int* order, int pairs, int* up, int* down, cudaStream_t s);
+    // The segments, and of each its list: 2 j of job j at +0, 2 j + 1 at -0.
     void write_segments(const PlaneFlat* planes, const JobFlat* jobs, int job_count, const long long* ends,
                         const V3* corners, const int* order, int pairs, const int* up_at, const int* down_at,
-                        SegmentFlat* up, SegmentFlat* down, cudaStream_t s);
-    // at[pair] for the first pair of each job, and at[pairs].
-    void job_starts(const long long* ends, int job_count, const int* at, int pairs, int* starts, cudaStream_t s);
+                        SegmentFlat* up, SegmentFlat* down, int* up_list, int* down_list, cudaStream_t s);
 
 }  // namespace bolt::device_section

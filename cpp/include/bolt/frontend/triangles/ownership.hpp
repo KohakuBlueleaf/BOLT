@@ -148,8 +148,11 @@ namespace bolt {
     // `none_twice`, when given, is asked for refuse_invalid's search; true: no surface is given twice; false: the
     // threads here search.
     using TwiceCheck = std::function<bool(const Scene&, const std::vector<int>&)>;
+    // `size_of`, when given, tells the largest |coordinate| of the triangles' corners, which the threads here look for
+    // else.
+    using TrianglesSize = std::function<Real(const Scene&)>;
     Ownership own_scene(const Scene& scene, const PlaneGrouper& grouper = {}, const CutMaker& cut = {},
-                        const TwiceCheck& none_twice = {});
+                        const TwiceCheck& none_twice = {}, const TrianglesSize& size_of = {});
 
     // The plane number of every triangle: triangles whose corners lie in one plane (to
     // plane_group_distance of the scene's extent) share it.

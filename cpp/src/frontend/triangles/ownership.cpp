@@ -58,9 +58,8 @@ namespace bolt {
         };
         using RegionPlanes = std::vector<FacePlane>;
 
-        // S of a scene: the largest |coordinate| of the triangles' corners (as plane_groups takes it) and of the
-        // regions' planes' points.
-        Real scene_size(const Scene& s) {
+        // The largest |coordinate| of the triangles' corners (as plane_groups takes it).
+        Real triangles_size(const Scene& s) {
             Real size = 0.0;
             const std::size_t n = s.triangles.size();
 #pragma omp parallel for schedule(static) reduction(max : size) if (n > 1024)
@@ -69,19 +68,20 @@ namespace bolt {
                     size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
                 }
             }
-            for (const Region& r : s.regions) {
+            return size;
+        }
+
+        std::vector<RegionPlanes> canonical_planes(const Scene& scene, const TrianglesSize& size_of = {}) {
+            const std::vector<Region>& regions = scene.regions;
+            const FacesAcross across = faces_across(regions);
+            // S of the scene: the triangles' size, and the largest |coordinate| of the regions' planes' points.
+            Real size = size_of ? size_of(scene) : triangles_size(scene);
+            for (const Region& r : regions) {
                 for (int f = 0; f < r.face_count(); ++f) {
                     const Vec3 q = r.plane(f).point;
                     size = std::max({size, std::abs(q.x), std::abs(q.y), std::abs(q.z)});
                 }
             }
-            return size;
-        }
-
-        std::vector<RegionPlanes> canonical_planes(const Scene& scene) {
-            const std::vector<Region>& regions = scene.regions;
-            const Real size = scene_size(scene);
-            const FacesAcross across = faces_across(regions);
             std::vector<std::size_t> first(regions.size() + 1, 0);
             for (std::size_t r = 0; r < regions.size(); ++r) {
                 first[r + 1] = first[r] + static_cast<std::size_t>(regions[r].face_count());
@@ -658,7 +658,7 @@ namespace bolt {
     }  // namespace
 
     Ownership own_scene(const Scene& s, const PlaneGrouper& grouper, const CutMaker& cut_maker,
-                        const TwiceCheck& none_twice) {
+                        const TwiceCheck& none_twice, const TrianglesSize& size_of) {
         refuse_overlapping_regions(s);
         guard::CellScope scope;
         // The cut asked for outside, beside the grouping.
@@ -666,7 +666,7 @@ namespace bolt {
         std::vector<RegionPlanes> planes;
         std::vector<Real> thickness;
         const auto measure = [&]() {
-            planes = canonical_planes(s);
+            planes = canonical_planes(s, size_of);
             for (const Region& r : s.regions) {
                 thickness.push_back(half_thickness(r));
             }

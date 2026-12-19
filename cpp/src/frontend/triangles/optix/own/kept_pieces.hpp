@@ -21,18 +21,27 @@ namespace bolt::device_own {
         void wait() const;
     };
 
-    // What the pieces take of their triangles and materials, on the device; it needs nothing of the cut, so it is made
-    // beside it.
+    // What the pieces take of their triangles and materials, on the device. The materials' marks are made and sent by
+    // the constructor, the triangles' by who packs the triangles (triangles_host.cpp), run after run.
     class SceneMarks {
     public:
         explicit SceneMarks(const Scene& scene);
+        // Marks the scene's triangles first .. last in to[0 ..): the Parents they need are numbered from 0 and added
+        // to `needed`. Returns one more than their largest mesh's number.
+        int mark(const Scene& scene, std::size_t first, std::size_t last, TriangleMarks* to,
+                 std::vector<int>& needed) const;
+        // Where the triangles' marks go.
+        TriangleMarks* room() { return reinterpret_cast<TriangleMarks*>(triangle_.data); }
         const TriangleMarks* triangles() const { return reinterpret_cast<const TriangleMarks*>(triangle_.data); }
         const MaterialMarks* materials() const { return reinterpret_cast<const MaterialMarks*>(material_.data); }
         // As DeviceKept::parents.
         std::vector<int> parents;
+        // One more than the largest mesh's number.
+        int meshes = 0;
 
     private:
         CutHeld held_;
+        std::vector<char> reads_;  // by material, whether its pieces read their Parent
         device_walk::PoolBlock triangle_, material_;
     };
 

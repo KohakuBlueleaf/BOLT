@@ -26,8 +26,10 @@ namespace bolt {
         // plane" is taken against (as the ownership's plane groups take it).
         Real scene_size(const Scene& scene) {
             Real size = 0.0;
-            for (const Triangle& t : scene.triangles) {
-                for (const Vec3& p : t.p) {
+            const std::size_t n = scene.triangles.size();
+#pragma omp parallel for schedule(static) reduction(max : size) if (n > 1024)
+            for (std::size_t i = 0; i < n; ++i) {
+                for (const Vec3& p : scene.triangles[i].p) {
                     size = std::max({size, std::abs(p.x), std::abs(p.y), std::abs(p.z)});
                 }
             }
@@ -58,14 +60,15 @@ namespace bolt {
 
     UnifiedScene unified_scene(std::shared_ptr<const Scene> scene, int n, int K, const std::vector<CellCounts>& counts,
                                const KindChoice& kind, const PlaneGrouper& grouper, const CutMaker& cut,
-                               const TwiceCheck& none_twice, const SectionMaker& sections) {
+                               const TwiceCheck& none_twice, const SectionMaker& sections,
+                               const TrianglesSize& size_of) {
         // A medium fills the region it names (validate_media refuses one outside its range).
         validate_media(*scene);
         std::vector<const Medium*> medium_of(scene->regions.size(), nullptr);
         for (const Medium& m : scene->media) {
             medium_of[static_cast<std::size_t>(m.region)] = &m;
         }
-        const Ownership own = own_scene(*scene, grouper, cut, none_twice);
+        const Ownership own = own_scene(*scene, grouper, cut, none_twice, size_of);
         if (own.kept && kind.formula) {
             throw std::invalid_argument(
                 "unified_scene: the formula kind reads every piece; the cut's maker keeps them");
@@ -78,7 +81,7 @@ namespace bolt {
         }
         const bool sliced = sections && sections(*scene, section_faces(*scene), made);
         const MeshIndex meshes = sliced ? MeshIndex{} : mesh_index(scene->triangles);
-        const Real tolerance = numerics().plane_group_distance * scene_size(*scene);
+        const Real tolerance = numerics().plane_group_distance * (sliced ? made.size : scene_size(*scene));
         // The cells' surfaces: a thread a cell, for none needs another's; of those that refuse, the first is told.
         const int cell_count = static_cast<int>(scene->regions.size());
         std::vector<std::optional<TriangleRegion>> regions(scene->regions.size());

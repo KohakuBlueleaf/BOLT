@@ -8,6 +8,8 @@
 
 namespace bolt::device_section {
 
+    using device_own::TriangleMarks;
+
     namespace {
 
         using namespace device_table;
@@ -17,20 +19,20 @@ namespace bolt::device_section {
             return (bits & 0x80000000u) ? ~bits : bits | 0x80000000u;
         }
 
-        __global__ void mesh_keys_kernel(int n, const int* mesh, unsigned* keys, int* ids) {
+        __global__ void mesh_keys_kernel(int n, const TriangleMarks* marks, unsigned* keys, int* ids) {
             const int i = blockIdx.x * THREADS + threadIdx.x;
             if (i < n) {
-                keys[i] = mesh[i] < 0 ? 0u : static_cast<unsigned>(mesh[i]) + 1u;
+                keys[i] = marks[i].mesh < 0 ? 0u : static_cast<unsigned>(marks[i].mesh) + 1u;
                 ids[i] = i;
             }
         }
 
         // A warp whose triangles are of one mesh (most: a mesh's lie together in the scene) makes its box among its
         // threads, and one of them sends it; the threads of another warp send their own.
-        __global__ void mesh_boxes_kernel(int n, const int* mesh, const int* material, const int* transmits,
-                                          const V3* corners, unsigned* lo, unsigned* hi, int* glass) {
+        __global__ void mesh_boxes_kernel(int n, const TriangleMarks* marks, const int* transmits, const V3* corners,
+                                          unsigned* lo, unsigned* hi, int* glass) {
             const int i = blockIdx.x * THREADS + threadIdx.x;
-            const int m = i < n ? mesh[i] : -1;
+            const int m = i < n ? marks[i].mesh : -1;
             unsigned low[3] = {~0u, ~0u, ~0u}, high[3] = {0, 0, 0};
             int through = INT_MAX;
             if (m >= 0) {
@@ -42,7 +44,7 @@ namespace bolt::device_section {
                         high[c] = max(high[c], at[c]);
                     }
                 }
-                through = transmits[material[i]] != 0 ? i : INT_MAX;
+                through = transmits[marks[i].material] != 0 ? i : INT_MAX;
             }
             int one = 0;
             __match_all_sync(0xFFFFFFFFu, m, &one);
@@ -186,8 +188,8 @@ namespace bolt::device_section {
 
         __global__ void write_segments_kernel(const PlaneFlat* planes, const JobFlat* jobs, int job_count,
                                               const long long* ends, const V3* corners, const int* order, int pairs,
-                                              const int* up_at, const int* down_at, SegmentFlat* up,
-                                              SegmentFlat* down) {
+                                              const int* up_at, const int* down_at, SegmentFlat* up, SegmentFlat* down,
+                                              int* up_list, int* down_list) {
             const long long at = static_cast<long long>(blockIdx.x) * THREADS + threadIdx.x;
             if (at >= pairs) {
                 return;
@@ -201,16 +203,11 @@ namespace bolt::device_section {
             const V3* tri = triangle_of(jobs, ends, corners, order, j, t);
             if (above) {
                 segment(planes[jobs[j].plane], tri, 1, up + up_at[t]);
+                up_list[up_at[t]] = 2 * j;
             }
             if (below) {
                 segment(planes[jobs[j].plane], tri, -1, down + down_at[t]);
-            }
-        }
-
-        __global__ void job_starts_kernel(const long long* ends, int job_count, const int* at, int pairs, int* starts) {
-            const int j = blockIdx.x * THREADS + threadIdx.x;
-            if (j <= job_count) {
-                starts[j] = at[j == 0 ? 0 : static_cast<int>(ends[j - 1])];
+                down_list[down_at[t]] = 2 * j + 1;
             }
         }
 
@@ -220,10 +217,10 @@ namespace bolt::device_section {
 
     }  // namespace
 
-    void mesh_facts(int n, int meshes, const int* mesh, const int* material, const int* transmits, const V3* corners,
+    void mesh_facts(int n, int meshes, const TriangleMarks* marks, const int* transmits, const V3* corners,
                     unsigned* keys, unsigned* sorted_keys, int* ids, int* order, int* start, unsigned* lo, unsigned* hi,
                     int* glass, cudaStream_t s) {
-        mesh_keys_kernel<<<blocks(n), THREADS, 0, s>>>(n, mesh, keys, ids);
+        mesh_keys_kernel<<<blocks(n), THREADS, 0, s>>>(n, marks, keys, ids);
         int bits = 1;
         while (bits < 32 && (1u << bits) <= static_cast<unsigned>(meshes)) {
             ++bits;
@@ -242,7 +239,7 @@ namespace bolt::device_section {
         cudaMemsetAsync(hi, 0, corner, s);
         // 0x7F bytes: past any triangle's number.
         cudaMemsetAsync(glass, 0x7F, static_cast<std::size_t>(meshes) * sizeof(int), s);
-        mesh_boxes_kernel<<<blocks(n), THREADS, 0, s>>>(n, mesh, material, transmits, corners, lo, hi, glass);
+        mesh_boxes_kernel<<<blocks(n), THREADS, 0, s>>>(n, marks, transmits, corners, lo, hi, glass);
         mesh_starts_kernel<<<blocks(meshes + 2), THREADS, 0, s>>>(n, meshes + 2, sorted_keys, start);
     }
     void count_segments(const PlaneFlat* planes, const JobFlat* jobs, int job_count, const long long* ends,
@@ -252,12 +249,8 @@ namespace bolt::device_section {
     }
     void write_segments(const PlaneFlat* planes, const JobFlat* jobs, int job_count, const long long* ends,
                         const V3* corners, const int* order, int pairs, const int* up_at, const int* down_at,
-                        SegmentFlat* up, SegmentFlat* down, cudaStream_t s) {
+                        SegmentFlat* up, SegmentFlat* down, int* up_list, int* down_list, cudaStream_t s) {
         write_segments_kernel<<<blocks(pairs), THREADS, 0, s>>>(planes, jobs, job_count, ends, corners, order, pairs,
-                                                                up_at, down_at, up, down);
+                                                                up_at, down_at, up, down, up_list, down_list);
     }
-    void job_starts(const long long* ends, int job_count, const int* at, int pairs, int* starts, cudaStream_t s) {
-        job_starts_kernel<<<blocks(job_count + 1), THREADS, 0, s>>>(ends, job_count, at, pairs, starts);
-    }
-
 }  // namespace bolt::device_section
