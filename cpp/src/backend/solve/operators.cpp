@@ -706,26 +706,66 @@ namespace bolt {
             landing_rule(cells, scene, ops, carrier, channels);
         }
         shares_and_spreads(ops, scene, counts.share, counts.hand_on);
-        // The second pass: the builder's cells, with the ray shares of their out-entries.
+        // The second pass: the builder's cells, with the ray shares of their out-entries. Each different part is made
+        // once: those of the most exits one after another (what is parallel inside has the threads), the others in
+        // parallel; then the cells are finished in their order.
         std::map<std::tuple<const BuiltFieldPart*, std::vector<Real>, std::vector<Real>>,
                  std::shared_ptr<const FieldPart>>
             shared_parts;
+        struct Making {
+            std::size_t cell;
+            std::shared_ptr<const FieldPart>* part;
+        };
+        const std::vector<Real> no_fine;
+        const auto exit_fine_of = [&](std::size_t u) -> const std::vector<Real>& {
+            return ops.exit_fine.size() > u ? ops.exit_fine[u] : no_fine;
+        };
+        std::vector<std::shared_ptr<const FieldPart>*> part_of(cells.size(), nullptr);
+        std::vector<Making> makings;
+        std::size_t exits = 0;
         for (std::size_t u = 0; u < cells.size(); ++u) {
             if (!ops.built[u]) {
                 continue;
             }
-            UnifiedCell& cell = cells[u];
-            const CellEntries& entries = scene.cell_entries[u];
-            const std::shared_ptr<const BuiltFieldPart>& built = ops.built[u];
-            const std::vector<Real>& share = ops.shares.r[u];
-            const std::vector<Real> no_fine;
-            const std::vector<Real>& exit_fine = ops.exit_fine.size() > u ? ops.exit_fine[u] : no_fine;
-            auto& made = shared_parts[std::make_tuple(built.get(), share, exit_fine)];
-            if (!made) {
-                made = std::make_shared<const FieldPart>(make_field_part(*built, entries, share, exit_fine));
+            const auto [at, first] =
+                shared_parts.try_emplace(std::make_tuple(ops.built[u].get(), ops.shares.r[u], exit_fine_of(u)));
+            part_of[u] = &at->second;
+            if (first) {
+                makings.push_back({u, &at->second});
+                exits += ops.built[u]->exits.size();
             }
-            ops.parts[u] = made;
-            finish_cell(cell, u, entries, ops, converted, mode);
+        }
+        const auto make_part = [&](const Making& m) {
+            const std::size_t u = m.cell;
+            *m.part = std::make_shared<const FieldPart>(
+                make_field_part(*ops.built[u], scene.cell_entries[u], ops.shares.r[u], exit_fine_of(u)));
+        };
+        const std::size_t all_threads = static_cast<std::size_t>(std::max(1, omp_get_max_threads()));
+        const auto small = std::partition(makings.begin(), makings.end(), [&](const Making& m) {
+            return ops.built[m.cell]->exits.size() * all_threads > exits;
+        });
+        std::for_each(makings.begin(), small, make_part);
+        const long first_small = small - makings.begin(), making_count = static_cast<long>(makings.size());
+        std::exception_ptr making_failure;
+#pragma omp parallel for schedule(dynamic, 1) if (making_count - first_small > 1)
+        for (long i = first_small; i < making_count; ++i) {
+            try {
+                make_part(makings[static_cast<std::size_t>(i)]);
+            } catch (...) {
+#pragma omp critical(bolt_prepare_failure)
+                if (!making_failure) {
+                    making_failure = std::current_exception();
+                }
+            }
+        }
+        if (making_failure) {
+            std::rethrow_exception(making_failure);
+        }
+        for (std::size_t u = 0; u < cells.size(); ++u) {
+            if (part_of[u]) {
+                ops.parts[u] = *part_of[u];
+                finish_cell(cells[u], u, scene.cell_entries[u], ops, converted, mode);
+            }
         }
         ops.builds = cache.misses;
         ops.cache_hits = cache.hits;
