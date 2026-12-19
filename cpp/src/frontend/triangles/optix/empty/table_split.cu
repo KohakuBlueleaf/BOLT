@@ -77,11 +77,33 @@ namespace bolt::device_table {
                     return magnitude(a.x - b.x) <= tol && magnitude(a.y - b.y) <= tol;
                 };
                 const V2 before = of(p.v, lane > 0 ? lane - 1 : p.n > 0 ? p.n - 1 : 0);
-                const bool some = votes(lane < p.n && close(before, p.v)) != 0;
+                const unsigned int closes = votes(lane < p.n && close(before, p.v));
+                const bool some = closes != 0;
                 if (!any(some)) {
                     return;
                 }
-                // Some are close: one after another, as the host does.
+                // With no two close ones in a row those go, of the last and the first the last.
+                const unsigned int last_one = p.n > 0 ? 1U << (p.n - 1) : 0U, first_one = closes & 1U;
+                unsigned int kept = below(p.n) & ~(first_one != 0 ? (closes & ~1U) | last_one : closes);
+                if (any((closes & ((closes >> 1) | (first_one != 0 ? last_one : 0U))) != 0)) {
+                    kept = one_by_one(p, some, close);
+                }
+                // The kept ones moved down to the first threads.
+                int from = 0;
+                for (int i = 0, at = 0; i < MOST; ++i) {
+                    if (((kept >> i) & 1U) != 0 && at++ == lane) {
+                        from = i;
+                    }
+                }
+                p.v = of(p.v, from);
+                p.n = __popc(kept);
+                if (p.n < 3) {
+                    p.n = 0;
+                }
+            }
+            // The vertices tidy keeps, one after another, as the host does.
+            template <class Close>
+            __device__ unsigned int one_by_one(const Loops& p, bool some, const Close& close) const {
                 unsigned int kept = 0;
                 V2 last{0, 0};
                 for (int i = 0; i < MOST; ++i) {
@@ -105,18 +127,7 @@ namespace bolt::device_table {
                         }
                     }
                 }
-                // The kept ones moved down to the first threads.
-                int from = 0;
-                for (int i = 0, at = 0; i < MOST; ++i) {
-                    if (((kept >> i) & 1U) != 0 && at++ == lane) {
-                        from = i;
-                    }
-                }
-                p.v = of(p.v, from);
-                p.n = __popc(kept);
-                if (p.n < 3) {
-                    p.n = 0;
-                }
+                return kept;
             }
 
             // geometry's clip: the part of p where `side * value` is at least 0, each thread its own new vertices;
