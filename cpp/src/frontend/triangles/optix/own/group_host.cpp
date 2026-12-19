@@ -64,9 +64,9 @@ namespace bolt {
         const auto ints = [&](std::size_t at) { return reinterpret_cast<int*>(block.data + at); };
         const auto reals = [&](std::size_t at) { return reinterpret_cast<Real*>(block.data + at); };
         const auto words = [&](std::size_t at) { return reinterpret_cast<std::uint64_t*>(block.data + at); };
-        check(cudaMemcpy(block.data + at_corners, corners.data(), corners.size() * sizeof(Real),
-                         cudaMemcpyHostToDevice),
-              "upload of the corners");
+        check(
+            cudaMemcpy(block.data + at_corners, corners.data(), corners.size() * sizeof(Real), cudaMemcpyHostToDevice),
+            "upload of the corners");
 
         const Numerics& num = numerics();
         // The least |m_i . m_j| the host admits, as a Real.
@@ -74,11 +74,25 @@ namespace bolt {
         if (least_dot < 1.0 - num.plane_group_normal) {
             least_dot = std::nextafter(least_dot, Real(2));
         }
-        Arrays in{reals(at_corners),  reals(at_normals),     words(at_keys),       ints(at_cell_of),
-                  words(at_cell_key), ints(at_cell_first),   reals(at_spread),     words(at_run_key),
-                  ints(at_run_start), ints(at_entries),      nullptr,              ints(at_near_count),
-                  ints(at_state),     num.plane_group_grid,  num.plane_group_distance * size,
-                  least_dot,          2 * std::sqrt(Real(3)) * size, n,            0,
+        Arrays in{reals(at_corners),
+                  reals(at_normals),
+                  words(at_keys),
+                  ints(at_cell_of),
+                  words(at_cell_key),
+                  ints(at_cell_first),
+                  reals(at_spread),
+                  words(at_run_key),
+                  ints(at_run_start),
+                  ints(at_entries),
+                  nullptr,
+                  ints(at_near_count),
+                  ints(at_state),
+                  num.plane_group_grid,
+                  num.plane_group_distance * size,
+                  least_dot,
+                  2 * std::sqrt(Real(3)) * size,
+                  n,
+                  0,
                   0};
 
         normals_and_keys(in, ints(at_order));

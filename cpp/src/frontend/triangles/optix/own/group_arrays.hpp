@@ -25,8 +25,8 @@ namespace bolt::device_group {
         std::uint64_t* keys;  // by triangle, its cell's three grid numbers
         int* cell_of;         // by triangle
         std::uint64_t* cell_key;
-        int* cell_first;  // the first member (the smallest number)
-        Real* spread;     // the largest |normal - m| of the cell's members
+        int* cell_first;         // the first member (the smallest number)
+        Real* spread;            // the largest |normal - m| of the cell's members
         std::uint64_t* run_key;  // by run, (cell, bin), ascending
         int* run_start;          // by run, its first entry; one more at the end
         int* entries;            // the triangles by (cell, bin, number)

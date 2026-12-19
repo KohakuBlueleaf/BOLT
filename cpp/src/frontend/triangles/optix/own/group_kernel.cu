@@ -15,11 +15,21 @@ namespace bolt::device_group {
         struct V3 {
             Real x, y, z;
         };
-        __device__ __forceinline__ V3 sub(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-        __device__ __forceinline__ Real dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-        __device__ __forceinline__ Real magnitude(Real a) { return a < 0 ? -a : a; }
-        __device__ __forceinline__ V3 at3(const Real* v, int i) { return {v[3 * i], v[3 * i + 1], v[3 * i + 2]}; }
-        __device__ __forceinline__ V3 corner(const Arrays& in, int t, int k) { return at3(in.corners, 3 * t + k); }
+        __device__ __forceinline__ V3 sub(V3 a, V3 b) {
+            return {a.x - b.x, a.y - b.y, a.z - b.z};
+        }
+        __device__ __forceinline__ Real dot(V3 a, V3 b) {
+            return a.x * b.x + a.y * b.y + a.z * b.z;
+        }
+        __device__ __forceinline__ Real magnitude(Real a) {
+            return a < 0 ? -a : a;
+        }
+        __device__ __forceinline__ V3 at3(const Real* v, int i) {
+            return {v[3 * i], v[3 * i + 1], v[3 * i + 2]};
+        }
+        __device__ __forceinline__ V3 corner(const Arrays& in, int t, int k) {
+            return at3(in.corners, 3 * t + k);
+        }
 
         constexpr std::int64_t HALF = std::int64_t(1) << 20;
         __device__ __forceinline__ std::uint64_t pack(std::int64_t x, std::int64_t y, std::int64_t z) {
@@ -63,9 +73,9 @@ namespace bolt::device_group {
             in.normals[3 * i] = m.x;
             in.normals[3 * i + 1] = m.y;
             in.normals[3 * i + 2] = m.z;
-            in.keys[i] = pack(static_cast<std::int64_t>(floor(m.x / in.grid)),
-                              static_cast<std::int64_t>(floor(m.y / in.grid)),
-                              static_cast<std::int64_t>(floor(m.z / in.grid)));
+            in.keys[i] =
+                pack(static_cast<std::int64_t>(floor(m.x / in.grid)), static_cast<std::int64_t>(floor(m.y / in.grid)),
+                     static_cast<std::int64_t>(floor(m.z / in.grid)));
             order[i] = i;
         }
 
@@ -237,7 +247,9 @@ namespace bolt::device_group {
             }
         }
 
-        int blocks(int count) { return (count + WIDTH - 1) / WIDTH; }
+        int blocks(int count) {
+            return (count + WIDTH - 1) / WIDTH;
+        }
 
         void* scan_space = nullptr;
         std::size_t scan_size = 0;
@@ -283,7 +295,9 @@ namespace bolt::device_group {
         cell_kernel<<<blocks(in.triangles), WIDTH>>>(in, sorted_keys, sorted, scratch);
         return cells;
     }
-    void spreads(const Arrays& in) { spread_kernel<<<blocks(in.triangles), WIDTH>>>(in); }
+    void spreads(const Arrays& in) {
+        spread_kernel<<<blocks(in.triangles), WIDTH>>>(in);
+    }
     void bin_keys(const Arrays& in, std::uint64_t* keys, int* order) {
         bin_kernel<<<blocks(in.triangles), WIDTH>>>(in, keys, order);
     }
@@ -293,8 +307,12 @@ namespace bolt::device_group {
         run_kernel<<<blocks(in.triangles), WIDTH>>>(in, sorted_keys, scratch);
         return runs;
     }
-    void neighbours(const Arrays& in) { near_kernel<<<blocks(in.cells), WIDTH>>>(in); }
-    void open_all(int* open, int count) { open_kernel<<<blocks(count), WIDTH>>>(open, count); }
+    void neighbours(const Arrays& in) {
+        near_kernel<<<blocks(in.cells), WIDTH>>>(in);
+    }
+    void open_all(int* open, int count) {
+        open_kernel<<<blocks(count), WIDTH>>>(open, count);
+    }
     int round(const Arrays& in, const int* open, int count, int* next, int* counter) {
         cudaMemset(counter, 0, sizeof(int));
         round_kernel<<<blocks(count), WIDTH>>>(in, open, count, next, counter);
