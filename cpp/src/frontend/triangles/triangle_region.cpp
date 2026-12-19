@@ -411,8 +411,6 @@ namespace bolt {
         a.origin = parts_->content.origin();
         a.pieces = parts_->content.pieces();
         a.in_face = parts_->content.in_face();
-        a.nodes = parts_->content.tree().nodes();
-        a.members = parts_->content.tree().members();
         a.partial = parts_->content.partial();
         a.medium = parts_->medium.has_value();
         if (parts_->medium) {

@@ -1,11 +1,10 @@
 // The content of a triangle region as plain arrays in the cell's own frame: what a realisation of
 // the region's ray part on another device reads (frontend/triangles/optix). The numbers are the
-// region's own, bit for bit: its pieces as it meets them, its tree as it walks it, its faces.
+// region's own, bit for bit: its pieces as it meets them and its faces.
 #pragma once
 #include <memory>
 #include <vector>
 #include "bolt/frontend/triangles/ownership.hpp"
-#include "bolt/frontend/triangles/piece_tree.hpp"
 #include "bolt/scene/types.hpp"
 #include "bolt/unified/geometry.hpp"
 
@@ -22,9 +21,6 @@ namespace bolt {
         std::vector<Piece> pieces;
         // By face, the pieces lying in it.
         std::vector<std::vector<int>> in_face;
-        // The tree over the pieces not in a face.
-        std::vector<PieceTree::Node> nodes;
-        std::vector<int> members;
         // By piece: 0 opaque, 1 partly covered, 2 alpha-tested (empty: none partly covered).
         std::vector<char> partial;
         // The region holds a medium; a face meets a glass body's section.

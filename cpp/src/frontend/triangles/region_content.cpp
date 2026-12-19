@@ -46,12 +46,18 @@ namespace bolt {
                                      std::function<Real(const Piece&, Vec3)> cover)
             : pieces_(localised(world_pieces, origin)), origin_(origin), geometry_(std::move(geometry)),
               tolerance_(plane_tolerance), in_face_(geometry_.faces.size()), partial_(std::move(partial)),
-              cover_(std::move(cover)), tree_(pieces_, inner_pieces(pieces_)) {
+              cover_(std::move(cover)) {
             for (std::size_t i = 0; i < pieces_.size(); ++i) {
                 if (pieces_[i].face >= 0) {
                     in_face_[static_cast<std::size_t>(pieces_[i].face)].push_back(static_cast<int>(i));
                 }
             }
+        }
+
+        const PieceTree& RegionContent::tree() const {
+            std::call_once(tree_made_,
+                           [this] { tree_ = std::make_unique<const PieceTree>(pieces_, inner_pieces(pieces_)); });
+            return *tree_;
         }
 
         bool RegionContent::there(int piece, Vec3 point) const {
@@ -70,14 +76,14 @@ namespace bolt {
             }
             const Real to_exit = std::max<Real>(0.0, ex.distance);
             Real best = to_exit, past = 0.0;
-            int hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past, candidate);
+            int hit = tree().nearest(pieces_, o, d, skip_plane, -1, &best, past, candidate);
             // A partly covered surface of coverage 0 at the point is not there: look past it.
             int holes = 0;
             while (hit >= 0 && !there(hit, o + best * d)) {
                 holes += fine(hit) ? 1 : 0;
                 past = best;
                 best = to_exit;
-                hit = tree_.nearest(pieces_, o, d, skip_plane, -1, &best, past);
+                hit = tree().nearest(pieces_, o, d, skip_plane, -1, &best, past);
             }
             if (hit >= 0) {
                 const Piece& pc = pieces_[static_cast<std::size_t>(hit)];
@@ -297,7 +303,7 @@ namespace bolt {
             Real past = 0.0;
             for (;;) {
                 Real t = limit;
-                const int hit = tree_.nearest(pieces_, o, d, skip_a, skip_b, &t, past);
+                const int hit = tree().nearest(pieces_, o, d, skip_a, skip_b, &t, past);
                 if (hit < 0) {
                     return share;
                 }

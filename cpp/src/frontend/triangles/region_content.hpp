@@ -12,6 +12,8 @@
 #pragma once
 
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 #include "bolt/frontend/triangles/ownership.hpp"
@@ -93,8 +95,9 @@ namespace bolt {
             // The length of the segment inside the region (what a medium of the region
             // attenuates).
             Real length_inside(const LineSegment& segment) const;
-            // The tree over the pieces not in a face, and by face the pieces lying in it (what march reads).
-            const PieceTree& tree() const { return tree_; }
+            // The tree over the pieces not in a face, made at its first reading (a device's walks read none),
+            // and by face the pieces lying in each (what march reads).
+            const PieceTree& tree() const;
             const std::vector<std::vector<int>>& in_face() const { return in_face_; }
             // By piece: 0 opaque, 1 partly covered, 2 alpha-tested (empty: none partly covered).
             const std::vector<char>& partial() const { return partial_; }
@@ -116,8 +119,9 @@ namespace bolt {
             bool there(int piece, Vec3 point) const;
             // The piece's surface is alpha-tested (MASK): content finer than any entry.
             bool fine(int piece) const { return !partial_.empty() && partial_[static_cast<std::size_t>(piece)] == 2; }
-            // The pieces not in a face.
-            PieceTree tree_;
+            // Over the pieces not in a face; made by tree().
+            mutable std::once_flag tree_made_;
+            mutable std::unique_ptr<const PieceTree> tree_;
         };
 
     }  // namespace detail
