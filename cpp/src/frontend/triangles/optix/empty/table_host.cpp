@@ -351,8 +351,8 @@ namespace bolt {
         return t;
     }
 
-    DeviceTable table_on_device(const Interface& itf, int s, Real c, const TablePipeline& pipeline,
-                                DeviceTableTimes* times) {
+    DeviceTable table_on_device(const Interface& itf, int s, Real c,
+                                const std::function<const TablePipeline&()>& pipeline, DeviceTableTimes* times) {
         if (s < 1) {
             throw std::invalid_argument("table_on_device: s must be at least 1");
         }
@@ -474,7 +474,7 @@ namespace bolt {
               "the table's numbers by entry emptied");
 
         t0 = Clock::now();
-        const SurfaceStructure structure(pipeline, sc, dev.stream);
+        const SurfaceStructure structure(pipeline(), sc, dev.stream);
         tm.structure = ms_since(t0);
         Counters seen{};
         const auto read = [&]() {

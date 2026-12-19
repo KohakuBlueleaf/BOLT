@@ -649,10 +649,13 @@ namespace {
             bool host = !device || table_place == "host";
             if (!host) {
                 try {
-                    table_ready.get_future().get();
-                    std::printf("the table's pipeline: %.1f ms, waited for %.1f ms\n", table_pipeline->setup_ms(),
-                                milliseconds_since(t1));
-                    table_there.emplace(table_on_device(itf, s, c, *table_pipeline));
+                    table_there.emplace(table_on_device(itf, s, c, [&]() -> const TablePipeline& {
+                        const auto t2 = Clock::now();
+                        table_ready.get_future().get();
+                        std::printf("the table's pipeline: %.1f ms, waited for %.1f ms\n", table_pipeline->setup_ms(),
+                                    milliseconds_since(t2));
+                        return *table_pipeline;
+                    }));
                     bringing = std::thread([&]() {
                         try {
                             table_down = table_there->host();

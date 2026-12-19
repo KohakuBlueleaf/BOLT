@@ -143,7 +143,8 @@ namespace {
         EmptyTable device;
         for (int run = 1; run <= integer("repeat", 1); ++run) {
             DeviceTableTimes tm;
-            const DeviceTable kept = table_on_device(itf, s, c, pipeline, &tm);
+            const DeviceTable kept =
+                table_on_device(itf, s, c, [&]() -> const TablePipeline& { return pipeline; }, &tm);
             const auto t0 = Clock::now();
             device = kept.host();
             const Real down = milliseconds_since(t0);

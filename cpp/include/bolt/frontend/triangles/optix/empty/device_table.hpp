@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 
 #include "bolt/backend/empty/table.hpp"
@@ -71,8 +72,10 @@ namespace bolt {
 
     // The table of `itf` with the tolerance c, for empty_table(itf, s, c) (no cover; of the counts only the directions
     // and the values); the rays take the place of the s x s rule, which the table only states. Throws
-    // std::runtime_error, saying which, for an interface that has more than the kernels' room.
-    DeviceTable table_on_device(const Interface& itf, int s, Real c, const TablePipeline& pipeline,
+    // std::runtime_error, saying which, for an interface that has more than the kernels' room. `pipeline` is asked for
+    // once the steps that trace nothing are done: it may wait for one that is still being made.
+    DeviceTable table_on_device(const Interface& itf, int s, Real c,
+                                const std::function<const TablePipeline&()>& pipeline,
                                 DeviceTableTimes* times = nullptr);
 
 }  // namespace bolt

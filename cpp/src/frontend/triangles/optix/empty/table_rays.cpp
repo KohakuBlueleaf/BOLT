@@ -20,6 +20,7 @@ namespace bolt {
         using namespace device_table;
         using device_walk::check;
         using device_walk::DeviceBlock;
+        using device_walk::PoolBlock;
 
         void check_optix(OptixResult r, const char* what) {
             if (r != OPTIX_SUCCESS) {
@@ -127,14 +128,15 @@ namespace bolt::device_table {
 
     struct SurfaceStructure::Impl {
         const TablePipeline::Impl* pipeline = nullptr;
-        DeviceBlock params, gas, surface;
+        PoolBlock params, gas, surface;
         OptixTraversableHandle handle = 0;
+        explicit Impl(cudaStream_t s) : params(s), gas(s), surface(s) {}
         // `n` threads of the raygen program of `programs`.
         void launch(const OptixShaderBindingTable& programs, int n, cudaStream_t s) const;
     };
 
     SurfaceStructure::SurfaceStructure(const TablePipeline& pipeline, const TableScene& scene, cudaStream_t s)
-        : impl_(std::make_unique<Impl>()) {
+        : impl_(std::make_unique<Impl>(s)) {
         Impl& im = *impl_;
         im.pipeline = &pipeline.impl();
         const OptixDeviceContext context = im.pipeline->context;
@@ -142,7 +144,7 @@ namespace bolt::device_table {
         const std::size_t corner_count = static_cast<std::size_t>(scene.vertex_count + scene.face_count * FACE_ROOM),
                           triangle_count = static_cast<std::size_t>(scene.vertex_count - 2 * scene.polygon_count +
                                                                     scene.face_count * (FACE_ROOM - 2));
-        DeviceBlock corners, triangles, temp;
+        PoolBlock corners(s), triangles(s), temp(s);
         corners.allocate(corner_count * sizeof(V3));
         triangles.allocate(triangle_count * sizeof(Triangle));
         im.surface.allocate(triangle_count * sizeof(int));
