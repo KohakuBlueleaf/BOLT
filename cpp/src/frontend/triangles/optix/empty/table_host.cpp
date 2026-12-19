@@ -389,7 +389,8 @@ namespace bolt {
         Array<Node> nodes(dev), next(dev);
         Array<Leaf> leaves(dev);
         Array<int> at(dev), at_alt(dev), weighed(dev);
-        Array<Handed> handed(dev), handed_next(dev);
+        Array<Handed> handed(dev);
+        Array<int> ready(dev);
         Array<Slot> slots(dev);
         Array<ColumnSums> sums(dev);
         Array<Real> classes(dev), values(dev), spread(dev);
@@ -410,7 +411,8 @@ namespace bolt {
         b.next = next.make(NODE_ROOM);
         b.leaves = leaves.make(LEAF_ROOM);
         b.handed = handed.make(HANDED_ROOM);
-        b.handed_next = handed_next.make(HANDED_ROOM);
+        b.ready = ready.make(HANDED_ROOM);
+        check(cudaMemsetAsync(b.ready, 0, HANDED_ROOM * sizeof(int), dev.stream), "the places emptied");
         b.slots = slots.make(SLOT_ROOM);
         b.classes = classes.make(static_cast<std::size_t>(CLASS_ROOM) * 4);
         b.count = counters.make(1);
@@ -466,29 +468,28 @@ namespace bolt {
             check(cudaMemsetAsync(&b.count->receivers, 0, sizeof(Counters) - offsetof(Counters, receivers), dev.stream),
                   "a chunk's counts emptied");
             list_receivers(sc, b, dev.stream);
-            split_fragments(sc, b, b.chunk, false, dev.stream);
+            ++b.number;
+            split_fragments(sc, b, b.chunk, dev.stream);
             read();
             tm.launches += 2;
+            tm.handed_on += seen.handed + seen.broad;
             // The fragments from both ends of their list must not have met.
-            while (seen.full == 0 && seen.handed + seen.broad > 0 && seen.handed <= HANDED_ROOM - seen.broad) {
-                const int n = seen.handed, broad = seen.broad;
-                tm.handed_on += n + broad;
-                std::swap(b.handed, b.handed_next);
-                for (int* counter : {&b.count->handed, &b.count->taken, &b.count->broad, &b.count->broad_taken}) {
+            if (seen.full != 0 || seen.handed > HANDED_ROOM - seen.broad) {
+                return false;
+            }
+            if (seen.broad > 0) {
+                const int broad = seen.broad;
+                for (int* counter : {&b.count->handed, &b.count->taken, &b.count->claimed, &b.count->finished}) {
                     empty(counter);
                 }
-                if (n > 0) {
-                    split_fragments(sc, b, n, true, dev.stream);
-                    ++tm.launches;
-                }
-                if (broad > 0) {
-                    split_broad(sc, b, broad, dev.stream);
-                    ++tm.launches;
-                }
+                ++b.number;
+                split_broad(sc, b, broad, dev.stream);
                 read();
-            }
-            if (seen.full != 0 || seen.handed + seen.broad > 0) {
-                return false;
+                ++tm.launches;
+                tm.handed_on += seen.handed;
+                if (seen.full != 0 || seen.handed > HANDED_ROOM - broad) {
+                    return false;
+                }
             }
             if (seen.done == 0) {
                 return true;

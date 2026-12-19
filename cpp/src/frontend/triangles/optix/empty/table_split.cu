@@ -3,7 +3,8 @@
 // threads follows one fragment, a vertex a thread: its threads look for the next receiver that takes a part of it side
 // by side and cut it together, keep the parts cut off on a stack, and take the next node as soon as none is left. Most
 // fragments have four vertices or so: a warp follows four, a group of GROUP_VERTICES threads each, in step; those that
-// outgrow a group have a warp each.
+// outgrow a group have a warp each. Once the nodes are all taken, a group with none looks every turn for a part the
+// others hand it, until every node and part is finished.
 #include "table_geometry.cuh"
 
 namespace bolt::device_table {
@@ -160,31 +161,58 @@ namespace bolt::device_table {
             std::int16_t owner, next;
         };
 
-        // A place for a fragment handed on to the next launch, for the groups that want one (-1: none).
-        template <int W> __device__ Handed* hand_place(const Batch& b, const Group<W>& g, bool want, bool broad) {
+        // A place for a fragment handed on, for the groups that want one (-1: none). The broad ones, which a group of
+        // the kernel of W threads cannot hold, go to the end of the list and wait for their own launch.
+        template <int W> __device__ int hand_place(const Batch& b, const Group<W>& g, bool want, bool broad) {
             int i = -1;
             if (want && g.lane == 0) {
                 i = take(broad ? &b.count->broad : &b.count->handed, 1, b.handed_room, b.count, FULL_CHUNK);
             }
             i = g.first(i);
-            return i < 0 ? nullptr : b.handed_next + (broad ? b.handed_room - 1 - i : i);
+            return i < 0 ? -1 : broad ? b.handed_room - 1 - i : i;
+        }
+        // Every thread's part is written before the fragment is ready.
+        template <int W> __device__ void hand_over(const Batch& b, const Group<W>& g, int i) {
+            __threadfence();
+            __syncwarp();
+            if (i >= 0 && g.lane == 0) {
+                *const_cast<volatile int*>(b.ready + i) = b.number;
+            }
         }
         template <int W>
         __device__ void hand_on(const Batch& b, const Group<W>& g, bool want, bool broad, int node, V2 v, int n,
                                 int owner, int next) {
-            Handed* h = hand_place(b, g, want, broad);
-            if (!h) {
-                return;
+            const int i = hand_place(b, g, want, broad);
+            if (i >= 0) {
+                Handed& h = b.handed[i];
+                if (g.lane < n) {
+                    h.f.v[g.lane] = v;
+                }
+                if (g.lane == 0) {
+                    h.f.n = n;
+                    h.f.owner = owner;
+                    h.f.next = next;
+                    h.node = node;
+                }
             }
-            if (g.lane < n) {
-                h->f.v[g.lane] = v;
+            hand_over(b, g, i);
+        }
+
+        // What a group finds in the place it waits for.
+        enum class Wait { Not, Ready, Over };
+        __device__ Wait look(const Batch& b, int place, int count) {
+            const volatile Counters* c = b.count;
+            if (c->full != 0) {
+                return Wait::Over;
             }
-            if (g.lane == 0) {
-                h->f.n = n;
-                h->f.owner = owner;
-                h->f.next = next;
-                h->node = node;
+            if (place < b.handed_room && *const_cast<volatile int*>(b.ready + place) == b.number) {
+                __threadfence();
+                return Wait::Ready;
             }
+            // `finished` is read first: equal to what there was later, nothing was left to hand on.
+            const int finished = c->finished;
+            __threadfence();
+            return finished == count + c->handed ? Wait::Over : Wait::Not;
         }
 
         // Whether receiver r takes a part of the fragment: their boxes meet and r is nearer than the owner somewhere on
@@ -204,25 +232,25 @@ namespace bolt::device_table {
             return owner.depth - p.depth + dot(grad, far - at) > 0;
         }
 
-        // Groups of W threads: the nodes (`handed` 0), the fragments handed on, or for W = 32 the broad ones.
-        template <int W> __global__ void split_kernel(TableScene sc, Batch b, int count, int handed) {
+        // Groups of W threads: the nodes, or for W = 32 the broad fragments.
+        template <int W> __global__ void split_kernel(TableScene sc, Batch b, int count) {
             constexpr bool WARP = W == 32;
             const int in_warp = threadIdx.x % 32;
             const Group<W> g{in_warp % W, in_warp - in_warp % W};
             const int lane = g.lane;
-            int* const taken = WARP ? &b.count->broad_taken : &b.count->taken;
             Pending pending[PENDING_ROOM];
-            int depth = 0, node_at = 0, loop = 0, loops = 0, late = 0;
+            int depth = 0, node_at = 0, loop = 0, loops = 0;
+            // The place waited for, once there is nothing more to take (-1 before).
+            int place = -1;
             Loops f{{0, 0}, 0};
             int owner = -1, next = 0;
-            bool refused = false, ended = false;
+            bool refused = false, ended = false, busy = false;
             // The fragment p put on the stack by the groups that want to.
             const auto keep = [&](bool want, const Loops& p, int r) {
                 const bool over = want && depth == PENDING_ROOM;
                 if (any(over)) {
                     // No room: the oldest, with the most receivers to come, goes to another group.
-                    hand_on(b, g, over, pending[0].n > GROUP_VERTICES, node_at, pending[0].v, pending[0].n,
-                            pending[0].owner, pending[0].next);
+                    hand_on(b, g, over, false, node_at, pending[0].v, pending[0].n, pending[0].owner, pending[0].next);
                     if (over) {
                         for (int i = 1; i < depth; ++i) {
                             pending[i - 1] = pending[i];
@@ -235,11 +263,33 @@ namespace bolt::device_table {
                                         static_cast<std::int16_t>(r + 1)};
                 }
             };
+            // A polygon of the node's piece handed on as it is.
+            const auto hand_polygon = [&](bool want, bool broad, const Loop& poly) {
+                if (!any(want)) {
+                    return;
+                }
+                const int i = hand_place(b, g, want, broad);
+                if (i >= 0) {
+                    Handed& h = b.handed[i];
+                    for (int k = lane; k < poly.vertices; k += W) {
+                        h.f.v[k] = sc.vertices[poly.vertex + k];
+                    }
+                    if (lane == 0) {
+                        h.f.n = poly.vertices;
+                        h.f.owner = -1;
+                        h.f.next = 0;
+                        h.node = node_at;
+                    }
+                }
+                hand_over(b, g, i);
+            };
             for (;;) {
-                // A fragment for every group that has none: from its stack, its node's polygons, or the next node.
-                while (any(f.n == 0 && !ended)) {
-                    const bool idle = f.n == 0 && !ended, pop = idle && depth > 0, open = idle && !pop && loop < loops,
-                               draw = idle && !pop && !open;
+                // A fragment for every group that has none: from its stack, its node's polygons, the next node, or
+                // once these are all taken the place it waits for, looked at once a turn.
+                bool looked = false;
+                while (any(f.n == 0 && !ended && !looked)) {
+                    const bool idle = f.n == 0 && !ended && !looked, pop = idle && depth > 0,
+                               open = idle && !pop && loop < loops, draw = idle && !pop && !open;
                     bool fresh = false;
                     if (pop) {
                         const Pending& p = pending[--depth];
@@ -249,7 +299,6 @@ namespace bolt::device_table {
                     }
                     if (any(open)) {
                         const Loop poly = open ? sc.polygons[loop++] : Loop{0, 0, 0};
-                        const bool broad = poly.vertices > Group<W>::MOST && poly.vertices <= FRAGMENT_ROOM;
                         refused = refused || poly.vertices > FRAGMENT_ROOM;
                         if (poly.vertices <= Group<W>::MOST && open) {
                             f.n = poly.vertices;
@@ -260,31 +309,38 @@ namespace bolt::device_table {
                             next = 0;
                             fresh = true;
                         }
-                        if (any(broad)) {
-                            Handed* h = hand_place(b, g, broad, true);
-                            if (h) {
-                                for (int i = lane; i < poly.vertices; i += W) {
-                                    h->f.v[i] = sc.vertices[poly.vertex + i];
-                                }
-                                if (lane == 0) {
-                                    h->f.n = poly.vertices;
-                                    h->f.owner = -1;
-                                    h->f.next = 0;
-                                    h->node = node_at;
-                                }
-                            }
-                        }
+                        hand_polygon(poly.vertices > Group<W>::MOST && poly.vertices <= FRAGMENT_ROOM, true, poly);
                     }
                     if (any(draw)) {
-                        int i = 0;
+                        int i = -1, found = static_cast<int>(Wait::Not);
                         if (draw && lane == 0) {
-                            i = atomicAdd(taken, 1);
+                            if (busy) {
+                                // The node or the fragment taken is finished, and all of it that was handed on counted.
+                                __threadfence();
+                                atomicAdd(&b.count->finished, 1);
+                            }
+                            if (place < 0) {
+                                i = atomicAdd(&b.count->taken, 1);
+                                if (i >= count) {
+                                    i = -1;
+                                    place = atomicAdd(&b.count->claimed, 1);
+                                }
+                            }
+                            if (place >= 0) {
+                                found = static_cast<int>(look(b, place, count));
+                            }
                         }
                         i = g.first(i);
-                        if (draw && i >= count) {
-                            ended = true;
-                        } else if (draw && handed) {
-                            const Handed& h = b.handed[WARP ? b.handed_room - 1 - i : i];
+                        found = g.first(found);
+                        const int at = g.first(place);
+                        if (draw) {
+                            place = at;
+                            busy = i >= 0 || found == static_cast<int>(Wait::Ready);
+                            ended = found == static_cast<int>(Wait::Over);
+                            looked = !busy;
+                        }
+                        if (draw && busy && (WARP || i < 0)) {
+                            const Handed& h = b.handed[i < 0 ? place : b.handed_room - 1 - i];
                             node_at = h.node;
                             f.n = h.f.n;
                             if (lane < f.n) {
@@ -292,9 +348,14 @@ namespace bolt::device_table {
                             }
                             owner = h.f.owner;
                             next = h.f.next;
+                            loop = loops = 0;
                             // A polygon as its piece has it.
                             fresh = owner < 0 && next == 0;
-                        } else if (draw) {
+                            if (i < 0) {
+                                // The next time another place.
+                                place = -1;
+                            }
+                        } else if (draw && busy) {
                             node_at = i;
                             const Piece& piece = sc.pieces[b.info[i].piece];
                             loop = piece.polygon;
@@ -313,6 +374,10 @@ namespace bolt::device_table {
                 if (!any(!ended)) {
                     break;
                 }
+                const bool live = f.n > 0;
+                if (!any(live)) {
+                    continue;
+                }
                 const NodeInfo node = b.info[node_at];
                 const ReceiverPlane* planes = b.planes + node.receiver;
                 const bool held = owner >= 0;
@@ -321,7 +386,7 @@ namespace bolt::device_table {
                 g.bounds_of(f, lo, hi);
                 // The next receiver that takes a part: W looked at together.
                 int r = node.receivers;
-                bool seek = !ended && next < node.receivers;
+                bool seek = live && next < node.receivers;
                 while (any(seek)) {
                     const int k = next + lane;
                     const unsigned int mask =
@@ -337,7 +402,7 @@ namespace bolt::device_table {
                         }
                     }
                 }
-                const bool done_with = !ended && r >= node.receivers, cut = !ended && !done_with;
+                const bool done_with = live && r >= node.receivers, cut = live && !done_with;
                 if (any(done_with)) {
                     int at = 0, first = 0;
                     if (done_with && lane == 0) {
@@ -465,24 +530,33 @@ namespace bolt::device_table {
                         hand_on(b, g, over, true, node_at, whole.v, whole.n, owner, r);
                     }
                 }
-                int dry = 0;
-                if (in_warp == 0) {
-                    dry = *const_cast<volatile int*>(taken) >= count ? 1 : 0;
+                // A group waits: the oldest of the parts kept, with the most receivers to come, or the piece's next
+                // polygon is its.
+                const bool spare = live && !ended && (depth > 0 || loop < loops);
+                if (!any(spare)) {
+                    continue;
                 }
-                dry = __shfl_sync(ALL, dry, 0);
-                const bool leave = dry != 0 && cut && ++late >= LATE_SPLITS;
-                if (any(leave)) {
-                    // No more to take for the idle groups: the rest is shared out by the next launch.
-                    hand_on(b, g, leave && f.n > 0, f.n > GROUP_VERTICES, node_at, f.v, f.n, owner, next);
-                    while (any(leave && depth > 0)) {
-                        const bool more = leave && depth > 0;
-                        const Pending q = more ? pending[--depth] : Pending{{0, 0}, 0, 0, 0};
-                        hand_on(b, g, more, q.n > GROUP_VERTICES, node_at, q.v, q.n, q.owner, q.next);
+                int waits = 0;
+                if (in_warp == 0) {
+                    const volatile Counters* c = b.count;
+                    waits = c->claimed > c->handed ? 1 : 0;
+                }
+                if (__shfl_sync(ALL, waits, 0) == 0) {
+                    continue;
+                }
+                const bool part = spare && depth > 0;
+                hand_on(b, g, part, false, node_at, pending[0].v, pending[0].n, pending[0].owner, pending[0].next);
+                if (part) {
+                    for (int i = 1; i < depth; ++i) {
+                        pending[i - 1] = pending[i];
                     }
-                    if (leave) {
-                        f.n = 0;
-                        late = LATE_SPLITS - 1;
-                    }
+                    --depth;
+                }
+                const bool polygon = spare && !part;
+                if (any(polygon)) {
+                    const Loop poly = polygon ? sc.polygons[loop++] : Loop{0, 0, 0};
+                    refused = refused || poly.vertices > FRAGMENT_ROOM;
+                    hand_polygon(polygon && poly.vertices <= FRAGMENT_ROOM, poly.vertices > Group<W>::MOST, poly);
                 }
             }
             if (refused && lane == 0) {
@@ -490,19 +564,14 @@ namespace bolt::device_table {
             }
         }
 
-        template <int W> void split(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s) {
-            constexpr int GROUPS = 32 / W;
-            const int warps = (n + GROUPS - 1) / GROUPS < SPLIT_WARPS ? (n + GROUPS - 1) / GROUPS : SPLIT_WARPS;
-            split_kernel<W><<<(warps * 32 + THREADS - 1) / THREADS, THREADS, 0, s>>>(scene, batch, n, handed ? 1 : 0);
-        }
-
     }  // namespace
 
-    void split_fragments(const TableScene& scene, const Batch& batch, int n, bool handed, cudaStream_t s) {
-        split<GROUP_VERTICES>(scene, batch, n, handed, s);
+    // As many warps as the device holds, whatever there is to begin with: those with nothing wait for a part.
+    void split_fragments(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {
+        split_kernel<GROUP_VERTICES><<<SPLIT_WARPS * 32 / THREADS, THREADS, 0, s>>>(scene, batch, n);
     }
     void split_broad(const TableScene& scene, const Batch& batch, int n, cudaStream_t s) {
-        split<32>(scene, batch, n, true, s);
+        split_kernel<32><<<SPLIT_WARPS * 32 / THREADS, THREADS, 0, s>>>(scene, batch, n);
     }
 
 }  // namespace bolt::device_table
