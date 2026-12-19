@@ -56,10 +56,7 @@ namespace bolt {
     struct Segment {
         Vec2 a, b;
     };
-    ConvexSet trapezoids(const Segment* first, const Segment* last);
-    inline ConvexSet trapezoids(const std::vector<Segment>& segments) {
-        return trapezoids(segments.data(), segments.data() + segments.size());
-    }
+    ConvexSet trapezoids(const std::vector<Segment>& segments);
     // Any simple polygon as convex pieces (its trapezoids).
     ConvexSet convex_pieces(const Polygon& p);
     // A convex polygon minus a set of simple polygons, as convex pieces.

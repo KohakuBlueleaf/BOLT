@@ -191,10 +191,9 @@ namespace bolt {
         return out;
     }
 
-    ConvexSet trapezoids(const Segment* first, const Segment* last) {
+    ConvexSet trapezoids(const std::vector<Segment>& segments) {
         std::vector<Real> xs;
-        for (const Segment* each = first; each != last; ++each) {
-            const Segment& s = *each;
+        for (const Segment& s : segments) {
             if (s.a.x != s.b.x) {
                 xs.push_back(s.a.x);
                 xs.push_back(s.b.x);
@@ -223,8 +222,7 @@ namespace bolt {
         for (size_t k = 0; k + 1 < xs.size(); ++k) {
             const Real x0 = xs[k], x1 = xs[k + 1];
             cuts.clear();
-            for (const Segment* each = first; each != last; ++each) {
-                const Segment& s = *each;
+            for (const Segment& s : segments) {
                 const Real lo = std::min(s.a.x, s.b.x), hi = std::max(s.a.x, s.b.x);
                 if (lo == hi || lo > x0 || hi < x1) {
                     continue;

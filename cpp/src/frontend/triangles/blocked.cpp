@@ -92,9 +92,9 @@ namespace bolt {
         for (const Region& region : scene.regions) {
             for (int f = 0; f < region.face_count(); ++f) {
                 const RegionFace rf = region.face(f);
-                SectionFace face{{rf.origin, rf.eu, rf.ev}, {}, {}};
+                SectionFace face{{rf.origin, rf.eu, rf.ev}, {}, {}, face_polygon_st(region, f)};
                 face_box(region, f, &face.lo, &face.hi);
-                out.push_back(face);
+                out.push_back(std::move(face));
             }
         }
         return out;
@@ -102,18 +102,13 @@ namespace bolt {
 
     namespace {
 
-        // blocked_set of one job's mesh from its segments, appended to `out`.
+        // One job's section, appended to `out`.
         void append_section(const MadeSections& made, int job, ConvexSet& out) {
             const std::size_t j = static_cast<std::size_t>(job);
-            if (made.up_first.empty() || made.up_first[j] == made.up_first[j + 1] ||
-                made.down_first[j] == made.down_first[j + 1]) {
-                return;
-            }
-            const Segment *up = made.up.data(), *down = made.down.data();
-            ConvexSet both = intersect(trapezoids(up + made.up_first[j], up + made.up_first[j + 1]),
-                                       trapezoids(down + made.down_first[j], down + made.down_first[j + 1]));
-            for (Polygon& p : both) {
-                out.push_back(std::move(p));
+            for (int p = made.polygon_first[j]; p < made.polygon_first[j + 1]; ++p) {
+                const Vec2* corners = made.corners.data();
+                out.emplace_back(corners + made.corner_first[static_cast<std::size_t>(p)],
+                                 corners + made.corner_first[static_cast<std::size_t>(p) + 1]);
             }
         }
 
@@ -127,7 +122,7 @@ namespace bolt {
             for (int j = made.first[at]; j < made.first[at + 1]; ++j) {
                 append_section(made, j, all);
             }
-            out.push_back(intersect(all, ConvexSet{face_polygon_st(region, f)}));
+            out.push_back(std::move(all));
         }
         return out;
     }
@@ -154,9 +149,8 @@ namespace bolt {
                 if (above || below) {
                     continue;
                 }
-                ConvexSet one;
-                append_section(made, j, one);
-                ConvexSet section = intersect(one, ConvexSet{face_polygon_st(region, f)});
+                ConvexSet section;
+                append_section(made, j, section);
                 if (!section.empty()) {
                     out[static_cast<std::size_t>(f)].push_back({std::move(section), made.glass[k]});
                 }

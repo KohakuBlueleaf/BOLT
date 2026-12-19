@@ -9,7 +9,7 @@
 #include "bolt/core/numerics.hpp"
 #include "bolt/frontend/triangles/optix/own/device_sections.hpp"
 #include "kept_pieces.hpp"
-#include "section_arrays.hpp"
+#include "section_polygons.hpp"
 
 namespace bolt {
 
@@ -159,7 +159,7 @@ namespace bolt {
         }
         const int total = static_cast<int>(pairs), job_count = static_cast<int>(jobs.size());
         PoolBlock plane_block(s), job_block(s), end_block(s), up_block(s), down_block(s), up_at_block(s),
-            down_at_block(s), up_start_block(s), down_start_block(s), up_segment_block(s), down_segment_block(s);
+            down_at_block(s), segment_block(s), list_block(s);
         const PlaneFlat* plane_up = upload(plane_block, planes);
         const JobFlat* job_up = upload(job_block, jobs);
         const long long* end_up = upload(end_block, ends);
@@ -172,26 +172,17 @@ namespace bolt {
         check(cudaMemsetAsync(down + total, 0, sizeof(int), s), "the last count emptied");
         device_table::running_sums(up, up_at, total + 1, s);
         device_table::running_sums(down, down_at, total + 1, s);
-        static_assert(sizeof(Segment) == sizeof(SegmentFlat), "the device writes the segments as the host reads them");
-        std::vector<int>&up_first = made.up_first, &down_first = made.down_first;
-        up_first.resize(static_cast<std::size_t>(job_count) + 1);
-        down_first.resize(static_cast<std::size_t>(job_count) + 1);
-        int* up_start = room<int>(up_start_block, up_first.size());
-        int* down_start = room<int>(down_start_block, down_first.size());
-        job_starts(end_up, job_count, up_at, total, up_start, s);
-        job_starts(end_up, job_count, down_at, total, down_start, s);
-        download(up_first, up_start, s);
-        download(down_first, down_start, s);
+        int up_count = 0, down_count = 0;
+        check(cudaMemcpyAsync(&up_count, up_at + total, sizeof(int), cudaMemcpyDeviceToHost, s), "the segments' count");
+        check(cudaMemcpyAsync(&down_count, down_at + total, sizeof(int), cudaMemcpyDeviceToHost, s),
+              "the segments' count");
         stream.wait();
-        SegmentFlat* above = room<SegmentFlat>(up_segment_block, static_cast<std::size_t>(up_first.back()));
-        SegmentFlat* below = room<SegmentFlat>(down_segment_block, static_cast<std::size_t>(down_first.back()));
-        write_segments(plane_up, job_up, job_count, end_up, corners, order, total, up_at, down_at, above, below, s);
-        made.up.resize(static_cast<std::size_t>(up_first.back()));
-        made.down.resize(static_cast<std::size_t>(down_first.back()));
-        download(made.up, reinterpret_cast<const Segment*>(above), s);
-        download(made.down, reinterpret_cast<const Segment*>(below), s);
-        stream.wait();
-        return true;
+        const std::size_t segment_count = static_cast<std::size_t>(up_count) + static_cast<std::size_t>(down_count);
+        SegmentFlat* above = room<SegmentFlat>(segment_block, segment_count);
+        int* lists = room<int>(list_block, segment_count);
+        write_segments(plane_up, job_up, job_count, end_up, corners, order, total, up_at, down_at, above,
+                       above + up_count, lists, lists + up_count, s);
+        return section_polygons({above, lists, up_count + down_count, job_count}, faces, jobs, made, s);
     }
 
 }  // namespace bolt

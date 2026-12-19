@@ -55,6 +55,8 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/marks_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/section_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/section_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/own/polygons_kernel.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/own/polygons_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/triangles_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/twice_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/twice_host.cpp

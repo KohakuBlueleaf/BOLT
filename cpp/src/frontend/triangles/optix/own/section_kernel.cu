@@ -188,8 +188,8 @@ namespace bolt::device_section {
 
         __global__ void write_segments_kernel(const PlaneFlat* planes, const JobFlat* jobs, int job_count,
                                               const long long* ends, const V3* corners, const int* order, int pairs,
-                                              const int* up_at, const int* down_at, SegmentFlat* up,
-                                              SegmentFlat* down) {
+                                              const int* up_at, const int* down_at, SegmentFlat* up, SegmentFlat* down,
+                                              int* up_list, int* down_list) {
             const long long at = static_cast<long long>(blockIdx.x) * THREADS + threadIdx.x;
             if (at >= pairs) {
                 return;
@@ -203,16 +203,11 @@ namespace bolt::device_section {
             const V3* tri = triangle_of(jobs, ends, corners, order, j, t);
             if (above) {
                 segment(planes[jobs[j].plane], tri, 1, up + up_at[t]);
+                up_list[up_at[t]] = 2 * j;
             }
             if (below) {
                 segment(planes[jobs[j].plane], tri, -1, down + down_at[t]);
-            }
-        }
-
-        __global__ void job_starts_kernel(const long long* ends, int job_count, const int* at, int pairs, int* starts) {
-            const int j = blockIdx.x * THREADS + threadIdx.x;
-            if (j <= job_count) {
-                starts[j] = at[j == 0 ? 0 : static_cast<int>(ends[j - 1])];
+                down_list[down_at[t]] = 2 * j + 1;
             }
         }
 
@@ -254,12 +249,8 @@ namespace bolt::device_section {
     }
     void write_segments(const PlaneFlat* planes, const JobFlat* jobs, int job_count, const long long* ends,
                         const V3* corners, const int* order, int pairs, const int* up_at, const int* down_at,
-                        SegmentFlat* up, SegmentFlat* down, cudaStream_t s) {
+                        SegmentFlat* up, SegmentFlat* down, int* up_list, int* down_list, cudaStream_t s) {
         write_segments_kernel<<<blocks(pairs), THREADS, 0, s>>>(planes, jobs, job_count, ends, corners, order, pairs,
-                                                                up_at, down_at, up, down);
+                                                                up_at, down_at, up, down, up_list, down_list);
     }
-    void job_starts(const long long* ends, int job_count, const int* at, int pairs, int* starts, cudaStream_t s) {
-        job_starts_kernel<<<blocks(job_count + 1), THREADS, 0, s>>>(ends, job_count, at, pairs, starts);
-    }
-
 }  // namespace bolt::device_section

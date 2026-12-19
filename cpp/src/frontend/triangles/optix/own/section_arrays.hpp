@@ -31,10 +31,9 @@ namespace bolt::device_section {
     // plane at +0, at -0.
     void count_segments(const PlaneFlat* planes, const JobFlat* jobs, int job_count, const long long* ends,
                         const V3* corners, const int* order, int pairs, int* up, int* down, cudaStream_t s);
+    // The segments, and of each its list: 2 j of job j at +0, 2 j + 1 at -0.
     void write_segments(const PlaneFlat* planes, const JobFlat* jobs, int job_count, const long long* ends,
                         const V3* corners, const int* order, int pairs, const int* up_at, const int* down_at,
-                        SegmentFlat* up, SegmentFlat* down, cudaStream_t s);
-    // at[pair] for the first pair of each job, and at[pairs].
-    void job_starts(const long long* ends, int job_count, const int* at, int pairs, int* starts, cudaStream_t s);
+                        SegmentFlat* up, SegmentFlat* down, int* up_list, int* down_list, cudaStream_t s);
 
 }  // namespace bolt::device_section

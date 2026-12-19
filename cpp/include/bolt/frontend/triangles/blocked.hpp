@@ -33,22 +33,23 @@ namespace bolt {
     std::vector<std::vector<BodySection>> body_sections(const Scene& scene, const MeshIndex& meshes,
                                                         const Region& region);
 
-    // A face's plane and its box widened, as the sections take them.
+    // A face's plane, its box widened and its polygon in (s, t), as the sections take them.
     struct SectionFace {
         PlaneCoords plane;
         Vec3 lo, hi;
+        Polygon outline;
     };
     // The meshes' sections made elsewhere: by mesh its box and the material that gives a glass body its volume (-1:
-    // none); by face the meshes that may cut it (jobs[first[f] .. first[f + 1]), in the meshes' order); the segments
-    // of job j at +0 of its plane (up[up_first[j] .. up_first[j + 1])) and at -0 (down); the largest |coordinate| of
-    // the scene's triangles.
+    // none); by face the meshes that may cut it (jobs[first[f] .. first[f + 1]), in the meshes' order); job j's section
+    // within the face, the convex polygons polygon_first[j] .. polygon_first[j + 1], polygon p's corners from
+    // corner_first[p] to corner_first[p + 1]; the largest |coordinate| of the scene's triangles.
     struct MadeSections {
         std::vector<Vec3> lo, hi;
         std::vector<int> glass;
         std::vector<int> first;
         std::vector<int> jobs;  // by job its mesh
-        std::vector<int> up_first, down_first;
-        std::vector<Segment> up, down;
+        std::vector<int> polygon_first, corner_first;
+        std::vector<Vec2> corners;
         Real size = 0.0;
     };
     // Makes the sections of the faces given; false: the threads here do.
