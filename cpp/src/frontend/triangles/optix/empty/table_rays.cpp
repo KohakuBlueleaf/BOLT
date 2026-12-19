@@ -151,6 +151,7 @@ namespace bolt::device_table {
                       {reinterpret_cast<V3*>(corners.data), reinterpret_cast<Triangle*>(triangles.data),
                        reinterpret_cast<int*>(im.surface.data)},
                       s);
+        check(cudaGetLastError(), "the surfaces' kernels");
         const CUdeviceptr vertices = reinterpret_cast<CUdeviceptr>(corners.data);
         const unsigned flags = OPTIX_GEOMETRY_FLAG_DISABLE_ANYHIT;
         OptixBuildInput input{};

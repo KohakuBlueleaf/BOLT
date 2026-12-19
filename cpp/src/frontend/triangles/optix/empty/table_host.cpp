@@ -4,11 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cmath>
+#include <future>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -215,7 +215,11 @@ namespace bolt {
             Device(const Device&) = delete;
             Device& operator=(const Device&) = delete;
             ~Device() { cudaStreamDestroy(stream); }
-            void wait() const { check(cudaStreamSynchronize(stream), "cudaStreamSynchronize"); }
+            // A kernel that could not start is seen here, not by a later stage's check.
+            void wait() const {
+                check(cudaGetLastError(), "the table's kernels");
+                check(cudaStreamSynchronize(stream), "cudaStreamSynchronize");
+            }
         };
         template <class T> struct Array {
             Device& device;
@@ -299,7 +303,7 @@ namespace bolt {
         t.counts = held_->counts;
         const std::size_t ne = held_->entries, n = held_->values ? held_->values->count : 0;
         // The moments are over half of it: their memory is made beside the rest's.
-        std::thread moments([&]() { t.M.resize(n); });
+        auto moments = std::async(std::launch::async, [&]() { t.M.resize(n); });
         t.G.rows.resize(n);
         t.G.cols.resize(n);
         t.G.vals.resize(n);
@@ -308,7 +312,7 @@ namespace bolt {
         }
         t.sink_moment.assign(ne, std::array<Real, 4>{});
         t.lost_moment.assign(ne, std::array<Real, 4>{});
-        moments.join();
+        moments.get();
         if (held_->values) {
             const Entries e = held_->values->arrays();
             download(d, t.G.rows.data(), e.rows, n);
