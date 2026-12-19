@@ -48,6 +48,11 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/twice_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/supports/merge_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/supports/merge_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/piece_items.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/piece_fragments.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/piece_joins.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/piece_order.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/pieces/pieces_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_reach.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_nodes.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/empty/table_receive.cu
