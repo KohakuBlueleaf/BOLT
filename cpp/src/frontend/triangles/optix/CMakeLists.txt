@@ -4,6 +4,7 @@
 # CMAKE_CUDA_ARCHITECTURES is the user's (89 when not given).
 # walk/: the walks (their arrays, the OptiX programs and structures, the in-face grids, the scene's inputs held on the
 # device, the starting lines drawn on the device); post/: the field parts made from the walked runs on the device;
+# operators/: the operators' ray shares and sparse blocks made from the post's product on the device;
 # empty/: the empty space's table (backend/empty's) made on the device; device_memory.hpp: the device blocks all use.
 if(NOT OptiX_INSTALL_DIR)
     message(FATAL_ERROR "BOLT_WITH_GPU_BUILDER needs OptiX_INSTALL_DIR (the OptiX SDK, holding include/optix.h)")
@@ -40,6 +41,8 @@ add_library(bolt_frontend_triangles_optix_fp32 STATIC ${BOLT_ROOT}/src/frontend/
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_kernel.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/piece_grids.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/post/post_host.cpp
+            ${BOLT_ROOT}/src/frontend/triangles/optix/operators/operator_kernel.cu
+            ${BOLT_ROOT}/src/frontend/triangles/optix/operators/operator_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/neighbours/neighbours.cu
             ${BOLT_ROOT}/src/frontend/triangles/optix/neighbours/neighbours_host.cpp
             ${BOLT_ROOT}/src/frontend/triangles/optix/own/group_kernel.cu

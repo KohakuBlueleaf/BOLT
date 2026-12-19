@@ -3,6 +3,7 @@
 #include "bolt/backend/carry/carrier.hpp"
 #include "bolt/backend/channels/channels.hpp"
 #include "bolt/backend/channels/landing.hpp"
+#include "bolt/backend/solve/operator_maker.hpp"
 #include "bolt/backend/solve/relation.hpp"
 
 #include <algorithm>
@@ -465,7 +466,8 @@ namespace bolt {
         // landing rule has rescaled the hand-over's and the table's columns (the receivers of an
         // out-entry are averaged with the weights of the rescaled columns, and a column the landing
         // rule leaves with no field has no receivers).
-        void shares_and_spreads(Operators& ops, const AssembledScene& scene, ShareSetting setting, HandOn hand_on) {
+        void shares_and_spreads(Operators& ops, const AssembledScene& scene, ShareSetting setting, HandOn hand_on,
+                                OperatorMaker* maker) {
             const EntryNumbering& num = scene.numbering;
             const std::size_t n = static_cast<std::size_t>(num.entry_count);
             ops.spread.assign(n, 0.0);
@@ -482,6 +484,13 @@ namespace bolt {
                         tolerance = noise;
                     }
                 }
+            }
+            // With nothing handed on the fixed point is the direct spreads (one sweep), and the table is not read.
+            if (maker) {
+                ops.spread_sweeps = 1;
+                ops.spread = ops.spread_direct;
+                maker->shares(ops, scene, setting);
+                return;
             }
             // What the empty space's table hands on of the pattern: for an exposed out-entry E its
             // landing on in-entry e, G[e <- E] x hand_on_factor(t^2), t the column's mean landing
@@ -602,7 +611,7 @@ namespace bolt {
 
     Operators prepare_operators(std::vector<UnifiedCell>& cells, AssembledScene& scene, const FieldBuildCounts& counts,
                                 const StorageMode& mode, const Carrier* carrier, const Channels* channels,
-                                const std::vector<std::shared_ptr<const BuiltFieldPart>>* made) {
+                                const std::vector<std::shared_ptr<const BuiltFieldPart>>* made, OperatorMaker* maker) {
         if (cells.size() != scene.cell_entries.size() || (made && made->size() != cells.size())) {
             throw std::invalid_argument("prepare_operators: the cells of the assembly");
         }
@@ -694,6 +703,11 @@ namespace bolt {
         // The landing rule comes BEFORE the spreads and the shares: they are made from the transport
         // as the rule leaves it, the one the solve applies.
         fine_content(ops, scene);
+        // A maker makes the whole chain or none of it (its blocks read its shares).
+        if (maker && (counts.hand_on != HandOn::NONE || !maker->holds(ops.built))) {
+            maker->built_complete();
+            maker = nullptr;
+        }
         // THE LANDING RULE (5.2). Light that will meet content finer than the entries must arrive as
         // a line: an exit line is continued one cell-to-cell step, and the in-entry it lands on says
         // (in_fine) how much of it goes on whole as a ray (r_line = f + (1 - f) r); and the field of
@@ -703,9 +717,12 @@ namespace bolt {
         // their values); an in-entry with in_fine 1 receives no field; a column with d at rounding
         // has all its light on lines and is booked as `lines`, not as sink.
         if (counts.share == ShareSetting::NEEDED) {
+            if (maker && std::any_of(ops.fine.begin(), ops.fine.end(), [](Real f) { return f > 0.0; })) {
+                maker->built_complete();
+            }
             landing_rule(cells, scene, ops, carrier, channels);
         }
-        shares_and_spreads(ops, scene, counts.share, counts.hand_on);
+        shares_and_spreads(ops, scene, counts.share, counts.hand_on, maker);
         // The second pass: the builder's cells, with the ray shares of their out-entries. Each different part is made
         // once: those of the most exits one after another (what is parallel inside has the threads), the others in
         // parallel; then the cells are finished in their order.
@@ -732,7 +749,8 @@ namespace bolt {
             part_of[u] = &at->second;
             if (first) {
                 makings.push_back({u, &at->second});
-                exits += ops.built[u]->exits.size();
+                // (A maker's builds may still be receiving their exits.)
+                exits += maker ? 0 : ops.built[u]->exits.size();
             }
         }
         const auto make_part = [&](const Making& m) {
@@ -740,32 +758,46 @@ namespace bolt {
             *m.part = std::make_shared<const FieldPart>(
                 make_field_part(*ops.built[u], scene.cell_entries[u], ops.shares.r[u], exit_fine_of(u)));
         };
-        const std::size_t all_threads = static_cast<std::size_t>(std::max(1, omp_get_max_threads()));
-        const auto small = std::partition(makings.begin(), makings.end(), [&](const Making& m) {
-            return ops.built[m.cell]->exits.size() * all_threads > exits;
-        });
-        std::for_each(makings.begin(), small, make_part);
-        const long first_small = small - makings.begin(), making_count = static_cast<long>(makings.size());
-        std::exception_ptr making_failure;
+        if (maker) {
+            std::vector<std::size_t> of_cells;
+            for (const Making& m : makings) {
+                of_cells.push_back(m.cell);
+            }
+            std::vector<std::shared_ptr<const FieldPart>> parts = maker->parts(ops, scene, of_cells);
+            for (std::size_t i = 0; i < makings.size(); ++i) {
+                *makings[i].part = std::move(parts[i]);
+            }
+        } else {
+            const std::size_t all_threads = static_cast<std::size_t>(std::max(1, omp_get_max_threads()));
+            const auto small = std::partition(makings.begin(), makings.end(), [&](const Making& m) {
+                return ops.built[m.cell]->exits.size() * all_threads > exits;
+            });
+            std::for_each(makings.begin(), small, make_part);
+            const long first_small = small - makings.begin(), making_count = static_cast<long>(makings.size());
+            std::exception_ptr making_failure;
 #pragma omp parallel for schedule(dynamic, 1) if (making_count - first_small > 1)
-        for (long i = first_small; i < making_count; ++i) {
-            try {
-                make_part(makings[static_cast<std::size_t>(i)]);
-            } catch (...) {
+            for (long i = first_small; i < making_count; ++i) {
+                try {
+                    make_part(makings[static_cast<std::size_t>(i)]);
+                } catch (...) {
 #pragma omp critical(bolt_prepare_failure)
-                if (!making_failure) {
-                    making_failure = std::current_exception();
+                    if (!making_failure) {
+                        making_failure = std::current_exception();
+                    }
                 }
             }
-        }
-        if (making_failure) {
-            std::rethrow_exception(making_failure);
+            if (making_failure) {
+                std::rethrow_exception(making_failure);
+            }
         }
         for (std::size_t u = 0; u < cells.size(); ++u) {
             if (part_of[u]) {
                 ops.parts[u] = *part_of[u];
                 finish_cell(cells[u], u, scene.cell_entries[u], ops, converted, mode);
             }
+        }
+        if (maker) {
+            maker->built_complete();
         }
         ops.builds = cache.misses;
         ops.cache_hits = cache.hits;

@@ -10,7 +10,8 @@
 // every surface made a flat opaque Lambert one of its albedo (for the host and the device alike: the time of the walks
 // over the scene's own triangles and cells); post_check=1: the walks downloaded as well, and the host's
 // build_field_part of the same walks compared with the device's product field by field (integers: the entries that
-// differ; reals: the largest differences); table=host: the empty space's table made by the host; repeat=N: the timed
+// differ; reals: the largest differences); ops=host: the operators' shares and blocks made by the host
+// (ops=check: by both, and compared); table=host: the empty space's table made by the host; repeat=N: the timed
 // builders (the start lines and the device's, and the host's with cpu=1) made N times on the same setup (the walks'
 // OptiX structures and pipeline among it, made once), each run's times printed (the products are the last run's).
 #include <chrono>
@@ -43,6 +44,7 @@
 #include "bolt/frontend/triangles/optix/supports/device_merge.hpp"
 #include "bolt/backend/solve/operators.hpp"
 #include "bolt/frontend/triangles/optix/own/device_cut.hpp"
+#include "bolt/frontend/triangles/optix/operators/device_operators.hpp"
 #include "bolt/frontend/triangles/optix/post/device_fields.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_inputs.hpp"
 #include "bolt/frontend/triangles/optix/walk/walk_structures.hpp"
@@ -316,7 +318,7 @@ namespace {
                                     3,
                                     {"n",      "K",     "lp",  "ld",        "events", "stream",     "batch",  "share",
                                      "handon", "field", "cpu", "materials", "device", "post_check", "repeat", "table",
-                                     "near",   "group", "cut", "merge",     "twice",  "sections"}},
+                                     "near",   "group", "cut", "merge",     "twice",  "sections",   "ops"}},
                                    &taken)) {
             return 2;
         }
@@ -372,6 +374,12 @@ namespace {
         const std::string merge_place = word("merge", "device");
         if (merge_place != "device" && merge_place != "host" && merge_place != "check") {
             std::fprintf(stderr, "build_field_gpu: merge= is device, host or check\n");
+            return 2;
+        }
+        // ops=host: the operators' shares and blocks made by the host; ops=check: by both, compared.
+        const std::string ops_place = word("ops", "device");
+        if (ops_place != "device" && ops_place != "host" && ops_place != "check") {
+            std::fprintf(stderr, "build_field_gpu: ops= is device, host or check\n");
             return 2;
         }
         // twice=host: the search for a surface given twice by the threads here.
@@ -785,6 +793,7 @@ namespace {
         const bool post_check = integer("post_check", 0) != 0;
         std::vector<FieldWalks> walks;
         std::vector<BuiltFieldPart> made;
+        std::shared_ptr<DeviceProduct> kept;
         Real walks_ms = 0.0;
         // The runs before the last: their times printed, their products dropped.
         for (long run = 1; run <= repeat; ++run) {
@@ -794,7 +803,7 @@ namespace {
             t0 = Clock::now();
             nvtxRangePushA("device fields");
             made = device_fields(jobs, structures, inputs, counts, &times, &field_times,
-                                 post_check && run == repeat ? &walks : nullptr);
+                                 post_check && run == repeat ? &walks : nullptr, ops_place == "host" ? nullptr : &kept);
             walks_ms = milliseconds_since(t0);
             nvtxRangePop();
             if (run == 1) {
@@ -809,8 +818,39 @@ namespace {
                     setup_wall_ms, build_wall_ms - setup_wall_ms, build_wall_ms);
         std::vector<std::shared_ptr<const BuiltFieldPart>> built(unified.cells.size()),
             host_built(unified.cells.size());
+        // The builds' exits come down on a thread of their own, joined when first read.
+        std::vector<BuiltFieldPart*> receiving;
+        std::vector<const BuiltFieldPart*> in_order;
         for (std::size_t i = 0; i < walked.size(); ++i) {
-            built[walked[i]] = std::make_shared<const BuiltFieldPart>(std::move(made[i]));
+            auto b = std::make_shared<BuiltFieldPart>(std::move(made[i]));
+            receiving.push_back(b.get());
+            in_order.push_back(b.get());
+            built[walked[i]] = std::move(b);
+        }
+        std::thread exits_down;
+        std::exception_ptr exits_error;
+        const Joined joined_exits{exits_down};
+        const auto exits_complete = [&]() {
+            if (exits_down.joinable()) {
+                exits_down.join();
+            }
+            if (exits_error) {
+                std::rethrow_exception(exits_error);
+            }
+        };
+        std::unique_ptr<OperatorMaker> maker;
+        if (kept) {
+            exits_down = std::thread([&]() {
+                try {
+                    bring_exits(*kept, receiving);
+                } catch (...) {
+                    exits_error = std::current_exception();
+                }
+            });
+            maker = device_operator_maker(kept, in_order, exits_complete);
+            if (cpu || post_check) {
+                exits_complete();
+            }
         }
         if (post_check) {
             nvtxRangePushA("host post");
@@ -920,15 +960,41 @@ namespace {
                 host_cells = unified.cells;
                 host_scene = assembled;
             }
+            std::vector<UnifiedCell> check_cells;
+            AssembledScene check_scene;
+            if (ops_place == "check") {
+                check_cells = unified.cells;
+                check_scene = assembled;
+            }
             t0 = Clock::now();
             nvtxRangePushA("operators");
-            const Operators ops = prepare_operators(unified.cells, assembled, counts, {}, nullptr, nullptr, &built);
+            const Operators ops =
+                prepare_operators(unified.cells, assembled, counts, {}, nullptr, nullptr, &built, maker.get());
             nvtxRangePop();
             const Real operators_ms = milliseconds_since(t0);
             std::printf("the table waited for %.1f ms; operators %.1f ms, built here %ld cells; from the scene to the "
                         "operators "
                         "on the wall: %.1f ms\n",
                         brought_ms, operators_ms, ops.builds, build_wall_ms + brought_ms + operators_ms);
+            if (ops_place == "check") {
+                const Operators host =
+                    prepare_operators(check_cells, check_scene, counts, {}, nullptr, nullptr, &built);
+                print_operators_difference(host, ops);
+                Real spread = 0.0, share = 0.0;
+                long long sizes = 0;
+                for (std::size_t g = 0; g < host.spread.size(); ++g) {
+                    spread = std::max(spread, std::fabs(host.spread[g] - ops.spread[g]));
+                }
+                for (std::size_t u = 0; u < host.shares.r.size(); ++u) {
+                    sizes += host.shares.r[u].size() != ops.shares.r[u].size() ? 1 : 0;
+                    for (std::size_t i = 0; i < std::min(host.shares.r[u].size(), ops.shares.r[u].size()); ++i) {
+                        share = std::max(share, std::fabs(host.shares.r[u][i] - ops.shares.r[u][i]));
+                    }
+                }
+                std::printf("operators check: spreads differ by at most %.3e, shares by %.3e, cells of unlike share "
+                            "counts %lld\n",
+                            spread, share, sizes);
+            }
             if (cpu) {
                 print_operators_difference(
                     prepare_operators(host_cells, host_scene, counts, {}, nullptr, nullptr, &host_built), ops);

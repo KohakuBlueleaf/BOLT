@@ -3,6 +3,7 @@
 // post's own arrays are made on the host beside the walks, the post put on the device whole after them. Single
 // precision; the sums over many lines are added in no fixed order. Optional (BOLT_WITH_GPU_BUILDER).
 #pragma once
+#include <memory>
 #include <vector>
 
 #include "bolt/frontend/triangles/optix/walk/device_walks.hpp"
@@ -31,6 +32,13 @@ namespace bolt {
         long long walk_device_bytes = 0;
     };
 
+    // What a run of device_fields leaves on the device (post/device_product.hpp), its exits not yet on the host.
+    struct DeviceProduct;
+
+    // The exits of a kept product brought down into the builds, `built` in the order device_fields gave them (their
+    // other arrays untouched). From any thread; once.
+    void bring_exits(DeviceProduct& kept, const std::vector<BuiltFieldPart*>& built);
+
     // The device's memory a run of device_fields over `cells` takes for its walks (reserve_device_walks) and its post
     // (its inputs, work arrays and product, and its pooled grids' bounded room, for the walks' first room of exits),
     // taken once from the device's pool and given back to it, which keeps it. Gives the bytes set aside and the time.
@@ -43,6 +51,7 @@ namespace bolt {
                                               const WalkStructures& structures, const WalkInputs& inputs,
                                               const FieldBuildCounts& counts, DeviceWalkTimes* times = nullptr,
                                               DeviceFieldTimes* field_times = nullptr,
-                                              std::vector<FieldWalks>* walks = nullptr);
+                                              std::vector<FieldWalks>* walks = nullptr,
+                                              std::shared_ptr<DeviceProduct>* keep = nullptr);
 
 }  // namespace bolt
